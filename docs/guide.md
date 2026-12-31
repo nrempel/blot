@@ -38,11 +38,17 @@ If a connection drops, Blot keeps the text that arrived. Choose **Keep partial w
 
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
 
+## Catch up across channels
+
+Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.
+
+Tap **Open thread** for the original conversation. For a combined update, select up to four answers in the order you want them numbered. Expand each excerpt to check it. Tap **Draft in General** to prepare an editable request in your first channel. If it already has a draft, finish that first. Review before sending. Preparing a draft leaves the source updates and pending decisions in place.
+
 ## Bring context
 
 **Review a new question.** With a model ready and a draft addressed to Blot, choose **+ → Review before sending**. Check the destination, attachments and enabled context. Leave out recent messages, individual brief entries or the writing preference for this send. The same choices apply to both workers if you requested an independent review. Cancel to edit the message or remove an attachment.
 
-**Review a reply or retry.** When Blot asks to reuse saved material, expand **Messages in this request** to see the conversation that will go to OpenAI. Under **Include this time**, turn off recent exchanges, individual brief entries or the writing preference for this request. The message preview updates with your choices. The task’s own instructions and any previous answer shown there stay in the thread. On a retry, **Read partial answer** lets you inspect unfinished text locally before deciding. To include text that arrived while you were reviewing, cancel and open the review again.
+**Review a reply or retry.** When Blot asks to reuse saved material, expand **Messages in this request** to see the conversation that will go to OpenAI. Under **Include this time**, turn off recent exchanges, individual brief entries or the writing preference for this request. The message preview updates with your choices. The task’s own instructions and any previous answer shown there stay in the thread. On a retry, **Read partial answer** lets you inspect unfinished text locally before deciding. When a reply is still streaming, **Include newer text** updates just the answer you’re replying to.
 
 **Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. When replying to a comparison, turn on only the earlier answers you want to attach again. Answer 2 keeps its number even when Answer 1 is unavailable. Leave all switches off to reply without attaching any excerpts. For an interrupted original comparison, open **Review retry** and reselect each answer.
 

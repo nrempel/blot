@@ -54,6 +54,12 @@ A successful result establishes that the login screen was recognizable from that
 2. Enable it for replies. Ask for a plan that conflicts with the saved decision. Check whether Blot notices, asks before proceeding and makes no claims of background work. Repeat in another channel without sharing any context. No details from the first channel should appear.
 3. Add a due follow-up. Verify **Prepare** gives you an editable question and leaves an existing draft intact. Mark the item done and check that the prompt disappears from **Needs you**. Remove the role, start a fresh task with recent context off and verify the request excludes it.
 
+## Catch Up
+
+Enable **Allow result selection** in two channels. Start a request in each and switch to a third before completion. Write a draft. Verify that **Channels → Catch Up** lists the two finished answers and that **Open thread** goes to the selected source. Check a muted channel, an archived channel and a channel with result selection off. Keep a blocked task visible in **Needs you**.
+
+Select both results in reverse order. Check their numbers and excerpts at accessibility sizes and with VoiceOver. Prepare a draft in General, relaunch and check the attachments, numbering and third channel’s draft. Repeat with General occupied. Disable sharing on one source after preparing a draft and verify that sending fails until you remove or replace the affected answer.
+
 ## Foreground work
 
 - Stream an answer long enough to fill the screen. In both the conversation and worker thread, check that new lines stay visible at the bottom. Scroll back while text arrives. The content you are reading should stay in place. Tap **Jump to latest**, then repeat with VoiceOver on and Reduce Motion enabled. Check keyboard opening and dismissal, very large text, expanding evidence, sending from review with the keyboard closed and switching to a channel with more messages.

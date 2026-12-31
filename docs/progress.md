@@ -672,3 +672,9 @@ A separate run of Host/live_client.py --pair confirmed two overlapping container
 The saved-material review now notices when the target finishes. It offers **Include newer text** for that answer alone. Each update freezes the visible prefix, capped at 6,000 characters, and invalidates the previous send confirmation. The reviewed channel history, brief, model, source attachments and selected quotations keep their existing boundaries. Subsequent output stays in local history unless explicitly included. Sending after completion starts a new response and keeps the original in its thread.
 
 Linux scripts/test.sh and strict Swift lint passed. A controlled transport check started with an empty answer, refreshed twice, rejected stale confirmations and another generation, and inspected the request. Unselected notes, a late sibling result and text after the last refresh stayed out. Reload restored the original answer and unrelated draft. The [device review](device-checks.md#foreground-work) still needs a live eligible account, VoiceOver and Dynamic Type. No hosted tour.
+
+## Catch Up across channels
+
+The Channels list offers Catch Up when other channels have outstanding finished answers with result selection enabled. Muted and archived channels stay out. Needs you stays separate. Open the original thread or choose up to four numbered answers and prepare an editable draft in the first channel. Preparation leaves the source decisions, updates and other drafts alone. No request runs until send.
+
+Linux scripts/test.sh and strict lint passed. The checks cover private channels, partial and blocked work, stale selections, revoked grants, ordering, relaunch, occupied drafts and the contents of the model input. The [device checklist](device-checks.md#catch-up) covers navigation, accessibility and live work. No tour.

@@ -43,6 +43,19 @@ struct Channels: View {
                         if query.isEmpty && !sidebar.active.isEmpty {
                             activeWork(sidebar.active)
                         }
+                        if query.isEmpty && !store.tour && !store.sourceTour {
+                            let count = store.state.catchUpCount
+                            if count > 0 {
+                                NavigationLink {
+                                    CatchUpReview { link in
+                                        if let link { selection = .catchUp(link) }
+                                        dismiss()
+                                    }
+                                } label: {
+                                    Label("Catch Up", systemImage: "text.quote")
+                                }.badge(count)
+                            }
+                        }
                         let home = store.state.channels.first?.id
                         let normal = visible.filter { $0.archived != true && $0.id != home }
                         group("", visible.filter { $0.id == home }, first)
@@ -363,7 +376,7 @@ struct Details: View {
                     get: { store.channel.sharingGrant != nil }, set: store.setSharing))
         } footer: {
             Text(
-                "When enabled, you can find finished answers here from another channel. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
+                "Other channels can find finished answers here. New results can appear in Catch Up unless muted or archived. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
             )
         }
     }
@@ -931,5 +944,100 @@ struct ChannelFromDraft: View {
                 Text("Check the original draft and available storage. Nothing moved.")
             }
         }
+    }
+}
+
+private struct CatchUpReview: View {
+    @EnvironmentObject private var store: Store
+    @State private var chosen: [ResultSummary] = []
+    @State private var problem: String?
+    let finish: (ResultLink?) -> Void
+
+    var body: some View {
+        let results = store.state.catchUp
+        let home = store.state.channels[0]
+        let stale = !chosen.allSatisfy(results.contains)
+        List {
+            Section {
+                ForEach(results) { result in
+                    row(result)
+                }
+            } header: {
+                Text("Finished while you were away")
+            } footer: {
+                Text("From channels with result selection enabled. Muted and archived channels stay out.")
+            }
+            if stale {
+                Button("Remove unavailable selections") { chosen.removeAll { !results.contains($0) } }
+            }
+        }
+        .navigationTitle("Catch Up")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                if !home.emptyComposer {
+                    Text(
+                        "There’s already a draft in " + home.name + ". Finish it first to prepare a summary."
+                    )
+                    .font(.subheadline)
+                } else {
+                    Text("Pick up to four answers. Review the draft before sending to OpenAI.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        do {
+                            try store.prepareCatchUp(chosen, in: home.id)
+                            finish(nil)
+                        } catch { problem = error.localizedDescription }
+                    } label: {
+                        Text("Draft in " + home.name).font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.glassProminent)
+                        .disabled(chosen.isEmpty || stale)
+                }
+            }.padding().background(.bar)
+        }
+        .alert(
+            "Draft unchanged",
+            isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+        ) {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    private func row(_ result: ResultSummary) -> some View {
+        let number = chosen.firstIndex(of: result).map { $0 + 1 }
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                if chosen.contains(result) {
+                    chosen.removeAll { $0 == result }
+                } else if chosen.count < ResultLink.limit {
+                    chosen.append(result)
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: number.map { String($0) + ".circle.fill" } ?? "circle")
+                        .font(.title2).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(result.channelName).font(.subheadline.weight(.semibold))
+                        Text(result.date, format: .relative(presentation: .named)).font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: result.title).lineLimit(2).foregroundStyle(.secondary)
+                        Text(verbatim: result.excerpt).lineLimit(3)
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(number == nil && chosen.count >= ResultLink.limit)
+            .accessibilityValue(number.map { "Answer " + String($0) } ?? "Not selected")
+            .accessibilityAddTraits(number == nil ? [] : .isSelected)
+            DisclosureGroup(result.truncated ? "Review excerpt" : "Review answer") {
+                Text(verbatim: result.excerpt).textSelection(.enabled).padding(.vertical, 6)
+            }
+            Button("Open thread", systemImage: "arrow.up.right") { finish(result.link) }
+                .buttonStyle(.borderless).frame(minHeight: 44)
+        }.multilineTextAlignment(.leading).padding(.top, 6)
     }
 }

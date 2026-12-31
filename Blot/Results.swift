@@ -301,3 +301,63 @@ extension Channel {
         }
     }
 }
+
+extension Workspace {
+    /// Outstanding completed work only. Reading the list never acknowledges a
+    /// result, clears a decision, or copies answer text into another channel.
+    private func visitCatchUp(_ visit: (Channel, Turn, Worker) -> Void) {
+        for origin in channels.dropFirst() {
+            guard origin.sharingGrant != nil, origin.muteResults != true, origin.archived != true,
+                let updates = origin.updates, !updates.isEmpty
+            else { continue }
+            let pending = Set(updates)
+            for turn in origin.turns {
+                for worker in turn.workers
+                where pending.contains(worker.id)
+                    && worker.phase == .finished && !worker.answer.isEmpty
+                {
+                    visit(origin, turn, worker)
+                }
+            }
+        }
+    }
+
+    var catchUpCount: Int {
+        var count = 0
+        visitCatchUp { _, _, _ in count += 1 }
+        return count
+    }
+
+    var catchUp: [ResultSummary] {
+        var results = [ResultSummary]()
+        visitCatchUp { origin, turn, worker in
+            results.append(ResultSummary(origin: origin, turn: turn, worker: worker, local: false))
+        }
+        return results.sorted {
+            if $0.date != $1.date { return $0.date > $1.date }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    mutating func prepareCatchUp(_ selectedResults: [ResultSummary], in destination: UUID) throws {
+        guard channels.first?.id == destination, channels[0].emptyComposer,
+            channels[0].preparedFollowUps == nil
+        else {
+            throw Problem("Finish the draft in the first channel before preparing a catch-up.")
+        }
+        let links = selectedResults.map(\.link)
+        guard (1...ResultLink.limit).contains(links.count), Set(links.map(\.id)).count == links.count else {
+            throw Problem("Choose up to four different answers.")
+        }
+        let available = catchUp
+        guard selectedResults.allSatisfy(available.contains) else {
+            throw Problem("A result changed or is no longer shared. Check the selection again.")
+        }
+        open(destination)
+        channels[0].references = links
+        channels[0].draft =
+            links.count == 1
+            ? "Catch me up on this result. What needs my attention, and what can wait?"
+            : "Catch me up on these results. Lead with what needs my attention, flag anything uncertain, and refer to each answer by number."
+    }
+}

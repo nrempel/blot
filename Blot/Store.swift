@@ -1106,6 +1106,23 @@ final class Store: ObservableObject {
         state = updated
     }
 
+    func prepareCatchUp(_ answers: [ResultSummary], in destination: UUID) throws {
+        guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
+            pendingReview == nil,
+            draftReview == nil, direction == nil
+        else {
+            throw Problem("Finish the current review before preparing a catch-up.")
+        }
+        var next = state
+        try next.prepareCatchUp(answers, in: destination)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the catch-up. Both drafts are unchanged.")
+        }
+        reading = nil
+        state = next
+    }
+
     func selectAnswer(_ link: ResultLink, in destination: UUID, adding: Bool) -> Bool {
         guard destination == channel.id, channel.target == nil,
             let index = state.channels.firstIndex(where: { $0.id == destination })

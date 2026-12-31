@@ -478,6 +478,10 @@ struct Conversation: View {
         }
         store.open(target.channelID)
         switch target {
+        case .catchUp(let link):
+            expanded.insert(link.turn)
+            store.channel.anchor = link.turn
+            path = [WorkerRoute(channel: link.channel, turn: link.turn, worker: link.worker)]
         case .task(let route, _), .active(let route, _):
             expanded.insert(route.turn)
             store.channel.anchor = route.turn

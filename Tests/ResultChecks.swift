@@ -146,3 +146,70 @@ func checkSnapshots() async throws {
         print("Read local Chromium snapshot", origin.address, imported.text.count, "characters")
     }
 }
+
+@MainActor func checkCatchUp() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    let home = store.state.selected
+    func source(_ index: Int) -> Channel {
+        var channel = Channel(name: "Source \(index)", sharingGrant: UUID())
+        let worker = Worker(
+            title: "Review", instructions: ["Unshared prompt"],
+            updated: Date(timeIntervalSince1970: Double(index)), phase: .finished, answer: "Result \(index)")
+        channel.turns = [Turn(prompt: "Unshared prompt", workers: [worker])]
+        channel.recordUpdate(worker.id)
+        channel.unread = true
+        return channel
+    }
+    store.state.channels += (1...10).map(source)
+    store.state.channels[3].sharingGrant = nil
+    store.state.channels[4].muteResults = true
+    store.state.channels[5].archived = true
+    store.state.channels[6].turns[0].workers[0].phase = .partial
+    store.state.channels[7].turns[0].workers[0].phase = .blocked
+    store.state.channels[8].updates = nil
+    store.state.channels[9].turns[0].workers[0].phase = .running
+    store.state.channels[10].turns[0].workers[0].answer = ""
+    let results = store.state.catchUp
+    assert(store.state.catchUpCount == 2 && results.map(\.excerpt) == ["Result 2", "Result 1"])
+    let target = AttentionItem.Target.catchUp(results[0].link)
+    assert(target.available(in: store.state, now: .now))
+    var changed = store.state
+    changed.channels[2].sharingGrant = UUID()
+    assert(!target.available(in: changed, now: .now))
+    rejects { try changed.prepareCatchUp(results, in: home) }
+    changed = store.state
+    changed.channels[2].turns[0].workers[0].answer += " edit"
+    rejects { try changed.prepareCatchUp(results, in: home) }
+    changed = store.state
+    changed.channels[2].acknowledge(changed.channels[2].changes)
+    rejects { try changed.prepareCatchUp(results, in: home) }
+    changed = store.state
+    changed.channels += (11...15).map(source)
+    rejects { try changed.prepareCatchUp(changed.catchUp, in: home) }
+    rejects { try store.prepareCatchUp([], in: home) }
+    rejects { try store.prepareCatchUp([results[0], results[0]], in: home) }
+    store.channel.draft = "Already here"
+    let origin = store.state.channels[3].id
+    store.open(origin)
+    store.channel.draft = "My separate question"
+    rejects { try store.prepareCatchUp(results, in: home) }
+    assert(store.channel.id == origin && store.state.channels[0].draft == "Already here")
+    store.state.channels[0].draft = ""
+    let order = Array(results.reversed())
+    try store.prepareCatchUp(order, in: home)
+    assert(store.channel.id == home && store.channel.turns.isEmpty && store.state.catchUp == results)
+    let restored = Store(localFolder: root)
+    assert(restored.channel.references == order.map(\.link))
+    assert(restored.state.channels[3].draft == "My separate question")
+    assert(restored.state.channels[7].turns[0].workers[0].phase == .blocked)
+    var preview = restored.channel
+    let request = preview.submit()!
+    let messages = try restored.state.input(for: request, in: preview).compactMap { $0["content"] }
+    assert(messages.count == 3 && messages[1].hasSuffix("Result 1") && messages[2].hasSuffix("Result 2"))
+    assert(!messages.joined().contains("Source ") && !messages.joined().contains("Unshared prompt"))
+    restored.state.channels[1].sharingGrant = nil
+    rejects { _ = try restored.state.input(for: request, in: preview) }
+    print("Catch Up privacy, stale selections, draft preservation, ordered evidence and revocation passed")
+}

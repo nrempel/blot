@@ -1275,11 +1275,13 @@ struct AttentionItem: Identifiable {
     enum Target: Hashable {
         case task(WorkerRoute, generation: UUID)
         case active(WorkerRoute, generation: UUID)
+        case catchUp(ResultLink)
         case followUp(channel: UUID, item: UUID, due: Date)
 
         var channelID: UUID {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel
+            case .catchUp(let link): return link.channel
             case .followUp(let channel, _, _): return channel
             }
         }
@@ -1287,6 +1289,7 @@ struct AttentionItem: Identifiable {
         func available(in workspace: Workspace, now: Date) -> Bool {
             guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
             switch self {
+            case .catchUp(let link): return workspace.catchUp.contains { $0.link == link }
             case .active(let route, let generation):
                 // A result can finish between the tap and the sheet dismissing.
                 // Open that result, but never route to a replacement attempt.
