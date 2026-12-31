@@ -44,3 +44,25 @@ for workflow in ["native", "simulator", "tour"]:
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
 print("Hosted Apple builds and tours require manual dispatch")
+
+target = runpy.run_path("scripts/sign-in.py")["target"]
+runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+phone = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+udid = "53212b39-07ed-4e05-a671-475daaed0238"
+personal = dict(name="Personal", deviceTypeIdentifier=phone, isAvailable=True, udid=udid)
+dedicated = dict(personal, name="Blot Sign-In")
+inventory = {
+    "com.apple.CoreSimulator.SimRuntime.iOS-18-6": [dedicated],
+    runtime: [personal, dict(dedicated, isAvailable=False)],
+    "com.apple.CoreSimulator.SimRuntime.iOS-26-10": [dict(personal, deviceTypeIdentifier="iPad")],
+}
+assert target(inventory) == (None, ("Blot Sign-In", phone, runtime))
+inventory[runtime].append(dedicated)
+assert target(inventory) == (udid, None)
+for invalid in [{}, {runtime: [dedicated, dedicated]}]:
+    try:
+        target(invalid)
+    except SystemExit:
+        continue
+    raise AssertionError("Missing or ambiguous sign-in simulator")
+print("Private sign-in simulator selection and reuse passed")

@@ -372,3 +372,7 @@ Replies that reuse saved material and single-task retries now share the draft re
 ## Recovery after restoring access
 
 New tasks blocked by a login or plan consent failure retain eligibility for manual review across relaunch. The existing access and model checks still apply. Unsupported requests stay blocked. Strict Swift formatting and the portable suite passed including injected login, consent and unsupported errors, owner changes during review, explicit confirmation and retention of partial text. The device checklist covers live revocation and reauthorization. Neither has been verified on a signed iPhone.
+
+## Interactive sign-in without a physical phone
+
+Added a [local Simulator check](device-checks.md#sign-in-without-a-phone) and a launcher for the Release app on a dedicated, reusable iPhone simulator. The launcher leaves sign-in and plan authorization to the person at the Mac. The offline suite passed on Linux, including simulator selection, callback handling, identity-only grants, plan consent and session recovery. The launcher rejected Linux as intended. Xcode launch, live browser approval, model discovery and inference remain unverified. No hosted Apple job or credentials used.

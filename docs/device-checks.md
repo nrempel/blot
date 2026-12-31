@@ -2,6 +2,24 @@
 
 Use a signed Debug build with a clean container and an eligible test account. Disable the tour and screen recording. Use fictional text and public data. Record only the revision, OS version, pass/fail, error category and any limitation. Never copy the callback URL, account identifiers, response bodies, private logs or Keychain contents into an issue.
 
+## Sign-in without a phone
+
+You can try the real browser flow before arranging a signed device build. Use a private Mac with Xcode 26+, Python 3.10+ and an available iPhone simulator running iOS 26 or later. From the repository root, run the following command.
+
+```sh
+python3 scripts/sign-in.py
+```
+
+The launcher builds Release and installs it in a simulator named **Blot Sign-In**. It creates that simulator on first use from an installed iPhone device type. It reuses the same simulator and its data on subsequent runs. If Simulator is already open, select **Blot Sign-In** from its Window menu. You can also run the Blot scheme in Xcode with all tour and test arguments removed.
+
+1. Enter a fictional draft. Choose **Continue with ChatGPT**. Cancel once and check that the draft remains.
+2. Try again and complete sign-in in the presented browser. Keep the app open. [OpenAI’s sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) returns to a listener on `127.0.0.1` using that attempt’s port. Keep the browser and app together. Never copy the callback, credentials or codes into a terminal or chat.
+3. Check the plan permission separately. If you decline and OpenAI returns an identity alone, expect **Enable ChatGPT plan** and no model requests. If you grant access, check that the model list loads and the draft stays unsent. Stop here to test access without spending a model request.
+4. Quit Blot and reopen it from the simulator Home Screen. Check the account, model availability and draft again. Optionally send a fictional question to test streaming on your plan.
+5. Sign out in Blot and close the browser session. The simulator can retain browser data and local history. Remove the dedicated simulator in Xcode once you no longer need its data.
+
+This is an interactive test. Keep recording off and use the reporting precautions above. No live grant has been verified in Simulator yet. The automated Safari refusal test uses only a local redirect. A successful Simulator run still leaves real-device suspension, Keychain protection and browser handoff to verify on iPhone.
+
 ## Before sending
 
 1. Draft a question, open **Continue with ChatGPT**, cancel the explanation, then cancel the browser on a second attempt. Check the draft after each and after a force quit.

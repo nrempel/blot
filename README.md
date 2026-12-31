@@ -91,6 +91,8 @@ open Blot.xcodeproj
 2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
 3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
 
+**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py` from the repository. It opens a dedicated simulator. You sign in yourself in the app. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations.
+
 For a physical iPhone, choose your development team and a unique bundle identifier in **Signing & Capabilities**.
 
 ## Contribute
