@@ -9,10 +9,12 @@ struct BlotApp: App {
     var body: some Scene {
         WindowGroup {
             Conversation().environmentObject(store).environmentObject(reminders).tint(.primary)
+                .preferredColorScheme(
+                    store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
+                )
                 .task { await store.loadAccount() }
                 .onChange(of: phase) { _, value in
-                    if value == .background { store.interrupt() }
-                    else if value == .inactive { store.save() }
+                    if value == .background { store.interrupt() } else if value == .inactive { store.save() }
                 }
         }
     }
@@ -49,17 +51,25 @@ struct Conversation: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { focused = false; channels = true } label: {
+                        Button {
+                            focused = false
+                            channels = true
+                        } label: {
                             Label("Channels", systemImage: "sidebar.left")
                         }.accessibilityIdentifier("channels")
                     }
                     ToolbarItem(placement: .principal) {
-                        Button { details = true } label: {
+                        Button {
+                            details = true
+                        } label: {
                             HStack(spacing: 5) {
-                                Text(channel.name + (store.tour ? " · Tour" : "")).font(.headline).lineLimit(1)
-                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
+                                Text(channel.name + (store.tour ? " · Tour" : "")).font(.headline).lineLimit(
+                                    1)
+                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
+                                    .secondary)
                             }
-                        }.accessibilityHint("Channel details and connections")
+                        }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
+                            "details")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -69,15 +79,18 @@ struct Conversation: View {
                                     ForEach(store.models) { Text($0.display_name).tag($0.slug) }
                                 }
                             }
-                        } label: { Label("Options", systemImage: "ellipsis") }
+                        } label: {
+                            Label("Options", systemImage: "ellipsis")
+                        }
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-                .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
-                    if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
-                })
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 30).onEnded { drag in
+                        if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
+                    })
         }
-        .onChange(of: reminders.destination, initial:true) { _, id in
+        .onChange(of: reminders.destination, initial: true) { _, id in
             guard let id, !store.tour else { return }
             reminders.destination = nil
             channels = false
@@ -92,41 +105,46 @@ struct Conversation: View {
             store.channel.anchor = id
             destination = id
         }
-        .fileImporter(isPresented:$importing, allowedContentTypes:[.plainText]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
             do {
                 let url = try result.get()
                 let granted = url.startAccessingSecurityScopedResource()
                 defer { if granted { url.stopAccessingSecurityScopedResource() } }
-                let file = try FileHandle(forReadingFrom:url)
+                let file = try FileHandle(forReadingFrom: url)
                 defer { try? file.close() }
-                let data = try file.read(upToCount:32_769) ?? Data()
-                store.channel.passage = try Passage(name:url.lastPathComponent, bytes:data)
+                let data = try file.read(upToCount: 32_769) ?? Data()
+                store.channel.passage = try Passage(name: url.lastPathComponent, bytes: data)
                 preview = true
             } catch { store.issue = (error as? Problem)?.message ?? "Couldn’t open that file." }
         }
-        .sheet(isPresented:$preview) {
+        .sheet(isPresented: $preview) {
             if let passage = channel.passage {
                 NavigationStack {
                     ScrollView {
-                        VStack(alignment:.leading,spacing:16) {
-                            Text("On send, this text goes to OpenAI with your message in " + channel.name + ".")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(
+                                "On send, this text goes to OpenAI with your message in " + channel.name + "."
+                            )
+                            .font(.subheadline).foregroundStyle(.secondary)
                             Divider()
                             Text(passage.text).textSelection(.enabled)
                         }.padding()
                     }
                     .navigationTitle(passage.name).navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        ToolbarItem(placement:.cancellationAction) {
-                            Button("Remove") { store.channel.passage = nil; preview = false }
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Remove") {
+                                store.channel.passage = nil
+                                preview = false
+                            }
                         }
-                        ToolbarItem(placement:.confirmationAction) { Button("Done") { preview = false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = false } }
                     }
                 }
             }
         }
         .sheet(isPresented: $channels) { Channels() }
-        .sheet(isPresented: $details) { Details(destination:$destination) }
+        .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert("Use your ChatGPT plan?", isPresented: $consent) {
             Button("Continue") {
@@ -134,23 +152,31 @@ struct Conversation: View {
                     switch result {
                     case .success(let label):
                         store.label = label
-                        if !UserDefaults.standard.bool(forKey:"planAcknowledged") {
+                        if !UserDefaults.standard.bool(forKey: "planAcknowledged") {
                             store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
-                            UserDefaults.standard.set(true, forKey:"planAcknowledged")
+                            UserDefaults.standard.set(true, forKey: "planAcknowledged")
                         }
                         store.discover()
                     case .failure(let error):
-                        if !(error is CancellationError) { store.issue = (error as? Problem)?.message ?? "Sign-in failed. Try again." }
+                        if !(error is CancellationError) {
+                            store.issue = (error as? Problem)?.message ?? "Sign-in failed. Try again."
+                        }
                     }
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference and any selected evidence. Signing in won’t send your draft.")
+            Text(
+                "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference and any selected evidence. Signing in won’t send your draft."
+            )
         }
-        .alert("Blot", isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })) {
+        .alert(
+            "Blot", isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })
+        ) {
             Button("OK") { store.issue = nil }
-        } message: { Text(store.issue ?? "") }
+        } message: {
+            Text(store.issue ?? "")
+        }
     }
 
     private var timeline: some View {
@@ -163,34 +189,45 @@ struct Conversation: View {
                             Text("What’s on your mind?").font(.largeTitle.bold())
                             Text("Ask a question or paste something to review. Your draft stays here.")
                                 .foregroundStyle(.secondary)
-                        }.padding(.top, 58)
+                        }.padding(.horizontal, 20).padding(.top, 58)
                     }
                     ForEach(channel.turns) { turn in
-                        Assignment(turn: turn, edit: { worker in
-                            if store.channel.editCopy(worker.id) {
-                                store.save()
-                                focused = true
-                            } else {
-                                store.issue = "Finish your draft first. It hasn’t been replaced."
-                            }
-                        }, expanded: Binding(get: { expanded.contains(turn.id) }, set: { open in
-                            withAnimation(reduceMotion ? nil : .snappy) {
-                                if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
-                            }
-                        })) { worker in
-                            guard channel.passage == nil && !channel.includeSource && channel.parallelReview != true else {
-                                store.issue = "Remove the draft source before replying. Replies use the original evidence."
+                        Assignment(
+                            turn: turn,
+                            edit: { worker in
+                                if store.channel.editCopy(worker.id) {
+                                    store.save()
+                                    focused = true
+                                } else {
+                                    store.issue = "Finish your draft first. It hasn’t been replaced."
+                                }
+                            },
+                            expanded: Binding(
+                                get: { expanded.contains(turn.id) },
+                                set: { open in
+                                    withAnimation(reduceMotion ? nil : .snappy) {
+                                        if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
+                                    }
+                                })
+                        ) { worker in
+                            guard
+                                channel.passage == nil && !channel.includeSource
+                                    && channel.parallelReview != true
+                            else {
+                                store.issue =
+                                    "Remove the draft source before replying. Replies use the original evidence."
                                 return
                             }
                             store.channel.target = worker.id
                             focused = true
                         }
+                        .padding(.horizontal, 20)
                         .id(turn.id)
                     }
                     Color.clear.frame(height: 1).id("end")
                         .onAppear { atEnd = true }
                         .onDisappear { atEnd = false }
-                }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 16)
+                }.scrollTargetLayout().padding(.vertical, 16)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition(id: $position, anchor: .top)
@@ -204,14 +241,15 @@ struct Conversation: View {
             .onChange(of: destination) { _, id in
                 guard let id else { return }
                 expanded.insert(id)
-                reader.scrollTo(id, anchor:.top)
+                reader.scrollTo(id, anchor: .top)
                 destination = nil
             }
-            .onChange(of:channel.target) { _, target in
+            .onChange(of: channel.target) { _, target in
                 guard let target,
-                      let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } }) else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration:0.25)) {
-                    reader.scrollTo(turn.id, anchor:.bottom)
+                    let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } })
+                else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                    reader.scrollTo(turn.id, anchor: .bottom)
                 }
             }
             .onChange(of: channel.turns.count) { old, new in
@@ -219,8 +257,11 @@ struct Conversation: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atEnd && !channel.turns.isEmpty {
-                    Button { reader.scrollTo("end", anchor: .bottom) } label: {
-                        Image(systemName:"arrow.down").frame(width:44,height:44).background(.regularMaterial,in:Circle())
+                    Button {
+                        reader.scrollTo("end", anchor: .bottom)
+                    } label: {
+                        Image(systemName: "arrow.down").frame(width: 44, height: 44).background(
+                            .regularMaterial, in: Circle())
                     }.accessibilityLabel("Jump to latest").padding(.trailing)
                 }
             }
@@ -228,7 +269,8 @@ struct Conversation: View {
     }
 
     private var canSend: Bool {
-        !channel.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !login.busy && !store.loading
+        !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
+            && !store.loading
     }
 
     private var composer: some View {
@@ -237,68 +279,91 @@ struct Conversation: View {
                 if store.loading || login.busy {
                     ProgressView("Connecting…")
                 } else if store.label == nil {
-                    Button { focused = false; consent = true } label: {
+                    Button {
+                        focused = false
+                        consent = true
+                    } label: {
                         Text("Continue with ChatGPT").font(.headline)
-                            .frame(maxWidth:.infinity).padding(.vertical,14)
-                            .foregroundStyle(Color(uiColor:.systemBackground))
-                            .background(Color(uiColor:.label),in:Capsule())
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .background(Color(uiColor: .label), in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
                 } else {
-                    Button(store.suspended ? "Check plan access again" : "Reload ChatGPT models") { store.discover() }
+                    Button(store.suspended ? "Check plan access again" : "Reload ChatGPT models") {
+                        store.discover()
+                    }
                 }
             }
             if let passage = channel.passage {
                 HStack {
-                    Button(passage.name, systemImage:"doc.text") { preview = true }.lineLimit(1)
+                    Button(passage.name, systemImage: "doc.text") { preview = true }.lineLimit(1)
                     Spacer()
-                    Button("Remove attachment",systemImage:"xmark.circle.fill") { store.channel.passage = nil }
-                        .labelStyle(.iconOnly)
-                }.font(.subheadline).padding(.horizontal,8)
+                    Button("Remove attachment", systemImage: "xmark.circle.fill") {
+                        store.channel.passage = nil
+                    }
+                    .labelStyle(.iconOnly)
+                }.font(.subheadline).padding(.horizontal, 8)
             }
             if channel.parallelReview == true {
-                Button("Answer + independent review · 2 requests",systemImage:"xmark.circle") {
+                Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {
                     store.channel.parallelReview = nil
                 }.font(.subheadline).accessibilityHint("Remove the second worker")
             }
             if let recipient = channel.recipient {
                 HStack {
-                    Label("Reply to " + recipient.title, systemImage:"arrowshape.turn.up.left.fill")
+                    Label("Reply to " + recipient.title, systemImage: "arrowshape.turn.up.left.fill")
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Button("Clear reply", systemImage:"xmark.circle.fill") { store.channel.target = nil }
+                    Button("Clear reply", systemImage: "xmark.circle.fill") { store.channel.target = nil }
                         .labelStyle(.iconOnly)
                 }.padding(.horizontal, 8)
             } else if channel.includeSource, let repo = channel.repo {
-                Button("Remove " + repo + " · Last 7 days", systemImage:"xmark.circle") { store.channel.includeSource = false }
-                    .font(.subheadline)
+                Button("Remove " + repo + " · Last 7 days", systemImage: "xmark.circle") {
+                    store.channel.includeSource = false
+                }
+                .font(.subheadline)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour {
                     Menu {
-                        Button("Attach text file", systemImage:"doc") { importing = true }
+                        Button("Attach text file", systemImage: "doc") { importing = true }
                             .disabled(channel.target != nil)
-                        Button("Add independent review", systemImage:"person.2") { store.channel.parallelReview = true }
-                            .disabled(channel.target != nil || channel.includeSource)
-                        Button("Public GitHub", systemImage:"point.3.connected.trianglepath.dotted") { details = true }
+                        Button("Add independent review", systemImage: "person.2") {
+                            store.channel.parallelReview = true
+                        }
+                        .disabled(channel.target != nil || channel.includeSource)
+                        Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
+                            details = true
+                        }
                     } label: {
-                        Image(systemName:"plus").font(.title3).frame(width:44,height:44)
+                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
                     }.accessibilityLabel("Connections and context")
                 }
-                TextField("Message Blot", text:$store.channel.draft, axis:.vertical)
+                TextField("Message Blot", text: $store.channel.draft, axis: .vertical)
                     .lineLimit(1...6).focused($focused).padding(.vertical, 12)
                     .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
                 Button {
-                    if ready { store.submit() } else if store.label == nil { consent = true } else { store.discover() }
+                    if ready {
+                        store.submit()
+                    } else if store.label == nil {
+                        consent = true
+                    } else {
+                        store.discover()
+                    }
                 } label: {
-                    Image(systemName:"arrow.up").font(.headline.bold())
-                        .foregroundStyle(Color(uiColor:.systemBackground))
-                        .frame(width:36,height:36)
-                        .background(Color(uiColor:.label).opacity(canSend ? 1 : 0.22), in:Circle()).frame(width:44,height:44)
-                }.buttonStyle(.plain).accessibilityLabel(ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access")).accessibilityIdentifier("send")
+                    Image(systemName: "arrow.up").font(.headline.bold())
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
+                            width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel(
+                    ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access")
+                ).accessibilityIdentifier("send")
                     .disabled(!canSend)
             }
-            .padding(5).background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:27))
-        }.padding(.horizontal,16).padding(.vertical,8).background(Color(uiColor:.systemBackground))
+            .padding(5).background(
+                Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 27))
+        }.padding(.horizontal, 16).padding(.vertical, 8).background(Color(uiColor: .systemBackground))
     }
 }
 
@@ -315,100 +380,137 @@ struct Assignment: View {
     private var blocked: Bool { turn.workers.contains { $0.phase == .blocked } }
 
     var body: some View {
-        VStack(alignment:.leading, spacing:18) {
-            Text(turn.prompt).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,12)
-                .background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:21))
-                .padding(.leading,34).frame(maxWidth:.infinity,alignment:.trailing)
+        VStack(alignment: .leading, spacing: 18) {
+            Text(turn.prompt).textSelection(.enabled).padding(.horizontal, 16).padding(.vertical, 12)
+                .background(
+                    Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
+                )
+                .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
             ForEach(turn.workers) { worker in
                 if let file = worker.passage, worker.id == turn.workers.first?.id {
                     DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
                 }
                 if !worker.answer.isEmpty {
-                    VStack(alignment:.leading, spacing:10) {
-                        HStack(spacing:6) { Ink(); Text(worker.role == nil ? "Blot" : worker.title).bold() }.font(.subheadline)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Ink()
+                            Text(worker.role == nil ? "Blot" : worker.title).bold()
+                        }.font(.subheadline)
                         Text(worker.answer).lineSpacing(3).textSelection(.enabled)
-                        if !worker.coverage.isEmpty { Text(worker.coverage).font(.caption).foregroundStyle(.secondary) }
+                        if !worker.coverage.isEmpty {
+                            Text(worker.coverage).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
-            VStack(alignment:.leading, spacing:10) {
-                Button { expanded.toggle() } label: {
-                    HStack(spacing:10) {
-                        if running { ProgressView().controlSize(.small) }
-                        else { Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft") }
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    HStack(spacing: 10) {
+                        if running {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft")
+                        }
                         Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                         Spacer()
-                        Image(systemName:"chevron.down").font(.caption.bold())
+                        Image(systemName: "chevron.down").font(.caption.bold())
                             .rotationEffect(.degrees(expanded ? 180 : 0)).foregroundStyle(.secondary)
                     }.contentShape(Rectangle()).frame(minHeight: 28)
-                }.accessibilityIdentifier("assignment").accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                }.accessibilityIdentifier("assignment").accessibilityValue(
+                    expanded ? "Expanded" : "Collapsed")
                 if expanded {
                     ForEach(turn.workers) { worker in
                         Divider()
-                        VStack(alignment:.leading,spacing:7) {
+                        VStack(alignment: .leading, spacing: 7) {
                             Text(worker.title).font(.headline)
-                            Text(worker.phase == .running ? worker.note : worker.phase.rawValue + " · " + worker.note)
-                                .foregroundStyle(.secondary)
-                            ForEach(Array(worker.instructions.dropFirst().enumerated()),id:\.offset) { _, text in
-                                Label(text,systemImage:"arrow.turn.down.right")
+                            Text(
+                                worker.phase == .running
+                                    ? worker.note : worker.phase.rawValue + " · " + worker.note
+                            )
+                            .foregroundStyle(.secondary)
+                            ForEach(Array(worker.instructions.dropFirst().enumerated()), id: \.offset) {
+                                _, text in
+                                Label(text, systemImage: "arrow.turn.down.right")
                             }
                             ForEach(worker.evidence) { item in
                                 if store.tour {
-                                    Button(item.title, systemImage:"doc.text") { example = true }
+                                    Button(item.title, systemImage: "doc.text") { example = true }
                                 } else {
-                                    Link(destination:item.url) {
-                                        Label(String(item.id.prefix(8)) + " · " + item.title,systemImage:"arrow.up.right")
+                                    Link(destination: item.url) {
+                                        Label(
+                                            String(item.id.prefix(8)) + " · " + item.title,
+                                            systemImage: "arrow.up.right")
                                     }
                                 }
                             }
-                            ForEach(Array(worker.previous.enumerated()),id:\.offset) { index, answer in
-                                DisclosureGroup("Earlier answer \(index + 1)") { Text(answer).textSelection(.enabled) }
+                            ForEach(Array(worker.previous.enumerated()), id: \.offset) { index, answer in
+                                DisclosureGroup("Earlier answer \(index + 1)") {
+                                    Text(answer).textSelection(.enabled)
+                                }
                             }
-                            ViewThatFits(in:.horizontal) {
+                            ViewThatFits(in: .horizontal) {
                                 HStack { controls(worker) }
-                                VStack(alignment:.leading) { controls(worker) }
+                                VStack(alignment: .leading) { controls(worker) }
                             }.buttonStyle(.bordered)
                         }.font(.subheadline)
                     }
-                    if !store.tour && !running {
+                    if !running && !blocked {
                         Divider()
-                        Button("Remind me to revisit", systemImage:"bell") { remind = true }.font(.subheadline)
+                        Button("Remind me to revisit", systemImage: "bell") { remind = true }
+                            .font(.subheadline).accessibilityIdentifier("reminder")
                     }
                 }
             }
-            .padding(.horizontal,14).padding(.vertical,10)
-            .background(Color.primary.opacity(0.045), in:RoundedRectangle(cornerRadius:16))
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
             if let attention = turn.workers.first(where: { $0.phase == .blocked || $0.phase == .paused }) {
                 if !expanded { Text(attention.note).font(.subheadline).foregroundStyle(.secondary) }
-                Button(store.tour ? "Use current findings" : (attention.answer.isEmpty ? "Close request" : "Keep partial work")) {
+                Button(
+                    store.tour
+                        ? "Use current findings"
+                        : (attention.answer.isEmpty ? "Close request" : "Keep partial work")
+                ) {
                     guard let i = store.channel.turns.firstIndex(where: { $0.id == turn.id }),
-                          let j = turn.workers.firstIndex(where: { $0.id == attention.id }) else { return }
+                        let j = turn.workers.firstIndex(where: { $0.id == attention.id })
+                    else { return }
                     store.channel.turns[i].workers[j].phase = .partial
                     store.save()
                 }.buttonStyle(.bordered)
             }
         }
-        .alert("Edit as a new request?",isPresented:Binding(get:{ copying != nil },set:{ if !$0 { copying = nil } }),presenting:copying) { worker in
+        .alert(
+            "Edit as a new request?",
+            isPresented: Binding(get: { copying != nil }, set: { if !$0 { copying = nil } }),
+            presenting: copying
+        ) { worker in
             Button("Copy to draft") { edit(worker) }
-            Button("Cancel",role:.cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Select GitHub again if needed.")
+            Text(
+                "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Select GitHub again if needed."
+            )
         }
-        .sheet(isPresented:$remind) { ReminderSheet(turn:turn,channel:store.channel.name) }
-        .alert("Fictional evidence",isPresented:$example) {
+        .sheet(isPresented: $remind) {
+            ReminderSheet(turn: turn, channel: store.channel.name, previewOnly: store.tour)
+        }
+        .alert("Fictional evidence", isPresented: $example) {
             Button("Done") {}
-        } message: { Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.") }
+        } message: {
+            Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.")
+        }
     }
 
     @ViewBuilder private func controls(_ worker: Worker) -> some View {
-        Button("Reply",systemImage:"arrowshape.turn.up.left") { reply(worker) }
+        Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(worker) }
             .accessibilityLabel("Reply to " + worker.title)
             .accessibilityIdentifier("reply-" + worker.title)
         if worker.phase != .running && !store.tour {
-            Button("Edit copy",systemImage:"square.and.pencil") { copying = worker }
+            Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
         }
         if worker.phase == .running {
-            Button("Stop", systemImage:"stop.fill") { store.stop(worker) }
+            Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
                 .accessibilityLabel("Stop " + worker.title)
         }
     }
@@ -422,6 +524,7 @@ struct Assignment: View {
         }
         guard let worker = turn.workers.first else { return "Details" }
         if running { return worker.note }
-        return worker.phase == .finished ? (worker.evidence.isEmpty ? "Details & reply" : "Review sources") : worker.phase.rawValue
+        return worker.phase == .finished
+            ? (worker.evidence.isEmpty ? "Details & reply" : "Review sources") : worker.phase.rawValue
     }
 }

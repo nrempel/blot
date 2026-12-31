@@ -1,0 +1,22 @@
+# Release checks on an iPhone
+
+Use a signed Debug build with a clean container and an eligible test account. Disable the tour and screen recording. Use fictional text and public data. Record only the revision, OS version, pass/fail, error category and any limitation. Never copy the callback URL, account identifiers, response bodies, private logs or Keychain contents into an issue.
+
+## Before sending
+
+1. Draft a question, open **Continue with ChatGPT**, cancel the explanation, then cancel the browser on a second attempt. Check the draft after each and after a force quit.
+2. Complete sign-in. Verify the browser returns to the foreground app on the exact IPv4 loopback port. If Safari or a suspended app cannot finish the callback, record the OS and the step and stop the live test. Do not substitute a custom scheme or pasted code.
+3. Decline plan usage. Confirm there are no model requests. Explicitly enable it later and check the plan disclosure and account-specific model picker. Verify reauthorization binds to the same account and workspace.
+4. Repeat sign-in on a second device and verify a separate host registration. Sign out on one and confirm independence.
+
+## Foreground work
+
+- Ask for a streamed explanation. Confirm incremental text appears and successful completion requires the terminal event. Stop reception halfway and confirm the partial answer survives switching channels. Edit a copy without sending. Verify the original remains intact.
+- Ask Blot to use its UTC clock and give the current time. With local breakpoints, confirm one validated function call followed by its matching output and one completed response. A plausible answer alone cannot establish tool use.
+- Choose an independent review. Correct only one worker while both run. Ask an unrelated question. Verify three independent requests and an unchanged second worker. Try lock, termination, a dropped network and a long reply while reading history.
+- Revisit after token expiry with two requests. Verify one refresh, an atomic replacement and restart with the replacement grant. Revoke in ChatGPT. Confirm inference stops on a terminal refresh error. Check a limited account without intentionally consuming a full allowance. No paid fallback.
+- Include public commits for a known project. Compare dates and links against the default branch. Try nonexistent and rate-limited sources. Disconnect during retrieval and confirm no further data is sent. Read-only investigation must never cause a write.
+
+## Local behavior
+
+Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and VoiceOver. Check that titles wrap, the keyboard leaves the last action reachable, reply targets are announced and streaming does not interrupt reading. Schedule one reminder, deny permission once, then allow it in Settings. Check generic notification content while locked and exact navigation after relaunch. Verify changing and removing a reminder, clearing its channel and opening a stale notification. No reminder should dispatch a request.
