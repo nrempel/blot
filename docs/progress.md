@@ -748,3 +748,9 @@ Rechecked [OpenAI sign-in](https://developers.openai.com/siwc/token-sharing-open
 The offline consent journey now signs temporary test ID tokens for each attempt and passes them through the shared verifier before saving the simulated session. Linux uses the system OpenSSL command for the signature operation. Apple builds retain Security.framework. Signed negative cases exercise issuer, audience, authorized party, nonce, expiration, empty subject and a modified payload. The test-only issuer uses a private temporary directory and no saved or real account. The restricted Linux shell blocked Swift’s subprocess monitor. The test script now diagnoses the missing local socket permission up front. Local signed-token checks and the browser transport suite passed with that permission.
 
 Apple signature verification remains queued for the next combined native pass. This work does not establish a live user grant, Keychain rotation or physical iPhone callback. No hosted Mac job, simulator or screenshot tour ran.
+
+## Inspectable arithmetic in any channel
+
+Added a bounded decimal calculator to the same OpenAI function namespace as the clock. A worker can ask once per turn. The phone checks the foreground session and saves the equation before any follow-up. A thread shows the operands chosen by the model, the result, rounding and whether the answer came back. Older clock readings remain readable.
+
+The local suite passed all six operations, malformed arguments, tiny and repeating quotients, legacy decoding and a controlled two-request stream through Store. The second request carried the saved equation and offered no more tools. Reloading before the second answer showed an unconfirmed result. Strict formatting and project checks passed. The eligible-plan check in [device checks](device-checks.md) still needs live verification.

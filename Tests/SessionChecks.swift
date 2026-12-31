@@ -693,7 +693,11 @@ extension SessionChecks {
                         #"data: {"type":"response.output_text.delta","delta":"It is "}"#,
                         #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"It is noon."}]}]}}"#,
                     ])
-            }, observedClock: { _ in reads += 1 }, deliver: { answer += $0 })
+            },
+            performTool: { call, _ in
+                reads += 1
+                return try call.calculate()
+            }, deliver: { answer += $0 })
         assert(rounds == 2 && reads == 1 && answer == "It is noon.")
         try await reopened.disconnect(.primary)
         assert(storage.record.status == .signedOut && storage.record.owner == owner)

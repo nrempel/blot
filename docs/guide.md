@@ -38,6 +38,12 @@ If a connection drops, Blot keeps the text that arrived. Choose **Keep partial w
 
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
 
+## Check the math
+
+Try “Use the calculator to check the change from 80 to 60.” If the model calls the tool, expand the assignment to see **Calculated on this iPhone** and the equation. Check the inputs against your source. The model chooses the numbers. An ≈ marks a rounded result.
+
+A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.
+
 ## Catch up across channels
 
 Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.

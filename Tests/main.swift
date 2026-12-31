@@ -199,16 +199,16 @@ print("Independent assignment routing passed")
 let clock = [
     "type": "function_call", "namespace": "blot", "name": "utc_now", "arguments": "{}", "call_id": "one",
 ]
-let time = try ClockCall(output: [clock], round: 0)?.result(now: Date(timeIntervalSince1970: 0))
+let time = try DeviceCall(output: [clock], round: 0)?.result(now: Date(timeIntervalSince1970: 0))
 assert(time?["call_id"] == "one" && time?["output"] == "1970-01-01T00:00:00Z")
-rejects { _ = try ClockCall(output: [clock, clock], round: 0) }
-rejects { _ = try ClockCall(output: [clock], round: 1) }
+rejects { _ = try DeviceCall(output: [clock, clock], round: 0) }
+rejects { _ = try DeviceCall(output: [clock], round: 1) }
 for (key, value) in [
     ("namespace", "foreign"), ("arguments", "{\"write\":true}"), ("name", "publish"), ("call_id", ""),
 ] {
     var malformed = clock
     malformed[key] = value
-    rejects { _ = try ClockCall(output: [malformed], round: 0) }
+    rejects { _ = try DeviceCall(output: [malformed], round: 0) }
 }
 print("Clock call authorization and bounded round trip passed")
 var channels = Workspace()
@@ -317,6 +317,7 @@ print("Scoped preference replacement and forgetting passed")
 try await WorkerChecks.run()
 try await WorkerChecks.checkDirection()
 try await WorkerChecks.checkStreamingDirection()
+try await WorkerChecks.checkCalculation()
 try await WorkerChecks.checkResponseWindow()
 WorkerChecks.checkReadingPosition()
 try SessionChecks.verifyObservation()
@@ -535,7 +536,7 @@ let ordinaryWorker = decisionRoom.submit()!
 decisionRoom.turns[0].workers[0].answer = "Plain answer"
 decisionRoom.turns[0].workers[0].phase = .finished
 assert(decisionRoom.turns[0].ordinaryAnswer?.id == ordinaryWorker.id)
-decisionRoom.turns[0].workers[0].recordClock(Date())
+decisionRoom.turns[0].workers[0].recordTool(Date())
 assert(decisionRoom.turns[0].ordinaryAnswer == nil)
 decisionRoom.draft = "Compare"
 decisionRoom.parallelReview = true

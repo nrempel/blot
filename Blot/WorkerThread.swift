@@ -47,7 +47,7 @@ struct WorkerThread: View {
                                         }
                                         Text(attempt.note).font(.subheadline).foregroundStyle(.secondary)
                                         if let reading = attempt.reading {
-                                            ClockReceipt(reading: reading, waiting: false)
+                                            ToolReceipt(reading: reading, waiting: false)
                                         }
                                         if !attempt.answer.isEmpty {
                                             Text(attempt.answer).textSelection(.enabled)
@@ -62,7 +62,7 @@ struct WorkerThread: View {
                                 }
                             }
                             if let reading = worker.readings?.first(where: { $0.instruction == index }) {
-                                ClockReceipt(
+                                ToolReceipt(
                                     reading: reading,
                                     waiting: worker.phase == .running
                                         && index == worker.instructions.count - 1)
@@ -472,14 +472,21 @@ struct ReplyReviewSheet: View {
     }
 }
 
-struct ClockReceipt: View {
-    let reading: ClockReading
+struct ToolReceipt: View {
+    let reading: ToolReading
     let waiting: Bool
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Read device clock").fontWeight(.medium)
+                if let calculation = reading.calculation {
+                    Text("Calculated on this iPhone").fontWeight(.medium)
+                    Text(verbatim: calculation.equation).monospacedDigit().foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                    if calculation.rounded { Text("Rounded result") }
+                } else {
+                    Text("Read device clock").fontWeight(.medium)
+                }
                 Text(reading.timestamp).monospacedDigit()
                 if reading.responseCompleted {
                     Text("Follow-up response received")
@@ -488,7 +495,7 @@ struct ClockReceipt: View {
                 }
             }
         } icon: {
-            Image(systemName: "clock")
+            Image(systemName: reading.calculation == nil ? "clock" : "equal.circle")
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 }

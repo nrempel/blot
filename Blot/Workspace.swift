@@ -765,9 +765,10 @@ struct Turn: Codable, Identifiable, Equatable {
     }
 }
 
-struct ClockReading: Codable, Equatable {
+struct ToolReading: Codable, Equatable {
     let instruction: Int
     let date: Date
+    var calculation: Calculation?
     var responseCompleted = false
 
     var timestamp: String {
@@ -784,7 +785,7 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     let note: String
     let answer: String
     let updated: Date?
-    let reading: ClockReading?
+    let reading: ToolReading?
     var responseStarted: Date?
 }
 
@@ -808,7 +809,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var passage: Passage?
     var repo: String?
     var updated: Date?
-    var readings: [ClockReading]?
+    var readings: [ToolReading]?
     var attempts: [EarlierAttempt]?
     var webGeneration: UUID?
     var webAnswer: WebAnswer?
@@ -830,14 +831,17 @@ struct Worker: Codable, Identifiable, Equatable {
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
 
-    mutating func recordClock(_ date: Date) {
+    mutating func recordTool(_ date: Date, calculation: Calculation? = nil) {
         var records = readings ?? []
-        records.append(ClockReading(instruction: instructions.count - 1, date: date))
+        records.append(ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation))
         readings = records
-        note = "Read the device clock. Waiting for ChatGPT."
+        note =
+            calculation == nil
+            ? "Read the device clock. Waiting for ChatGPT."
+            : "Calculated on this iPhone. Waiting for ChatGPT."
     }
 
-    mutating func completeClockResponse() {
+    mutating func completeToolResponse() {
         guard let index = readings?.indices.last,
             readings?[index].instruction == instructions.count - 1
         else { return }

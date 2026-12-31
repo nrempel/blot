@@ -652,24 +652,112 @@ struct Grant {
     }
 }
 
-/// Only the device clock may be called. Every other tool, parameter or second call fails closed.
-struct ClockCall {
+/// No expression evaluator. The worker can only supply bounded decimal strings.
+struct Calculation: Codable, Equatable {
+    enum Operation: String, CaseIterable {
+        case sum, subtract, multiply, divide
+        case percentOf = "percent_of"
+        case change = "percent_change"
+    }
+
+    let expression: String
+    let value: String
+    let rounded: Bool
+    var equation: String { expression + (rounded ? " ≈ " : " = ") + value }
+
+    static let definition: [String: Any] = [
+        "type": "function", "name": "calculate", "strict": true,
+        "description":
+            "Check decimal arithmetic. Use 2 to 20 values for sum, otherwise exactly two in order. percent_of takes rate then base. percent_change takes positive starting value then ending value. Use plain decimal strings with up to 12 integer and 6 fractional digits. No units or commas.",
+        "parameters": [
+            "type": "object", "additionalProperties": false,
+            "properties": [
+                "operation": ["type": "string", "enum": Operation.allCases.map(\.rawValue)] as [String: Any],
+                "values": ["type": "array", "items": ["type": "string"]] as [String: Any],
+            ], "required": ["operation", "values"],
+        ] as [String: Any],
+    ]
+
+    init(arguments: [String: Any]) throws {
+        let invalid = Problem("Blot couldn’t check this calculation. Try a simpler set of numbers.")
+        guard arguments.count == 2, let name = arguments["operation"] as? String,
+            let operation = Operation(rawValue: name), let inputs = arguments["values"] as? [String],
+            (2...20).contains(inputs.count), operation == .sum || inputs.count == 2
+        else { throw invalid }
+        let locale = Locale(identifier: "en_US_POSIX")
+        let numbers = try inputs.map { text -> Decimal in
+            guard text.utf8.count <= 20, text.wholeMatch(of: #/-?[0-9]{1,12}(\.[0-9]{1,6})?/#) != nil,
+                let number = Decimal(string: text, locale: locale)
+            else { throw invalid }
+            return number
+        }
+        let labels = numbers.map { NSDecimalNumber(decimal: $0).stringValue }
+        let a = numbers[0]
+        let b = numbers[1]
+        var result: Decimal
+        switch operation {
+        case .sum:
+            result = numbers.reduce(.zero, +)
+            expression = labels.joined(separator: " + ")
+        case .subtract:
+            result = a - b
+            expression = labels[0] + " − " + labels[1]
+        case .multiply:
+            result = a * b
+            expression = labels.joined(separator: " × ")
+        case .divide:
+            guard b != 0 else { throw Problem("Can’t divide by zero. Check the numbers.") }
+            result = a / b
+            expression = labels.joined(separator: " ÷ ")
+        case .percentOf:
+            result = a * b / 100
+            expression = labels[0] + "% of " + labels[1]
+        case .change:
+            guard a > 0 else { throw Problem("Percent change needs a positive starting value.") }
+            result = (b - a) * 100 / a
+            expression = "Change from " + labels[0] + " to " + labels[1]
+        }
+        guard !result.isNaN else { throw invalid }
+        var displayed = result
+        if operation == .divide || operation == .change {
+            NSDecimalRound(&displayed, &result, 10, .plain)
+            if displayed == 0 && result != 0 { NSDecimalRound(&displayed, &result, 18, .plain) }
+        }
+        rounded = displayed != result
+        value = NSDecimalNumber(decimal: displayed).stringValue + (operation == .change ? "%" : "")
+    }
+}
+
+/// One locally permitted function per user request. No dynamic dispatch.
+struct DeviceCall {
     let id: String
+    private let arguments: [String: Any]?
 
     init?(output: [[String: Any]], round: Int) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
+        let invalid = Problem("Unsupported tool request. Nothing was executed.")
         guard round == 0, calls.count == 1, let call = calls.first,
-            call["namespace"] as? String == "blot", call["name"] as? String == "utc_now",
-            let id = call["call_id"] as? String, !id.isEmpty, let args = call["arguments"] as? String,
-            let object = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any],
-            object.isEmpty
-        else { throw Problem("Unsupported tool request. Nothing was executed.") }
+            call["namespace"] as? String == "blot",
+            let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
+            let args = call["arguments"] as? String, args.utf8.count <= 2048,
+            let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
+        else { throw invalid }
+        switch call["name"] as? String {
+        case "utc_now" where object.isEmpty: arguments = nil
+        case "calculate": arguments = object
+        default: throw invalid
+        }
         self.id = id
     }
 
-    func result(now: Date) -> [String: String] {
-        ["type": "function_call_output", "call_id": id, "output": ISO8601DateFormatter().string(from: now)]
+    func calculate() throws -> Calculation? { try arguments.map(Calculation.init(arguments:)) }
+
+    func result(now: Date, calculation: Calculation? = nil) -> [String: String] {
+        [
+            "type": "function_call_output", "call_id": id,
+            "output": calculation?.equation ?? ISO8601DateFormatter().string(from: now),
+        ]
     }
 }
 

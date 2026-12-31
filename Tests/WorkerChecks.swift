@@ -15,12 +15,18 @@ private enum StreamTest {
     func open(_ request: URLRequest) throws -> InferenceChecks.Feed {
         assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-stream")
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
-        let input = body["input"] as! [[String: String]]
-        let name =
-            input.last!["content"]!
-            + (input.contains {
-                $0["role"] == "developer" && $0["content"]?.hasPrefix("Independently") == true
-            } ? "-review" : "")
+        let input = body["input"] as! [[String: Any]]
+        let name: String
+        if let call = input.last?["call_id"] as? String {
+            name = "result-" + call
+        } else {
+            name =
+                (input.last!["content"] as! String)
+                + (input.contains {
+                    $0["role"] as? String == "developer"
+                        && ($0["content"] as? String)?.hasPrefix("Independently") == true
+                } ? "-review" : "")
+        }
         precondition(calls[name] == nil)
         let (stream, pipe) = AsyncStream<String>.makeStream()
         calls[name] = pipe
@@ -67,9 +73,21 @@ private enum Responses {
     struct Pending {
         let input: [[String: String]]
         let preference: String
-        let observedClock: @MainActor (Date) throws -> Void
+        let performTool: @MainActor (DeviceCall, Date) throws -> Calculation?
         let deliver: @MainActor (String) -> Void
         let continuation: CheckedContinuation<Void, Error>
+
+        @MainActor
+        func readClock(_ date: Date) throws {
+            let call = try DeviceCall(
+                output: [
+                    [
+                        "type": "function_call", "namespace": "blot", "name": "utc_now", "arguments": "{}",
+                        "call_id": "one",
+                    ]
+                ], round: 0)!
+            _ = try performTool(call, date)
+        }
     }
     static var calls = [String: Pending]()
 
@@ -93,13 +111,13 @@ extension Inference {
     func stream(
         model: String, input: [[String: String]], preference: String,
         started: @escaping @MainActor () -> Void,
-        observedClock: @escaping @MainActor (Date) throws -> Void,
+        performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation?,
         deliver: @escaping @MainActor (String) -> Void
     ) async throws {
         if let wire = StreamTest.wire {
             return try await stream(
                 model: model, input: input, preference: preference,
-                open: { try wire.open($0) }, started: started, observedClock: observedClock,
+                open: { try wire.open($0) }, started: started, performTool: performTool,
                 deliver: deliver)
         }
         let key =
@@ -111,7 +129,7 @@ extension Inference {
         try await withCheckedThrowingContinuation { continuation in
             precondition(Responses.calls[key] == nil)
             Responses.calls[key] = .init(
-                input: input, preference: preference, observedClock: observedClock, deliver: deliver,
+                input: input, preference: preference, performTool: performTool, deliver: deliver,
                 continuation: continuation)
         }
         try Task.checkCancellation()
@@ -252,7 +270,7 @@ extension Inference {
         store.state.channels.append(travel)
         store.open(travel.id)
         let reading = Date()
-        try Responses.calls["Question"]!.observedClock(reading)
+        try Responses.calls["Question"]!.readClock(reading)
         Responses.finish("Question", "Independent answer")
         try await Responses.waitFor { store.state.channels[0].unread }
         assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
@@ -268,7 +286,7 @@ extension Inference {
         store.channel.draft = "Interrupted"
         store.submit()
         try await Responses.waitFor { Responses.calls["Interrupted"] != nil }
-        try Responses.calls["Interrupted"]!.observedClock(Date())
+        try Responses.calls["Interrupted"]!.readClock(Date())
         Responses.calls["Interrupted"]!.deliver("Partial")
         store.interrupt()
         Responses.finish("Interrupted", "Ignored")
@@ -619,7 +637,7 @@ extension WorkerChecks {
         try await Responses.waitFor { Responses.calls.count == 2 }
         let first = Responses.calls.removeValue(forKey: "Priorities")!
         first.deliver("Incomplete text")
-        try first.observedClock(Date())
+        try first.readClock(Date())
         first.continuation.resume(throwing: Problem.interrupted)
         Responses.finish("Priorities-review", "Keep")
         try await Responses.waitFor { store.channel.blocked != nil && store.channel.runningCount == 0 }
@@ -1739,7 +1757,7 @@ extension WorkerChecks {
             let tool = try await start("No tool")
             store.enterBackground()
             let completion = try StreamCompletion(line: clock, received: "Beginning")
-            let validCall = try ClockCall(output: completion.output, round: 0)
+            let validCall = try DeviceCall(output: completion.output, round: 0)
             assert(validCall?.id == "c1")
             wire.calls["No tool"]!.yield(clock)
             try await Responses.waitFor { store.responseWindow == nil }
@@ -1762,5 +1780,78 @@ extension WorkerChecks {
         print(
             "One-response continuation, denied time, expiration, sibling pause, return, tool refusal and replacement passed"
         )
+    }
+}
+
+extension WorkerChecks {
+    static func checkCalculation() async throws {
+        func calculate(_ operation: String, _ values: [String]) throws -> Calculation {
+            try Calculation(arguments: ["operation": operation, "values": values])
+        }
+        for (operation, values, expected) in [
+            ("sum", ["0.1", "0.2", "-0.01"], "0.29"),
+            ("subtract", ["2", "3"], "-1"),
+            ("multiply", ["0.000001", "0.000001"], "0.000000000001"),
+            ("divide", ["1", "8"], "0.125"),
+            ("percent_of", ["8.25", "120"], "9.9"),
+            ("percent_change", ["80", "60"], "-25%"),
+        ] {
+            let result = try calculate(operation, values)
+            assert(result.value == expected && !result.rounded)
+        }
+        let repeating = try calculate("divide", ["1", "3"])
+        assert(repeating.rounded && repeating.value == "0.3333333333")
+        let tiny = try calculate("divide", ["0.000001", "999999999999"])
+        assert(tiny.value != "0" && tiny.rounded)
+        for (operation, values) in [
+            ("sum", ["1"]), ("sum", Array(repeating: "1", count: 21)), ("divide", ["1", "-0"]),
+            ("percent_change", ["0", "20"]), ("percent_change", ["-1", "3"]),
+            ("multiply", ["1", "2", "3"]), ("evaluate", ["2", "3"]),
+            ("sum", ["1e99", "2"]), ("sum", ["1234567890123", "0"]), ("sum", ["0.0000001", "2"]),
+            ("sum", ["1+2", "2"]), ("sum", ["1", "NaN"]), ("sum", ["1", "2\n"]),
+        ] {
+            rejects { _ = try calculate(operation, values) }
+        }
+        rejects {
+            _ = try Calculation(arguments: ["operation": "sum", "values": ["1", "2"], "source": "elsewhere"])
+        }
+        let legacy = try JSONDecoder().decode(
+            ToolReading.self, from: Data(#"{"instruction":0,"date":0,"responseCompleted":true}"#.utf8))
+        assert(legacy.calculation == nil && legacy.responseCompleted)
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Test")
+        store.model = "Current"
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            let question = "Check this total"
+            store.channel.draft = question
+            store.submit()
+            try await Responses.waitFor { wire.calls[question] != nil }
+            let request = try JSONSerialization.jsonObject(with: wire.bodies[question]!) as! [String: Any]
+            let groups = request["tools"] as! [[String: Any]]
+            let functions = groups[0]["tools"] as! [[String: Any]]
+            assert(functions.compactMap { $0["name"] as? String } == ["utc_now", "calculate"])
+            let event =
+                #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"calculate","arguments":"{\"operation\":\"sum\",\"values\":[\"0.1\",\"0.2\"]}","call_id":"calc"}]}}"#
+            wire.calls[question]!.yield(event)
+            try await Responses.waitFor { wire.calls["result-calc"] != nil }
+            let second = try JSONSerialization.jsonObject(with: wire.bodies["result-calc"]!) as! [String: Any]
+            let input = second["input"] as! [[String: Any]]
+            assert((second["tools"] as! [Any]).isEmpty)
+            let saved = Store(localFolder: root).channel.workers[0].readings!.first!
+            assert(!saved.responseCompleted && saved.calculation?.equation == "0.1 + 0.2 = 0.3")
+            assert(input.last?["output"] as? String == saved.calculation?.equation)
+            wire.calls["result-calc"]!.yield(
+                #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The total is 0.3."}]}]}}"#
+            )
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            assert(store.channel.workers[0].readings?.first?.responseCompleted == true)
+            assert(store.channel.workers[0].phase == .finished)
+        }
+        print(
+            "Local decimal arithmetic, malformed inputs, legacy receipts and two-round worker stream passed")
     }
 }

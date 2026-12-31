@@ -1783,18 +1783,22 @@ final class Store: ObservableObject {
                                 $0.note = "ChatGPT is responding"
                             }
                         },
-                        observedClock: { date in
+                        performTool: { call, date in
                             try Task.checkCancellation()
                             guard !self.away else { throw Problem.interrupted }
+                            try grant.check()
+                            let calculation = try call.calculate()
                             if self.responseWindow?.route.worker == worker.id { self.cancelWindow() }
                             guard
                                 self.state.update(
-                                    worker.id, generation: worker.generation, { $0.recordClock(date) })
+                                    worker.id, generation: worker.generation,
+                                    { $0.recordTool(date, calculation: calculation) })
                             else { throw CancellationError() }
                             guard self.save() else {
                                 throw Problem(
-                                    "Couldn’t save the clock reading. No follow-up request was sent.")
+                                    "Couldn’t save the tool result. No follow-up request was sent.")
                             }
+                            return calculation
                         },
                         deliver: { text in
                             change {
@@ -1803,7 +1807,7 @@ final class Store: ObservableObject {
                             }
                         })
                     change {
-                        $0.completeClockResponse()
+                        $0.completeToolResponse()
                         $0.phase =
                             (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
                             ? .partial : .finished

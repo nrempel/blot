@@ -79,7 +79,10 @@ struct InferenceChecks {
                         : [delta, #"data: {"type":"response.output_text.delta","delta":"noon."}"#, done])
                 return (feed.0, feed.1, { closed += 1 })
             },
-            observedClock: { readings.append($0) },
+            performTool: { call, date in
+                readings.append(date)
+                return try call.calculate()
+            },
             deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
         let incompletePart = #"data: {"type":"response.output_text.done","text":"It’s noon."}"#
@@ -108,7 +111,7 @@ struct InferenceChecks {
                 try await service.stream(
                     model: "chosen", input: [], preference: "",
                     open: { feed($0, [delta, last]) },
-                    observedClock: { _ in fatalError("Tool accepted after an inconsistent response") },
+                    performTool: { _, _ in fatalError("Tool accepted after an inconsistent response") },
                     deliver: { answer += $0 })
                 fatalError("Accepted an inconsistent response")
             } catch let error as Problem {
@@ -123,7 +126,7 @@ struct InferenceChecks {
                 open: { request -> Feed in
                     attempted += 1
                     return feed(request, [call])
-                }, observedClock: { _ in throw Problem("Storage unavailable") },
+                }, performTool: { _, _ in throw Problem("Storage unavailable") },
                 deliver: { _ in fatalError("Unexpected delivery") })
             fatalError("Started a follow-up after a failed checkpoint")
         } catch is Problem { assert(attempted == 1) }
@@ -261,7 +264,7 @@ extension InferenceChecks {
                                 "x-request-id": "req_disconnected", "x-should-retry": deny ? "False" : "true",
                             ])!
                         return (lines, response, { closed += 1 })
-                    }, observedClock: { _ in fatalError("Tool ran on an interrupted request") },
+                    }, performTool: { _, _ in fatalError("Tool ran on an interrupted request") },
                     deliver: { answer += $0 })
                 fatalError("Accepted a broken stream")
             } catch let problem as Problem {
