@@ -9,3 +9,9 @@ Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspect
 - Checked the official [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) contracts. Physical iPhone, eligible account and real consent unavailable here. Test callback, denied scope, rotation, revocation, stream, tool and allowance on device before release.
 - Verified [anonymous GitHub commits](https://docs.github.com/en/rest/commits/commits#list-commits) on the public project. Use a narrow direct public read, avoiding an OAuth registration or broader account permissions. Private accounts and MCP remain separate work.
 - Linux workspace. Use Swift for portable tests and the existing GitHub simulator workflow for a batched visual review. Leave distribution and Xcode Cloud disabled.
+
+## Implementation through 34f0ef1
+
+- Added local protected archive, channel switching, launch recovery, source evidence and cancellable foreground streams. One actor owns the ChatGPT registration. One reply generation owns each worker. Targeted revisions replace only that generation. Backgrounding cancels local work.
+- Swift 6.1.2 on Linux passed scripts/test.sh. Compiled and invoked PublicHistory.fetch against nrempel/blot on 2026-12-31. Twelve commits returned for the preceding seven days, with the first link matching c4f9f0a. No model or user credentials used. No private GitHub or analytics connection.
+- [First simulator batch](https://github.com/nrempel/blot/actions/runs/52934811897). Review the keyboard, routing, switcher and partial result. Follow-up changes handle revoked refresh grants, disabled plan access and limits.

@@ -2,24 +2,28 @@
 
 **Give it a task. Keep talking.**
 
-Blot is an open-source personal assistant for iPhone, built around channels. Ask about a drop in trial conversions, switch to planning a trip, then come back to the evidence and decide whether to open a pull request. Work stays in the conversation where it started.
+Blot is an open-source iPhone workspace for an AI assistant. Start in General, write a draft and create channels as you need them. Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer.
 
-## Try the interface
+## Development status
 
-This is an early SwiftUI development build. The UI tour walks through a fictional checkout investigation, expands the evidence and puts a proposed change on hold. No live assistant, account, analytics access or repository changes are involved.
+Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md) for evidence and release gates.
 
-Open [Blot.xcodeproj](Blot.xcodeproj) in Xcode 16 or newer, select the shared **Blot** scheme and an iPhone simulator, then press **Command-U**. Inspect the four named attachments in the test report. To explore manually, add the Debug launch argument `--tour` locally and press **Command-R**.
+- No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
+- Tap **+** to include one week of public GitHub commit titles with your next request. This anonymous, read-only source uses the default branch. It cannot inspect private repositories, edit code or publish changes.
+- Work runs in the foreground. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.
+- History stays on this device. Open the channel title to review connections, change writing preferences, share text or clear the channel. [Data handling and recovery](docs/privacy.md)
 
-## Where we’re headed
+## Run locally
 
-- One assistant across channels, with a composer and no bottom tab bar.
-- Delegate work without choosing machines or preparing repositories.
-- Inspect progress, screenshots and changes inline. Approve consequential actions explicitly.
-- Sign in with your own eligible ChatGPT plan. Connect services only when a task needs them.
-- Use Apple’s native tools and connect to external services through the Model Context Protocol (MCP) from the device.
+Open [Blot.xcodeproj](Blot.xcodeproj) with Xcode 16 or newer. Select the shared **Blot** scheme and an iPhone simulator. Press **Command-R** for the ordinary app. No third-party packages are required. To run on a physical iPhone, select your development team and a unique bundle identifier.
 
-Read the [product walkthrough](PRODUCT.md) for the first experience we want to ship and the [architecture notes](ARCHITECTURE.md) for how Blot should handle accounts, privacy and interrupted work.
+For a fictional walkthrough, add the Debug launch argument `--tour`. This mode uses memory-only data and skips ChatGPT and GitHub. Remove the argument to return to the ordinary app.
 
-See [screenshot automation](docs/tours.md) for local export and Xcode Cloud. Small pull requests with reproducible tests are welcome. Use fictional data in screenshots and report security issues privately through GitHub when available.
+## Contribute
+
+1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md) and [architecture](ARCHITECTURE.md).
+2. Run `scripts/test.sh` with Swift 6 on Linux or macOS for portable behavior checks and Swift parsing.
+3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the four attachments. Use synthetic data only. Keep hosted runs for major visual changes.
+4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.
 
 [MIT License](LICENSE)
