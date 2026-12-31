@@ -1421,6 +1421,12 @@ final class Store: ObservableObject {
                     try await Inference(account: grant).stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
+                        started: {
+                            change {
+                                $0.responseStarted = Date()
+                                $0.note = "ChatGPT is responding"
+                            }
+                        },
                         observedClock: { date in
                             try Task.checkCancellation()
                             guard
@@ -1470,6 +1476,9 @@ final class Store: ObservableObject {
                         } else if !$0.answer.isEmpty {
                             $0.note =
                                 "The answer stopped early. You can keep the partial text or review a retry."
+                        } else if $0.responseStarted != nil {
+                            $0.note =
+                                "OpenAI started responding. The connection ended before an answer arrived."
                         }
                     }
                 }

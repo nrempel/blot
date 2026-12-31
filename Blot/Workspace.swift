@@ -432,6 +432,7 @@ struct Channel: Codable, Identifiable {
         }
         revised.instructions.append(draft)
         revised.generation = UUID()
+        revised.responseStarted = nil
         revised.updated = Date()
         revised.phase = .running
         revised.retryable = nil
@@ -459,10 +460,12 @@ struct Channel: Codable, Identifiable {
         let prior = EarlierAttempt(
             id: worker.generation, instruction: instruction,
             phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
-            reading: worker.readings?.first { $0.instruction == instruction })
+            reading: worker.readings?.first { $0.instruction == instruction },
+            responseStarted: worker.responseStarted)
         worker.attempts = (worker.attempts ?? []) + [prior]
         worker.readings?.removeAll { $0.instruction == instruction }
         worker.generation = UUID()
+        worker.responseStarted = nil
         worker.phase = .running
         worker.updated = Date()
         worker.answer = ""
@@ -742,6 +745,7 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     let answer: String
     let updated: Date?
     let reading: ClockReading?
+    var responseStarted: Date?
 }
 
 struct Worker: Codable, Identifiable, Equatable {
@@ -770,6 +774,14 @@ struct Worker: Codable, Identifiable, Equatable {
     var webAnswer: WebAnswer?
     var isWebSearch: Bool { webGeneration == generation }
     var retryable: Bool?
+    // Local observation time only. Never persist an OpenAI response ID.
+    var responseStarted: Date?
+    var deliveryNotice: String {
+        if responseStarted != nil || !answer.isEmpty {
+            return "OpenAI started this response. It may count toward usage."
+        }
+        return "The request may have reached OpenAI and counted toward usage."
+    }
 
     var canRetry: Bool {
         guard !isWebSearch, validReferences, references.isEmpty || instructions.count == 1,

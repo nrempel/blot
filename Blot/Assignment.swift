@@ -127,9 +127,10 @@ struct Assignment: View {
         ) { worker in
             Button("Copy to draft") { edit(worker) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
+        } message: { worker in
             Text(
-                "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
+                worker.deliveryNotice
+                    + " Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
             )
         }
         .alert("Fictional evidence", isPresented: $example) {

@@ -339,6 +339,7 @@ struct StreamEvent: Decodable {
     struct Response: Decodable {
         struct Failure: Decodable { let code, param: String? }
         let error: Failure?
+        let id: String?
     }
     let type: String
     let delta: String?
@@ -347,12 +348,17 @@ struct StreamEvent: Decodable {
 
     enum Action: Equatable {
         case append(String)
-        case complete, ignore
+        case started, complete, ignore
     }
     static func read(_ line: String) throws -> Action {
         guard line.hasPrefix("data:") else { return .ignore }
         let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
         switch value.type {
+        case "response.created", "response.in_progress":
+            guard let response = value.response, response.error == nil,
+                let id = response.id, !id.isEmpty
+            else { return .ignore }
+            return .started
         case "response.output_text.delta", "response.refusal.delta":
             guard let delta = value.delta else { throw Problem.interrupted }
             return delta.isEmpty ? .ignore : .append(delta)

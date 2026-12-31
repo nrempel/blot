@@ -100,6 +100,7 @@ struct Inference {
     #if os(iOS)
         func stream(
             model: String, input: [[String: String]], preference: String,
+            started: @escaping @MainActor () -> Void,
             observedClock: @escaping @MainActor (Date) throws -> Void,
             deliver: @escaping @MainActor (String) -> Void
         ) async throws {
@@ -108,13 +109,14 @@ struct Inference {
                 open: { request in
                     let (bytes, response) = try await NoRedirect.session.bytes(for: request)
                     return (bytes.lines, response, { bytes.task.cancel() })
-                }, observedClock: observedClock, deliver: deliver)
+                }, started: started, observedClock: observedClock, deliver: deliver)
         }
     #endif
 
     func stream<Lines: AsyncSequence>(
         model: String, input: [[String: String]], preference: String,
         open: (URLRequest) async throws -> (Lines, URLResponse, () -> Void),
+        started: @escaping @MainActor () -> Void = {},
         observedClock: @escaping @MainActor (Date) throws -> Void = { _ in },
         deliver: @escaping @MainActor (String) -> Void
     ) async throws where Lines.Element == String {
@@ -136,6 +138,7 @@ struct Inference {
             history.insert(
                 ["role": "user", "content": "Channel writing preference only: " + preference], at: 0)
         }
+        var acknowledged = false
         for round in 0...1 {
             var request = try await request("responses")
             request.httpMethod = "POST"
@@ -195,8 +198,14 @@ struct Inference {
             do {
                 for try await line in lines {
                     try Task.checkCancellation()
-                    switch try StreamEvent.read(line) {
-                    case .ignore: continue
+                    let event = try StreamEvent.read(line)
+                    if !acknowledged && event != .ignore && event != .complete {
+                        acknowledged = true
+                        await started()
+                        try Task.checkCancellation()
+                    }
+                    switch event {
+                    case .ignore, .started: continue
                     case .append(let text):
                         received += text
                         buffer += text
@@ -208,6 +217,11 @@ struct Inference {
                         }
                     case .complete:
                         let final = try StreamCompletion(line: line, received: received)
+                        if !acknowledged {
+                            acknowledged = true
+                            await started()
+                            try Task.checkCancellation()
+                        }
                         output = final.output
                         buffer += final.tail
                         completed = true

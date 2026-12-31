@@ -1,5 +1,34 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+private enum StreamTest {
+    @TaskLocal static var wire: StreamWire?
+}
+
+@MainActor private final class StreamWire {
+    var calls = [String: AsyncStream<String>.Continuation]()
+    var bodies = [String: Data]()
+
+    func open(_ request: URLRequest) throws -> InferenceChecks.Feed {
+        assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-stream")
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+        let input = body["input"] as! [[String: String]]
+        let name =
+            input.last!["content"]!
+            + (input.contains {
+                $0["role"] == "developer" && $0["content"]?.hasPrefix("Independently") == true
+            } ? "-review" : "")
+        precondition(calls[name] == nil)
+        let (stream, pipe) = AsyncStream<String>.makeStream()
+        calls[name] = pipe
+        bodies[name] = request.httpBody
+        return (stream, InferenceChecks.response(request, 200), { pipe.finish() })
+    }
+}
+
 // Only the command-line test executable compiles this file. The iOS target uses Combine,
 // the Keychain account and URLSession. No construction of a live credential is possible here.
 #if !canImport(Combine)
@@ -27,7 +56,10 @@ actor Account: PlanGrant {
         return slot.id
     }
     func disconnect() throws {}
-    func access() throws -> String { fatalError("Unexpected network request") }
+    func access() throws -> String {
+        guard StreamTest.wire != nil else { fatalError("Unexpected network request") }
+        return "fictional-stream"
+    }
 }
 
 @MainActor
@@ -60,9 +92,16 @@ extension Inference {
     @MainActor
     func stream(
         model: String, input: [[String: String]], preference: String,
+        started: @escaping @MainActor () -> Void,
         observedClock: @escaping @MainActor (Date) throws -> Void,
         deliver: @escaping @MainActor (String) -> Void
     ) async throws {
+        if let wire = StreamTest.wire {
+            return try await stream(
+                model: model, input: input, preference: preference,
+                open: { try wire.open($0) }, started: started, observedClock: observedClock,
+                deliver: deliver)
+        }
         let key =
             input.last!["content"]!
             + (input.contains {
@@ -1450,5 +1489,79 @@ extension WorkerChecks {
         assert(store.erase(.request(turn.id), in: store.channel.id))
         assert(store.diagnostic(for: second) == nil)
         print("Concurrent failure details, archive privacy, isolated retry and erasure passed")
+    }
+}
+
+extension WorkerChecks {
+    // Only the HTTP boundary is controlled. Use production serialization, grant
+    // checks, event parsing, cancellation, dispatch, and the on-disk archive.
+    static func checkStreamingDirection() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let home = store.channel.id
+        let other = Channel(name: "Away", draft: "Keep this draft")
+        store.state.channels.append(other)
+        let wire = StreamWire()
+        let started =
+            #"data: {"type":"response.created","response":{"id":"private-id","status":"in_progress"}}"#
+        let partial = #"data: {"type":"response.output_text.delta","delta":"Beginning"}"#
+        let done =
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Beginning to end."}]}]}}"#
+        try await StreamTest.$wire.withValue(wire) {
+            store.channel.draft = "Compare"
+            store.channel.parallelReview = true
+            store.submit()
+            try await Responses.waitFor { wire.calls.count == 2 }
+            let first = wire.calls["Compare"]!
+            let second = wire.calls["Compare-review"]!
+            first.yield(started)
+            try await Responses.waitFor { store.channel.workers[0].responseStarted != nil }
+            let receipt = store.channel.workers[0].responseStarted
+            first.yield(started)
+            first.yield(partial)
+            second.yield(partial)
+            try await Responses.waitFor { store.channel.workers.allSatisfy { $0.answer == "Beginning" } }
+            assert(store.channel.workers[0].responseStarted == receipt)
+            let sibling = store.channel.workers[1]
+            assert(sibling.responseStarted != nil)
+            store.channel.draft = "Only include renewals"
+            store.submit()
+            let choice = store.direction!
+            store.directDraft(choice.id, to: choice.options[0])
+            try await Responses.waitFor { wire.calls.count == 3 }
+            let revision = wire.calls["Only include renewals"]!
+            assert(store.channel.workers[0].responseStarted == nil)
+            assert(store.channel.workers[1] == sibling)
+            first.yield(done)
+            revision.yield(started)
+            try await Responses.waitFor { store.channel.workers[0].responseStarted != nil }
+            store.open(other.id)
+            second.yield(done)
+            revision.finish()
+            try await Responses.waitFor { store.state.channels[0].runningCount == 0 }
+            assert(store.channel.id == other.id && store.channel.draft == "Keep this draft")
+            let restored = Store(localFolder: folder)
+            restored.open(home)
+            let turn = restored.channel.turns[0]
+            let revised = turn.workers[0]
+            assert(revised.phase == .blocked && revised.note.contains("started responding"))
+            assert(revised.answer.isEmpty && revised.previous == ["Beginning"] && revised.canRetry)
+            assert(revised.deliveryNotice.hasPrefix("OpenAI started"))
+            assert(turn.workers[1].phase == .finished && turn.workers[1].answer == "Beginning to end.")
+            assert(restored.channel.changes.count == 2 && wire.calls.count == 3)
+            var copy = restored.channel
+            let retry = copy.retry(revised, in: turn.id)!
+            assert(
+                retry.responseStarted == nil
+                    && retry.attempts?.first?.responseStarted == revised.responseStarted)
+            let persisted = String(decoding: try JSONEncoder().encode(restored.state), as: UTF8.self)
+            assert(!persisted.contains("private-id") && !persisted.contains("fictional-stream"))
+            let sent = String(decoding: wire.bodies["Only include renewals"]!, as: UTF8.self)
+            assert(sent.contains("Beginning") && !sent.contains("Keep this draft"))
+        }
+        print("Responses event stream through steering, interruption, sibling completion and relaunch passed")
     }
 }

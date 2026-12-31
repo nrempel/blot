@@ -41,6 +41,10 @@ struct WorkerThread: View {
                                             Text(updated.formatted()).font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
+                                        if let started = attempt.responseStarted {
+                                            Text("Response started " + started.formatted())
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
                                         Text(attempt.note).font(.subheadline).foregroundStyle(.secondary)
                                         if let reading = attempt.reading {
                                             ClockReceipt(reading: reading, waiting: false)
@@ -181,6 +185,9 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
+            if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
+                Text("Response started " + started.formatted()).font(.caption)
+            }
             if let diagnostic = store.diagnostic(for: worker) {
                 DisclosureGroup("Request details") {
                     Text(diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
@@ -334,7 +341,8 @@ struct ReplyReviewSheet: View {
                     Text(review.message).textSelection(.enabled)
                     if review.retry {
                         Text(
-                            "The original request may have reached OpenAI and counted toward usage. This starts one new attempt for this task. Other tasks and drafts stay unchanged."
+                            review.original.deliveryNotice
+                                + " This starts one new attempt for this task. Other tasks and drafts stay unchanged."
                         )
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
