@@ -1,8 +1,7 @@
 import XCTest
 
 final class BlotUITests: XCTestCase {
-    @MainActor
-    func testScreenshotTour() {
+    @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -16,16 +15,29 @@ final class BlotUITests: XCTestCase {
             add(image)
         }
 
-        let studio = app.buttons["studio"]
-        capture("01-channels", after: studio)
+        let draft = app.descendants(matching:.any).matching(identifier:"draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout:12))
+        draft.tap()
+        draft.typeText("Only look at iOS")
+        capture("01-draft", after: app.buttons["assignment"])
+        app.buttons["assignment"].tap()
+        let reply = app.buttons["reply-Checkout review"]
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        capture("02-routing", after: app.buttons["Clear reply"])
+        app.buttons["send"].tap()
+        XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["Clear reply"].exists)
+        app.buttons["channels"].tap()
+        let studio = app.buttons["channel-Studio"]
+        capture("03-channels", after: studio)
         studio.tap()
-        let details = app.buttons["Review changes"]
-        capture("02-conversation", after: details)
-        details.tap()
-        capture("03-evidence", after: app.staticTexts["8 tests passed"])
-        let hold = app.buttons["Hold off"]
-        if !hold.isHittable { app.swipeUp() }
-        hold.tap()
-        capture("04-decision", after: app.staticTexts["On hold. No pull request opened."])
+        let keep = app.buttons["Use current findings"]
+        XCTAssertTrue(keep.waitForExistence(timeout:8))
+        if !keep.isHittable { app.swipeUp() }
+        capture("04-result", after: keep)
+        keep.tap()
+        XCTAssertFalse(keep.exists)
+        XCTAssertFalse(app.buttons["Open PR"].exists)
     }
 }

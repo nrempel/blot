@@ -2,78 +2,286 @@ import SwiftUI
 
 @main
 struct BlotApp: App {
+    @StateObject private var store = Store()
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
-        WindowGroup { Channels().tint(.primary) }
+        WindowGroup {
+            Conversation().environmentObject(store).tint(.primary)
+                .task { await store.loadAccount() }
+                .onChange(of: phase) { _, value in
+                    if value == .background { store.interrupt() }
+                    else if value == .inactive { store.save() }
+                }
+        }
     }
 }
 
-struct Channels: View {
-    private var touring: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("--tour")
-        #else
-        return false
-        #endif
+struct Ink: View {
+    var body: some View {
+        Image(systemName: "drop.fill").rotationEffect(.degrees(16)).accessibilityHidden(true)
     }
+}
+
+struct Conversation: View {
+    @EnvironmentObject private var store: Store
+    @StateObject private var login = Login()
+    @State private var channels = false
+    @State private var details = false
+    @State private var consent = false
+    @State private var expanded = Set<UUID>()
+    @State private var position: UUID?
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var channel: Channel { store.channel }
+    private var ready: Bool { store.tour || !store.model.isEmpty }
 
     var body: some View {
         NavigationStack {
-            List {
-                if touring {
-                    Section("Pinned") {
-                        NavigationLink { TourConversation() } label: {
-                            Label("Studio", systemImage: "paintpalette")
-                        }.accessibilityIdentifier("studio")
-                        Label("Travel", systemImage: "airplane")
-                        Label("Personal", systemImage: "person")
+            timeline
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { focused = false; channels = true } label: {
+                            Label("Channels", systemImage: "sidebar.left")
+                        }.accessibilityIdentifier("channels")
                     }
-                } else {
-                    ContentUnavailableView("Blot", systemImage: "drop.fill",
-                        description: Text("This development build has no connected assistant."))
+                    ToolbarItem(placement: .principal) {
+                        Button { details = true } label: {
+                            HStack(spacing: 5) {
+                                Text(channel.name).font(.headline).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
+                            }
+                        }.accessibilityHint("Channel details and connections")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Channel details", systemImage: "slider.horizontal.3") { details = true }
+                            if !store.models.isEmpty {
+                                Picker("Model", selection: $store.model) {
+                                    ForEach(store.models) { Text($0.display_name).tag($0.slug) }
+                                }
+                            }
+                        } label: { Label("Options", systemImage: "ellipsis") }
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+                .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
+                    if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
+                })
+        }
+        .sheet(isPresented: $channels) { Channels() }
+        .sheet(isPresented: $details) { Details() }
+        .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+        .alert("Use your ChatGPT plan?", isPresented: $consent) {
+            Button("Continue") {
+                login.start(store.account) { result in
+                    switch result {
+                    case .success(let label): store.label = label; store.discover()
+                    case .failure(let error):
+                        if !(error is CancellationError) { store.issue = (error as? Problem)?.message ?? "Sign-in failed. Try again." }
+                    }
                 }
             }
-            .navigationTitle("Channels")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference and any selected evidence. Signing in won’t send your draft.")
         }
+        .alert("Blot", isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })) {
+            Button("OK") { store.issue = nil }
+        } message: { Text(store.issue ?? "") }
+    }
+
+    private var timeline: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 26) {
+                    if store.tour {
+                        Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(.secondary)
+                    }
+                    if channel.turns.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Ink().font(.largeTitle)
+                            Text("What’s on your mind?").font(.largeTitle.bold())
+                            Text("Ask a question or paste something to review. Your draft stays here.")
+                                .foregroundStyle(.secondary)
+                        }.padding(.top, 58)
+                    }
+                    ForEach(channel.turns) { turn in
+                        Assignment(turn: turn, expanded: Binding(get: { expanded.contains(turn.id) }, set: { open in
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
+                            }
+                        })) { worker in
+                            store.channel.target = worker.id
+                            focused = true
+                        }
+                        .id(turn.id)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollPosition(id: $position, anchor: .top)
+            .onChange(of: position) { _, id in
+                if let id, channel.turns.contains(where: { $0.id == id }) { store.channel.anchor = id }
+            }
+            .onChange(of: channel.id, initial: true) { _, _ in
+                focused = false
+                position = channel.anchor ?? channel.turns.last?.id
+            }
+            .onChange(of: channel.turns.count) { old, new in
+                if new > old && focused { reader.scrollTo("end", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if channel.turns.count > 1 {
+                    Button { reader.scrollTo("end", anchor: .bottom) } label: {
+                        Image(systemName:"arrow.down").frame(width:44,height:44).background(.regularMaterial,in:Circle())
+                    }.accessibilityLabel("Jump to latest").padding(.trailing)
+                }
+            }
+        }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 10) {
+            if !ready {
+                if store.loading || login.busy {
+                    ProgressView("Connecting…")
+                } else if store.label == nil {
+                    Button("Continue with ChatGPT") { focused = false; consent = true }
+                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14)
+                        .foregroundStyle(Color(uiColor:.systemBackground)).background(.primary, in: Capsule())
+                        .accessibilityIdentifier("signin")
+                } else {
+                    Button("Reload ChatGPT models") { store.discover() }
+                }
+            }
+            if let recipient = channel.recipient {
+                HStack {
+                    Label("Reply to " + recipient.title, systemImage:"arrowshape.turn.up.left.fill")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Button("Clear reply", systemImage:"xmark.circle.fill") { store.channel.target = nil }
+                        .labelStyle(.iconOnly)
+                }.padding(.horizontal, 8)
+            } else if channel.includeSource, let repo = channel.repo {
+                Button("Remove " + repo + " · Last 7 days", systemImage:"xmark.circle") { store.channel.includeSource = false }
+                    .font(.subheadline)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if !store.tour {
+                    Button { details = true } label: {
+                        Image(systemName:"plus").font(.title3).frame(width:44,height:44)
+                    }.accessibilityLabel("Connections and context")
+                }
+                TextField("Message Blot", text:$store.channel.draft, axis:.vertical)
+                    .lineLimit(1...6).focused($focused).padding(.vertical, 12)
+                    .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
+                Button {
+                    if ready { store.submit() } else { consent = true }
+                } label: {
+                    Image(systemName:"arrow.up").font(.headline.bold())
+                        .foregroundStyle(Color(uiColor:.systemBackground))
+                        .frame(width:36,height:36).background(Color.primary, in:Circle()).frame(width:44,height:44)
+                }.accessibilityLabel(ready ? "Send" : "Sign in to send").accessibilityIdentifier("send")
+                    .disabled(channel.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || login.busy || store.loading)
+            }
+            .padding(5).background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:27))
+        }.padding(.horizontal,16).padding(.vertical,8).background(.bar)
     }
 }
 
-private struct TourConversation: View {
-    @State private var expanded = false
-    @State private var held = false
+struct Assignment: View {
+    @EnvironmentObject private var store: Store
+    var turn: Turn
+    @Binding var expanded: Bool
+    let reply: (Worker) -> Void
+    @State private var example = false
+    private var running: Bool { turn.workers.contains { $0.phase == .running } }
+    private var blocked: Bool { turn.workers.contains { $0.phase == .blocked } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("SCREENSHOT TOUR").font(.caption2.bold()).tracking(2).foregroundStyle(.secondary)
-                Text("Check the trial funnel. Keep pricing as is.")
-                    .padding().background(.mint.opacity(0.18), in: RoundedRectangle(cornerRadius: 20))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                Image(systemName: "drop.fill").font(.title2)
-                Text("I checked the checkout flow. The first tap selects a plan. It takes a second tap to start the trial.")
-                DisclosureGroup(isExpanded: $expanded) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Divider()
-                        Label("Checkout reviewed", systemImage: "checkmark.circle")
-                        Label("8 tests passed", systemImage: "checkmark.circle")
-                        Text("2 files changed • Pricing unchanged").foregroundStyle(.secondary)
-                    }.font(.subheadline)
-                } label: {
-                    Text("Review changes").bold()
-                }.padding().background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
-                if held {
-                    Text("On hold. No pull request opened.")
-                } else {
-                    Text("Open a pull request?")
-                    Button("Hold off") { held = true }
-                        .buttonStyle(.borderedProminent).tint(.indigo)
+        VStack(alignment:.leading, spacing:18) {
+            Text(turn.prompt).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,12)
+                .background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:21))
+                .padding(.leading,34).frame(maxWidth:.infinity,alignment:.trailing)
+            ForEach(turn.workers) { worker in
+                if !worker.answer.isEmpty {
+                    VStack(alignment:.leading, spacing:10) {
+                        HStack(spacing:6) { Ink(); Text("Blot").bold() }.font(.subheadline)
+                        Text(worker.answer).lineSpacing(3).textSelection(.enabled)
+                        if !worker.coverage.isEmpty { Text(worker.coverage).font(.caption).foregroundStyle(.secondary) }
+                    }
                 }
-            }.padding(20)
+            }
+            VStack(alignment:.leading, spacing:12) {
+                Button { expanded.toggle() } label: {
+                    HStack(spacing:10) {
+                        if running { ProgressView().controlSize(.small) }
+                        else { Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft") }
+                        Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName:"chevron.down").font(.caption.bold())
+                            .rotationEffect(.degrees(expanded ? 180 : 0)).foregroundStyle(.secondary)
+                    }.contentShape(Rectangle()).frame(minHeight: 28)
+                }.accessibilityIdentifier("assignment").accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if expanded {
+                    ForEach(turn.workers) { worker in
+                        Divider()
+                        VStack(alignment:.leading,spacing:7) {
+                            Text(worker.title).font(.headline)
+                            Text(worker.phase.rawValue + " · " + worker.note).foregroundStyle(.secondary)
+                            ForEach(Array(worker.instructions.dropFirst().enumerated()),id:\.offset) { _, text in
+                                Label(text,systemImage:"arrow.turn.down.right")
+                            }
+                            ForEach(worker.evidence) { item in
+                                if store.tour {
+                                    Button(item.title, systemImage:"doc.text") { example = true }
+                                } else {
+                                    Link(destination:item.url) {
+                                        Label(String(item.id.prefix(8)) + " · " + item.title,systemImage:"arrow.up.right")
+                                    }
+                                }
+                            }
+                            ForEach(Array(worker.previous.enumerated()),id:\.offset) { index, answer in
+                                DisclosureGroup("Earlier answer \(index + 1)") { Text(answer).textSelection(.enabled) }
+                            }
+                            HStack {
+                                Button("Reply",systemImage:"arrowshape.turn.up.left") { reply(worker) }
+                                    .accessibilityLabel("Reply to " + worker.title)
+                                    .accessibilityIdentifier("reply-" + worker.title)
+                                if worker.phase == .running {
+                                    Button("Stop", systemImage:"stop.fill") { store.stop(worker) }
+                                        .accessibilityLabel("Stop " + worker.title)
+                                }
+                            }.buttonStyle(.bordered)
+                        }.font(.subheadline)
+                    }
+                }
+            }
+            .padding(.horizontal,14).padding(.vertical,10)
+            .background(Color.primary.opacity(0.045), in:RoundedRectangle(cornerRadius:16))
+            if let attention = turn.workers.first(where: { $0.phase == .blocked || $0.phase == .paused }) {
+                Text(attention.note).font(.subheadline).foregroundStyle(.secondary)
+                Button(store.tour ? "Use current findings" : "Keep partial work") {
+                    guard let i = store.channel.turns.firstIndex(where: { $0.id == turn.id }),
+                          let j = turn.workers.firstIndex(where: { $0.id == attention.id }) else { return }
+                    store.channel.turns[i].workers[j].phase = .partial
+                    store.save()
+                }.buttonStyle(.bordered)
+            }
         }
-        .navigationTitle("Studio").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            Label("Message Blot", systemImage: "plus").foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding().background(.thinMaterial, in: Capsule()).padding(.horizontal)
-        }
+        .alert("Fictional evidence",isPresented:$example) {
+            Button("Done") {}
+        } message: { Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.") }
+    }
+
+    private var summary: String {
+        if blocked { return "Needs you · Review findings" }
+        if turn.workers.count > 1 { return running ? "Investigating trials · 2 checks" : "Review evidence" }
+        guard let worker = turn.workers.first else { return "Details" }
+        if running { return worker.note }
+        return worker.phase == .finished ? (worker.evidence.isEmpty ? "Details & reply" : "Review sources") : worker.phase.rawValue
     }
 }

@@ -14,7 +14,7 @@ import uuid
 
 ROOT = Path(".tours")
 API = "https://api.appstoreconnect.apple.com/v1/"
-STEPS = ("01-channels", "02-conversation", "03-evidence", "04-decision")
+STEPS = ("01-draft", "02-routing", "03-channels", "04-result")
 
 
 def token():

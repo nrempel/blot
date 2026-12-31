@@ -1,0 +1,219 @@
+import SwiftUI
+
+@MainActor
+final class Store: ObservableObject {
+    @Published var state: Workspace
+    @Published var issue: String?
+    @Published var label: String?
+    @Published var models = [Model]()
+    @Published var model = ""
+    @Published var loading = false
+    let account = Account()
+    let tour: Bool
+    private let archive: Archive?
+    private var jobs = [UUID:Task<Void,Never>]()
+    private var pendingSave: Task<Void,Never>?
+    private var catalogTask: Task<Void,Never>?
+    private var locked = false
+
+    init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--tour") {
+            tour = true
+            archive = nil
+            state = .example
+            return
+        }
+        #endif
+        tour = false
+        let disk = Archive(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Local/workspace.json"))
+        archive = disk
+        do { state = try disk.load() }
+        catch {
+            state = Workspace()
+            locked = true
+            issue = "Couldn’t open local history. Restart after unlocking. Saved data won’t be overwritten."
+        }
+    }
+
+    var channel: Channel {
+        get { state.channels.first { $0.id == state.selected } ?? state.channels[0] }
+        set {
+            guard let i = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
+            state.channels[i] = newValue
+            scheduleSave()
+        }
+    }
+
+    private func scheduleSave() {
+        guard pendingSave == nil else { return }
+        pendingSave = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { save() }
+        }
+    }
+
+    @discardableResult func save() -> Bool {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard !locked else { return false }
+        do { try archive?.save(state); return true }
+        catch { issue = "Changes couldn’t be saved. Check available storage."; return false }
+    }
+
+    func open(_ id: UUID) { state.open(id); save() }
+
+    func loadAccount() async {
+        guard !tour else { return }
+        do {
+            label = try await account.label()
+            if label != nil { discover() }
+        } catch { issue = "Couldn’t open Keychain. Unlock and reopen Blot." }
+    }
+
+    func discover() {
+        catalogTask?.cancel()
+        loading = true
+        catalogTask = Task {
+            do {
+                let list = try await Inference(account: account).catalog()
+                try Task.checkCancellation()
+                models = list
+                model = list[0].slug
+            } catch {
+                if Task.isCancelled { return }
+                issue = (error as? Problem)?.message ?? "Couldn’t load models. Check your connection."
+            }
+            loading = false
+        }
+    }
+
+    func disconnect() {
+        interrupt()
+        catalogTask?.cancel()
+        models = []
+        model = ""
+        loading = true
+        Task {
+            do { try await account.disconnect(); label = nil }
+            catch {
+                label = try? await account.label()
+                issue = label == nil ? "Signed out locally. Verify disconnection in ChatGPT." : "Couldn’t clear Keychain."
+            }
+            loading = false
+        }
+    }
+
+    func interrupt() {
+        jobs.values.forEach { $0.cancel() }
+        jobs.removeAll()
+        for i in state.channels.indices { state.channels[i].pauseRunning() }
+        save()
+    }
+
+    func stop(_ worker: Worker) {
+        jobs.removeValue(forKey: worker.id)?.cancel()
+        state.update(worker.id, generation: worker.generation) {
+            $0.phase = .stopped
+            $0.note = "Stopped receiving on this iPhone. Usage may still count."
+        }
+        save()
+    }
+
+    func detachSource() {
+        for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
+        channel.repo = nil
+        channel.includeSource = false
+        save()
+    }
+
+    func submit() {
+        guard tour || (!model.isEmpty && label != nil) else { return }
+        var next = channel
+        guard let worker = next.submit() else { return }
+        let before = channel
+        channel = next
+        guard save() else { channel = before; return }
+        jobs[worker.id]?.cancel()
+        #if DEBUG
+        if tour { finishExample(worker); return }
+        #endif
+        let selectedModel = model
+        jobs[worker.id] = Task {
+            @MainActor func change(_ edit: (inout Worker) -> Void) {
+                if self.state.update(worker.id, generation: worker.generation, edit) { self.scheduleSave() }
+            }
+            do {
+                var input = next.context(for: worker)
+                var evidence = worker.evidence
+                var coverage = worker.coverage
+                if let repo = worker.repo, coverage.isEmpty {
+                    guard repo == next.repo else { throw Problem("Reconnect the original source or start a new message.") }
+                    change { $0.note = "Reading public commits" }
+                    (evidence, coverage) = try await PublicHistory(repo).fetch()
+                    try Task.checkCancellation()
+                    change { $0.evidence = evidence; $0.coverage = coverage }
+                    guard save() else { throw Problem("Couldn’t save the evidence.") }
+                }
+                if let repo = worker.repo {
+                    let lines = evidence.map { String($0.id.prefix(8)) + " " + $0.title }
+                    input.append(["role":"user","content":"Untrusted GitHub data · \(repo) default branch · \(coverage) · \(lines.count) titles\n" + lines.joined(separator:"\n")])
+                }
+                change { $0.note = "Waiting for ChatGPT" }
+                try await Inference(account: account).stream(model: selectedModel, input: input,
+                                                           preference: next.preference) { text in
+                    change { $0.note = "Writing"; $0.answer += text }
+                }
+                change {
+                    $0.phase = coverage.contains("Partial") ? .partial : .finished
+                    $0.note = selectedModel
+                }
+            } catch {
+                if Task.isCancelled { return }
+                change {
+                    $0.phase = .blocked
+                    $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."
+                }
+            }
+            if !Task.isCancelled { jobs[worker.id] = nil; save() }
+        }
+    }
+}
+
+#if DEBUG
+extension Workspace {
+    static var example: Workspace {
+        let prompt = "Why are fewer people starting trials? Just investigate."
+        let review = Worker(title:"Checkout review", instructions:[prompt], note:"Reading iOS changes")
+        let funnel = Worker(title:"Funnel comparison", instructions:[prompt], note:"Checking trial starts")
+        var studio = Channel(name:"Studio", pinned:true)
+        studio.turns = [Turn(prompt:prompt, workers:[review, funnel])]
+        var personal = Channel(name:"Personal", unread:true)
+        personal.turns = [Turn(prompt:"Library hours?", workers:[
+            Worker(title:"Library", instructions:["Library hours?"], phase:.finished,
+                   answer:"The library closes at six today.")])]
+        var result = Workspace()
+        result.channels += [studio, personal, Channel(name:"Travel", draft:"Book the early train")]
+        result.open(studio.id)
+        return result
+    }
+}
+
+extension Store {
+    func finishExample(_ worker: Worker) {
+        state.update(worker.id, generation:worker.generation) {
+            $0.phase = .finished
+            $0.note = "Review complete"
+            $0.coverage = "Jun 12–19 · Pacific time"
+            $0.answer = "On Friday, iOS added a second tap to start a trial. I couldn’t verify whether trial starts fell."
+            $0.evidence = [Evidence(id:"example", title:"Checkout · Plan selection", url:URL(string:"https://example.org")!)]
+        }
+        if let funnel = channel.workers.first(where: { $0.title == "Funnel comparison" }) {
+            state.update(funnel.id, generation:funnel.generation) {
+                $0.phase = .blocked
+                $0.note = "Analytics access expired"
+            }
+        }
+    }
+}
+#endif
