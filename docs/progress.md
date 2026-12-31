@@ -364,3 +364,7 @@ The README, gallery, app, tests and guides now live together on main. The clone 
 ## Native build on main
 
 Continue work directly on main. GitHub [portable checks](https://github.com/nrempel/blot/actions/runs/52968935659) and the [compile-only iOS build](https://github.com/nrempel/blot/actions/runs/52968944710) passed at 8e4997c. Xcode 26.6 compiled Blot and its UI test target for the simulator in about 98 seconds without starting a simulator. Xcode logged warnings about stripping signed XCTest binaries and two exit-code-zero copy diagnostics for XCUnit and XCTestSupport. The build step returned success and there were no Swift source errors. This does not exercise UI behavior, device sign-in or live model access. The project checks now guard against automatic macOS dispatch.
+
+## Review interrupted work
+
+Replies that reuse saved material and single-task retries now share the draft review’s one-send controls. The message preview uses the same filtered history as the request. The unfinished answer is available separately for local reading. Strict formatting and scripts/test.sh passed, including a transport check for preserved attachments, filtered background, unchanged sibling output and local-only partial text. Check the disclosure and switches at accessibility sizes on the next combined review.

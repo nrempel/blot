@@ -255,12 +255,13 @@ struct ResultText: View {
 struct ReplyReviewSheet: View {
     @EnvironmentObject private var store: Store
     let review: ReplyReview
+    @State private var choices = RequestChoices()
     @State private var selected = Set<UUID>()
 
     private var contextReview: some View {
         Section {
             DisclosureGroup("Messages in this request") {
-                ForEach(Array(review.conversation.enumerated()), id: \.offset) { _, message in
+                ForEach(Array(review.scoped(choices).conversation.enumerated()), id: \.offset) { _, message in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(
                             message["role"] == "assistant"
@@ -271,27 +272,11 @@ struct ReplyReviewSheet: View {
                     }.padding(.vertical, 4)
                 }
             }
-            if !review.snapshot.sharedBrief.isEmpty {
-                DisclosureGroup("From the channel brief") {
-                    ForEach(review.snapshot.sharedBrief) { item in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.kind.rawValue).font(.caption.weight(.medium)).foregroundStyle(
-                                .secondary)
-                            Text(item.description).textSelection(.enabled)
-                        }.padding(.vertical, 4)
-                    }
-                }
-            }
-            if !review.snapshot.preference.isEmpty {
-                DisclosureGroup("Writing preference") {
-                    Text(review.snapshot.preference).textSelection(.enabled)
-                }
-            }
         } header: {
             Text("Conversation context")
         } footer: {
             Text(
-                "This preview stays fixed while you review it. New text arriving in the meantime stays out of this request."
+                "This list reflects your choices. Text that arrives while you review stays out of this request."
             )
         }
     }
@@ -339,6 +324,20 @@ struct ReplyReviewSheet: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                if review.retry && !review.original.answer.isEmpty {
+                    Section {
+                        DisclosureGroup("Read partial answer") {
+                            Text(review.original.answer).textSelection(.enabled)
+                        }
+                    } footer: {
+                        Text(
+                            "This unfinished answer stays on your iPhone. You can cancel and keep it without retrying."
+                        )
+                    }
+                }
+                ContextChoicesSection(
+                    channel: review.snapshot, history: review.snapshot.automaticHistory(for: review.planned),
+                    choices: $choices)
                 contextReview
                 if !review.excerpts.isEmpty { answerReview }
                 if let file = review.original.passage {
@@ -382,7 +381,7 @@ struct ReplyReviewSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button {
-                    store.confirmReview(review.id, selected: selected)
+                    store.confirmReview(review.id, selected: selected, choices: choices)
                 } label: {
                     Text(review.retry ? "Retry this task" : "Send with saved material").font(.headline)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
@@ -418,50 +417,12 @@ struct ClockReceipt: View {
     }
 }
 
-struct DraftReviewSheet: View {
-    @EnvironmentObject private var store: Store
-    let review: DraftReview
-    @State private var choices = DraftReview.Choices()
-    private var channel: Channel { review.snapshot }
+private struct ContextChoicesSection: View {
+    let channel: Channel
+    let history: [Worker]
+    @Binding var choices: RequestChoices
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Message to " + channel.name) {
-                    Text(channel.draft).textSelection(.enabled)
-                }
-                background
-                attachments
-                Section {
-                    LabeledContent("ChatGPT", value: review.account)
-                    LabeledContent("Model", value: review.model)
-                } footer: {
-                    Text(
-                        channel.parallelReview == true
-                            ? "Both workers receive the same message, attachments and enabled context. The independent review uses a second request on your plan."
-                            : "OpenAI receives your message, attachments and enabled context. Cancel to edit the draft or remove attachments."
-                    )
-                }
-            }
-            .navigationTitle("Review before sending").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { store.dismissDraftReview() }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    store.confirmDraft(review.id, choices: choices)
-                } label: {
-                    Text(channel.parallelReview == true ? "Send both requests" : "Send to Blot")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.glassProminent).tint(.primary).padding()
-            }
-        }
-    }
-
-    @ViewBuilder private var background: some View {
-        let history = review.history
         if !history.isEmpty || !channel.sharedBrief.isEmpty || !channel.preference.isEmpty {
             Section {
                 if !history.isEmpty {
@@ -508,6 +469,50 @@ struct DraftReviewSheet: View {
                 Text(
                     "These choices apply to this send only. Channel settings stay the same. Earlier messages can contain copies of brief entries."
                 )
+            }
+        }
+    }
+
+}
+
+struct DraftReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    let review: DraftReview
+    @State private var choices = RequestChoices()
+    private var channel: Channel { review.snapshot }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Message to " + channel.name) {
+                    Text(channel.draft).textSelection(.enabled)
+                }
+                ContextChoicesSection(channel: channel, history: review.history, choices: $choices)
+                attachments
+                Section {
+                    LabeledContent("ChatGPT", value: review.account)
+                    LabeledContent("Model", value: review.model)
+                } footer: {
+                    Text(
+                        channel.parallelReview == true
+                            ? "Both workers receive the same message, attachments and enabled context. The independent review uses a second request on your plan."
+                            : "OpenAI receives your message, attachments and enabled context. Cancel to edit the draft or remove attachments."
+                    )
+                }
+            }
+            .navigationTitle("Review before sending").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { store.dismissDraftReview() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    store.confirmDraft(review.id, choices: choices)
+                } label: {
+                    Text(channel.parallelReview == true ? "Send both requests" : "Send to Blot")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.glassProminent).tint(.primary).padding()
             }
         }
     }

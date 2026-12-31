@@ -4,6 +4,23 @@ import Foundation
     import Combine
 #endif
 
+struct RequestChoices {
+    var omitHistory = false
+    var omitPreference = false
+    var excluded = Set<UUID>()
+}
+
+extension RequestChoices {
+    func applying(to snapshot: Channel) -> Channel {
+        var scope = snapshot
+        if omitHistory { scope.recentMessages = false }
+        if omitPreference { scope.setPreference("") }
+        scope.savedItems = snapshot.sharedBrief.filter { !excluded.contains($0.id) }
+        return scope
+    }
+
+}
+
 /// Held only while the saved material is on screen. No durable send authorization.
 struct ReplyReview: Identifiable {
     let id = UUID()
@@ -19,7 +36,7 @@ struct ReplyReview: Identifiable {
     let account: String
     let owner: UUID?
     let model: String
-    let snapshot: Channel
+    private(set) var snapshot: Channel
     let planned: Worker
     var channel: String { snapshot.name }
 
@@ -27,6 +44,12 @@ struct ReplyReview: Identifiable {
     // Separate controls already disclose files, repository data and quotations.
     var conversation: [[String: String]] {
         snapshot.context(for: planned, includingEvidence: false)
+    }
+
+    func scoped(_ choices: RequestChoices) -> Self {
+        var copy = self
+        copy.snapshot = choices.applying(to: snapshot)
+        return copy
     }
 
     func validate(in workspace: Workspace) throws {
@@ -40,12 +63,6 @@ struct ReplyReview: Identifiable {
 /// A draft review is a one-use view of a channel. Choices can only remove
 /// context. The channel itself keeps its current settings and live results.
 struct DraftReview: Identifiable {
-    struct Choices {
-        var omitHistory = false
-        var omitPreference = false
-        var excluded = Set<UUID>()
-    }
-
     let id = UUID()
     let snapshot: Channel
     let account: String
@@ -55,13 +72,7 @@ struct DraftReview: Identifiable {
 
     var history: [Worker] { snapshot.recentExchanges() }
 
-    func scope(_ choices: Choices) -> Channel {
-        var scope = snapshot
-        if choices.omitHistory { scope.recentMessages = false }
-        if choices.omitPreference { scope.setPreference("") }
-        scope.savedItems = snapshot.sharedBrief.filter { !choices.excluded.contains($0.id) }
-        return scope
-    }
+    func scope(_ choices: RequestChoices) -> Channel { choices.applying(to: snapshot) }
 
     func matches(_ channel: Channel) -> Bool {
         channel.id == snapshot.id && channel.name == snapshot.name && channel.target == nil
@@ -772,9 +783,10 @@ final class Store: ObservableObject {
 
     func dismissReview() { pendingReview = nil }
 
-    func confirmReview(_ id: UUID, selected: Set<UUID> = []) {
-        guard let review = pendingReview, review.id == id else { return }
-        pendingReview = nil
+    func confirmReview(_ id: UUID, selected: Set<UUID> = [], choices: RequestChoices = .init()) {
+        guard let pendingReview = self.pendingReview, pendingReview.id == id else { return }
+        let review = pendingReview.scoped(choices)
+        self.pendingReview = nil
         let source = review.original
         guard review.accepts(selected) else {
             issue = "Review and select each earlier answer again. Nothing was sent."
@@ -832,7 +844,7 @@ final class Store: ObservableObject {
 
     func dismissDraftReview() { draftReview = nil }
 
-    func confirmDraft(_ id: UUID, choices: DraftReview.Choices) {
+    func confirmDraft(_ id: UUID, choices: RequestChoices) {
         guard let review = draftReview, review.id == id else { return }
         draftReview = nil
         guard canReviewDraft, review.matches(channel), label == review.account,
@@ -872,7 +884,7 @@ final class Store: ObservableObject {
         sendDraft()
     }
 
-    private func sendDraft(review: DraftReview? = nil, choices: DraftReview.Choices = .init()) {
+    private func sendDraft(review: DraftReview? = nil, choices: RequestChoices = .init()) {
         guard channel.validReferences,
             channel.references.allSatisfy({ state.reviewed($0, in: channel.id) != nil })
         else {

@@ -898,6 +898,31 @@ extension WorkerChecks {
         store.channel.turns[0].workers[0].answer = "Changed without a new generation"
         store.confirmReview(retry.id)
         assert(Responses.calls.isEmpty && route.resolve(in: store.channel) == interrupted)
+        store.reviewRetry(interrupted, in: turn.id)
+        let limited = store.pendingReview!
+        let choices = RequestChoices(omitHistory: true, omitPreference: true, excluded: [shared.id])
+        let preview = limited.scoped(choices)
+        assert(preview.id == limited.id && preview.snapshot.sharedBrief.count == 1)
+        assert(
+            preview.conversation.compactMap { $0["content"] } == [
+                "Inspect", "Opening lines and late output", "Narrow scope",
+            ])
+        store.confirmReview(limited.id, choices: choices)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let retryKey = Responses.calls.keys.first!
+        let request = Responses.calls[retryKey]!
+        let payload = request.input.compactMap { $0["content"] }.joined(separator: "|")
+        assert(
+            request.preference.isEmpty && payload.contains("New background") && payload.contains("File text"))
+        assert(
+            !payload.contains("Approved background") && !payload.contains("Changed without")
+                && !payload.contains("Reviewed"))
+        assert(store.channel.preference == "New preference" && store.channel.sharedBrief.count == 2)
+        assert(
+            store.channel.usesRecentMessages
+                && store.channel.turns[1].workers[0].answer == "Late sibling answer")
+        Responses.finish(retryKey, "Recovered")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
         print(
             "Reply and retry freeze previewed context, preserve late output locally and reject withdrawn history"
         )
@@ -951,7 +976,7 @@ extension WorkerChecks {
         assert(accepted.history == [prior] && accepted.snapshot.sharedBrief == [role, decision])
         store.channel.turns[1].workers[0].phase = .finished
         store.channel.turns[1].workers[0].answer = "Late text"
-        let choices = DraftReview.Choices(omitHistory: true, omitPreference: true, excluded: [decision.id])
+        let choices = RequestChoices(omitHistory: true, omitPreference: true, excluded: [decision.id])
         store.confirmDraft(accepted.id, choices: choices)
         store.confirmDraft(accepted.id, choices: .init())
         try await Responses.waitFor { Responses.calls.count == 2 }
