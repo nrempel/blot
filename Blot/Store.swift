@@ -366,6 +366,62 @@ final class Store: ObservableObject {
         return true
     }
 
+    /// Keep dispatch gated until the device has an authorized host. A client
+    /// that loses the acknowledgement must reconcile the saved ID first.
+    func reserveSnapshot(_ job: SnapshotJob) throws {
+        guard !locked, !tour, !identityMismatch, job.owner == state.owner, job.channel == state.selected,
+            BrowserSource.pages.contains(job.address), channel.snapshotJob == nil,
+            !state.channels.contains(where: { $0.snapshotJob?.id == job.id }),
+            let index = state.channels.firstIndex(where: { $0.id == job.channel })
+        else { throw Problem("Review this page and its destination again.") }
+        var next = state
+        next.channels[index].snapshotJob = job
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the job. Nothing was started.")
+        }
+        state = next
+    }
+
+    /// A lost connection leaves the reservation intact. Only a confirmed
+    /// terminal failure can free this channel without reviewing evidence.
+    func clearFailedSnapshot(_ job: SnapshotJob, response: Data, status: Int) throws {
+        let result = try job.outcome(response, status: status)
+        guard result == .interrupted || result == .unavailable,
+            !locked, !tour, !identityMismatch, job.owner == state.owner,
+            state.selected == job.channel, channel.snapshotJob == job,
+            let index = state.channels.firstIndex(where: { $0.id == job.channel })
+        else { throw Problem("Check the original job before starting another.") }
+        var next = state
+        next.channels[index].snapshotJob = nil
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the job status. Check it again.")
+        }
+        state = next
+    }
+
+    /// Requires explicit acceptance of the preview. A reconnect can never
+    /// replace a draft attachment or select another destination on its own.
+    func attachSnapshot(_ job: SnapshotJob, reviewed data: Data) throws {
+        guard !locked, !tour, !identityMismatch, job.owner == state.owner,
+            state.selected == job.channel, channel.snapshotJob == job,
+            channel.passage == nil, channel.target == nil, !readingFile,
+            pendingReview == nil, draftReview == nil,
+            case .ready(let file) = try job.outcome(data, status: 200),
+            let index = state.channels.firstIndex(where: { $0.id == job.channel })
+        else { throw Problem("Check the original channel and its attachments before adding this page.") }
+        var next = state
+        next.channels[index].passage = file
+        next.channels[index].snapshotJob = nil
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the snapshot. The original job is still available.")
+        }
+        cancelFileSelection()
+        state = next
+    }
+
     func beginFileSelection() -> UUID? {
         guard channel.target == nil, channel.passage == nil, !readingFile else { return nil }
         let id = UUID()

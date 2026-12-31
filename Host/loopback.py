@@ -1,0 +1,75 @@
+"""Local integration transport. Each short-lived grant covers exactly one public read."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import secrets
+import subprocess
+from threading import Thread
+from uuid import UUID
+
+from jobs import PAGES, read_source, reconcile, submit
+
+
+@contextmanager
+def session(root, identifier, url):
+    if url not in PAGES or identifier != str(UUID(identifier)):
+        raise ValueError("Expected a reviewed page and job")
+    token = secrets.token_urlsafe(32)
+    path = "/v1/snapshots/" + identifier
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def log_message(self, *args):
+            pass
+
+        def reply(self, status, result=None):
+            data = json.dumps(result or {}, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def request_job(self):
+            if (self.headers.get_all("Host") != [f"127.0.0.1:{self.server.server_port}"]
+                    or self.headers.get("Origin") is not None
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or len(self.headers.get_all("Authorization", [])) != 1
+                    or not secrets.compare_digest(self.headers["Authorization"].encode(),
+                                                  ("Bearer " + token).encode())):
+                return self.reply(403)
+            if self.path != path:
+                return self.reply(404)
+            try:
+                if self.command == "PUT":
+                    expected = url.encode()
+                    if (self.headers.get_all("Content-Length") != [str(len(expected))]
+                            or self.rfile.read(len(expected)) != expected):
+                        return self.reply(400)
+                    submit(root, identifier, url)
+                    return self.reply(202, {"id": identifier, "url": url, "status": "accepted"})
+                if not (root / identifier).is_dir():
+                    return self.reply(404)
+                if self.command == "DELETE":
+                    source = read_source(root / identifier)
+                    if source["url"] != url or source["id"] != identifier:
+                        return self.reply(409)
+                result = reconcile(root, identifier, "stop" if self.command == "DELETE" else "status")
+                if result["id"] != identifier or result["url"] != url:
+                    return self.reply(409)
+                return self.reply(200, result)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                return self.reply(503)
+
+        do_GET = do_PUT = do_DELETE = request_job
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as listener:
+        thread = Thread(target=listener.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield {"id": identifier, "url": url, "port": listener.server_port, "secret": token}
+        finally:
+            listener.shutdown()
+            thread.join()

@@ -1,6 +1,6 @@
 # Local browser worker
 
-Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. It has no listener, iPhone pairing, AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
+Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test uses localhost. There is no iPhone pairing, AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
 
 A local operator approves a single public URL by passing it to `submit`. The client fetches up to 2 MB of UTF-8 HTML over HTTPS before starting the job. It accepts only the exact pages in `jobs.PAGES`, refuses redirects and sends no account credentials. Chromium reads a snapshot in a detached container. It has no network, login, JavaScript, downloads, service workers or access to other jobs’ files through a shared volume. The result includes the page title, visible text up to 8,000 characters, truncation status, source URL and times. Content loaded by scripts or additional requests is absent. Treat every result as untrusted evidence.
 
@@ -36,6 +36,21 @@ To check interoperability without an iPhone, run the following command from the 
 ```sh
 scripts/test.sh --snapshot="$HOME/.blot-jobs/$job/evidence.json"
 ```
+
+## Test Swift recovery on the same machine
+
+From the repository root, build the portable Swift checks and run the local transport tests. The last two commands each read the IANA example domains page once and require the browser image above.
+
+```sh
+scripts/test.sh
+python3 Host/test_loopback.py
+python3 Host/live_client.py
+python3 Host/live_client.py --stop
+```
+
+The test opens a temporary HTTP listener on 127.0.0.1. Each session grants access to one job ID and one exact URL. A private pipe supplies the random bearer value to the Swift process. Keep this test on a trusted single-user machine with localhost excluded from proxies. Never forward this port.
+
+The first process saves a receipt in a temporary channel before submission. After that process and listener exit, a new Swift process uses a fresh grant to check the same job. The normal run requests a late stop and checks that the finished evidence survives. A separate step attaches it to the original draft. The early stop run accepts either a confirmed interruption or a completed result if the browser finished first. Neither command sends a message. Successful runs release their containers. If a check fails, use the printed ID with the CLI above to inspect and clean up the job.
 
 ## Limits
 

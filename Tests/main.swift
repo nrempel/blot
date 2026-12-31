@@ -1,5 +1,16 @@
 import Foundation
 
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-check" {
+    do {
+        try await runLoopbackCheck(
+            CommandLine.arguments[2], folder: URL(fileURLWithPath: CommandLine.arguments[3]))
+        exit(EXIT_SUCCESS)
+    } catch {
+        print("Local job was not confirmed")
+        exit(EXIT_FAILURE)
+    }
+}
+
 func rejects(_ action: () throws -> Void) {
     do {
         try action()
@@ -494,6 +505,7 @@ try checkAttention()
 try checkAttentionActions()
 try checkResults()
 try await checkSnapshots()
+try checkSnapshotReceipt()
 try checkMembership()
 
 // Optional remote checks run last so a network outage cannot mask local failures.

@@ -428,3 +428,11 @@ This is a narrow execution test. Containers share a host kernel. The phone is no
 Files can now attach a finished browser snapshot. The preview, worker thread and request reviews show the reported URL, time and limitations. Snapshot contents are unverified data. Work and results can find the page by title or URL. A saved answer can optionally include the citation. Import deliberately drops the job ID and unrelated fields.
 
 The portable Swift reader opened both real local Chromium artifacts from the previous check, with 776 characters from IANA and 6,719 from Python.org. Strict formatting, scripts/test.sh and offline host tests passed, including stale or malformed results, unsupported destinations, old text attachments, local restoration and export privacy. Check Files selection, removal, link presentation, accessibility and review on the next native pass. This is a manual transfer. Phone pairing, remote dispatch and live plan inference remain unverified.
+
+## Reconnect a local browser job from Swift
+
+The channel can retain a job ID, exact public page, destination and workspace owner before dispatch. Matching evidence requires an explicit attachment step. A confirmed interruption or unavailable source frees the reservation without touching a draft. An uncertain response leaves the ID available for another check.
+
+Ran the [localhost checks](../Host/README.md#test-swift-recovery-on-the-same-machine) with the real Swift store and rootless Chromium. After the submitter and first listener exited, a new process recovered the IANA result with a fresh grant. A late stop preserved the result. A separate early stop confirmed interruption and preserved the draft. Both containers were released. Strict Swift formatting, scripts/test.sh, permission and stop tests passed.
+
+Only the test executable uses this transport. It exercises one static read on the same computer. The app still uses Files for import. Remote pairing, a user-facing host grant, interactive browser control and live ChatGPT authorization remain open.

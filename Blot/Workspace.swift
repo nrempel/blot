@@ -89,6 +89,7 @@ struct Channel: Codable, Identifiable {
     var name: String
     var pinned = false
     var savedItems: [BriefItem]?
+    var snapshotJob: SnapshotJob?
     var sharingGrant: UUID?
     var recentMessages: Bool?
     var usesRecentMessages: Bool { recentMessages ?? true }
@@ -750,7 +751,7 @@ struct BrowserSource: Codable, Equatable {
     let fetched: Date
     let truncated: Bool
 
-    private static let pages = [
+    static let pages = [
         "https://www.iana.org/help/example-domains",
         "https://www.python.org/",
         "https://www.swift.org/",
@@ -1331,5 +1332,37 @@ struct ResultAlert: Identifiable, Equatable {
         if workers.contains(where: { $0.phase == .running }) { return .waiting }
         guard workspace.selected != channel else { return .quiet }
         return .deliver(Notice(turn: id, needsReview: workers.contains { $0.phase != .finished }))
+    }
+}
+
+/// The durable receipt contains no transport credential or browser state.
+struct SnapshotJob: Codable, Equatable, Identifiable {
+    let id: UUID
+    let address: String
+    let channel: UUID
+    let owner: UUID?
+
+    enum Outcome: Equatable {
+        case accepted, running, interrupted, unavailable
+        case ready(Passage)
+    }
+
+    func outcome(_ data: Data, status: Int) throws -> Outcome {
+        struct Receipt: Decodable {
+            let id: UUID
+            let url, status: String
+        }
+        guard data.count <= Passage.snapshotLimit,
+            let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
+            receipt.id == id, receipt.url == address, BrowserSource.pages.contains(address)
+        else { throw Problem("The host returned a different or unreadable job.") }
+        switch (status, receipt.status) {
+        case (202, "accepted"): return .accepted
+        case (200, "running"): return .running
+        case (200, "interrupted"): return .interrupted
+        case (200, "source-unavailable"): return .unavailable
+        case (200, "finished"): return .ready(try Passage(snapshot: data))
+        default: throw Problem("Couldn’t confirm the job. Check the same job again.")
+        }
     }
 }
