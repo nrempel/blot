@@ -224,3 +224,57 @@ struct InferenceChecks {
         )
     }
 }
+
+extension InferenceChecks {
+    @MainActor static func checkBrokenResponses() async throws {
+        let service = Inference(account: GrantFixture())
+        let delta = #"data: {"type":"response.output_text.delta","delta":"Part"}"#
+        let more = #"data: {"type":"response.output_text.delta","delta":" two"}"#
+        let failure =
+            #"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#
+        for (status, events, recovery, expected, deny) in [
+            (401, ["{\"detail\":\"private"], Problem.Recovery.pause(.access), "", false),
+            (403, [], .none, "", false),
+            (429, ["private"], .pause(.limit), "", false),
+            (503, [String(repeating: "x", count: 16385)], .pause(.unavailable), "", false),
+            (500, [], .interrupted, "", true),
+            (200, [delta, more], .interrupted, "Part two", false),
+            (200, [delta, "data: {"], .interrupted, "Part", false),
+            (200, [delta, failure], .pause(.limit), "Part", false),
+            (200, [delta], .interrupted, "Part", true),
+        ] {
+            var answer = ""
+            var attempts = 0
+            var closed = 0
+            do {
+                try await service.stream(
+                    model: "Fixture", input: [], preference: "",
+                    open: { request in
+                        attempts += 1
+                        let lines = AsyncThrowingStream<String, Error> { continuation in
+                            for event in events { continuation.yield(event) }
+                            continuation.finish(throwing: URLError(.networkConnectionLost))
+                        }
+                        let response = HTTPURLResponse(
+                            url: request.url!, statusCode: status, httpVersion: nil,
+                            headerFields: [
+                                "x-request-id": "req_disconnected", "x-should-retry": deny ? "False" : "true",
+                            ])!
+                        return (lines, response, { closed += 1 })
+                    }, observedClock: { _ in fatalError("Tool ran on an interrupted request") },
+                    deliver: { answer += $0 })
+                fatalError("Accepted a broken stream")
+            } catch let problem as Problem {
+                let diagnostic = problem.diagnostic!
+                assert(diagnostic.requestID == "req_disconnected" && diagnostic.status == status)
+                assert(diagnostic.shape == (status == 200 ? .stream : .truncated))
+                assert(!diagnostic.summary.contains("private") && !problem.message.contains("private"))
+                assert(problem.recovery == recovery && problem.retryDenied == deny)
+                assert(answer == expected && attempts == 1 && closed == 1)
+            }
+        }
+        assert(Problem.transport(URLError(.secureConnectionFailed)).recovery == .none)
+        assert(Problem.transport(URLError(.timedOut)).recovery == .interrupted)
+        print("Truncated HTTP denials, connection loss, buffered output and retry restrictions passed")
+    }
+}

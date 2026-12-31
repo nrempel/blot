@@ -177,9 +177,9 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
-            if let failure = store.lastFailure, failure.generation == worker.generation {
+            if let diagnostic = store.diagnostic(for: worker) {
                 DisclosureGroup("Request details") {
-                    Text(failure.diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
+                    Text(diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
             if worker.phase == .blocked || worker.phase == .paused {

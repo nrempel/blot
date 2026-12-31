@@ -91,13 +91,18 @@ struct Assignment: View {
                 }.font(.subheadline.weight(.medium))
             }
             if let attention = turn.needsDecision {
-                if !expanded { Text(attention.note).font(.subheadline).foregroundStyle(.secondary) }
-                Button(
-                    store.tour
-                        ? "Use current findings"
-                        : (attention.answer.isEmpty ? "Close request" : "Keep partial work")
-                ) {
-                    store.resolve(attention, in: turn.id)
+                if !expanded {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let updated = attention.updated {
+                            Text(updated, format: .dateTime.month().day().hour().minute())
+                                .font(.caption).monospacedDigit()
+                        }
+                        Text(attention.note).font(.subheadline)
+                    }.foregroundStyle(.secondary)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack { recoveryActions(attention) }
+                    VStack(alignment: .leading) { recoveryActions(attention) }
                 }.buttonStyle(.bordered)
             }
         }
@@ -132,6 +137,21 @@ struct Assignment: View {
         } message: {
             Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.")
         }
+    }
+
+    @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
+        if !expanded && !store.tour && worker.canRetry && store.canRequest {
+            Button("Review retry", systemImage: "arrow.clockwise") {
+                store.reviewRetry(worker, in: turn.id)
+            }.accessibilityHint("Review a new request for " + worker.title)
+        }
+        Button(
+            store.tour
+                ? "Use current findings" : (worker.answer.isEmpty ? "Close request" : "Keep partial work")
+        ) {
+            store.resolve(worker, in: turn.id)
+        }
+        .accessibilityHint("Resolve " + worker.title + " without sending another request")
     }
 
     private func answer(_ worker: Worker) -> some View {

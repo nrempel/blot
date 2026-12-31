@@ -23,6 +23,32 @@ struct Problem: LocalizedError {
         case pause(PlanPause)
     }
     var diagnostic: RequestDiagnostic?
+    var retryDenied = false
+
+    func received(_ response: URLResponse) -> Self {
+        var problem = self
+        let http = response as? HTTPURLResponse
+        problem.retryDenied = http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
+        problem.diagnostic =
+            (diagnostic ?? RequestDiagnostic(status: nil, shape: .stream, code: nil, parameter: nil))
+            .identified(by: response)
+        return problem
+    }
+
+    static func transport(_ error: URLError) -> Self {
+        switch error.code {
+        case .notConnectedToInternet:
+            return Problem("You’re offline. Check your connection before retrying.", recovery: .interrupted)
+        case .networkConnectionLost:
+            return Problem("Connection lost. Delivery couldn’t be confirmed.", recovery: .interrupted)
+        case .timedOut:
+            return Problem("The request timed out. Delivery couldn’t be confirmed.", recovery: .interrupted)
+        case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+            return Problem("Couldn’t reach OpenAI. Check your connection.", recovery: .interrupted)
+        default:
+            return Problem("Couldn’t confirm delivery. Check your connection before sending again.")
+        }
+    }
     let recovery: Recovery
     let message: String
     init(_ message: String, recovery: Recovery = .none) {
@@ -254,7 +280,7 @@ struct Callback {
 
 /// Ephemeral support information. Never include arbitrary detail or message text.
 struct RequestDiagnostic: Equatable {
-    enum Shape: String { case empty, detail, structured, stream, unknown }
+    enum Shape: String { case empty, detail, structured, stream, truncated, unknown }
     let status: Int?
     let shape: Shape
     let code: String?

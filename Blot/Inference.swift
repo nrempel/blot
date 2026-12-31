@@ -49,7 +49,7 @@ struct Inference {
         return request
     }
 
-    private func check(_ response: URLResponse, body: Data) throws {
+    private func check(_ response: URLResponse, body: Data, truncated: Bool = false) throws {
         let status = (response as? HTTPURLResponse)?.statusCode
         if status == 200 { return }
         let envelope = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
@@ -58,9 +58,15 @@ struct Inference {
         let failure = AccessFailure.classify(code: code, status: status)
         var problem =
             failure?.problem
-            ?? Problem("OpenAI couldn’t accept the request. Check access before sending again.")
+            ?? (status == 500
+                ? Problem(
+                    "OpenAI encountered a server error. Check the request before trying again later.",
+                    recovery: .interrupted)
+                : Problem("OpenAI couldn’t accept the request. Check access before sending again."))
         let shape: RequestDiagnostic.Shape
-        if body.isEmpty {
+        if truncated {
+            shape = .truncated
+        } else if body.isEmpty {
             shape = .empty
         } else if detail != nil {
             shape = .structured
@@ -71,8 +77,8 @@ struct Inference {
         }
         problem.diagnostic = RequestDiagnostic(
             status: status, shape: shape, code: code, parameter: detail?["param"] as? String
-        ).identified(by: response)
-        throw problem
+        )
+        throw problem.received(response)
     }
 
     func catalog(
@@ -160,12 +166,23 @@ struct Inference {
             defer { close() }
             if (response as? HTTPURLResponse)?.statusCode != 200 {
                 var errorBody = Data()
-                for try await line in lines {
+                var truncated = false
+                do {
+                    for try await line in lines {
+                        try Task.checkCancellation()
+                        guard errorBody.count + line.utf8.count <= 16384 else {
+                            truncated = true
+                            break
+                        }
+                        errorBody.append(contentsOf: line.utf8)
+                    }
+                } catch {
                     try Task.checkCancellation()
-                    guard errorBody.count + line.utf8.count <= 16384 else { break }
-                    errorBody.append(contentsOf: line.utf8)
+                    // A body read failure cannot undo a confirmed HTTP denial.
+                    truncated = true
                 }
-                try check(response, body: errorBody)
+                try Task.checkCancellation()
+                try check(response, body: errorBody, truncated: truncated)
             }
             var completed = false
             var output = [[String: Any]]()
@@ -197,17 +214,17 @@ struct Inference {
                 }
             } catch {
                 if !buffer.isEmpty { await deliver(buffer) }
-                if var problem = error as? Problem {
-                    problem.diagnostic = problem.diagnostic?.identified(by: response)
-                    throw problem
-                }
-                if error is DecodingError { throw Problem.interrupted }
-                throw error
+                try Task.checkCancellation()
+                if let problem = error as? Problem { throw problem.received(response) }
+                if let network = error as? URLError { throw Problem.transport(network).received(response) }
+                if error is CancellationError { throw error }
+                throw Problem.interrupted.received(response)
             }
             if !buffer.isEmpty { await deliver(buffer) }
-            guard completed else { throw Problem.interrupted }
+            try Task.checkCancellation()
+            guard completed else { throw Problem.interrupted.received(response) }
             guard let clockCall = try ClockCall(output: output, round: round) else {
-                guard wrote || !buffer.isEmpty else { throw Problem.interrupted }
+                guard wrote || !buffer.isEmpty else { throw Problem.interrupted.received(response) }
                 return
             }
             try Task.checkCancellation()

@@ -10,6 +10,8 @@ The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/
 
 Blot follows the [account session guide](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions). Concurrent workers share one renewal per registration. Sign-out disables access and holds only the refresh token for revocation in Keychain. A concurrent refresh hands its replacement directly to revocation. After up to two retries for network or server failures, the local token is removed. An interrupted sign-out resumes when that registration is opened. If revocation remains unconfirmed, disconnect Blot in ChatGPT Settings. History stays on this iPhone.
 
+If the connection breaks after the HTTP status arrives, Blot retains that status even when it cannot read the entire error body. It marks the body as truncated. A disconnected stream keeps its partial text without authorizing a tool. Check [OpenAI error handling](https://developers.openai.com/api/docs/guides/error-codes) and the [plan-specific recovery rules](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery). A server error can offer a manual retry review. A response with `x-should-retry: false` suppresses retry for that attempt. No automatic inference retry or stream resumption occurs.
+
 The remaining gate is a physical-device walkthrough from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
 ## An isolated computer and browser for a worker

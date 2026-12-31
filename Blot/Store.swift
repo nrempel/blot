@@ -95,7 +95,15 @@ struct DraftDirection: Identifiable {
 final class Store: ObservableObject {
     @Published var state: Workspace
     @Published var issue: String?
-    @Published private(set) var lastFailure: (generation: UUID, diagnostic: RequestDiagnostic)?
+    // Never archive provider request IDs. One task failing must not displace
+    // another task’s recovery details.
+    @Published private var failures: [UUID: (generation: UUID, diagnostic: RequestDiagnostic)] = [:]
+
+    func diagnostic(for worker: Worker) -> RequestDiagnostic? {
+        guard let failure = failures[worker.id], failure.generation == worker.generation else { return nil }
+        return failure.diagnostic
+    }
+
     @Published private(set) var pendingReview: ReplyReview?
     @Published private(set) var draftReview: DraftReview?
     @Published private(set) var direction: DraftDirection?
@@ -660,7 +668,7 @@ final class Store: ObservableObject {
         direction = nil
         pendingReview = nil
         draftReview = nil
-        lastFailure = nil
+        failures.removeAll()
         resultAlerts.removeAll()
         for job in jobs.values { job.cancel() }
         jobs.removeAll()
@@ -759,7 +767,7 @@ final class Store: ObservableObject {
         draftReview = nil
         cancelFileSelection()
         state = next
-        lastFailure = nil
+        for id in cancelled { failures[id] = nil }
         cancelAlerts(for: Set(cancelled))
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
@@ -1115,6 +1123,7 @@ final class Store: ObservableObject {
 
     private func run(_ worker: Worker, in next: Channel, review: ReplyReview?) {
         jobs[worker.id]?.cancel()
+        failures[worker.id] = nil
         #if DEBUG
             if tour {
                 finishExample(worker)
@@ -1179,20 +1188,29 @@ final class Store: ObservableObject {
             } catch {
                 if Task.isCancelled { return }
                 handle(error)
-                if let diagnostic = (error as? Problem)?.diagnostic {
-                    lastFailure = (worker.generation, diagnostic)
+                let problem = (error as? Problem) ?? (error as? URLError).map(Problem.transport)
+                if let diagnostic = problem?.diagnostic {
+                    failures[worker.id] = (worker.generation, diagnostic)
                 }
                 change {
                     $0.phase = .blocked
-                    let recovery = (error as? Problem)?.recovery
+                    let recovery = problem?.recovery
                     // Only offer a review. Login or consent clears the model
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
-                        error is URLError || recovery == .interrupted
-                        || recovery == .login || recovery == .consent
-                        || recovery == .pause(.limit) || recovery == .pause(.unavailable)
-                        || recovery == .pause(.access)
-                    $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."
+                        problem?.retryDenied != true
+                        && (recovery == .interrupted || recovery == .login || recovery == .consent
+                            || recovery == .pause(.limit) || recovery == .pause(.unavailable)
+                            || recovery == .pause(.access))
+                    $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
+                    if recovery == .interrupted {
+                        if problem?.retryDenied == true {
+                            $0.note = "OpenAI couldn’t finish this request and advised against retrying it."
+                        } else if !$0.answer.isEmpty {
+                            $0.note =
+                                "The answer stopped early. You can keep the partial text or review a retry."
+                        }
+                    }
                 }
             }
             if !Task.isCancelled {

@@ -1224,3 +1224,54 @@ extension WorkerChecks {
             "Correction choices, concurrent replies, stale delivery, file consent and draft recovery passed")
     }
 }
+
+extension WorkerChecks {
+    static func checkConcurrentFailures() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        store.channel.draft = "Task"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        for key in ["Task", "Task-review"] {
+            let pending = Responses.calls.removeValue(forKey: key)!
+            pending.deliver("Partial " + key)
+            var error = Problem.interrupted
+            error.retryDenied = key == "Task-review"
+            error.diagnostic = RequestDiagnostic(
+                status: 200, shape: .stream, code: nil,
+                parameter: nil, requestID: "req_" + key)
+            pending.continuation.resume(throwing: error)
+        }
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let turn = store.channel.turns[0]
+        let primary = turn.workers[0]
+        let second = turn.workers[1]
+        assert(primary.canRetry && !second.canRetry)
+        assert(store.diagnostic(for: primary)?.requestID == "req_Task")
+        assert(store.diagnostic(for: second)?.requestID == "req_Task-review")
+        assert(primary.answer == "Partial Task" && second.answer == "Partial Task-review")
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.workers == turn.workers && restored.diagnostic(for: primary) == nil)
+        for file in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)! {
+            guard let url = file as? URL, url.pathExtension == "json" else { continue }
+            let data = try Data(contentsOf: url)
+            assert(data.range(of: Data("req_Task".utf8)) == nil)
+        }
+        store.reviewRetry(second, in: turn.id)
+        assert(store.pendingReview == nil && Responses.calls.isEmpty)
+        store.reviewRetry(primary, in: turn.id)
+        store.confirmReview(store.pendingReview!.id)
+        try await Responses.waitFor { Responses.calls["Task"] != nil }
+        assert(store.diagnostic(for: primary) == nil && store.diagnostic(for: second) != nil)
+        Responses.finish("Task", "Restored")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.workers[1] == second && store.diagnostic(for: second) != nil)
+        assert(store.erase(.request(turn.id), in: store.channel.id))
+        assert(store.diagnostic(for: second) == nil)
+        print("Concurrent failure details, archive privacy, isolated retry and erasure passed")
+    }
+}

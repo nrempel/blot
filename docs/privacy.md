@@ -90,7 +90,7 @@ After a targeted correction, expand the assignment to review the latest instruct
 
 ## Request details
 
-For a failed model request, the worker thread can show the latest failure’s HTTP status, response category, recognized error code, supported parameter name and a validated request ID when available. These details stay in memory and clear on interruption or erasure. A catalog error can show similar details in an alert. Blot does not append arbitrary server messages, request IDs or diagnostic bodies to chat history. Keep support information out of public issues.
+Each failed model request can show its own HTTP status, response category, recognized error code, supported parameter name and validated request ID in the worker thread. These details stay in memory. A new attempt clears just that worker’s details. Erasing a request clears its details. Interrupting the workspace clears them all. A catalog error can show similar details in an alert. Blot does not append arbitrary server messages, request IDs or diagnostic bodies to chat history. Keep support information out of public issues.
 
 ## Imported browser snapshots
 
