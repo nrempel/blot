@@ -654,3 +654,5 @@ Added an embedded Share extension and local channel review. Apple’s [extension
 Pending [signed review](device-checks.md#share-from-another-app) includes real Safari and Notes representations, App Group provisioning, protection while locked, account switching, accessibility and long previews. Batch visual review with the next device pass. No screenshot tour.
 
 Linux scripts/test.sh passed, including real directory handoff, cross-workspace and draft rejection, archive reload, interrupted cleanup, expiry and target membership.
+
+At 6b60930 the [Xcode 26.6 build and macOS checks](https://github.com/nrempel/blot/actions/runs/53003268509) and [Linux checks](https://github.com/nrempel/blot/actions/runs/53003253233) passed. This includes building the app, extension and UI tests for a generic iPhone Simulator, plus running PDFKit checks. No UI tests executed. Followed up with checks for the extension activation rules and App Group entitlement, and replaced a directory enumerator flagged by Swift concurrency diagnostics in the archive privacy test.

@@ -76,6 +76,12 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 If you edit, reschedule, complete or delete a follow-up after preparing a draft, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
 
+## Bring a selection into a channel
+
+Open your workspace once. From another app, share one HTTPS address or a plain-text selection to **Blot**. Check the preview for private details, then tap **Save**. Return to Blot and tap **Review shared link** or **Review shared text** above the composer. Pick a channel with an empty draft and tap **Attach**. Add your question before sending. An address alone gives Blot no page contents.
+
+**Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
+
 ## Review or share a result
 
 Open **Work and results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.

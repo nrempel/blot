@@ -9,6 +9,15 @@ from xml.etree import ElementTree
 
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
 ElementTree.parse("Design/Blot.svg")
+share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
+assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
+assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
+assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
+    "NSExtensionActivationSupportsText": True,
+    "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+}
+entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
+assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False
 assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]

@@ -1472,9 +1472,11 @@ extension WorkerChecks {
         assert(primary.answer == "Partial Task" && second.answer == "Partial Task-review")
         let restored = Store(localFolder: folder)
         assert(restored.channel.workers == turn.workers && restored.diagnostic(for: primary) == nil)
-        for file in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)! {
-            guard let url = file as? URL, url.pathExtension == "json" else { continue }
-            let data = try Data(contentsOf: url)
+        let archives = try FileManager.default.subpathsOfDirectory(atPath: folder.path)
+            .filter { $0.hasSuffix(".json") }
+        assert(!archives.isEmpty)
+        for path in archives {
+            let data = try Data(contentsOf: folder.appendingPathComponent(path))
             assert(data.range(of: Data("req_Task".utf8)) == nil)
         }
         store.reviewRetry(second, in: turn.id)
