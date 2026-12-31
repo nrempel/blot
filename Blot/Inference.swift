@@ -19,7 +19,9 @@ struct Inference {
     private func check(_ response: URLResponse) throws {
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: return
-        case 401, 403: throw Problem.login
+        case 401: throw Problem.login
+        case 403: throw AccessFailure.restricted.problem
+        case 503: throw AccessFailure.unavailable.problem
         case 429: throw Problem.limit
         default: throw Problem("OpenAI couldn’t accept the request. Check access before sending again.")
         }

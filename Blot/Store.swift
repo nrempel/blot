@@ -7,6 +7,7 @@ final class Store: ObservableObject {
     @Published var label: String?
     @Published var models = [Model]()
     @Published var model = ""
+    @Published var suspended = false
     @Published var loading = false
     let account = Account()
     let tour: Bool
@@ -78,13 +79,28 @@ final class Store: ObservableObject {
             do {
                 let list = try await Inference(account: account).catalog()
                 try Task.checkCancellation()
+                suspended = false
                 models = list
                 model = list[0].slug
             } catch {
                 if Task.isCancelled { return }
+                handle(error)
                 issue = (error as? Problem)?.message ?? "Couldn’t load models. Check your connection."
             }
             loading = false
+        }
+    }
+
+    private func handle(_ error: Error) {
+        guard let failure = error as? Problem else { return }
+        switch failure.message {
+        case Problem.limit.message, AccessFailure.unavailable.problem.message:
+            suspended = true
+        case Problem.login.message, Problem.denied.message:
+            model = ""
+            models = []
+            label = nil
+        default: break
         }
     }
 
@@ -128,7 +144,7 @@ final class Store: ObservableObject {
     }
 
     func submit() {
-        guard tour || (!model.isEmpty && label != nil) else { return }
+        guard tour || (!suspended && !model.isEmpty && label != nil) else { return }
         var next = channel
         guard let worker = next.submit() else { return }
         let before = channel
@@ -170,6 +186,7 @@ final class Store: ObservableObject {
                 }
             } catch {
                 if Task.isCancelled { return }
+                handle(error)
                 change {
                     $0.phase = .blocked
                     $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."

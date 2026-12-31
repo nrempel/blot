@@ -34,7 +34,7 @@ struct Conversation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var channel: Channel { store.channel }
-    private var ready: Bool { store.tour || !store.model.isEmpty }
+    private var ready: Bool { store.tour || (!store.suspended && !store.model.isEmpty) }
 
     var body: some View {
         NavigationStack {
@@ -77,7 +77,13 @@ struct Conversation: View {
             Button("Continue") {
                 login.start(store.account) { result in
                     switch result {
-                    case .success(let label): store.label = label; store.discover()
+                    case .success(let label):
+                        store.label = label
+                        if !UserDefaults.standard.bool(forKey:"planAcknowledged") {
+                            store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
+                            UserDefaults.standard.set(true, forKey:"planAcknowledged")
+                        }
+                        store.discover()
                     case .failure(let error):
                         if !(error is CancellationError) { store.issue = (error as? Problem)?.message ?? "Sign-in failed. Try again." }
                     }
@@ -154,7 +160,7 @@ struct Conversation: View {
                         .foregroundStyle(Color(uiColor:.systemBackground)).background(.primary, in: Capsule())
                         .accessibilityIdentifier("signin")
                 } else {
-                    Button("Reload ChatGPT models") { store.discover() }
+                    Button(store.suspended ? "Check plan access again" : "Reload ChatGPT models") { store.discover() }
                 }
             }
             if let recipient = channel.recipient {
@@ -179,12 +185,12 @@ struct Conversation: View {
                     .lineLimit(1...6).focused($focused).padding(.vertical, 12)
                     .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
                 Button {
-                    if ready { store.submit() } else { consent = true }
+                    if ready { store.submit() } else if store.label == nil { consent = true } else { store.discover() }
                 } label: {
                     Image(systemName:"arrow.up").font(.headline.bold())
                         .foregroundStyle(Color(uiColor:.systemBackground))
                         .frame(width:36,height:36).background(Color.primary, in:Circle()).frame(width:44,height:44)
-                }.accessibilityLabel(ready ? "Send" : "Sign in to send").accessibilityIdentifier("send")
+                }.accessibilityLabel(ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access")).accessibilityIdentifier("send")
                     .disabled(channel.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || login.busy || store.loading)
             }
             .padding(5).background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:27))

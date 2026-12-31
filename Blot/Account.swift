@@ -23,6 +23,7 @@ struct Attempt {
     let nonce = UUID().uuidString
     let verifier = UUID().uuidString + UUID().uuidString
     let redirect: String
+    let askAgain: Bool
 
     func authorization() throws -> URL {
         var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
@@ -34,6 +35,7 @@ struct Attempt {
             "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
         ]
         if registration == nil { fields["agent_name_hint"] = "Blot" }
+        if askAgain { fields["prompt"] = "consent" }
         url.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let result = url.url else { throw Problem.invalid }
         return result
@@ -106,7 +108,7 @@ private struct Tokens: Codable {
     let expires_in: Double
     let token_type: String
     let scope: String?
-    var saved = Date()
+    var saved: Date?
 
     enum CodingKeys: String, CodingKey {
         case access_token, refresh_token, id_token, expires_in, token_type, scope
@@ -116,12 +118,18 @@ private struct Tokens: Codable {
     static func exchange(_ fields: [String:String]) async throws -> Tokens {
         let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
         let (data, response) = try await post(url, fields.merging(["resource":"https://api.openai.com/v1"]) { a,_ in a })
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.login }
-        var json = try JSONSerialization.jsonObject(with: data) as? [String:Any] ?? [:]
-        json["saved"] = Date().timeIntervalSinceReferenceDate
-        let result = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: json))
-        guard result.token_type.lowercased() == "bearer", !result.access_token.isEmpty,
-              result.refresh_token?.isEmpty == false else { throw Problem.invalid }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            let fields = try? JSONSerialization.jsonObject(with: data) as? [String:Any]
+            let nested = fields?["error"] as? [String:Any]
+            let code = fields?["error"] as? String ?? nested?["code"] as? String
+            if let reason = AccessFailure.classify(code: code, status: (response as? HTTPURLResponse)?.statusCode) {
+                throw reason
+            }
+            throw Problem("Couldn’t renew authorization. Try signing in again.")
+        }
+        var result = try JSONDecoder().decode(Self.self, from: data)
+        result.saved = Date()
+        guard result.token_type.lowercased() == "bearer", !result.access_token.isEmpty else { throw Problem.invalid }
         return result
     }
 
@@ -144,6 +152,7 @@ private struct Registration: Codable {
     var tokens: Tokens?
     var scope = ""
     var hint: String?
+    var needsConsent: Bool?
 
     static var query: [String:Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.nrempel.blot.chatgpt",
@@ -176,7 +185,15 @@ private struct Registration: Codable {
 
     mutating func install(_ next: Tokens) throws {
         scope = next.scope ?? scope
-        guard scope.split(separator: " ").contains("chatgpt.tokens.use.direct") else { throw Problem.denied }
+        guard Grant.permitsInference(scope) else {
+            needsConsent = true
+            hint = nil
+            tokens = nil
+            try save()
+            throw Problem.denied
+        }
+        guard next.refresh_token?.isEmpty == false else { throw Problem.login }
+        needsConsent = false
         tokens = next
         try save()
     }
@@ -193,7 +210,7 @@ actor Account {
 
     func begin(redirect: String) throws -> Attempt {
         let record = try Registration.load()
-        return Attempt(registration: record.client, host: record.host, redirect: redirect)
+        return Attempt(registration: record.client, host: record.host, redirect: redirect, askAgain: record.needsConsent == true)
     }
 
     func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
@@ -218,17 +235,27 @@ actor Account {
     func access() async throws -> String {
         if let renewal { return try await renewal.value }
         let record = try Registration.load()
-        guard let tokens = record.tokens, let client = record.client,
+        guard Grant.permitsInference(record.scope), let tokens = record.tokens, let client = record.client,
               let refresh = tokens.refresh_token else { throw Problem.login }
-        if tokens.saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30) {
+        if let saved = tokens.saved, saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30) {
             return tokens.access_token
         }
         let generation = epoch
         let task = Task<String, Error> {
-            let next = try await Tokens.exchange(["grant_type":"refresh_token", "refresh_token":refresh,
-                                                   "client_id":client])
-            guard generation == epoch else { throw Problem.login }
             var updated = record
+            let next: Tokens
+            do {
+                next = try await Tokens.exchange(["grant_type":"refresh_token", "refresh_token":refresh,
+                                                  "client_id":client])
+            } catch let failure as AccessFailure {
+                if failure == .revoked && generation == epoch {
+                    updated.tokens = nil
+                    updated.hint = nil
+                    try updated.save()
+                }
+                throw failure.problem
+            }
+            guard generation == epoch else { throw Problem.login }
             try updated.install(next)
             return next.access_token
         }

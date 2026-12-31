@@ -63,12 +63,8 @@ struct StreamEvent: Decodable {
             return .append(value.delta ?? "")
         case "response.completed": return .complete
         case "response.failed", "error", "response.incomplete":
-            switch value.response?.error?.code ?? value.code {
-            case "subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable":
-                throw Problem.limit
-            case "invalid_token", "token_expired": throw Problem.login
-            default: throw Problem.interrupted
-            }
+            let failure = AccessFailure.classify(code: value.response?.error?.code ?? value.code)
+            throw failure?.problem ?? Problem.interrupted
         default: return .ignore
         }
     }
@@ -142,5 +138,45 @@ struct PublicHistory {
             }
         }
         return (results, range + " · Partial coverage, more changes may exist.")
+    }
+}
+
+enum AccessFailure: Error, Equatable {
+    case revoked, limit, unavailable, restricted, unsupported
+
+    static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
+        switch code {
+        case "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+             "refresh_token_invalidated", "refresh_token_reused": return .revoked
+        case "subscription_sharing_usage_limit_exceeded": return .limit
+        case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable": return .unavailable
+        case "subscription_sharing_unsupported_capability": return .unsupported
+        case "subscription_sharing_user_not_eligible", "chatpass_v2_scope_not_authorized",
+             "chatpass_v2_invalid_authorization_context": return .restricted
+        default:
+            switch status {
+            case 403: return .restricted
+            case 429: return .limit
+            case 503: return .unavailable
+            default: return nil
+            }
+        }
+    }
+
+    var problem: Problem {
+        switch self {
+        case .revoked: return .login
+        case .limit: return .limit
+        case .unavailable: return Problem("Plan availability couldn’t be checked. Try later.")
+        case .restricted: return Problem("This account, workspace or region doesn’t allow this request.")
+        case .unsupported: return Problem("The model doesn’t support this request. Choose another model.")
+        }
+    }
+}
+
+struct Grant {
+    static func permitsInference(_ scope: String) -> Bool {
+        let scopes = Set(scope.split(separator:" "))
+        return scopes.contains("chatgpt.tokens.use.direct") && scopes.contains("resource.invoke")
     }
 }
