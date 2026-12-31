@@ -134,6 +134,12 @@ On the channel list use the preview line to show the most useful outcome or the 
 
 On returning to a busy channel, offer a short **Since you left** summary with links to the original results. Lead with the one thing that needs attention. Keep unrelated work moving. A notification opens the exact request. If it was resolved elsewhere, show who handled it and the outcome.
 
+### Give a worker its own computer
+
+Remote delegation is a core product goal. When a task needs a computer, give the worker an isolated workspace and browser that can keep running after Blot closes. The person delegates from the channel without provisioning a VM, choosing an image or configuring a development environment. A paired Mac is an optional execution location. The ordinary hosted experience should work from an iPhone alone.
+
+Show where work runs, whose compute it uses and what access it needs before starting. Keep files, browser cookies and sessions isolated between jobs by default. Switching channels must leave the job running. Reopening the assignment should reconnect to that same job, show its last confirmed step and make returned files, findings and evidence available in the channel. If the host cannot be reached, show when it last checked in and verify the existing job before starting another.
+
 ### Let the user step in briefly
 
 If a supported browser task needs a human step, explain why and show the destination before opening it. Label a saved screenshot with its time. Only offer **Take control** for an interactive session. Pause automated interaction during control, keep sensitive inputs out of the conversation, then offer **Hand back** or **Stop**. Confirm what resumed. Where live takeover is unavailable, offer a supported reconnect flow or explain the blocker.
@@ -171,7 +177,7 @@ Interaction references include [Grok Bot onboarding](https://docs.grok.com/grok-
 
 1. **Conversation.** On a real iPhone, authorize an eligible ChatGPT plan, stream a response, interrupt it, switch channels and restore both drafts and history after relaunch. Prove that cancelling sign-in preserves the draft.
 2. **Connected investigation.** Complete the Studio scenario above with a real read-only source. GitHub is preferred. If blocked, prove the same interaction with a compatible provider and document the difference. Test denial, wrong account, missing data, rate limits and disconnection.
-3. **Delegation.** Verify a remote task continues after termination of the iPhone app, returns an artifact and can be reconciled without duplicate actions. Until proven, describe the feature as foreground work with recovery. Exercise a separate approval scenario before enabling writes.
+3. **Delegation.** Run two remote workers with isolated computers and browsers. Verify that each can continue after termination of the iPhone app, return an artifact and reconnect without duplicate actions. Exercise private browser takeover and handback on one worker while the other continues. Until proven, describe the feature as foreground work with recovery. Exercise a separate approval scenario before enabling writes.
 4. **Continuity.** Add opt-in private sync, proactive updates, voice and optional Mac execution as each becomes reliable. Losing iCloud or a paired device must not erase local history.
 
 ## Product questions to test

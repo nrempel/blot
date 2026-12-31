@@ -12,6 +12,18 @@ Blot follows the [account session guide](https://developers.openai.com/siwc/toke
 
 The remaining gate is a physical-device walkthrough from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
+## An isolated computer and browser for a worker
+
+Blot does not currently provision a computer or open websites for a worker. The Safari sheet used for ChatGPT sign-in is exclusively for the person signing in.
+
+| Route | Verified interface | What remains |
+| --- | --- | --- |
+| ChatGPT plan on iPhone | The [open-source preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) permits client-supplied function and custom tools. Native computer use, Code Interpreter and background requests are excluded. | The phone can coordinate permitted tools while active. A durable worker needs an execution host that can continue independently. |
+| Optional paired Mac | A proposal for user-owned compute. The [session guide](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) describes host-specific registration and protected runtime storage. | Verify authorization on the Mac itself, pairing, execution isolation, remote controls and recovery before offering it. Never copy the phone’s credentials into the worker. |
+| OpenAI Agents API | [OpenAI-hosted sandboxes](https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted) provide Linux workspaces with container and model charges. [Computer use](https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use) provides a hosted browser with per-origin approval. | Requires separate API authorization and funding. Neither capability has been exercised in Blot. A ChatGPT grant cannot silently switch to this route. |
+
+For a first end-to-end test, give one worker an isolated workspace and a fresh browser profile. Ask it to check a public page and return a dated source link. Show the execution location and permissions before starting. Require approval for new website origins. Verify a second worker cannot read the first worker’s files or cookies. Disconnect the phone, reconnect to the same job and check its actual status before retrying. Stop the worker and verify cleanup. Keep private sign-in and consequential actions disabled until exclusive human control, sensitive-input protection and exact action review are proven.
+
 ## Public GitHub history
 
 The client uses [List commits](https://docs.github.com/en/rest/commits/commits#list-commits) with a fixed HTTPS origin, default branch, ISO 8601 UTC bounds and up to two pages of 20. No cookies, automatic redirects, OAuth scopes, registration, refresh or provider tokens. Requesting the source grants a single public read for the message. No identity is inferred from the local Git checkout or ChatGPT. A Linux run returned matching public project evidence. iOS plus model synthesis is unverified.

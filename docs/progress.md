@@ -406,3 +406,11 @@ The follow-up uses normal simulator signing, checks the Safari service and obser
 [Signed-out Release run](https://github.com/nrempel/blot/actions/runs/52973371042) on bc4a796 restored the draft and recognized a login prompt on the live page. Safari delegate flags confirmed presentation, redirect and successful initial load. The Linux HTTP 530 did not prevent this simulator from reaching sign-in. The test failed after tapping Done while waiting for the web view to disappear. It never entered credentials, completed the callback, exchanged a code or issued a model request. [Portable checks](https://github.com/nrempel/blot/actions/runs/52973358473) passed.
 
 Wired Safari’s Done delegate to SwiftUI sheet dismissal and changed the test to reopen consent from the restored draft. Swift parsing, strict formatting and project checks passed. Native verification of dismissal is pending. No screenshot tour. Keep OpenAI as the only model provider for now, with ownership of conversation state, permission checks and tool execution in Blot.
+
+## Act on due follow-ups
+
+Needs you now offers Prepare in the original channel and Complete without switching channels. Completion asks for confirmation before removing the Blot alert. Local tests cover stale edits and dates, occupied drafts, archived channels, Calendar quoting, reminder state, relaunch and no dispatch. Strict formatting and the portable suite passed. Verify the menu, confirmation, alert removal and large text on the next native review.
+
+## Delegated computers
+
+The delegation milestone now names the isolated workspace and browser explicitly. The iPhone-only experience is the target. A paired Mac remains optional. Checked the OpenAI [routes and limits](providers.md#an-isolated-computer-and-browser-for-a-worker). Blot has no live execution host yet. Browser takeover, unattended execution and artifact retrieval remain unverified.
