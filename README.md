@@ -4,6 +4,10 @@
 
 Blot is an open-source iPhone workspace for an AI assistant. Start in General, write a draft and create channels as you need them. Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer.
 
+![Dark-mode iPhone tour showing the composer, two workers, channels and a partial result](docs/screenshots/dark.jpg)
+
+*Fictional simulator investigation.* [Light appearance](docs/screenshots/light.jpg) · [Test evidence](docs/progress.md)
+
 ## Development status
 
 Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md), [provider compatibility](docs/providers.md) and [device checks](docs/device-checks.md).

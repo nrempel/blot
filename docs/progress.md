@@ -27,3 +27,16 @@ Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspect
 ## Recovery and channel management
 
 Added the work index, optional second review, protected text attachment preview, editable copies, channel archive and deletion, a native app icon and a [one-time local reminder](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app). The next simulator review uses dark appearance and walks through the reminder preview without permission or scheduling. See [device checks](device-checks.md) for the release protocol.
+
+## Dark appearance and release status
+
+[65b0766 simulator run](https://github.com/nrempel/blot/actions/runs/52936770839) passed both UI tests with zero failures on iPhone 17 Pro, iOS 26.4.1, Xcode 26.6. Reviewed every [dark capture](screenshots/dark.jpg) against the [light tour](screenshots/light.jpg). The result now has the expected leading margin. The send state, reply destination and both worker controls are visible above the keyboard. Secondary text and the top edge of the scrolled prompt deserve another check with increased contrast and larger text on a small device. Reminder preview and channel isolation passed after the final screenshot. These are fictional fixtures.
+
+Portable checks passed with Swift 6.1.2 on Linux, including callback and stream error parsing, late-event rejection, archive integrity, permission denial, two-worker corrections, attachment isolation, partial GitHub pages and cancellation. The public Swift GitHub fetch returned 12 commits on the live seven-day check. OpenAI's public discovery metadata matched the configured issuer, authorization and token endpoints, signing keys and algorithm. No signed-in requests were made. No distribution or Xcode Cloud jobs ran.
+
+### Resume here
+
+1. Run the [device protocol](device-checks.md). First prove the foreground loopback return, refresh, live stream and UTC tool with explicit consent. Verify interruption, sign-out and upstream revocation. The simulator test cancels the local consent prompt before the real browser opens.
+2. Test a public GitHub investigation end to end with a model. Review [registration and SDK constraints](providers.md) before private access. Test denial, isolation and revocation with real accounts. The implementation supports a single ChatGPT registration, anonymous public commit titles and local files.
+3. Check VoiceOver, accessibility sizes, Reduce Motion, lock and reminder delivery on hardware. Profile the whole-workspace JSON checkpoint approach with long transcripts before scaling history.
+4. Remaining product work includes automatic source suggestions, authenticated connectors and account switching, cross-channel scope controls, durable specialist memory, a share extension, optional sync, voice and separately authorized remote execution. No writes, scheduled inference, browser control or background workers are enabled. The app is a development build.
