@@ -10,7 +10,7 @@ An optional independent review sends two requests with distinct instructions and
 
 A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. A targeted reply asks you to review the saved file before sending its text again. Dismissing the review leaves the draft in place. New questions do not automatically attach the original file, but previous answers may quote it.
 
-Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel by default. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. A second inference round may be needed for the answer.
+Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel by default. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. Blot saves the reading alongside its instruction before sending the time to OpenAI in a second inference round. The assignment and thread show whether that response completed.
 
 Requests set `store: false`. This is a protocol setting, not a guarantee of zero provider retention. Review the terms for your ChatGPT workspace before sending sensitive data.
 

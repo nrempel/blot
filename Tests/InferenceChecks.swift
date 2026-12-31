@@ -44,6 +44,7 @@ struct InferenceChecks {
             #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
         let delta = #"data: {"type":"response.output_text.delta","delta":"It’s "}"#
         let done = #"data: {"type":"response.completed","response":{"output":[]}}"#
+        var readings = [Date]()
         var requests = 0
         var closed = 0
         var answer = ""
@@ -66,7 +67,9 @@ struct InferenceChecks {
                     assert(tools.isEmpty && input.count == 3)
                     assert(input.last?["type"] as? String == "function_call_output")
                     assert(input.last?["call_id"] as? String == "c1")
-                    assert(ISO8601DateFormatter().date(from: input.last!["output"] as! String) != nil)
+                    assert(readings.count == 1)
+                    assert(
+                        ISO8601DateFormatter().string(from: readings[0]) == input.last!["output"] as? String)
                 }
                 let feed = feed(
                     request,
@@ -75,8 +78,20 @@ struct InferenceChecks {
                         : [delta, #"data: {"type":"response.output_text.delta","delta":"noon."}"#, done])
                 return (feed.0, feed.1, { closed += 1 })
             },
+            observedClock: { readings.append($0) },
             deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
+        var attempted = 0
+        do {
+            try await service.stream(
+                model: "chosen", input: [], preference: "",
+                open: { request -> Feed in
+                    attempted += 1
+                    return feed(request, [call])
+                }, observedClock: { _ in throw Problem("Storage unavailable") },
+                deliver: { _ in fatalError("Unexpected delivery") })
+            fatalError("Started a follow-up after a failed checkpoint")
+        } catch is Problem { assert(attempted == 1) }
         let policy = Permission()
         let guarded = Inference(
             account: CheckedGrant(account: GrantFixture()) {

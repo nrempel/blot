@@ -33,6 +33,12 @@ struct WorkerThread: View {
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .id(index)
                             if index == 0 { evidence(worker) }
+                            if let reading = worker.readings?.first(where: { $0.instruction == index }) {
+                                ClockReceipt(
+                                    reading: reading,
+                                    waiting: worker.phase == .running
+                                        && index == worker.instructions.count - 1)
+                            }
                             if let previous = worker.answer(beforeRevisionAt: index) {
                                 answer(previous, title: "Earlier answer", worker: worker)
                             }
@@ -252,5 +258,26 @@ struct ReplyReviewSheet: View {
                 }.buttonStyle(.plain).padding().background(.bar)
             }
         }
+    }
+}
+
+struct ClockReceipt: View {
+    let reading: ClockReading
+    let waiting: Bool
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Read device clock").fontWeight(.medium)
+                Text(reading.timestamp).monospacedDigit()
+                if reading.responseCompleted {
+                    Text("Follow-up response received")
+                } else if !waiting {
+                    Text("Follow-up completion unconfirmed")
+                }
+            }
+        } icon: {
+            Image(systemName: "clock")
+        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .combine)
     }
 }

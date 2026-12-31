@@ -543,14 +543,25 @@ final class Store: ObservableObject {
                 }
                 try await Inference(account: grant).stream(
                     model: selectedModel, input: input,
-                    preference: next.preference
-                ) { text in
-                    change {
-                        $0.note = "Writing"
-                        $0.answer += text
-                    }
-                }
+                    preference: next.preference,
+                    observedClock: { date in
+                        try Task.checkCancellation()
+                        guard
+                            self.state.update(
+                                worker.id, generation: worker.generation, { $0.recordClock(date) })
+                        else { throw CancellationError() }
+                        guard self.save() else {
+                            throw Problem("Couldn’t save the clock reading. No follow-up request was sent.")
+                        }
+                    },
+                    deliver: { text in
+                        change {
+                            $0.note = "Writing"
+                            $0.answer += text
+                        }
+                    })
                 change {
+                    $0.completeClockResponse()
                     $0.phase =
                         (worker.limitedCoverage ?? worker.coverage.contains("Partial")) ? .partial : .finished
                     $0.note = selectedModel

@@ -426,6 +426,18 @@ struct Turn: Codable, Identifiable, Equatable {
     var workers: [Worker]
 }
 
+struct ClockReading: Codable, Equatable {
+    let instruction: Int
+    let date: Date
+    var responseCompleted = false
+
+    var timestamp: String {
+        date.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .standard, timeZone: TimeZone(secondsFromGMT: 0)!))
+            + " UTC"
+    }
+}
+
 struct Worker: Codable, Identifiable, Equatable {
     enum Phase: String, Codable {
         case running = "Working"
@@ -444,6 +456,21 @@ struct Worker: Codable, Identifiable, Equatable {
     var passage: Passage?
     var repo: String?
     var updated: Date?
+    var readings: [ClockReading]?
+
+    mutating func recordClock(_ date: Date) {
+        var records = readings ?? []
+        records.append(ClockReading(instruction: instructions.count - 1, date: date))
+        readings = records
+        note = "Read the device clock. Waiting for ChatGPT."
+    }
+
+    mutating func completeClockResponse() {
+        guard let index = readings?.indices.last,
+            readings?[index].instruction == instructions.count - 1
+        else { return }
+        readings?[index].responseCompleted = true
+    }
     var phase = Phase.running
     var note = "Preparing request"
     var answer = ""

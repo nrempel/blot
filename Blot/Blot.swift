@@ -609,6 +609,11 @@ struct Assignment: View {
                             {
                                 KeepPreference(turn: turn.id, correction: correction)
                             }
+                            if let reading = worker.readings?.last,
+                                reading.instruction == worker.instructions.count - 1
+                            {
+                                ClockReceipt(reading: reading, waiting: worker.phase == .running)
+                            }
                             ForEach(worker.evidence) { item in
                                 if store.tour {
                                     Button(item.title, systemImage: "doc.text") { example = true }

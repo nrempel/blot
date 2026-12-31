@@ -132,3 +132,7 @@ Each file selection is bound to a single operation. Navigation, retirement, dele
 ## Recent conversation context
 
 Channels can omit prior exchanges or disable automatic history entirely. The local preview and the request builder use the same six-turn window. An exclusion never reaches further back to replace omitted content. Explicit replies keep their own instructions and prior answer. Authorization is checked again after token renewal and before tool follow-up. Local tests include old archive defaults, persistence, exclusion, revalidation and direct replies. Native visual verification is deferred to the next batch.
+
+## Verifiable clock action
+
+A validated local clock request now records the UTC reading against its original instruction before a second inference request. The expanded task and thread distinguish the local read from completion of the follow-up. A failed local save prevents the next request. The portable stream test compares the recorded instant with the exact submitted tool output. Store tests cover completed and interrupted receipts on relaunch. These tests use isolated responses. They do not prove model tool support on the user’s plan.

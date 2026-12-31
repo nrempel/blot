@@ -80,6 +80,7 @@ struct Inference {
     #if os(iOS)
         func stream(
             model: String, input: [[String: String]], preference: String,
+            observedClock: @escaping @MainActor (Date) throws -> Void,
             deliver: @escaping @MainActor (String) -> Void
         ) async throws {
             try await stream(
@@ -87,13 +88,14 @@ struct Inference {
                 open: { request in
                     let (bytes, response) = try await NoRedirect.session.bytes(for: request)
                     return (bytes.lines, response, { bytes.task.cancel() })
-                }, deliver: deliver)
+                }, observedClock: observedClock, deliver: deliver)
         }
     #endif
 
     func stream<Lines: AsyncSequence>(
         model: String, input: [[String: String]], preference: String,
         open: (URLRequest) async throws -> (Lines, URLResponse, () -> Void),
+        observedClock: @escaping @MainActor (Date) throws -> Void = { _ in },
         deliver: @escaping @MainActor (String) -> Void
     ) async throws where Lines.Element == String {
         let clock: [String: Any] = [
@@ -182,8 +184,11 @@ struct Inference {
                 return
             }
             try Task.checkCancellation()
+            let reading = Date()
+            try await observedClock(reading)
+            try Task.checkCancellation()
             history += output
-            history.append(clockCall.result(now: Date()))
+            history.append(clockCall.result(now: reading))
         }
     }
 }

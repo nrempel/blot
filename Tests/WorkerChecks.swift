@@ -23,6 +23,7 @@ actor Account: PlanGrant {
 @MainActor
 private enum Responses {
     struct Pending {
+        let observedClock: @MainActor (Date) throws -> Void
         let deliver: @MainActor (String) -> Void
         let continuation: CheckedContinuation<Void, Error>
     }
@@ -47,6 +48,7 @@ extension Inference {
     @MainActor
     func stream(
         model: String, input: [[String: String]], preference: String,
+        observedClock: @escaping @MainActor (Date) throws -> Void,
         deliver: @escaping @MainActor (String) -> Void
     ) async throws {
         let key =
@@ -57,7 +59,8 @@ extension Inference {
         // Deliberately allow late delivery after a cancel to exercise generation fencing.
         try await withCheckedThrowingContinuation { continuation in
             precondition(Responses.calls[key] == nil)
-            Responses.calls[key] = .init(deliver: deliver, continuation: continuation)
+            Responses.calls[key] = .init(
+                observedClock: observedClock, deliver: deliver, continuation: continuation)
         }
         try Task.checkCancellation()
     }
@@ -151,6 +154,8 @@ extension Inference {
         let travel = Channel(name: "Travel", draft: "Tickets")
         store.state.channels.append(travel)
         store.open(travel.id)
+        let reading = Date()
+        try Responses.calls["Question"]!.observedClock(reading)
         Responses.finish("Question", "Independent answer")
         try await Responses.waitFor { store.state.channels[0].unread }
         assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
@@ -166,12 +171,16 @@ extension Inference {
         store.channel.draft = "Interrupted"
         store.submit()
         try await Responses.waitFor { Responses.calls["Interrupted"] != nil }
+        try Responses.calls["Interrupted"]!.observedClock(Date())
         Responses.calls["Interrupted"]!.deliver("Partial")
         store.interrupt()
         Responses.finish("Interrupted", "Ignored")
         let next = Store(localFolder: folder)
         assert(next.channel.workers.last?.answer == "Partial" && next.channel.workers.last?.phase == .paused)
         assert(next.channel.workers[2].answer == "Independent answer")
+        assert(next.channel.workers[2].readings?.first?.date == reading)
+        assert(next.channel.workers[2].readings?.first?.responseCompleted == true)
+        assert(next.channel.workers.last?.readings?.first?.responseCompleted == false)
         assert(next.state.channels[1].draft == "Tickets")
         assert(Responses.calls.isEmpty)
         try await checkThread(store)

@@ -13,7 +13,7 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 ## Foreground work
 
 - Ask for a streamed explanation. Confirm incremental text appears and successful completion requires the terminal event. Stop reception halfway and confirm the partial answer survives switching channels. Edit a copy without sending. Verify the original remains intact.
-- Ask Blot to use its UTC clock and give the current time. With local breakpoints, confirm one validated function call followed by its matching output and one completed response. A plausible answer alone cannot establish tool use.
+- Ask Blot to use its UTC clock and give the current time. Expand the assignment. Check the UTC reading and follow-up completion, then reopen the thread after relaunch. With local breakpoints, confirm one validated function call followed by its matching output and one completed response. A plausible answer alone cannot establish tool use.
 - Choose an independent review. Correct only one worker while both run. Ask an unrelated question. Verify three independent requests and an unchanged second worker. Try lock, termination, a dropped network and a long reply while reading history.
 - Revisit after token expiry with two requests. Verify one refresh, an atomic replacement and restart with the replacement grant. Revoke in ChatGPT. Confirm inference stops on a terminal refresh error. Check a limited account without intentionally consuming a full allowance. No paid fallback.
 - Include public commits for a known project. Compare dates and links against the default branch. Try nonexistent and rate-limited sources. Disconnect during retrieval and confirm no further data is sent. Read-only investigation must never cause a write.
