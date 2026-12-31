@@ -376,3 +376,9 @@ New tasks blocked by a login or plan consent failure retain eligibility for manu
 ## Interactive sign-in without a physical phone
 
 Added a [local Simulator check](device-checks.md#sign-in-without-a-phone) and a launcher for the Release app on a dedicated, reusable iPhone simulator. The launcher leaves sign-in and plan authorization to the person at the Mac. The offline suite passed on Linux, including simulator selection, callback handling, identity-only grants, plan consent and session recovery. The launcher rejected Linux as intended. Xcode launch, live browser approval, model discovery and inference remain unverified. No hosted Apple job or credentials used.
+
+## ChatGPT browser returns and live preflight
+
+The browser now ends a matching attempt on an incomplete registration, mismatched registration or provider error. Only access_denied shows the permission refusal. Unrelated or ambiguous state leaves the listener waiting. The portable suite and strict Swift formatting passed for successful first and returning callbacks, missing fields, repeated fields, redacted errors and unbound state. Safari behavior after this change still needs the interactive check.
+
+From the Linux workspace, OpenAI’s public discovery document matched the configured issuer, authorization, token and verification endpoints and advertised the supported revocation endpoint. Compatible signing keys were available. A signed-out HTTP probe of the documented authorize endpoint with fresh registration parameters returned HTTP 530 (cf_route_error) before any login redirect. This probe ran outside Safari and cannot establish what happens in the app. No authorization code, account grant, token exchange or inference occurred. Continue with the [private interactive check](device-checks.md#sign-in-without-a-phone).

@@ -133,23 +133,30 @@ final class Login: ObservableObject {
                         return
                     }
                 #endif
-                do {
-                    let callback = try Callback(
+                guard
+                    let result = Callback.receive(
                         String(parts[1]), state: flow.state, registered: flow.registration)
+                else {
+                    connection.cancel()
+                    return
+                }
+                self.attempt = nil
+                self.listener?.cancel()
+                let response =
+                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Blot."
+                connection.send(
+                    content: Data(response.utf8),
+                    completion: .contentProcessed { _ in connection.cancel() })
+                switch result {
+                case .failure(let problem):
+                    self.end(.failure(problem))
+                case .success(let callback):
                     #if DEBUG
                         guard !self.testingDenial else {
-                            connection.cancel()
                             self.end(.failure(Problem.invalid))
                             return
                         }
                     #endif
-                    self.attempt = nil
-                    self.listener?.cancel()
-                    let response =
-                        "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Blot."
-                    connection.send(
-                        content: Data(response.utf8),
-                        completion: .contentProcessed { _ in connection.cancel() })
                     self.browser = nil
                     self.exchange = Task {
                         do {
@@ -159,9 +166,6 @@ final class Login: ObservableObject {
                             if self.generation == id { self.end(.failure(error)) }
                         }
                     }
-                } catch {
-                    connection.cancel()
-                    if (error as? Problem)?.recovery == .declined { self.end(.failure(error)) }
                 }
             }
         }

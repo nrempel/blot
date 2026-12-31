@@ -11,7 +11,7 @@ enum PlanPause: String, Codable {
 
 struct Problem: LocalizedError {
     enum Recovery: Equatable {
-        case none, login, consent, declined, interrupted
+        case none, login, consent, declined, callbackFailed, interrupted
         case pause(PlanPause)
     }
     var diagnostic: RequestDiagnostic?
@@ -33,6 +33,12 @@ struct Problem: LocalizedError {
     static let planOff = Problem(
         "You’re signed in. ChatGPT plan usage is off. Enable it when you’re ready to send.",
         recovery: .consent)
+    static let incompleteCallback = Problem(
+        "ChatGPT returned an incomplete sign-in. Start again. Your draft is saved.", recovery: .callbackFailed
+    )
+    static let wrongRegistration = Problem(
+        "This sign-in doesn’t match the saved registration. Try again with the original ChatGPT account.",
+        recovery: .callbackFailed)
     static let denied = Problem(
         "ChatGPT plan access wasn’t granted. Your draft is saved.", recovery: .declined)
 }
@@ -194,20 +200,44 @@ struct Callback {
     let code: String
     let client: String
 
-    init(_ path: String, state: String, registered: String?) throws {
-        guard path.hasPrefix("/auth/callback?"), let parts = URLComponents(string: path),
-            parts.fragment == nil, let items = parts.queryItems,
-            Set(items.map(\.name)).count == items.count
-        else { throw Problem.invalid }
-        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
-        guard value("state") == state else { throw Problem.invalid }
-        guard !items.contains(where: { $0.name == "error" }) else { throw Problem.denied }
-        guard let code = value("code"), !code.isEmpty,
-            let client = value("client_id") ?? registered, !client.isEmpty,
-            client != "dynamic_agent_client", registered == nil || registered == client
-        else {
-            throw Problem.invalid
+    /// Ignore unrelated traffic. Finish a matching attempt even on a provider failure.
+    static func receive(_ path: String, state: String, registered: String?) -> Result<Self, Problem>? {
+        do {
+            return .success(try Self(path, state: state, registered: registered))
+        } catch let problem as Problem
+            where problem.recovery == .declined || problem.recovery == .callbackFailed
+        {
+            return .failure(problem)
+        } catch {
+            return nil
         }
+    }
+
+    init(_ path: String, state: String, registered: String?) throws {
+        // Only one unambiguous state can finish the browser presentation.
+        guard path.hasPrefix("/auth/callback?"), let parts = URLComponents(string: path),
+            parts.fragment == nil, let items = parts.queryItems, !state.isEmpty,
+            items.filter({ $0.name == "state" }).map(\.value) == [state]
+        else { throw Problem.invalid }
+        guard Set(items.map(\.name)).count == items.count else { throw Problem.incompleteCallback }
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        if let error = items.first(where: { $0.name == "error" }) {
+            // Never present error_description or echo unknown callback fields.
+            switch error.value {
+            case "access_denied": throw Problem.denied
+            case "server_error", "temporarily_unavailable":
+                throw Problem(
+                    "ChatGPT couldn’t finish signing you in. Try again later. Your draft is saved.",
+                    recovery: .callbackFailed)
+            default: throw Problem.incompleteCallback
+            }
+        }
+        let issued = items.first { $0.name == "client_id" }
+        guard let code = value("code"), !code.isEmpty,
+            let client = issued == nil ? registered : issued?.value,
+            !client.isEmpty, client != "dynamic_agent_client"
+        else { throw Problem.incompleteCallback }
+        guard registered == nil || registered == client else { throw Problem.wrongRegistration }
         self.state = state
         self.code = code
         self.client = client

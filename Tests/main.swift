@@ -44,6 +44,43 @@ try Data("corrupt".utf8).write(to: archive.file)
 rejects { _ = try archive.load() }
 
 let path = "/auth/callback?state=correct&code=c"
+func checkBrowserReturn() {
+    func receive(_ query: String, registered: String? = nil) -> Result<Callback, Problem>? {
+        Callback.receive("/auth/callback?" + query, state: "correct", registered: registered)
+    }
+    for query in [
+        "error=access_denied", "state=wrong&error=server_error", "state=correct&state=correct&code=a",
+    ] {
+        if case .some = receive(query) { fatalError("Unbound return ended sign-in") }
+    }
+    let prefix = "state=correct&"
+    for (query, expected) in [
+        ("error=access_denied&code=private", Problem.Recovery.declined),
+        ("error=temporarily_unavailable", .callbackFailed),
+        ("error=server_error", .callbackFailed),
+        ("error=private", .callbackFailed),
+        ("code=private", .callbackFailed),
+        ("client_id=issued", .callbackFailed),
+        ("client_id=issued&code=private&code=again", .callbackFailed),
+    ] {
+        guard case .failure(let problem) = receive(prefix + query + "&error_description=private") else {
+            fatalError()
+        }
+        assert(problem.recovery == expected && !problem.message.contains("private"))
+    }
+    for field in ["client_id", "client_id=", "client_id=other"] {
+        guard case .failure(let problem) = receive(prefix + "code=a&" + field, registered: "issued") else {
+            fatalError()
+        }
+        assert(problem.recovery == .callbackFailed)
+    }
+    guard case .success(let first) = receive(prefix + "code=a&client_id=issued"),
+        case .success(let next) = receive(prefix + "code=b", registered: "issued")
+    else { fatalError() }
+    assert(first.client == next.client && next.code == "b")
+    print("Browser ignores unrelated traffic and distinguishes incomplete, denied and valid returns")
+}
+checkBrowserReturn()
 let callback = try Callback(path, state: "correct", registered: "issued")
 assert(callback.client == "issued")
 for suffix in ["&state=correct", "&error=access_denied", "&client_id=wrong", "&code=again"] {
