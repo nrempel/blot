@@ -315,11 +315,12 @@ assert(returning.channels[0].changes.map(\.id) == [revision.id, other.id])
 assert(returning.channels[1].changes.isEmpty)
 returning.open(home.id)
 assert(!returning.channels[0].unread && returning.channels[0].changes.count == 2)
+let previousSummary = returning.channels[0].changes
 returning.channels[0].setReply("Resume after reading", for: revision.id)
 let resumed = returning.channels[0].revise(revision.id)!
 assert(returning.channels[0].changes.map(\.id) == [other.id])
 returning.open(travel.id)
-assert(returning.channels[0].changes.isEmpty)
+assert(returning.channels[0].unread && returning.channels[0].changes.map(\.id) == [other.id])
 assert(
     returning.update(resumed.id, generation: resumed.generation) {
         $0.note = "Check access"
@@ -330,7 +331,10 @@ returning.open(home.id)
 let attention = returning.channels[0].changes.first!
 assert(attention.route.resolve(in: returning.channels[0])?.id == resumed.id)
 assert(attention.needsAttention && attention.summary == "Check access")
-returning.channels[0].updates = nil
+assert(returning.channels[0].changes.map(\.id) == [resumed.id, other.id])
+returning.channels[0].acknowledge(previousSummary)
+assert(returning.channels[0].changes.map(\.id) == [resumed.id])
+returning.channels[0].acknowledge([attention])
 assert(returning.channels[0].changes.isEmpty && returning.channels[0].blocked?.id == resumed.id)
 print("Channel return summaries, revision cleanup, paused tasks and independent decisions passed")
 

@@ -506,7 +506,24 @@ final class Store: ObservableObject {
         return true
     }
 
+    private var reading: WorkerRoute?
+
+    func readThread(_ route: WorkerRoute?) {
+        reading = nil
+        guard let route, route.resolve(in: channel) != nil else { return }
+        reading = route
+        if let change = channel.changes.first(where: { $0.route == route }) {
+            acknowledge([change])
+        }
+    }
+
+    func acknowledge(_ displayed: [ChannelChange]) {
+        channel.acknowledge(displayed)
+        save()
+    }
+
     func open(_ id: UUID) {
+        if id != channel.id { reading = nil }
         cancelFileSelection()
         direction = nil
         pendingReview = nil
@@ -1137,7 +1154,9 @@ final class Store: ObservableObject {
         let requestWorker = review?.planned ?? worker
         jobs[worker.id] = Task {
             @MainActor func change(_ edit: (inout Worker) -> Void) {
-                if self.state.update(worker.id, generation: worker.generation, edit) { self.scheduleSave() }
+                if self.state.update(worker.id, generation: worker.generation, reading: self.reading, edit) {
+                    self.scheduleSave()
+                }
             }
             do {
                 try Task.checkCancellation()

@@ -163,40 +163,25 @@ struct Conversation: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if !focused, !channel.turns.isEmpty, !channel.upcoming.isEmpty {
-                            TimelineView(.everyMinute) { timeline in
-                                if let item = channel.attention(at: timeline.date), let due = item.due {
-                                    Button {
-                                        brief = true
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: "clock")
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(
-                                                    (due < timeline.date ? "Overdue" : "Coming up") + " · "
-                                                        + due.formatted(.relative(presentation: .named))
-                                                )
-                                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                                Text(item.text).font(.subheadline.weight(.medium)).lineLimit(
-                                                    2
-                                                ).multilineTextAlignment(.leading)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "chevron.right").font(.caption.bold())
-                                                .foregroundStyle(.secondary)
-                                        }.padding(.horizontal, 20).padding(.vertical, 10).background(
-                                            .regularMaterial)
-                                    }.accessibilityIdentifier("due")
+                    if !focused, !channel.turns.isEmpty {
+                        TimelineView(.everyMinute) { timeline in
+                            let changes = channel.changes
+                            ReturnSummary(
+                                changes: changes, followUp: channel.attention(at: timeline.date),
+                                now: timeline.date
+                            ) { change in
+                                guard change.matches(store.channel) else {
+                                    store.issue =
+                                        "This result changed. Open the latest update in the conversation."
+                                    return
                                 }
+                                path.append(change.route)
+                            } showBrief: { id in
+                                reminderItem = id
+                                brief = true
+                            } dismiss: {
+                                store.acknowledge(changes)
                             }
-                        }
-                        ReturnSummary(changes: channel.changes) { route in
-                            focused = false
-                            path.append(route)
-                        } dismiss: {
-                            store.channel.updates = nil
-                            store.save()
                         }
                     }
                 }
@@ -206,6 +191,7 @@ struct Conversation: View {
                         if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
                     })
         }
+        .onChange(of: path) { _, routes in store.readThread(routes.last) }
         .onChange(of: readyReminder, initial: true) { _, id in
             if let id { openReminder(id) }
         }

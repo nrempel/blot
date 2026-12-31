@@ -56,6 +56,10 @@ For repeat checks, **Since last complete review** picks up where you stopped. **
 
 ## Return to a decision
 
+**Since you left** shows what finished while you were in another channel or reading a different thread. Tap it to open a result or pick one from the list. Replies to the same request stay together. If a follow-up is due, you can reach it from the same place.
+
+Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Dismiss the summary with **×** to clear the displayed updates. Decisions and follow-ups stay open until you handle them.
+
 **Needs you** collects blocked requests, interrupted work and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
 
 For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.

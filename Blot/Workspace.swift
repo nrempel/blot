@@ -38,7 +38,7 @@ struct Workspace: Codable {
     mutating func open(_ id: UUID) {
         guard let i = channels.firstIndex(where: { $0.id == id }) else { return }
         if selected != id, let leaving = channels.firstIndex(where: { $0.id == selected }) {
-            channels[leaving].updates = nil
+            channels[leaving].unread = !channels[leaving].changes.isEmpty
         }
         selected = id
         channels[i].unread = false
@@ -60,7 +60,9 @@ struct Workspace: Codable {
     }
 
     @discardableResult
-    mutating func update(_ id: UUID, generation: UUID, _ change: (inout Worker) -> Void) -> Bool {
+    mutating func update(
+        _ id: UUID, generation: UUID, reading: WorkerRoute? = nil, _ change: (inout Worker) -> Void
+    ) -> Bool {
         for i in channels.indices {
             for j in channels[i].turns.indices {
                 guard
@@ -70,11 +72,13 @@ struct Workspace: Codable {
                 else { continue }
                 change(&channels[i].turns[j].workers[k])
                 channels[i].turns[j].workers[k].updated = Date()
-                if selected != channels[i].id && channels[i].turns[j].workers[k].phase != .running {
+                let away = selected != channels[i].id
+                let inAnotherThread = reading?.channel == channels[i].id && reading?.worker != id
+                if (away || inAnotherThread) && channels[i].turns[j].workers[k].phase != .running {
                     let phase = channels[i].turns[j].workers[k].phase
                     if channels[i].muteResults != true || phase == .blocked || phase == .paused {
                         channels[i].recordUpdate(id)
-                        channels[i].unread = true
+                        channels[i].unread = away
                     }
                 }
                 return true
@@ -109,13 +113,19 @@ struct Channel: Codable, Identifiable {
         updates = list
     }
 
+    // A menu can outlive an attempt. Only acknowledge the exact results it showed.
+    mutating func acknowledge(_ displayed: [ChannelChange]) {
+        let seen = Set(displayed.filter { $0.matches(self) }.map(\.id))
+        updates?.removeAll { seen.contains($0) }
+        if updates?.isEmpty == true { updates = nil }
+    }
+
     var changes: [ChannelChange] {
         guard let updates, !updates.isEmpty else { return [] }
         let pending = Set(updates)
         var byID = [UUID: ChannelChange]()
         for turn in turns {
             for worker in turn.workers where pending.contains(worker.id) && worker.phase != .running {
-                let label = turn.workers.count > 1 ? worker.title + " · " + turn.prompt : turn.prompt
                 let summary: String
                 switch worker.phase {
                 case .finished: summary = worker.answer
@@ -126,8 +136,9 @@ struct Channel: Codable, Identifiable {
                 }
                 byID[worker.id] = ChannelChange(
                     route: WorkerRoute(channel: id, turn: turn.id, worker: worker.id),
-                    label: String(label.prefix(84)), summary: String(summary.prefix(160)),
-                    needsAttention: worker.phase == .blocked || worker.phase == .paused)
+                    generation: worker.generation, phase: worker.phase,
+                    prompt: String(turn.prompt.prefix(84)), role: worker.title,
+                    summary: String(summary.prefix(160)))
             }
         }
         let latest = updates.reversed().compactMap { byID[$0] }
@@ -520,10 +531,39 @@ struct Channel: Codable, Identifiable {
 
 struct ChannelChange: Identifiable {
     let route: WorkerRoute
-    let label: String
+    let generation: UUID
+    let phase: Worker.Phase
+    let prompt: String
+    let role: String
     let summary: String
-    let needsAttention: Bool
+    var needsAttention: Bool { phase == .blocked || phase == .paused }
     var id: UUID { route.worker }
+
+    func matches(_ channel: Channel) -> Bool {
+        guard let current = route.resolve(in: channel) else { return false }
+        return generation == current.generation && phase == current.phase
+    }
+
+    struct Group: Identifiable {
+        let id: UUID
+        let prompt: String
+        var results: [ChannelChange]
+    }
+
+    static func grouped(_ changes: [Self]) -> [Group] {
+        var groups = [Group]()
+        var indices = [UUID: Int]()
+        for change in changes {
+            let turn = change.route.turn
+            if let index = indices[turn] {
+                groups[index].results.append(change)
+            } else {
+                indices[turn] = groups.count
+                groups.append(Group(id: turn, prompt: change.prompt, results: [change]))
+            }
+        }
+        return groups
+    }
 }
 
 struct WorkerRoute: Hashable {

@@ -89,6 +89,7 @@ extension Inference {
         let primary = turn.workers[0]
         let other = turn.workers[1]
         let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: primary.id)
+        store.readThread(route)
         store.channel.draft = "Unrelated draft"
         store.channel.passage = try Passage(name: "Private", bytes: Data("Other work".utf8))
         store.channel.setReply("Review text", for: other.id)
@@ -114,6 +115,18 @@ extension Inference {
         assert(route.resolve(in: store.channel)?.phase == .stopped)
         assert(route.resolve(in: store.channel)?.answer.isEmpty == true)
         assert(store.channel.workers.last?.answer == "Independent")
+        assert(store.channel.changes.first?.phase == .paused)
+        assert(store.channel.changes.first(where: { !$0.needsAttention })?.id == other.id)
+        store.readThread(nil)
+        let pending = store.channel.changes
+        store.open(store.state.channels[1].id)
+        assert(store.state.channels[0].unread)
+        store.readThread(pending[0].route)
+        assert(store.state.channels[0].changes.count == pending.count)
+        store.open(route.channel)
+        store.readThread(pending[0].route)
+        assert(store.channel.changes.map(\.id) == pending.dropFirst().map(\.id))
+        store.readThread(nil)
         assert(store.channel.reply(to: other.id) == "Review text")
         assert(store.channel.passage?.text == "Other work")
         store.open(store.state.channels[1].id)
@@ -122,6 +135,38 @@ extension Inference {
         assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
         assert(Responses.calls.isEmpty)
         print("Thread revisions, sibling continuity, attachment isolation and stale route checks passed")
+    }
+
+    private static func checkReturn(_ folder: URL) async throws {
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let home = store.channel.id
+        let away = Channel(name: "Elsewhere")
+        store.state.channels.append(away)
+        store.channel.draft = "Compare"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        store.open(away.id)
+        Responses.finish("Compare", "First answer")
+        Responses.finish("Compare-review", "Second answer")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 0 }
+        store.open(home)
+        let groups = ChannelChange.grouped(store.channel.changes)
+        assert(groups.count == 1 && groups[0].prompt == "Compare")
+        let results = groups[0].results
+        assert(results.count == 2 && results[0].role != results[1].role)
+        store.readThread(results[0].route)
+        store.open(away.id)
+        let restored = Store(localFolder: folder)
+        assert(restored.state.channels[0].unread)
+        restored.open(home)
+        assert(restored.channel.changes.map(\.id) == [results[1].id])
+        restored.acknowledge(restored.channel.changes)
+        restored.open(away.id)
+        assert(!restored.state.channels[0].unread)
+        print("Grouped results and per-thread reading survive switching and relaunch")
     }
 
     static func run() async throws {
@@ -197,6 +242,7 @@ extension Inference {
         assert(next.state.channels[1].draft == "Tickets")
         assert(Responses.calls.isEmpty)
         try await checkThread(store)
+        try await checkReturn(folder.appendingPathComponent("return"))
         let off = Store(localFolder: folder.appendingPathComponent("identity"))
         await off.account.declinePlan()
         off.model = "Stale"

@@ -656,56 +656,97 @@ struct AccountPicker: View {
 
 struct ReturnSummary: View {
     let changes: [ChannelChange]
-    let open: (WorkerRoute) -> Void
+    let followUp: BriefItem?
+    let now: Date
+    let open: (ChannelChange) -> Void
+    let showBrief: (UUID) -> Void
     let dismiss: () -> Void
 
     var body: some View {
         if let first = changes.first {
+            let groups = ChannelChange.grouped(changes)
             HStack(spacing: 8) {
-                if changes.count == 1 {
+                if changes.count == 1 && followUp == nil {
                     Button {
-                        open(first.route)
+                        open(first)
                     } label: {
-                        headline(first)
+                        headline(first, count: 1)
                     }
                 } else {
                     Menu {
-                        ForEach(changes) { change in
-                            Button {
-                                open(change.route)
-                            } label: {
-                                Label(
-                                    change.label,
-                                    systemImage: change.needsAttention
-                                        ? "exclamationmark.circle" : "text.bubble")
-                                Text(change.summary)
+                        if let followUp, let due = followUp.due {
+                            Section(dueTitle(due)) {
+                                Button(followUp.text, systemImage: "clock") { showBrief(followUp.id) }
+                            }
+                        }
+                        ForEach(groups) { group in
+                            if group.results.count > 1 {
+                                Section(group.prompt) {
+                                    ForEach(group.results) { change in
+                                        result(change, title: change.role)
+                                    }
+                                }
+                            } else if let change = group.results.first {
+                                result(change, title: group.prompt)
                             }
                         }
                     } label: {
-                        headline(first)
+                        headline(first, count: groups.count)
                     }
                 }
                 Button(action: dismiss) {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
-                }.accessibilityLabel("Dismiss summary").foregroundStyle(.secondary)
+                }.accessibilityLabel("Dismiss summary")
+                    .accessibilityHint("Keeps decisions and follow-ups in Needs you.")
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
             .background(.regularMaterial)
+        } else if let followUp, let due = followUp.due {
+            Button {
+                showBrief(followUp.id)
+            } label: {
+                row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: false)
+                    .padding(.horizontal, 20).padding(.vertical, 6).background(.regularMaterial)
+            }.buttonStyle(.plain).accessibilityIdentifier("due")
         }
     }
 
-    private func headline(_ first: ChannelChange) -> some View {
+    private func dueTitle(_ due: Date) -> String {
+        (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
+    }
+
+    private func result(_ change: ChannelChange, title: String) -> some View {
+        Button {
+            open(change)
+        } label: {
+            Label(title, systemImage: change.needsAttention ? "exclamationmark.circle" : "text.bubble")
+            if !change.summary.isEmpty { Text(change.summary) }
+        }
+    }
+
+    private func headline(_ first: ChannelChange, count: Int) -> some View {
+        let title = count == 1 ? "Since you left" : "Since you left · \(count) requests"
+        let heading =
+            (followUp?.due).map {
+                $0 < now ? "Since you left · Overdue follow-up" : "Since you left · Follow-up due soon"
+            } ?? title
+        return row(
+            icon: first.needsAttention ? "exclamationmark.circle" : "text.bubble",
+            title: heading, detail: first.summary.isEmpty ? first.prompt : first.summary,
+            menu: changes.count > 1 || followUp != nil)
+    }
+
+    private func row(icon: String, title: String, detail: String, menu: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: first.needsAttention ? "exclamationmark.circle" : "text.bubble")
+            Image(systemName: icon).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(changes.count == 1 ? "Since you left" : "Since you left · " + String(changes.count))
-                    .font(.subheadline.weight(.semibold))
-                Text(first.summary.isEmpty ? first.label : first.summary)
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-            Image(systemName: changes.count > 1 ? "chevron.down" : "chevron.right")
-                .font(.caption.bold()).foregroundStyle(.secondary)
+            Image(systemName: menu ? "chevron.down" : "chevron.right")
+                .font(.caption.bold()).foregroundStyle(.secondary).accessibilityHidden(true)
         }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
     }
 }
