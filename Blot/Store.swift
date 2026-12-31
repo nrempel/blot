@@ -321,7 +321,7 @@ final class Store: ObservableObject {
             removed = original.turns
             next.channels[index] = Channel(
                 id: original.id, name: original.name,
-                pinned: original.pinned, archived: original.archived)
+                pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived)
         case .delete:
             guard index != 0 else { return false }
             removed = original.turns
@@ -363,6 +363,24 @@ final class Store: ObservableObject {
         channel.repo = nil
         channel.selection = nil
         save()
+    }
+
+    func setContext(_ enabled: Bool, for turn: UUID? = nil) {
+        var updated = state
+        guard let index = updated.channels.firstIndex(where: { $0.id == state.selected }) else { return }
+        if let turn {
+            guard let position = updated.channels[index].turns.firstIndex(where: { $0.id == turn }) else {
+                return
+            }
+            updated.channels[index].turns[position].omitFromContext = !enabled
+        } else {
+            updated.channels[index].recentMessages = enabled
+        }
+        guard checkpointState(updated) else {
+            scheduleSave()
+            return
+        }
+        state = updated
     }
 
     func setSharing(_ enabled: Bool) {
@@ -521,6 +539,7 @@ final class Store: ObservableObject {
                         throw reason == .limit ? Problem.limit : AccessFailure.unavailable.problem
                     }
                     guard self.label != nil, !self.identityMismatch else { throw Problem.login }
+                    try self.state.checkContext(for: worker, from: next)
                 }
                 try await Inference(account: grant).stream(
                     model: selectedModel, input: input,

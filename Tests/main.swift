@@ -309,3 +309,32 @@ try await HistoryChecks.checkPulls()
 if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 try await WorkerChecks.checkReplyReview()
 try await WorkerChecks.checkImport()
+
+var room = Channel(name: "Context")
+for i in 0..<7 {
+    room.draft = "Prompt-\(i)"
+    _ = room.submit()
+    room.turns[i].workers[0].phase = .finished
+    room.turns[i].workers[0].answer = "Answer-\(i)"
+}
+room.draft = "Next"
+let followUp = room.submit()!
+let snap = room
+let full = room.context(for: followUp)
+assert(full.count == 13 && !full.description.contains("Prompt-0"))
+room.turns[4].omitFromContext = true
+let reduced = room.context(for: followUp)
+assert(reduced.count == 11 && !reduced.description.contains("Answer-4"))
+assert(!reduced.description.contains("Prompt-0"))
+rejects { try Workspace(room).checkContext(for: followUp, from: snap) }
+try Workspace(snap).checkContext(for: followUp, from: room)
+room.recentMessages = false
+assert(room.context(for: followUp).count == 1)
+let privateRoom = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(room))
+assert(!privateRoom.usesRecentMessages && privateRoom.turns[4].omitFromContext == true)
+room.address(room.turns[4].workers[0].id)
+room.draft = "Explain"
+let targeted = room.submit()!
+let thread = room.context(for: targeted).description
+assert(thread.contains("Prompt-4") && thread.contains("Answer-4") && !thread.contains("Prompt-3"))
+print("Channel context switches, exclusions, stable preview window and explicit thread replies passed")

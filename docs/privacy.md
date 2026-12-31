@@ -10,7 +10,7 @@ An optional independent review sends two requests with distinct instructions and
 
 A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. A targeted reply asks you to review the saved file before sending its text again. Dismissing the review leaves the draft in place. New questions do not automatically attach the original file, but previous answers may quote it.
 
-Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. A second inference round may be needed for the answer.
+Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel by default. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. A second inference round may be needed for the answer.
 
 Requests set `store: false`. This is a protocol setting, not a guarantee of zero provider retention. Review the terms for your ChatGPT workspace before sending sensitive data.
 
@@ -35,6 +35,12 @@ To erase an entire local conversation, open the channel title and choose **Clear
 ## Local reminders
 
 After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. It contains a random assignment ID and generic text. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+
+## Recent context
+
+Open the channel title and choose **Review recent context** to inspect the instructions and answer excerpts available for a new question. Exclude an exchange to leave it out of automatic history without deleting the transcript. The six-request window stays fixed when you exclude something. Each included answer is limited to its first 6,000 characters. Other answers may still quote earlier material.
+
+Turn off **Include recent messages** to leave all earlier exchanges out of new questions. This setting survives clearing the channel. An explicit reply still sends its own thread. Manually selected results, attachments and writing preferences have separate controls. Changes cannot remove information already sent. Blot rechecks the selected context before another inference round.
 
 ## Earlier answers
 

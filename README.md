@@ -19,7 +19,7 @@ Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targe
 - Expand a completed answer for a one-time or weekly reminder. Only a tap returns you to the task. No agent runs on a timer.
 - Choose **+ → Earlier answer** to reuse a result. Cross-channel selection is off by default. Enable it under the source channel title and inspect the excerpt before sending.
 - Work runs in the foreground. Type **stop that** to stop the current task or choose one if several are running. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.
-- History stays on this device. Open the channel title to review connections, change writing preferences, share text or clear the channel. [Data handling and recovery](docs/privacy.md)
+- History stays on this device. Open the channel title to review connections, review recent context, change writing preferences, share text or clear the channel. You can omit individual requests from future context or turn automatic history off for that channel. [Data handling and recovery](docs/privacy.md)
 
 ## Run locally
 

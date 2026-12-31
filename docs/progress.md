@@ -128,3 +128,7 @@ Targeted replies that would resend an attached file or GitHub evidence now show 
 ## File picker continuity
 
 Each file selection is bound to a single operation. Navigation, retirement, deletion, dispatch and cancellation invalidate an unfinished import. File reads are bounded and check for an extra byte so an oversized file is rejected rather than silently shortened. A second import cannot replace an existing attachment. Temporary-file tests covered both sides of the 32 KB limit and a switch during a read. Security-scoped document provider access still needs an iPhone.
+
+## Recent conversation context
+
+Channels can omit prior exchanges or disable automatic history entirely. The local preview and the request builder use the same six-turn window. An exclusion never reaches further back to replace omitted content. Explicit replies keep their own instructions and prior answer. Authorization is checked again after token renewal and before tool follow-up. Local tests include old archive defaults, persistence, exclusion, revalidation and direct replies. Native visual verification is deferred to the next batch.

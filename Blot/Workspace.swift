@@ -83,6 +83,8 @@ struct Channel: Codable, Identifiable {
     var name: String
     var pinned = false
     var sharingGrant: UUID?
+    var recentMessages: Bool?
+    var usesRecentMessages: Bool { recentMessages ?? true }
     var reference: ResultLink?
     var archived: Bool?
     var visited = Date()
@@ -332,13 +334,27 @@ struct Channel: Codable, Identifiable {
         return worker
     }
 
+    /// The six-turn window is selected before exclusions. Hiding one request
+    /// must never pull in an older message that was outside the preview.
+    func contextWindow(before worker: UUID? = nil) -> ArraySlice<Turn> {
+        let end =
+            worker.flatMap { id in
+                turns.lastIndex(where: { $0.workers.contains { $0.id == id } })
+            } ?? turns.endIndex
+        return turns[..<end].suffix(6)
+    }
+
+    func recentExchanges(before worker: UUID) -> [Worker] {
+        guard usesRecentMessages else { return [] }
+        return contextWindow(before: worker).filter { $0.omitFromContext != true }
+            .flatMap(\.workers).filter(\.isConversationContext)
+    }
+
     func context(for worker: Worker) -> [[String: String]] {
         var input = [[String: String]]()
-        for turn in turns.prefix(while: { !$0.workers.contains { $0.id == worker.id } }).suffix(6) {
-            for prior in turn.workers where prior.phase == .finished && !prior.answer.isEmpty {
-                input.append(["role": "user", "content": prior.instructions.joined(separator: "\n")])
-                input.append(["role": "assistant", "content": String(prior.answer.prefix(6000))])
-            }
+        for prior in recentExchanges(before: worker.id) {
+            input.append(["role": "user", "content": prior.contextRequest])
+            input.append(["role": "assistant", "content": prior.contextAnswer])
         }
         if let role = worker.role { input.append(["role": "developer", "content": role]) }
         // Keep the most recent available answer beside the instruction it answered.
@@ -406,6 +422,7 @@ struct Turn: Codable, Identifiable, Equatable {
     var id = UUID()
     var date = Date()
     var prompt: String
+    var omitFromContext: Bool?
     var workers: [Worker]
 }
 
@@ -431,6 +448,9 @@ struct Worker: Codable, Identifiable, Equatable {
     var note = "Preparing request"
     var answer = ""
     var previous: [String] = []
+    var isConversationContext: Bool { phase == .finished && !answer.isEmpty }
+    var contextRequest: String { instructions.joined(separator: "\n") }
+    var contextAnswer: String { String(answer.prefix(6000)) }
     // Older archives omitted empty runs. Keep unknown positions unassigned.
     var answerPositions: [Int]?
     var legacyPositions: [Int] {
@@ -565,6 +585,22 @@ struct ResultSummary: Identifiable {
 }
 
 extension Workspace {
+    func checkContext(for worker: Worker, from snapshot: Channel) throws {
+        guard let current = channels.first(where: { $0.id == snapshot.id }) else { throw CancellationError() }
+        let sent = Set(snapshot.recentExchanges(before: worker.id).map(\.generation))
+        let allowed = Set(current.recentExchanges(before: worker.id).map(\.generation))
+        guard sent.isSubset(of: allowed),
+            snapshot.preference.isEmpty || snapshot.preference == current.preference
+        else {
+            throw Problem("Channel context changed. Check the request before trying again.")
+        }
+        if let link = worker.reference, worker.instructions.count == 1,
+            reviewed(link, in: snapshot.id) == nil
+        {
+            throw Problem("The selected answer changed or is no longer shared.")
+        }
+    }
+
     func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
         var input = channel.context(for: worker)
         if let link = worker.reference, worker.instructions.count == 1 {

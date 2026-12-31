@@ -147,6 +147,19 @@ struct Details: View {
                 }
                 Section {
                     Toggle(
+                        "Include recent messages",
+                        isOn: Binding(
+                            get: { store.channel.usesRecentMessages }, set: { store.setContext($0) }))
+                    if store.channel.usesRecentMessages && !store.channel.turns.isEmpty {
+                        NavigationLink("Review recent context") { ContextReview() }
+                    }
+                } footer: {
+                    Text(
+                        "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences and attachments still apply."
+                    )
+                }
+                Section {
+                    Toggle(
                         "Allow result selection",
                         isOn: Binding(
                             get: { store.channel.sharingGrant != nil }, set: store.setSharing))
@@ -426,5 +439,54 @@ struct ReturnSummary: View {
             Image(systemName: changes.count > 1 ? "chevron.down" : "chevron.right")
                 .font(.caption.bold()).foregroundStyle(.secondary)
         }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+private struct ContextReview: View {
+    @EnvironmentObject private var store: Store
+    private var window: [Turn] {
+        store.channel.contextWindow().filter { $0.workers.contains(where: \.isConversationContext) }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Text(
+                    "For a new question now, Blot can include the exchanges selected below. This list changes as tasks finish. Replies use the window before their original request."
+                )
+                Text(
+                    "Excluding an exchange keeps its transcript and explicit sharing options. Later answers may quote it."
+                )
+            }.font(.subheadline).foregroundStyle(.secondary)
+            if window.isEmpty {
+                Text("No finished answers in the last six requests.").foregroundStyle(.secondary)
+            }
+            ForEach(window.reversed()) { turn in
+                Section {
+                    Toggle(
+                        isOn: Binding(
+                            get: { turn.omitFromContext != true },
+                            set: { store.setContext($0, for: turn.id) })
+                    ) {
+                        Text(turn.prompt).lineLimit(3)
+                    }
+                    ForEach(turn.workers.filter(\.isConversationContext)) { worker in
+                        DisclosureGroup(turn.workers.count == 1 ? "Review exchange" : worker.title) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(worker.contextRequest).textSelection(.enabled)
+                                Divider()
+                                Text(worker.contextAnswer).textSelection(.enabled)
+                                if worker.answer != worker.contextAnswer {
+                                    Text("Only the first 6,000 characters are included.").font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }.padding(.vertical, 8)
+                        }
+                    }
+                } header: {
+                    Text(turn.date.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
+        }.navigationTitle("Recent context").navigationBarTitleDisplayMode(.inline)
     }
 }
