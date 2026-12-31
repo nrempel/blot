@@ -306,6 +306,7 @@ print("Scoped preference replacement and forgetting passed")
 try await WorkerChecks.run()
 try await WorkerChecks.checkDirection()
 try await SessionChecks.run()
+try await SessionChecks.checkPlanJourney()
 
 var composing = Channel(name: "Parallel", draft: "Review", parallelReview: true)
 let mainTask = composing.submit()!

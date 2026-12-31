@@ -584,3 +584,116 @@ enum SessionChecks {
         print("Concurrent credential rotation, cancellation, scope loss, retry and sign-out race passed")
     }
 }
+
+extension SessionChecks {
+    private struct SessionGrant: PlanGrant {
+        let sessions: Sessions
+        func access() async throws -> String { try await sessions.access(.primary) }
+    }
+
+    // Join the real callback, token decoder, session coordinator and inference
+    // client at their network boundaries. No browser or real credentials.
+    @MainActor static func checkPlanJourney() async throws {
+        let storage = Storage()
+        storage.record = Registration()
+        let redirect = "http://127.0.0.1:5445/auth/callback"
+        let sessions = storage.make(refresh: { _, _ in fatalError("Unexpected renewal") })
+        let service = Inference(account: SessionGrant(sessions: sessions))
+
+        func authorize(plan: Bool) async throws {
+            let flow = try await sessions.begin(.primary, redirect: redirect)
+            let url = try flow.authorization(challenge: "fixture")
+            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+            func field(_ name: String) -> String? { fields.first { $0.name == name }?.value }
+            assert(field("client_id") == (plan ? "issued" : "dynamic_agent_client"))
+            assert(field("prompt") == (plan ? "consent" : nil))
+            assert(field("id_token_hint") == (plan ? "identity" : nil))
+            let path = "/auth/callback?code=fixture&state=" + flow.state + (plan ? "" : "&client_id=issued")
+            guard
+                case .success(let callback) = Callback.receive(
+                    path, state: flow.state, registered: flow.registration)
+            else { fatalError("Missing callback") }
+            _ = try await sessions.finish(
+                .primary, flow, callback,
+                exchange: { exchange in
+                    try await exchange.perform { request in
+                        assert(request.url?.host == "auth.openai.com")
+                        let payload = try JSONSerialization.data(withJSONObject: [
+                            "scope": plan ? scope : "openid profile", "expires_in": 3600,
+                            "token_type": "Bearer", "id_token": "identity",
+                            "access_token": plan ? "plan" : "profile",
+                            "refresh_token": plan ? "renew" : "profile-only",
+                        ])
+                        return (payload, InferenceChecks.response(request, 200))
+                    }
+                },
+                verify: { token, client, nonce in
+                    assert(token == "identity" && nonce == flow.nonce && client == "issued")
+                    return ("subject", "Example")
+                }, saved: { [] })
+        }
+
+        do {
+            try await authorize(plan: false)
+            fatalError("Identity granted plan access")
+        } catch let problem as Problem { assert(problem.recovery == .consent) }
+        assert(storage.record.status == .planOff("Example") && storage.record.tokens == nil)
+        let owner = storage.record.owner
+        do {
+            _ = try await service.catalog { _ in fatalError("Sent an identity token") }
+            fatalError()
+        } catch let problem as Problem { assert(problem.recovery == .login) }
+        try await authorize(plan: true)
+        assert(owner != nil && storage.record.owner == owner && storage.record.revocationOnly == nil)
+        storage.record = try JSONDecoder().decode(
+            Registration.self, from: JSONEncoder().encode(storage.record))
+        let reopened = storage.make(
+            refresh: { _, _ in fatalError() },
+            revoke: { client, token in
+                assert(client == "issued" && token == "renew")
+            })
+        let restored = Inference(account: SessionGrant(sessions: reopened))
+        let models = try await restored.catalog { request in
+            assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer plan")
+            let data = Data(
+                #"{"models":[{"slug":"fixture","display_name":"Test","visibility":"list"}]}"#.utf8)
+            return (data, InferenceChecks.response(request, 200))
+        }
+        var channel = Channel(name: "Draft", draft: "What time is it?")
+        let worker = channel.submit()!
+        let input = channel.context(for: worker)
+        var rounds = 0
+        var answer = ""
+        var reads = 0
+        try await restored.stream(
+            model: models[0].slug, input: input, preference: "",
+            open: { request in
+                assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer plan")
+                let body = String(decoding: request.httpBody!, as: UTF8.self)
+                assert(body.contains("What time is it?") && !body.contains("profile-only"))
+                rounds += 1
+                if rounds == 1 {
+                    return InferenceChecks.feed(
+                        request,
+                        [
+                            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"clock"}]}}"#
+                        ])
+                }
+                assert(body.contains("function_call_output") && reads == 1)
+                return InferenceChecks.feed(
+                    request,
+                    [
+                        #"data: {"type":"response.output_text.delta","delta":"It is "}"#,
+                        #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"It is noon."}]}]}}"#,
+                    ])
+            }, observedClock: { _ in reads += 1 }, deliver: { answer += $0 })
+        assert(rounds == 2 && reads == 1 && answer == "It is noon.")
+        try await reopened.disconnect(.primary)
+        assert(storage.record.status == .signedOut && storage.record.owner == owner)
+        do {
+            _ = try await restored.catalog { _ in fatalError("Used a signed-out session") }
+            fatalError()
+        } catch let problem as Problem { assert(problem.recovery == .login) }
+        print("Offline identity, consent, restored plan, catalog, tool stream and sign-out journey passed")
+    }
+}

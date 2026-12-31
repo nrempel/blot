@@ -512,3 +512,9 @@ Revisited the saved 10-version capture from [the combined review](https://github
 Use [Safari’s initial load result and dismissal events](https://developer.apple.com/documentation/safariservices/sfsafariviewcontrollerdelegate) to retire the active listener and close the sign-in sheet. A failed initial load now returns a connection message without waiting five minutes. Swipe dismissal cancels a pending attempt. Once the matching callback arrives, late browser events cannot interfere with the exchange.
 
 Linux scripts/test.sh and strict formatting passed. The portable presentation tests exercised stale events, cancellation, load failure and both orders of dismissal and exchange completion. Native verification still requires the signed-out check and an interactive account for authorization.
+
+## Identity through sign-out in one offline test
+
+Rechecked OpenAI’s [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and [session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) contracts. The portable suite now connects callback validation, token decoding, registration storage, plan checks, model discovery and streaming in one test. Identity alone stops before catalog access. Reauthorization keeps the owner, a restored registration completes the UTC tool round trip and sign-out prevents further catalog access.
+
+Linux scripts/test.sh and strict Swift formatting passed. The new test supplies fictional transport responses, identity verification and revocation. It serializes the registration in memory. It does not verify OpenAI credentials, signatures or the iOS Keychain.
