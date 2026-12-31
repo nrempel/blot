@@ -121,7 +121,7 @@ actor Sessions {
     private let delay: (UInt64) async throws -> Void
     private var renewals = [AccountSlot: Task<String?, Error>]()
     private var signingOut = Set<AccountSlot>()
-    // A rejected first code may already have allocated a public client ID.
+    // An interrupted first sign-in may already have allocated a public client ID.
     // Retain only that ID for one new consent attempt, never the code or verifier.
     private var retryRegistration: (slot: AccountSlot, host: String, client: String)?
 
@@ -160,31 +160,51 @@ actor Sessions {
             if authorization?.state == attempt.state { authorization = nil }
         }
         let result: Tokens
+        let jwt: String
+        let user: (subject: String, email: String?)
         do {
             result = try await exchange(.authorization(attempt, callback))
-        } catch is ExpiredCode {
             try Task.checkCancellation()
-            guard authorization?.state == attempt.state else { throw Problem.invalid }
-            try codeRejected(
-                slot: slot, host: attempt.host, client: callback.client, generation: attempt.generation)
-            throw Problem(
-                "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved.")
+            guard authorization?.state == attempt.state, let identity = result.idToken, !identity.isEmpty
+            else {
+                throw Problem.invalid
+            }
+            jwt = identity
+            user = try await verify(jwt, callback.client, attempt.nonce)
         } catch let failure as AccessFailure {
             throw failure.problem
+        } catch {
+            try Task.checkCancellation()
+            guard authorization?.state == attempt.state else { throw Problem.invalid }
+            let message: String
+            if error is ExpiredCode {
+                message =
+                    "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved."
+            } else if let network = error as? URLError,
+                [
+                    .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotFindHost,
+                    .cannotConnectToHost, .dnsLookupFailed,
+                ].contains(network.code)
+            {
+                message =
+                    "Blot lost contact with OpenAI. Check your connection and sign in again. Your draft is saved."
+            } else {
+                throw error
+            }
+            try retainRegistrationForRetry(
+                slot: slot, host: attempt.host, client: callback.client, generation: attempt.generation)
+            throw Problem(message)
         }
-        try Task.checkCancellation()
-        guard authorization?.state == attempt.state, let jwt = result.idToken, !jwt.isEmpty else {
-            throw Problem.invalid
-        }
-        let user = try await verify(jwt, callback.client, attempt.nonce)
         try Task.checkCancellation()
         var record = try load(slot)
         try requireIdle(slot)
         guard authorization?.state == attempt.state, attempt.generation == generations[slot],
             record.client == attempt.savedClient,
-            record.host == attempt.host,
-            record.subject == nil || record.subject == user.subject
+            record.host == attempt.host
         else { throw Problem.invalid }
+        guard record.subject == nil || record.subject == user.subject else {
+            throw Problem.wrongRegistration
+        }
         let registrations = try saved()
         guard !registrations.contains(where: { $0.client == callback.client && $0.slot != slot }) else {
             throw Problem("This workspace is already saved. Choose its existing account.")
@@ -213,7 +233,8 @@ actor Sessions {
         return retry.client
     }
 
-    func codeRejected(slot: AccountSlot, host: String, client: String, generation: UUID?) throws {
+    func retainRegistrationForRetry(slot: AccountSlot, host: String, client: String, generation: UUID?) throws
+    {
         try requireIdle(slot)
         guard generation == generations[slot] else { throw Problem.invalid }
         let record = try load(slot)

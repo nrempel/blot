@@ -28,6 +28,7 @@ This is an interactive test. Keep recording off and use the reporting precaution
 4. Choose **ChatGPT accounts** from the menu. Start a second registration, cancel, and check the first workspace. Finish with another account or workspace. Verify independent drafts, differently numbered entries even for matching emails, no cross-account search and a freshly loaded model catalog. Switch back while work is active. Verify the interruption and check that late output never reaches the new account. Sign out, then reauthorize the same registration.
 5. Sign out a saved, inactive account by its number. Confirm the current stream continues. Relaunch, verify the other registration is signed out and return to its original history through a fresh authorization.
 6. Repeat sign-in on a second device and verify a separate host registration. Sign out on one and confirm independence.
+7. On a fresh registration, interrupt connectivity after the browser returns, first during exchange and separately while loading verification keys. Check that the draft remains and no account appears as enabled. Restore connectivity and sign in again without restarting Blot. Verify the retry reuses the issued registration once and needs a fresh browser authorization. Keep codes and callback URLs out of logs.
 
 ## A role of your own
 

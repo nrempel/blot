@@ -289,7 +289,69 @@ enum SessionChecks {
         print("Sign-in rejects duplicate, superseded, cross-account and post-sign-out results")
     }
 
+    private static func checkInterruptedConsent() async throws {
+        enum Failure: CaseIterable { case exchange, verification, cancelled, invalidIdentity, superseded }
+        for failure in Failure.allCases {
+            let storage = Storage()
+            storage.record = Registration()
+            let sessions = storage.make(refresh: { _, _ in fatalError() })
+            let redirect = "http://127.0.0.1:54321/auth/callback"
+            let first = try await sessions.begin(.primary, redirect: redirect)
+            let callback = try Callback(
+                "/auth/callback?state=\(first.state)&code=once&client_id=issued",
+                state: first.state, registered: nil)
+            do {
+                _ = try await sessions.finish(
+                    .primary, first, callback,
+                    exchange: { _ in
+                        switch failure {
+                        case .exchange: throw URLError(.networkConnectionLost)
+                        case .cancelled: throw URLError(.cancelled)
+                        case .superseded:
+                            _ = try await sessions.begin(.primary, redirect: redirect)
+                            throw URLError(.timedOut)
+                        default:
+                            return Tokens(
+                                accessToken: "unused", refreshToken: "unused", idToken: "unverified",
+                                expiresIn: 3600, tokenType: "Bearer", scope: scope)
+                        }
+                    },
+                    verify: { _, _, _ in
+                        if failure == .verification { throw URLError(.timedOut) }
+                        throw Problem.invalid
+                    }, saved: { fatalError() })
+                fatalError()
+            } catch let problem as Problem {
+                assert(
+                    problem.message.contains("connection")
+                        == (failure == .exchange || failure == .verification))
+            } catch let error as URLError {
+                assert(failure == .cancelled && error.code == .cancelled)
+            }
+            assert(storage.saves == 0 && storage.record.status == .signedOut)
+            do {
+                _ = try await sessions.finish(
+                    .primary, first, callback,
+                    exchange: { _ in fatalError("Replayed code") }, verify: { _, _, _ in fatalError() },
+                    saved: { fatalError() })
+                fatalError()
+            } catch is Problem {}
+            let retry = try await sessions.begin(.primary, redirect: redirect)
+            let recoverable = failure == .exchange || failure == .verification
+            assert(retry.registration == (recoverable ? "issued" : nil))
+            assert(
+                retry.state != first.state && retry.nonce != first.nonce && retry.verifier != first.verifier)
+            assert(retry.identityHint == nil && retry.savedClient == nil)
+            let later = try await sessions.begin(.primary, redirect: redirect)
+            assert(later.registration == nil && storage.saves == 0)
+        }
+        print(
+            "Interrupted sign-in keeps only the public registration for one fresh attempt and never replays a code"
+        )
+    }
+
     static func run() async throws {
+        try await checkInterruptedConsent()
         try await checkAuthorizationLifetime()
         try await checkOAuthRequests()
         let encoded = Data(
@@ -304,16 +366,19 @@ enum SessionChecks {
         pendingClient.record = Registration()
         let trial = pendingClient.make(refresh: { _, _ in fatalError() })
         let host = pendingClient.record.host
-        try await trial.codeRejected(slot: .primary, host: host, client: "issued", generation: nil)
+        try await trial.retainRegistrationForRetry(
+            slot: .primary, host: host, client: "issued", generation: nil)
         let retry = try await trial.beginRegistration(pendingClient.record)
         let after = try await trial.beginRegistration(pendingClient.record)
         assert(retry == "issued" && after == nil && pendingClient.saves == 0)
-        try await trial.codeRejected(slot: .primary, host: host, client: "issued", generation: nil)
+        try await trial.retainRegistrationForRetry(
+            slot: .primary, host: host, client: "issued", generation: nil)
         let other = try await trial.beginRegistration(Registration(host: host, partition: UUID()))
         assert(other == nil)
         try await trial.disconnect(.primary)
         do {
-            try await trial.codeRejected(slot: .primary, host: host, client: "old", generation: nil)
+            try await trial.retainRegistrationForRetry(
+                slot: .primary, host: host, client: "old", generation: nil)
             fatalError()
         } catch is Problem {}
         print("Rejected code retains the issued client once in memory for the same registration only")
