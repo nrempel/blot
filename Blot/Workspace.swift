@@ -1002,6 +1002,30 @@ extension Workspace {
     }
 }
 
+enum ReminderDestination: Equatable {
+    case request(channel: UUID)
+    case followUp(channel: UUID)
+    case completed
+    case unavailable
+}
+
+extension Workspace {
+    /// Resolve only in this account, after any pending editor has closed.
+    /// No notification can switch accounts, run work or reopen a closed item.
+    func reminderDestination(_ id: UUID) -> ReminderDestination {
+        for channel in channels {
+            if let item = channel.brief.first(where: { $0.id == id }) {
+                guard item.kind == .commitment, item.due != nil else { return .unavailable }
+                return item.done ? .completed : .followUp(channel: channel.id)
+            }
+            if channel.turns.contains(where: { $0.id == id }) {
+                return .request(channel: channel.id)
+            }
+        }
+        return .unavailable
+    }
+}
+
 struct PendingReminder: Identifiable {
     let id: UUID
     let schedule: ReminderSchedule

@@ -73,6 +73,7 @@ struct Conversation: View {
     }
     @State private var capture: Capture?
     @State private var reminderItem: UUID?
+    @State private var reminderRequest: Turn?
     @State private var consent = false
     @State private var resume = false
     @State private var importing = false
@@ -201,34 +202,8 @@ struct Conversation: View {
                         if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
                     })
         }
-        .onChange(of: reminders.destination, initial: true) { _, id in
-            guard let id, !store.tour else { return }
-            path.removeAll()
-            reminders.destination = nil
-            attentionTarget = nil
-            channels = false
-            capture = nil
-            movingDraft = nil
-            choosingResult = false
-            accounts = false
-            details = false
-            preview = false
-            reviewSource = false
-            focused = false
-            if let origin = store.state.channels.first(where: { $0.brief.contains { $0.id == id } }) {
-                store.open(origin.id)
-                reminderItem = id
-                brief = true
-                return
-            }
-            brief = false
-            guard let origin = store.state.channels.first(where: { $0.turns.contains { $0.id == id } }) else {
-                store.issue = "That request isn’t in this workspace. Check the selected ChatGPT account."
-                return
-            }
-            store.open(origin.id)
-            store.channel.anchor = id
-            destination = id
+        .onChange(of: readyReminder, initial: true) { _, id in
+            if let id { openReminder(id) }
         }
         .confirmationDialog(
             "Which task should stop?",
@@ -303,6 +278,10 @@ struct Conversation: View {
         .sheet(item: $capture) { selection in
             BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
         }
+        .sheet(item: $reminderRequest) { request in
+            ReminderSheet(
+                id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
+        }
         .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
@@ -343,6 +322,41 @@ struct Conversation: View {
             Button("OK") { store.issue = nil }
         } message: {
             Text(store.issue ?? "")
+        }
+    }
+
+    // A notification tap must not discard a half-written brief, interrupt
+    // sign-in or dismiss an approval. Keep the ID until navigation is free.
+    private var readyReminder: UUID? {
+        guard let id = reminders.destination, !store.tour, !store.sourceTour,
+            !channels, attentionTarget == nil, !accounts, !details, !brief,
+            capture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult, !preview,
+            !reviewSource,
+            !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
+            store.pendingReview == nil, store.issue == nil
+        else { return nil }
+        return id
+    }
+
+    private func openReminder(_ id: UUID) {
+        reminders.destination = nil
+        switch store.state.reminderDestination(id) {
+        case .completed:
+            store.issue = "That follow-up is already complete."
+        case .unavailable:
+            store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
+        case .followUp(let channelID):
+            focused = false
+            path.removeAll()
+            store.open(channelID)
+            reminderItem = id
+            brief = true
+        case .request(let channelID):
+            focused = false
+            path.removeAll()
+            store.open(channelID)
+            store.channel.anchor = id
+            destination = id
         }
     }
 
@@ -435,6 +449,14 @@ struct Conversation: View {
                         ForEach(channel.turns) { turn in
                             Assignment(
                                 turn: turn,
+                                keep: { item in
+                                    focused = false
+                                    capture = Capture(channel: channel.id, draft: nil, item: item)
+                                },
+                                remind: {
+                                    focused = false
+                                    reminderRequest = turn
+                                },
                                 showSource: { link in
                                     guard store.state.reviewed(link, in: channel.id) != nil else { return }
                                     store.open(link.channel)

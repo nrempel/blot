@@ -19,6 +19,10 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+            completionHandler()
+            return
+        }
         let identifier = response.notification.request.identifier
         DispatchQueue.main.async {
             self.destination = UUID(uuidString: identifier)

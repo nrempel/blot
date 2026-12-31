@@ -274,3 +274,9 @@ Retry a single original comparison only after the user reselects every numbered 
 Checked the [GitHub commit parameters](https://docs.github.com/en/rest/commits/commits#list-commits). Retain the actual second-resolution query window with each review, separate from the localized display range. Offer a manual continuation for the bound project with one second of overlap. Skip incomplete coverage and legacy snapshots without bounds. GitHub commit times can precede the time a commit reaches the default branch. A time range cannot guarantee detection of late pushes or rewritten history. Choose an earlier date to widen the check.
 
 Portable tests covered the exact follow-up query, relaunch, incomplete and empty results, disconnection, other projects and future dates. The anonymous adapter returned 12 commits from nrempel/blot and verified merged Swift PR 95757. The new native toggle and date disclosure await visual review. No hosted run.
+
+## Reminder navigation and local verification
+
+Only a default notification tap requests navigation. Wait for the conversation’s editors, file selection, authentication and review sheets to close. Resolve the opaque ID against the active account before changing the visible thread. A completed, converted, removed or unavailable follow-up leaves the current channel in place. The portable suite checked archived items, draft preservation, completion, conversion to a note, deletion and account isolation. The assignment editors now present from the conversation. Check actual notification delivery, timing with sheets and navigation on device.
+
+Optional live checks now run after the Swift fixtures. Verified an offline exit with status 1 and a short diagnostic, then a successful live run with both public GitHub checks. No secrets or crash report needed.

@@ -4,13 +4,13 @@ import UniformTypeIdentifiers
 struct Assignment: View {
     @EnvironmentObject private var store: Store
     var turn: Turn
+    let keep: (BriefItem) -> Void
+    let remind: () -> Void
     let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
     @Binding var expanded: Bool
     let reply: (Worker) -> Void
     @State private var example = false
-    @State private var keeping: BriefItem?
-    @State private var remind = false
     @State private var copying: Worker?
     @State private var deleting = false
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
@@ -54,7 +54,7 @@ struct Assignment: View {
                         "Track for " + date.formatted(date: .abbreviated, time: .shortened) + "?",
                         systemImage: "calendar.badge.plus"
                     ) {
-                        keeping = BriefItem(kind: .commitment, text: turn.prompt, source: turn.id, due: date)
+                        keep(BriefItem(kind: .commitment, text: turn.prompt, source: turn.id, due: date))
                     }.multilineTextAlignment(.leading)
                     Spacer()
                     Button("Dismiss suggestion", systemImage: "xmark") { store.dismissFollowUp(turn.id) }
@@ -83,11 +83,6 @@ struct Assignment: View {
             Text(
                 "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
             )
-        }
-        .sheet(item: $keeping) { item in BriefEditor(channelID: store.channel.id, item: item) }
-        .sheet(isPresented: $remind) {
-            ReminderSheet(
-                id: turn.id, prompt: turn.prompt, channel: store.channel.name, previewOnly: store.tour)
         }
         .alert("Fictional evidence", isPresented: $example) {
             Button("Done") {}
@@ -213,14 +208,14 @@ struct Assignment: View {
                 }
                 if !store.tour {
                     Button("Keep in brief", systemImage: "bookmark") {
-                        keeping = BriefItem(kind: .fact, text: turn.prompt, source: turn.id)
+                        keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
                     }
                 }
                 if !running && !blocked || !store.tour {
                     Divider()
                     HStack {
                         if !running && !blocked {
-                            Button("Remind me to revisit", systemImage: "bell") { remind = true }
+                            Button("Remind me to revisit", systemImage: "bell", action: remind)
                                 .accessibilityIdentifier("reminder")
                         }
                         if !store.tour {

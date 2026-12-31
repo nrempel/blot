@@ -295,6 +295,22 @@ reminderRoom.turns = [requestTarget]
 let upcomingTarget = BriefItem(kind: .commitment, text: "Check in", due: following)
 let closedTarget = BriefItem(kind: .commitment, text: "Closed", due: following, done: true)
 reminderRoom.savedItems = [upcomingTarget, closedTarget]
+var notifications = Workspace()
+notifications.channels[0].draft = "Unfinished"
+let oldNote = BriefItem(kind: .fact, text: "Converted")
+reminderRoom.savedItems?.append(oldNote)
+reminderRoom.archived = true
+notifications.channels.append(reminderRoom)
+assert(notifications.reminderDestination(upcomingTarget.id) == .followUp(channel: reminderRoom.id))
+assert(notifications.reminderDestination(requestTarget.id) == .request(channel: reminderRoom.id))
+assert(notifications.reminderDestination(closedTarget.id) == .completed)
+assert(notifications.reminderDestination(oldNote.id) == .unavailable)
+assert(Workspace().reminderDestination(requestTarget.id) == .unavailable)
+notifications.remove(reminderRoom.id)
+assert(notifications.reminderDestination(upcomingTarget.id) == .unavailable)
+assert(
+    notifications.channels[0].draft == "Unfinished" && notifications.selected == notifications.channels[0].id)
+print("Archived reminder routing, completion, converted notes, account isolation and deletion passed")
 let oneShot = ReminderSchedule(date: regular, weekly: false, zone: pacific)
 let repeating = ReminderSchedule(date: following!, weekly: true, zone: pacific)
 let alerts = [
