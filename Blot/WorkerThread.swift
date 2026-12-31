@@ -257,6 +257,45 @@ struct ReplyReviewSheet: View {
     let review: ReplyReview
     @State private var selected = Set<UUID>()
 
+    private var contextReview: some View {
+        Section {
+            DisclosureGroup("Messages in this request") {
+                ForEach(Array(review.conversation.enumerated()), id: \.offset) { _, message in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(
+                            message["role"] == "assistant"
+                                ? "Blot" : (message["role"] == "developer" ? "Worker instructions" : "You")
+                        )
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(message["content"] ?? "").textSelection(.enabled)
+                    }.padding(.vertical, 4)
+                }
+            }
+            if !review.snapshot.sharedBrief.isEmpty {
+                DisclosureGroup("From the channel brief") {
+                    ForEach(review.snapshot.sharedBrief) { item in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.kind.rawValue).font(.caption.weight(.medium)).foregroundStyle(
+                                .secondary)
+                            Text(item.description).textSelection(.enabled)
+                        }.padding(.vertical, 4)
+                    }
+                }
+            }
+            if !review.snapshot.preference.isEmpty {
+                DisclosureGroup("Writing preference") {
+                    Text(review.snapshot.preference).textSelection(.enabled)
+                }
+            }
+        } header: {
+            Text("Conversation context")
+        } footer: {
+            Text(
+                "This preview stays fixed while you review it. New text arriving in the meantime stays out of this request."
+            )
+        }
+    }
+
     private var answerReview: some View {
         Section {
             ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, source in
@@ -300,6 +339,7 @@ struct ReplyReviewSheet: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                contextReview
                 if !review.excerpts.isEmpty { answerReview }
                 if let file = review.original.passage {
                     Section("Saved attachment") {
@@ -328,8 +368,8 @@ struct ReplyReviewSheet: View {
                 } footer: {
                     Text(
                         review.retry
-                            ? "OpenAI receives the instructions and saved material above, with current channel context and any prior correction context. The interrupted output stays on this iPhone."
-                            : "OpenAI receives your reply and the saved material above, along with earlier instructions, recent channel context and the latest answer excerpt. This starts a new request on your plan."
+                            ? "OpenAI receives the reviewed messages, context and selected material. The interrupted output stays on this iPhone."
+                            : "OpenAI receives the reviewed messages, context and saved material. This starts a new request on your plan."
                     )
                 }
             }

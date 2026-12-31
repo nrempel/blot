@@ -26,6 +26,8 @@ When usage is limited, Blot pauses new requests across the account. Check [ChatG
 
 ## Bring context
 
+**Review a reply or retry.** When Blot asks to reuse saved material, expand **Messages in this request** to see the conversation that will go to OpenAI. Check any enabled brief entries and writing preference. To include text that arrived while you were reviewing, cancel and open the review again.
+
 **Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. For an interrupted comparison, open **Review retry** and reselect each answer.
 
 **Files.** Attach a UTF-8 text file up to 32 KB. Check the text before sending.

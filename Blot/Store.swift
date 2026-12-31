@@ -19,7 +19,22 @@ struct ReplyReview: Identifiable {
     let account: String
     let owner: UUID?
     let model: String
-    let channel: String
+    let snapshot: Channel
+    let planned: Worker
+    var channel: String { snapshot.name }
+
+    // Preview the same thread and earlier exchanges used by the transport.
+    // Separate controls already disclose files, repository data and quotations.
+    var conversation: [[String: String]] {
+        snapshot.context(for: planned, includingEvidence: false)
+    }
+
+    func validate(in workspace: Workspace) throws {
+        try workspace.checkContext(for: planned, from: snapshot)
+        guard try workspace.quotes(for: planned, in: snapshot.id) == excerpts else {
+            throw Problem("A selected answer changed. Review the request again.")
+        }
+    }
 }
 
 @MainActor
@@ -688,10 +703,12 @@ final class Store: ObservableObject {
         guard canRequest else { return }
         if current.passage != nil || current.repo != nil {
             guard let label else { return }
+            var preview = channel
+            guard let planned = preview.revise(current.id) else { return }
             pendingReview = ReplyReview(
                 route: route, original: current, retry: false, excerpts: [],
                 message: channel.reply(to: current.id),
-                account: label, owner: state.owner, model: model, channel: channel.name)
+                account: label, owner: state.owner, model: model, snapshot: channel, planned: planned)
         } else {
             dispatchRevision(current.id)
         }
@@ -706,10 +723,12 @@ final class Store: ObservableObject {
             issue = "An earlier answer changed or is no longer shared. Use Edit copy to choose answers again."
             return
         }
+        var preview = channel
+        guard let planned = preview.retry(worker, in: turn) else { return }
         pendingReview = ReplyReview(
             route: route, original: worker, retry: true, excerpts: excerpts,
             message: worker.contextRequest, account: label, owner: state.owner,
-            model: model, channel: channel.name)
+            model: model, snapshot: channel, planned: planned)
     }
 
     func dismissReview() { pendingReview = nil }
@@ -718,14 +737,15 @@ final class Store: ObservableObject {
         guard let review = pendingReview, review.id == id else { return }
         pendingReview = nil
         let source = review.original
-        if review.retry {
-            guard review.accepts(selected),
-                let excerpts = try? state.quotes(for: source, in: review.route.channel),
-                excerpts == review.excerpts
-            else {
-                issue = "Review and select each earlier answer again. Nothing was sent."
-                return
-            }
+        guard review.accepts(selected) else {
+            issue = "Review and select each earlier answer again. Nothing was sent."
+            return
+        }
+        do {
+            try review.validate(in: state)
+        } catch {
+            issue = "Context changed. Review the request again. Nothing was sent."
+            return
         }
         guard canRequest, label == review.account, state.owner == review.owner,
             model == review.model, channel.name == review.channel,
@@ -741,16 +761,16 @@ final class Store: ObservableObject {
         if review.retry {
             var next = channel
             guard let retry = next.retry(current, in: review.route.turn) else { return }
-            dispatch([retry], in: next)
+            dispatch([retry], in: next, review: review)
         } else {
-            dispatchRevision(current.id)
+            dispatchRevision(current.id, review: review)
         }
     }
 
-    private func dispatchRevision(_ id: UUID) {
+    private func dispatchRevision(_ id: UUID, review: ReplyReview? = nil) {
         var next = channel
         guard let revised = next.revise(id) else { return }
-        dispatch([revised], in: next)
+        dispatch([revised], in: next, review: review)
     }
 
     func submit() {
@@ -791,7 +811,7 @@ final class Store: ObservableObject {
         dispatch(assignment.workers, in: next)
     }
 
-    private func dispatch(_ workers: [Worker], in next: Channel) {
+    private func dispatch(_ workers: [Worker], in next: Channel, review: ReplyReview? = nil) {
         let before = channel
         channel = next
         guard save() else {
@@ -800,10 +820,10 @@ final class Store: ObservableObject {
         }
         cancelFileSelection()
         cancelAlerts(for: Set(workers.map(\.id)))
-        for worker in workers { run(worker, in: next) }
+        for worker in workers { run(worker, in: next, review: review) }
     }
 
-    private func run(_ worker: Worker, in next: Channel) {
+    private func run(_ worker: Worker, in next: Channel, review: ReplyReview?) {
         jobs[worker.id]?.cancel()
         #if DEBUG
             if tour {
@@ -812,6 +832,10 @@ final class Store: ObservableObject {
             }
         #endif
         let selectedModel = model
+        // Keep late output in local revision history. Only the text available
+        // when the sheet opened may be included in the reviewed request.
+        let scope = review?.snapshot ?? next
+        let requestWorker = review?.planned ?? worker
         jobs[worker.id] = Task {
             @MainActor func change(_ edit: (inout Worker) -> Void) {
                 if self.state.update(worker.id, generation: worker.generation, edit) { self.scheduleSave() }
@@ -822,7 +846,8 @@ final class Store: ObservableObject {
                     throw Problem(
                         "This request has no saved evidence. Edit a copy and review the source again.")
                 }
-                let input = try state.input(for: worker, in: next)
+                try review?.validate(in: state)
+                let input = try state.input(for: requestWorker, in: scope)
                 change { $0.note = "Waiting for ChatGPT" }
                 let grant = CheckedGrant(account: account) { [weak self] in
                     guard let self else { throw CancellationError() }
@@ -830,11 +855,15 @@ final class Store: ObservableObject {
                         throw reason == .limit ? Problem.limit : AccessFailure.unavailable.problem
                     }
                     guard self.label != nil, !self.identityMismatch else { throw Problem.login }
-                    try self.state.checkContext(for: worker, from: next)
+                    if let review {
+                        try review.validate(in: self.state)
+                    } else {
+                        try self.state.checkContext(for: worker, from: scope)
+                    }
                 }
                 try await Inference(account: grant).stream(
                     model: selectedModel, input: input,
-                    preference: next.preference,
+                    preference: scope.preference,
                     observedClock: { date in
                         try Task.checkCancellation()
                         guard

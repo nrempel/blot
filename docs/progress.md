@@ -348,3 +348,7 @@ Assignment confirmation dialogs, preference edits and saved-answer follow-up and
 ## One result alert across channels
 
 Expanded active assignments offer one opt-in local alert. Checked Apple’s [notification request initializer](https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init%28identifier%3Acontent%3Atrigger%3A%29) for immediate delivery. Wait for the selected attempts to end and save, check the current channel and mute state, then hand iOS a generic notification with a separate identifier from any reminder. The choice lives only in memory. The portable suite and formatting passed for denial, stale permission, grouped completion, blocked results, muting, interruption and relaunch. Actual presentation and notification delivery remain [device checks](device-checks.md).
+
+## Review the context that will be sent
+
+Saved-material replies and retries now preview the actual thread messages, enabled brief entries and writing preference. The request uses the context from the moment the sheet opened. Late text still appears in local revision history. Recheck included text and permissions at confirmation and when accessing a grant for each model round. The portable suite and Swift formatting passed, including new tests for concurrent output, context withdrawal, unreviewed additions, same-generation edits and draft preservation. The expanded sheet and live review during streaming remain device checks.

@@ -366,6 +366,7 @@ try await WorkerChecks.checkCombinedAnswers()
 try await WorkerChecks.checkComparisonRetry()
 try await HistoryChecks.checkPulls()
 try await WorkerChecks.checkReplyReview()
+try await WorkerChecks.checkReviewedContext()
 try await WorkerChecks.checkImport()
 
 var room = Channel(name: "Context")

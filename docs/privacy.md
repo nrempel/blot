@@ -60,6 +60,8 @@ After work stops, expand the result and choose **Remind me to revisit**. Choose 
 
 Open the channel title and choose **Review recent context** to inspect the instructions and answer excerpts available for a new question. Exclude an exchange to leave it out of automatic history without deleting the transcript. The six-request window stays fixed when you exclude something. Each included answer is limited to its first 6,000 characters. For replies and retries, automatic history is limited to requests in that preview that precede the selected task. An older task outside the preview gets no automatic history. Other answers may still quote earlier material.
 
+For replies that reuse a file or GitHub snapshot and for retries, expand **Messages in this request** on the review sheet. The sheet also lists enabled brief entries and the writing preference when present. Blot uses the context available when you opened the sheet. Text that streams in later stays in local history and is excluded from this send. If you withdraw an included entry, exclude a message or replace a referenced answer, the old review cannot authorize the changed request. Cancel and open the review again to include newer context.
+
 Turn off **Include recent messages** to leave all earlier exchanges out of new questions. This setting survives clearing the channel. An explicit reply still sends its own thread. Manually selected results, attachments and writing preferences have separate controls. Changes cannot remove information already sent. Blot rechecks the selected context before another inference round.
 
 ## Earlier answers

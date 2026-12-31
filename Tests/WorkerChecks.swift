@@ -33,6 +33,8 @@ actor Account: PlanGrant {
 @MainActor
 private enum Responses {
     struct Pending {
+        let input: [[String: String]]
+        let preference: String
         let observedClock: @MainActor (Date) throws -> Void
         let deliver: @MainActor (String) -> Void
         let continuation: CheckedContinuation<Void, Error>
@@ -70,7 +72,8 @@ extension Inference {
         try await withCheckedThrowingContinuation { continuation in
             precondition(Responses.calls[key] == nil)
             Responses.calls[key] = .init(
-                observedClock: observedClock, deliver: deliver, continuation: continuation)
+                input: input, preference: preference, observedClock: observedClock, deliver: deliver,
+                continuation: continuation)
         }
         try Task.checkCancellation()
     }
@@ -817,6 +820,86 @@ extension WorkerChecks {
         assert(restored.state.channels[0].workers.last?.phase == .paused)
         print(
             "Opt-in result alerts, grouped completion, stale permission, muting, blocking and interruption passed"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkReviewedContext() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let prior = Worker(
+            title: "Prior", instructions: ["Earlier question"], phase: .finished,
+            answer: "Approved history")
+        let concurrent = Worker(title: "Another", instructions: ["Separate request"])
+        let target = Worker(
+            title: "File", instructions: ["Inspect"],
+            passage: try Passage(name: "Report", bytes: Data("File text".utf8)), answer: "Opening lines")
+        let turn = Turn(prompt: "Inspect", workers: [target])
+        store.channel.turns = [
+            Turn(prompt: "Earlier question", workers: [prior]),
+            Turn(prompt: "Separate request", workers: [concurrent]), turn,
+        ]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: target.id)
+        let shared = BriefItem(kind: .fact, text: "Approved background", shared: true)
+        store.channel.savedItems = [shared]
+        store.channel.setPreference("Short", from: nil)
+        store.channel.setReply("Narrow scope", for: target.id)
+        func review() -> ReplyReview {
+            store.submitReply(route, generation: target.generation)
+            return store.pendingReview!
+        }
+        let first = review()
+        store.channel.turns[0].omitFromContext = true
+        store.confirmReview(first.id)
+        assert(store.pendingReview == nil && Responses.calls.isEmpty)
+        store.channel.turns[0].omitFromContext = nil
+        let second = review()
+        store.channel.savedItems = nil
+        store.confirmReview(second.id)
+        assert(Responses.calls.isEmpty && store.channel.reply(to: target.id) == "Narrow scope")
+        store.channel.savedItems = [shared]
+        let third = review()
+        store.channel.setPreference("", from: nil)
+        store.confirmReview(third.id)
+        assert(Responses.calls.isEmpty && route.resolve(in: store.channel) == target)
+        let accepted = review()
+        assert(
+            accepted.conversation.compactMap { $0["content"] } == [
+                "Earlier question", "Approved history", "Inspect", "Opening lines", "Narrow scope",
+            ])
+        store.channel.turns[1].workers[0].phase = .finished
+        store.channel.turns[1].workers[0].answer = "Late sibling answer"
+        store.channel.turns[2].workers[0].answer += " and late output"
+        store.channel.savedItems?.append(BriefItem(kind: .fact, text: "New background", shared: true))
+        store.channel.setPreference("New preference", from: nil)
+        store.confirmReview(accepted.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let key = Responses.calls.keys.first!
+        let sent = Responses.calls[key]!
+        assert(sent.preference.isEmpty)
+        let body = sent.input.compactMap { $0["content"] }.joined(separator: "|")
+        assert(body.contains("Approved background") && body.contains("Approved history"))
+        assert(body.contains("Opening lines") && body.contains("File text"))
+        assert(
+            !body.contains("Late sibling") && !body.contains("late output")
+                && !body.contains("New background"))
+        assert(route.resolve(in: store.channel)?.previous.last == "Opening lines and late output")
+        Responses.finish(key, "Reviewed")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        var interrupted = route.resolve(in: store.channel)!
+        interrupted.phase = .paused
+        store.channel.turns[2].workers[0] = interrupted
+        store.reviewRetry(interrupted, in: turn.id)
+        let retry = store.pendingReview!
+        store.channel.turns[0].workers[0].answer = "Changed without a new generation"
+        store.confirmReview(retry.id)
+        assert(Responses.calls.isEmpty && route.resolve(in: store.channel) == interrupted)
+        print(
+            "Reply and retry freeze previewed context, preserve late output locally and reject withdrawn history"
         )
     }
 }

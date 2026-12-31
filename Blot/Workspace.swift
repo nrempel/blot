@@ -458,7 +458,7 @@ struct Channel: Codable, Identifiable {
         return earlier.filter { visible.contains($0.id) }
     }
 
-    func context(for worker: Worker) -> [[String: String]] {
+    func context(for worker: Worker, includingEvidence: Bool = true) -> [[String: String]] {
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
@@ -474,6 +474,7 @@ struct Channel: Codable, Identifiable {
                 input.append(["role": "assistant", "content": String(previous.prefix(6000))])
             }
         }
+        guard includingEvidence else { return input }
         if let passage = worker.passage {
             input.append([
                 "role": "user",
@@ -819,11 +820,17 @@ struct ResultSummary: Identifiable, Equatable {
 extension Workspace {
     func checkContext(for worker: Worker, from snapshot: Channel) throws {
         guard let current = channels.first(where: { $0.id == snapshot.id }) else { throw CancellationError() }
-        let sent = Set(snapshot.automaticHistory(for: worker).map(\.generation))
+        let sent = snapshot.automaticHistory(for: worker)
         // A concurrent new question can move the preview. Only withdrawal,
         // deletion or a replaced answer should invalidate the sent snapshot.
-        let allowed = Set(current.recentExchanges(before: worker.id).map(\.generation))
-        guard sent.isSubset(of: allowed), snapshot.sharedBrief.allSatisfy(current.sharedBrief.contains),
+        let allowed = current.recentExchanges(before: worker.id)
+        let stillIncluded = sent.allSatisfy { prior in
+            allowed.contains {
+                $0.id == prior.id && $0.generation == prior.generation
+                    && $0.contextRequest == prior.contextRequest && $0.contextAnswer == prior.contextAnswer
+            }
+        }
+        guard stillIncluded, snapshot.sharedBrief.allSatisfy(current.sharedBrief.contains),
             snapshot.preference.isEmpty || snapshot.preference == current.preference
         else {
             throw Problem("Channel context changed. Check the request before trying again.")
