@@ -14,7 +14,9 @@ Requests set `store: false`. This is a protocol setting, not a guarantee of zero
 
 ## GitHub
 
-Including a public source contacts api.github.com directly from your phone with the repository name, UTC window and page number. No account credentials are used. Two pages of up to 20 commits are read. Blot retains the commit identifiers, links and up to 160 characters of the first line per commit. It sends short identifiers and titles to OpenAI alongside the request. Some common credential patterns are filtered, but titles may contain private information. Do not attach sensitive projects. Source links open GitHub separately.
+Pasting a GitHub URL suggests the owner and repository locally. Blot also suggests a saved repository for some questions about changes. Check the suggested start day before tapping **Preview commits**. The start is local midnight, and the result shows the exact UTC window. Preview sends the repository name and dates to api.github.com without account credentials. The phone reads up to two pages of 20 commits from the default branch. Links open GitHub separately.
+
+**Attach selection** saves only the chosen commit IDs, dates, links and first lines (up to 160 characters), the repository and the coverage window. Deselect sensitive titles even though some credential patterns are filtered. No model call happens at this stage. On send, OpenAI receives the short IDs, dates and titles, the repository, and the coverage window. A targeted revision uses that same evidence. Start a new preview to refresh the data. Ordinary follow-ups can see earlier completed answers, which may quote commit titles.
 
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 

@@ -46,3 +46,9 @@ Portable checks passed with Swift 6.1.2 on Linux, including callback and stream 
 Swift 6.1.2, optimized Linux build, 12 channels of 250 turns with 2 KB answers. Five whole-workspace checkpoints of a 7.1 MB history took 69–131 ms each. The new immutable 32-turn pages took 264 ms to publish initially, followed by 1.5–4.1 ms per draft checkpoint over four samples. These are local development measurements, not iPhone performance claims.
 
 A serial writer now coalesces autosaves off the main thread. Explicit checkpoints wait for earlier writes before replacing the index. Migration reads the original single-file archive and replaces it only after staging all pages. Portable tests cover migration, corruption, orphan cleanup, a failed commit, stale writes and deletion. Long histories still load into memory on startup. Measure cold launch and memory on hardware.
+
+## Public review before sign-in
+
+Source suggestions come from explicit GitHub links and channel-bound repositories. Verify the proposed local day, then inspect the exact UTC window and individual commit titles. Only selected evidence is attached. Preview and exclusion work before sign-in. Updated Swift live check returned 12 commits without truncation for Dec 24–31 UTC, 2026. Private repository access and model synthesis remain unverified.
+
+The offline inference suite now exercises the same request builder and stream loop used on iPhone, including model filtering, an empty-argument clock call, a second authenticated request with the matching output, terminal events and pre-stream failures. These tests use local fixtures. They do not prove login or provider acceptance.
