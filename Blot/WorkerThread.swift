@@ -172,6 +172,11 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
+            if let failure = store.lastFailure, failure.generation == worker.generation {
+                DisclosureGroup("Request details") {
+                    Text(failure.diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
             if worker.phase == .blocked || worker.phase == .paused {
                 Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
                     store.resolve(worker, in: route.turn)

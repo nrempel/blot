@@ -21,6 +21,7 @@ struct ReplyReview: Identifiable {
 final class Store: ObservableObject {
     @Published var state: Workspace
     @Published var issue: String?
+    @Published private(set) var lastFailure: (generation: UUID, diagnostic: RequestDiagnostic)?
     @Published private(set) var pendingReview: ReplyReview?
     @Published private(set) var readingFile = false
     private var fileSelection: UUID?
@@ -284,7 +285,9 @@ final class Store: ObservableObject {
             } catch {
                 if Task.isCancelled { return }
                 handle(error)
-                issue = (error as? Problem)?.message ?? "Couldn’t load models. Check your connection."
+                let problem = error as? Problem
+                let diagnostic = problem?.diagnostic.map { "\n\n" + $0.summary } ?? ""
+                issue = (problem?.message ?? "Couldn’t load models. Check your connection.") + diagnostic
             }
             loading = false
         }
@@ -331,6 +334,7 @@ final class Store: ObservableObject {
 
     @discardableResult func interrupt() -> Bool {
         pendingReview = nil
+        lastFailure = nil
         for job in jobs.values { job.cancel() }
         jobs.removeAll()
         for i in state.channels.indices { state.channels[i].pauseRunning() }
@@ -401,6 +405,7 @@ final class Store: ObservableObject {
         pendingReview = nil
         cancelFileSelection()
         state = next
+        lastFailure = nil
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
             let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.id) ?? [])
@@ -654,6 +659,9 @@ final class Store: ObservableObject {
             } catch {
                 if Task.isCancelled { return }
                 handle(error)
+                if let diagnostic = (error as? Problem)?.diagnostic {
+                    lastFailure = (worker.generation, diagnostic)
+                }
                 change {
                     $0.phase = .blocked
                     let recovery = (error as? Problem)?.recovery

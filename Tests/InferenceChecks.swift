@@ -139,6 +139,50 @@ struct InferenceChecks {
                 assert(answer == (status == 200 ? "It’s " : ""))
             }
         }
+        for (status, body, shape, expected) in [
+            (
+                401, #"{"error":{"code":"subscription_sharing_invalid_user","message":"private"}}"#,
+                RequestDiagnostic.Shape.structured, AccessFailure.identity
+            ),
+            (
+                403, #"{"error":{"code":"subscription_sharing_route_not_supported","param":"private"}}"#,
+                .structured, .route
+            ),
+            (403, #"{"detail":"private"}"#, .detail, .restricted),
+            (403, #"{"error":{"code":"chatpass_v2_scope_not_authorized"}}"#, .structured, .permission),
+        ] {
+            do {
+                _ = try await service.catalog { request in
+                    let response = HTTPURLResponse(
+                        url: request.url!, statusCode: status, httpVersion: nil,
+                        headerFields: ["x-request-id": "req_1234"])!
+                    return (Data(body.utf8), response)
+                }
+                fatalError()
+            } catch let problem as Problem {
+                assert(problem.message == expected.problem.message)
+                let diagnostic = problem.diagnostic!
+                assert(
+                    diagnostic.status == status && diagnostic.requestID == "req_1234"
+                        && diagnostic.shape == shape)
+                assert(!diagnostic.summary.contains("private"))
+            }
+        }
+        let malformed = RequestDiagnostic(
+            status: 400, shape: .unknown, code: "private", parameter: "private", requestID: "req_bad value")
+        assert(malformed.summary == "HTTP 400 · unknown")
+        let rejected =
+            #"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_unsupported_capability","param":"tools","message":"private"}}}"#
+        do {
+            try await service.stream(
+                model: "chosen", input: [], preference: "", open: { feed($0, [rejected]) },
+                deliver: { _ in fatalError() })
+            fatalError()
+        } catch let problem as Problem {
+            assert(problem.diagnostic?.parameter == "tools" && problem.diagnostic?.status == 200)
+            assert(problem.diagnostic?.summary.contains("private") == false)
+        }
+        print("Admission error distinctions, request IDs, stream details and diagnostic redaction passed")
         print(
             "Model discovery, authenticated request shape, streamed clock exchange and interrupted delivery passed with offline fixtures"
         )

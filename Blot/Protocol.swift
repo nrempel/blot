@@ -14,6 +14,7 @@ struct Problem: LocalizedError {
         case none, login, consent, interrupted
         case pause(PlanPause)
     }
+    var diagnostic: RequestDiagnostic?
     let recovery: Recovery
     let message: String
     init(_ message: String, recovery: Recovery = .none) {
@@ -74,15 +75,61 @@ struct Callback {
     }
 }
 
+/// Ephemeral support information. Never include arbitrary detail or message text.
+struct RequestDiagnostic: Equatable {
+    enum Shape: String { case empty, detail, structured, stream, unknown }
+    let status: Int?
+    let shape: Shape
+    let code: String?
+    let parameter: String?
+    let requestID: String?
+
+    init(status: Int?, shape: Shape, code: String?, parameter: String?, requestID: String? = nil) {
+        self.status = status
+        self.shape = shape
+        self.code = AccessFailure.classify(code: code) == nil ? nil : code
+        self.parameter = parameter.flatMap {
+            ["model", "tools", "tool_choice", "service_tier", "input", "instructions", "stream", "store"]
+                .contains($0) ? $0 : nil
+        }
+        self.requestID = Self.safeID(requestID)
+    }
+
+    private static func safeID(_ value: String?) -> String? {
+        guard let value, value.hasPrefix("req_"), (5...128).contains(value.utf8.count),
+            value.utf8.allSatisfy({
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+                    || $0 == 95
+            })
+        else { return nil }
+        return value
+    }
+
+    func identified(by response: URLResponse) -> Self {
+        let http = response as? HTTPURLResponse
+        return Self(
+            status: http?.statusCode, shape: shape, code: code, parameter: parameter,
+            requestID: http?.value(forHTTPHeaderField: "x-request-id"))
+    }
+
+    var summary: String {
+        var lines = [status.map { "HTTP " + String($0) + " · " + shape.rawValue } ?? shape.rawValue]
+        if let code { lines.append(code) }
+        if let parameter { lines.append("Parameter · " + parameter) }
+        if let requestID { lines.append("Request ID · " + requestID) }
+        return lines.joined(separator: "\n")
+    }
+}
+
 struct StreamEvent: Decodable {
     struct Response: Decodable {
-        struct Failure: Decodable { let code: String? }
+        struct Failure: Decodable { let code, param: String? }
         let error: Failure?
     }
     let type: String
     let delta: String?
     let response: Response?
-    let code: String?
+    let code, param: String?
 
     enum Action: Equatable {
         case append(String)
@@ -96,8 +143,12 @@ struct StreamEvent: Decodable {
             return .append(value.delta ?? "")
         case "response.completed": return .complete
         case "response.failed", "error", "response.incomplete":
-            let failure = AccessFailure.classify(code: value.response?.error?.code ?? value.code)
-            throw failure?.problem ?? Problem.interrupted
+            let code = value.response?.error?.code ?? value.code
+            var problem = AccessFailure.classify(code: code)?.problem ?? Problem.interrupted
+            problem.diagnostic = RequestDiagnostic(
+                status: nil, shape: .stream, code: code,
+                parameter: value.response?.error?.param ?? value.param)
+            throw problem
         default: return .ignore
         }
     }
@@ -237,7 +288,7 @@ struct PublicHistory {
 }
 
 enum AccessFailure: Error, Equatable {
-    case revoked, limit, unavailable, restricted, unsupported
+    case revoked, limit, unavailable, restricted, unsupported, configuration, permission, identity, route
 
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
@@ -248,9 +299,12 @@ enum AccessFailure: Error, Equatable {
         case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
             return .unavailable
         case "subscription_sharing_unsupported_capability": return .unsupported
-        case "subscription_sharing_user_not_eligible", "chatpass_v2_scope_not_authorized",
-            "chatpass_v2_invalid_authorization_context":
-            return .restricted
+        case "subscription_sharing_user_not_eligible": return .restricted
+        case "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
+            return .permission
+        case "subscription_sharing_invalid_user": return .identity
+        case "subscription_sharing_route_not_supported": return .route
+        case "invalid_client": return .configuration
         default:
             switch status {
             case 403: return .restricted
@@ -269,7 +323,19 @@ enum AccessFailure: Error, Equatable {
             return Problem(
                 "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
         case .restricted: return Problem("This account, workspace or region doesn’t allow this request.")
-        case .unsupported: return Problem("The model doesn’t support this request. Choose another model.")
+        case .unsupported:
+            return Problem(
+                "This request includes an unsupported option. Review the selected model and tools.")
+        case .permission:
+            return Problem(
+                "ChatGPT didn’t authorize this operation. Check the selected workspace and plan permissions.")
+        case .identity:
+            return Problem(
+                "ChatGPT couldn’t verify this workspace. Check the selected account and its access.")
+        case .route:
+            return Problem("This version of Blot used an unsupported OpenAI route. Check for an app update.")
+        case .configuration:
+            return Problem("OpenAI didn’t accept this app registration. Check for an app update.")
         }
     }
 }

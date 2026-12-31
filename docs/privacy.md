@@ -65,3 +65,7 @@ After a targeted correction, expand the assignment to review the latest instruct
 ## Reviewing results
 
 **Work and results** searches the current channel on this device. Select a version to see the exact text for Files or the system share sheet. Unfinished output carries a status label. Instructions, attachments, the channel brief and other answers are excluded from this export, though an answer may quote them. Turning on sources adds the evidence window, titles, links and pull request statuses. Review for sensitive content. Any saved or shared copies are outside Blot’s control. **Share transcript** is a separate action that includes channel prompts and current answers.
+
+## Request details
+
+For a failed model request, the worker thread can show the latest failure’s HTTP status, response category, recognized error code, supported parameter name and a validated request ID when available. These details stay in memory and clear on interruption or erasure. A catalog error can show similar details in an alert. Blot does not append arbitrary server messages, request IDs or diagnostic bodies to chat history. Keep support information out of public issues.

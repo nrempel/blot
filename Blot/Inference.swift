@@ -54,11 +54,27 @@ struct Inference {
         if status == 200 { return }
         let envelope = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
         let detail = envelope?["error"] as? [String: Any]
-        if let failure = AccessFailure.classify(code: detail?["code"] as? String, status: status) {
-            throw failure.problem
+        let code = detail?["code"] as? String
+        let failure = AccessFailure.classify(code: code, status: status)
+        var problem =
+            failure?.problem
+            ?? (status == 401
+                ? Problem.login
+                : Problem("OpenAI couldn’t accept the request. Check access before sending again."))
+        let shape: RequestDiagnostic.Shape
+        if body.isEmpty {
+            shape = .empty
+        } else if detail != nil {
+            shape = .structured
+        } else if envelope?["detail"] != nil {
+            shape = .detail
+        } else {
+            shape = .unknown
         }
-        if status == 401 { throw Problem.login }
-        throw Problem("OpenAI couldn’t accept the request. Check access before sending again.")
+        problem.diagnostic = RequestDiagnostic(
+            status: status, shape: shape, code: code, parameter: detail?["param"] as? String
+        ).identified(by: response)
+        throw problem
     }
 
     func catalog(
@@ -179,6 +195,10 @@ struct Inference {
                 }
             } catch {
                 if !buffer.isEmpty { await deliver(buffer) }
+                if var problem = error as? Problem {
+                    problem.diagnostic = problem.diagnostic?.identified(by: response)
+                    throw problem
+                }
                 throw error
             }
             if !buffer.isEmpty { await deliver(buffer) }
