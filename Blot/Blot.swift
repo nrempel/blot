@@ -41,6 +41,7 @@ struct Conversation: View {
     @State private var accounts = false
     @State private var details = false
     @State private var consent = false
+    @State private var resume = false
     @State private var importing = false
     @State private var preview = false
     @State private var reviewSource = false
@@ -67,6 +68,8 @@ struct Conversation: View {
                             accounts = true
                         } else if store.label == nil {
                             consent = true
+                        } else if store.suspended {
+                            resume = true
                         } else {
                             store.discover()
                         }
@@ -205,6 +208,14 @@ struct Conversation: View {
         .sheet(isPresented: $channels) { Channels() }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+        .alert("Resume plan requests?", isPresented: $resume) {
+            Button("Resume") { store.resumePlan() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+            )
+        }
         .alert("Use your ChatGPT plan?", isPresented: $consent) {
             Button("Continue") {
                 login.start(store.account) { result in
@@ -361,8 +372,10 @@ struct Conversation: View {
                             .background(Color(uiColor: .label), in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
                 } else {
-                    Button(store.suspended ? "Check plan access again" : "Reload ChatGPT models") {
-                        store.discover()
+                    if let reason = store.state.planPause {
+                        PlanNotice(reason: reason) { resume = true }
+                    } else {
+                        Button("Reload ChatGPT models") { store.discover() }
                     }
                 }
             }
@@ -466,6 +479,8 @@ struct Conversation: View {
                         declined[channel.id] = nil
                     } else if store.label == nil {
                         consent = true
+                    } else if store.suspended {
+                        resume = true
                     } else {
                         store.discover()
                     }
@@ -727,5 +742,24 @@ private struct KeepPreference: View {
                 )
             }
         }
+    }
+}
+
+struct PlanNotice: View {
+    let reason: PlanPause
+    let resume: () -> Void
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(reason == .limit ? "Plan limit reached" : "Plan availability unknown")
+                .font(.subheadline.weight(.semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) { actions }
+                VStack { actions }
+            }.font(.subheadline)
+        }.frame(maxWidth: .infinity)
+    }
+    @ViewBuilder private var actions: some View {
+        Link("ChatGPT usage", destination: PlanPause.usage).underline()
+        Button("Resume requests…", action: resume)
     }
 }

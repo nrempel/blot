@@ -25,6 +25,10 @@ struct InferenceChecks {
         return (events, response(request, status), {})
     }
 
+    @MainActor private final class Permission {
+        var paused = false
+    }
+
     @MainActor static func run() async throws {
         let service = Inference(account: GrantFixture())
         let models = try await service.catalog { request in
@@ -73,6 +77,25 @@ struct InferenceChecks {
             }
         ) { answer += $0 }
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
+        let policy = Permission()
+        let guarded = Inference(
+            account: CheckedGrant(account: GrantFixture()) {
+                if policy.paused { throw Problem.limit }
+            })
+        var rounds = 0
+        do {
+            try await guarded.stream(
+                model: "chosen", input: [], preference: "",
+                open: { request -> Feed in
+                    rounds += 1
+                    await MainActor.run { policy.paused = true }
+                    return feed(request, [call])
+                }
+            ) { _ in fatalError("Unexpected text") }
+            fatalError("Continued a tool exchange after a plan pause")
+        } catch let problem as Problem {
+            assert(problem.recovery == .pause(.limit) && rounds == 1)
+        }
         for (status, lines, expected) in [
             (200, [delta], Problem.interrupted),
             (

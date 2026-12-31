@@ -14,6 +14,7 @@ Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targe
 
 - Choose **+ → Add independent review** for two concurrent requests under one assignment. The second worker checks assumptions and risks independently. Expand the row to stop or steer one worker. Both requests use your plan.
 - No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
+- If plan usage is limited, Blot pauses new requests across that account’s channels. Check [ChatGPT usage](https://chatgpt.com/settings/usage), then choose **Resume requests** when ready. Resume leaves drafts and interrupted tasks untouched.
 - Paste a public GitHub link or tap **+ → Public GitHub**. Review the suggested start date, preview default-branch commits and choose which titles to include. You can read public changes before signing in. Blot also accepts UTF-8 text files up to 32 KB.
 - Expand a completed answer for a one-time reminder. Only a tap returns you to the task. No agent runs on a timer.
 - Choose **+ → Earlier answer** to reuse a result. Cross-channel selection is off by default. Enable it under the source channel title and inspect the excerpt before sending.

@@ -4,15 +4,30 @@ import Foundation
     import FoundationNetworking
 #endif
 
+enum PlanPause: String, Codable {
+    case limit, unavailable
+    static let usage = URL(string: "https://chatgpt.com/settings/usage")!
+}
+
 struct Problem: LocalizedError {
+    enum Recovery: Equatable {
+        case none, login, consent
+        case pause(PlanPause)
+    }
+    let recovery: Recovery
     let message: String
-    init(_ message: String) { self.message = message }
+    init(_ message: String, recovery: Recovery = .none) {
+        self.message = message
+        self.recovery = recovery
+    }
     var errorDescription: String? { message }
-    static let login = Problem("Sign in again to use your ChatGPT plan.")
-    static let limit = Problem("ChatGPT usage is limited. Check your plan and try later.")
+    static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
+    static let limit = Problem(
+        "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
     static let interrupted = Problem("The stream ended before completion. Delivery may be partial.")
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
-    static let denied = Problem("ChatGPT plan access wasn’t granted. Your draft is saved.")
+    static let denied = Problem(
+        "ChatGPT plan access wasn’t granted. Your draft is saved.", recovery: .consent)
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -245,7 +260,9 @@ enum AccessFailure: Error, Equatable {
         switch self {
         case .revoked: return .login
         case .limit: return .limit
-        case .unavailable: return Problem("Plan availability couldn’t be checked. Try later.")
+        case .unavailable:
+            return Problem(
+                "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
         case .restricted: return Problem("This account, workspace or region doesn’t allow this request.")
         case .unsupported: return Problem("The model doesn’t support this request. Choose another model.")
         }

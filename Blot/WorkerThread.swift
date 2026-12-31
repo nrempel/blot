@@ -143,8 +143,14 @@ struct WorkerThread: View {
             && (stop || !store.loading)
         return VStack(alignment: .leading, spacing: 8) {
             if !store.canRequest && !stop {
-                Button(store.label == nil ? "Continue with ChatGPT" : "Check plan access", action: connect)
+                if let reason = store.state.planPause, store.label != nil {
+                    PlanNotice(reason: reason, resume: connect)
+                } else {
+                    Button(
+                        store.label == nil ? "Continue with ChatGPT" : "Check plan access", action: connect
+                    )
                     .font(.subheadline).disabled(store.loading)
+                }
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Message " + worker.title, text: draft, axis: .vertical)

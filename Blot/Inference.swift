@@ -11,6 +11,22 @@ protocol PlanGrant: Sendable {
     extension Account: PlanGrant {}
 #endif
 
+/// Recheck on each request, including after waiting for shared renewal and
+/// before the second round of a local tool call.
+struct CheckedGrant: PlanGrant {
+    let account: any PlanGrant
+    let check: @MainActor @Sendable () throws -> Void
+
+    func access() async throws -> String {
+        try Task.checkCancellation()
+        try await check()
+        let token = try await account.access()
+        try Task.checkCancellation()
+        try await check()
+        return token
+    }
+}
+
 struct Model: Decodable, Identifiable {
     let slug, display_name, visibility: String
     var id: String { slug }

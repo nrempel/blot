@@ -3,6 +3,7 @@ import Foundation
 struct Workspace: Codable {
     let version: Int
     var owner: UUID?
+    var planPause: PlanPause?
     var channels: [Channel]
     var selected: UUID
 

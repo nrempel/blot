@@ -191,6 +191,7 @@ struct Details: View {
                     if let label = store.label {
                         Section("ChatGPT") {
                             Text(label)
+                            Link("ChatGPT usage", destination: PlanPause.usage)
                             Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
                         }
                     }

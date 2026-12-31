@@ -112,7 +112,7 @@ final class Login: ObservableObject {
                     }
                 } catch {
                     connection.cancel()
-                    if (error as? Problem)?.message == Problem.denied.message { self.end(.failure(error)) }
+                    if (error as? Problem)?.recovery == .consent { self.end(.failure(error)) }
                 }
             }
         }

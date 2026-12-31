@@ -157,9 +157,9 @@ extension Inference {
         store.open(origin)
         store.channel.target = second.id
         store.channel.draft = "please stop."
-        store.suspended = true
+        store.state.planPause = .limit
         store.submit()
-        store.suspended = false
+        store.state.planPause = nil
         assert(store.channel.emptyComposer && store.channel.turns.count == 2)
         Responses.finish("Check-review", "Late reviewer")
         assert(store.channel.workers[1].phase == .stopped && store.channel.workers[1].answer.isEmpty)
@@ -175,6 +175,27 @@ extension Inference {
         assert(next.state.channels[1].draft == "Tickets")
         assert(Responses.calls.isEmpty)
         try await checkThread(store)
+        let limited = Store(localFolder: folder.appendingPathComponent("plan"))
+        limited.label = "Fictional"
+        limited.model = "Fixture"
+        limited.channel.draft = "Limit test"
+        limited.submit()
+        try await Responses.waitFor { Responses.calls["Limit test"] != nil }
+        Responses.calls.removeValue(forKey: "Limit test")!.continuation.resume(throwing: Problem.limit)
+        try await Responses.waitFor { limited.suspended }
+        limited.channel.draft = "Unsent"
+        limited.submit()
+        assert(limited.channel.turns.count == 1 && limited.channel.draft == "Unsent")
+        assert(limited.save())
+        let paused = Store(localFolder: folder.appendingPathComponent("plan"))
+        try await paused.validateOwner()
+        await paused.loadAccount()
+        assert(paused.state.planPause == .limit && paused.channel.draft == "Unsent")
+        paused.model = "Fixture"
+        paused.resumePlan()
+        assert(paused.canRequest && paused.channel.turns.count == 1 && Responses.calls.isEmpty)
+        assert(paused.channel.draft == "Unsent" && paused.channel.blocked != nil)
+        print("Limit persists through account reload, explicit resume never replays paused work")
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

@@ -11,7 +11,7 @@ final class Store: ObservableObject {
     @Published var label: String?
     @Published var models = [Model]()
     @Published var model = ""
-    @Published var suspended = false
+    var suspended: Bool { state.planPause != nil }
     @Published private(set) var identityMismatch = false
     @Published var loading = false
     let account: Account
@@ -147,7 +147,7 @@ final class Store: ObservableObject {
             try await validateOwner()
             label = try await account.label()
             loading = false
-            if label != nil { discover() }
+            if label != nil && !suspended { discover() }
         } catch {
             loading = false
             model = ""
@@ -157,14 +157,26 @@ final class Store: ObservableObject {
         }
     }
 
+    /// User initiated only. Loading models cannot verify remaining plan usage.
+    func resumePlan() {
+        guard suspended, !loading, !identityMismatch, label != nil else { return }
+        let pause = state.planPause
+        state.planPause = nil
+        guard save() else {
+            state.planPause = pause
+            return
+        }
+        if model.isEmpty { discover() }
+    }
+
     func discover() {
+        guard !suspended, !identityMismatch, label != nil else { return }
         catalogTask?.cancel()
         loading = true
         catalogTask = Task {
             do {
                 let list = try await Inference(account: account).catalog()
                 try Task.checkCancellation()
-                suspended = false
                 models = list
                 model = list[0].slug
             } catch {
@@ -178,10 +190,11 @@ final class Store: ObservableObject {
 
     private func handle(_ error: Error) {
         guard let failure = error as? Problem else { return }
-        switch failure.message {
-        case Problem.limit.message, AccessFailure.unavailable.problem.message:
-            suspended = true
-        case Problem.login.message, Problem.denied.message:
+        switch failure.recovery {
+        case .pause(let reason):
+            if state.planPause != .limit { state.planPause = reason }
+            save()
+        case .login, .consent:
             model = ""
             models = []
             label = nil
@@ -351,7 +364,14 @@ final class Store: ObservableObject {
                 }
                 let input = try state.input(for: worker, in: next)
                 change { $0.note = "Waiting for ChatGPT" }
-                try await Inference(account: account).stream(
+                let grant = CheckedGrant(account: account) { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    if let reason = self.state.planPause {
+                        throw reason == .limit ? Problem.limit : AccessFailure.unavailable.problem
+                    }
+                    guard self.label != nil, !self.identityMismatch else { throw Problem.login }
+                }
+                try await Inference(account: grant).stream(
                     model: selectedModel, input: input,
                     preference: next.preference
                 ) { text in

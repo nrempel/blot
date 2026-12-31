@@ -92,3 +92,7 @@ The batched simulator tour now covers the thread before and after typing, return
 ## Returning to a channel
 
 Local checks cover persisted references to results completed in another channel, interruptions on relaunch, and priority for unresolved requests. The summary resolves live task IDs, so edits discard outdated entries and dismissal leaves the actual decision alone. This UI follows the worker thread batch and is pending a future native review.
+
+## Plan usage recovery
+
+Plan limits and temporary availability failures persist with the affected account. Model catalog loading cannot lift a pause. Only an explicit resume permits future sends. Blot never infers a reset time. Local tests forced a limit during a worker request, reopened the same workspace, verified draft retention and resumed without resending. A separate stream test paused between the clock request and result and confirmed no second model request. The [official recovery guide](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) links to [ChatGPT usage](https://chatgpt.com/settings/usage). Native presentation and a real account limit remain unverified.
