@@ -1,4 +1,8 @@
-import SwiftUI
+import Foundation
+
+#if canImport(Combine)
+    import Combine
+#endif
 
 @MainActor
 final class Store: ObservableObject {
@@ -28,7 +32,7 @@ final class Store: ObservableObject {
     private var catalogTask: Task<Void, Never>?
     private var locked = false
 
-    init() {
+    init(localFolder: URL? = nil) {
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tour") {
                 tour = true
@@ -38,7 +42,9 @@ final class Store: ObservableObject {
             }
         #endif
         tour = false
-        var folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        var folder =
+            localFolder
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Local")
         #if DEBUG
             if let key = ProcessInfo.processInfo.environment["BLOT_UI_TEST"], let id = UUID(uuidString: key) {
@@ -169,18 +175,19 @@ final class Store: ObservableObject {
     }
 
     func interrupt() {
-        jobs.values.forEach { $0.cancel() }
+        for job in jobs.values { job.cancel() }
         jobs.removeAll()
         for i in state.channels.indices { state.channels[i].pauseRunning() }
         save()
     }
 
     func stop(_ worker: Worker) {
-        jobs.removeValue(forKey: worker.id)?.cancel()
-        state.update(worker.id, generation: worker.generation) {
+        let current = state.update(worker.id, generation: worker.generation) {
             $0.phase = .stopped
             $0.note = "Stopped receiving on this iPhone. Usage may still count."
         }
+        guard current else { return }
+        jobs.removeValue(forKey: worker.id)?.cancel()
         save()
     }
 
@@ -241,6 +248,7 @@ final class Store: ObservableObject {
                 if self.state.update(worker.id, generation: worker.generation, edit) { self.scheduleSave() }
             }
             do {
+                try Task.checkCancellation()
                 guard worker.repo == nil || !worker.coverage.isEmpty else {
                     throw Problem(
                         "This request has no saved evidence. Edit a copy and review the source again.")
