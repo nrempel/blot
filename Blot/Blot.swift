@@ -33,6 +33,8 @@ struct Conversation: View {
     @State private var preview = false
     @State private var expanded = Set<UUID>()
     @State private var position: UUID?
+    @State private var atEnd = true
+    @State private var destination: UUID?
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -52,7 +54,7 @@ struct Conversation: View {
                     ToolbarItem(placement: .principal) {
                         Button { details = true } label: {
                             HStack(spacing: 5) {
-                                Text(channel.name).font(.headline).lineLimit(1)
+                                Text(channel.name + (store.tour ? " · Tour" : "")).font(.headline).lineLimit(1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
                             }
                         }.accessibilityHint("Channel details and connections")
@@ -107,7 +109,7 @@ struct Conversation: View {
             }
         }
         .sheet(isPresented: $channels) { Channels() }
-        .sheet(isPresented: $details) { Details() }
+        .sheet(isPresented: $details) { Details(destination:$destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert("Use your ChatGPT plan?", isPresented: $consent) {
             Button("Continue") {
@@ -138,9 +140,6 @@ struct Conversation: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    if store.tour {
-                        Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(.secondary)
-                    }
                     if channel.turns.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Ink().font(.largeTitle)
@@ -165,6 +164,8 @@ struct Conversation: View {
                         .id(turn.id)
                     }
                     Color.clear.frame(height: 1).id("end")
+                        .onAppear { atEnd = true }
+                        .onDisappear { atEnd = false }
                 }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 16)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -176,11 +177,24 @@ struct Conversation: View {
                 focused = false
                 position = channel.anchor ?? channel.turns.last?.id
             }
+            .onChange(of: destination) { _, id in
+                guard let id else { return }
+                expanded.insert(id)
+                reader.scrollTo(id, anchor:.top)
+                destination = nil
+            }
+            .onChange(of:channel.target) { _, target in
+                guard let target,
+                      let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } }) else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration:0.25)) {
+                    reader.scrollTo(turn.id, anchor:.bottom)
+                }
+            }
             .onChange(of: channel.turns.count) { old, new in
                 if new > old && focused { reader.scrollTo("end", anchor: .bottom) }
             }
             .overlay(alignment: .bottomTrailing) {
-                if channel.turns.count > 1 {
+                if !atEnd && !channel.turns.isEmpty {
                     Button { reader.scrollTo("end", anchor: .bottom) } label: {
                         Image(systemName:"arrow.down").frame(width:44,height:44).background(.regularMaterial,in:Circle())
                     }.accessibilityLabel("Jump to latest").padding(.trailing)
@@ -189,16 +203,22 @@ struct Conversation: View {
         }
     }
 
+    private var canSend: Bool {
+        !channel.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !login.busy && !store.loading
+    }
+
     private var composer: some View {
         VStack(spacing: 10) {
             if !ready {
                 if store.loading || login.busy {
                     ProgressView("Connecting…")
                 } else if store.label == nil {
-                    Button("Continue with ChatGPT") { focused = false; consent = true }
-                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14)
-                        .foregroundStyle(Color(uiColor:.systemBackground)).background(.primary, in: Capsule())
-                        .accessibilityIdentifier("signin")
+                    Button { focused = false; consent = true } label: {
+                        Text("Continue with ChatGPT").font(.headline)
+                            .frame(maxWidth:.infinity).padding(.vertical,14)
+                            .foregroundStyle(Color(uiColor:.systemBackground))
+                            .background(Color(uiColor:.label),in:Capsule())
+                    }.buttonStyle(.plain).accessibilityIdentifier("signin")
                 } else {
                     Button(store.suspended ? "Check plan access again" : "Reload ChatGPT models") { store.discover() }
                 }
@@ -248,12 +268,13 @@ struct Conversation: View {
                 } label: {
                     Image(systemName:"arrow.up").font(.headline.bold())
                         .foregroundStyle(Color(uiColor:.systemBackground))
-                        .frame(width:36,height:36).background(Color.primary, in:Circle()).frame(width:44,height:44)
-                }.accessibilityLabel(ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access")).accessibilityIdentifier("send")
-                    .disabled(channel.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || login.busy || store.loading)
+                        .frame(width:36,height:36)
+                        .background(Color(uiColor:.label).opacity(canSend ? 1 : 0.22), in:Circle()).frame(width:44,height:44)
+                }.buttonStyle(.plain).accessibilityLabel(ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access")).accessibilityIdentifier("send")
+                    .disabled(!canSend)
             }
             .padding(5).background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:27))
-        }.padding(.horizontal,16).padding(.vertical,8).background(.bar)
+        }.padding(.horizontal,16).padding(.vertical,8).background(Color(uiColor:.systemBackground))
     }
 }
 
@@ -283,7 +304,7 @@ struct Assignment: View {
                     }
                 }
             }
-            VStack(alignment:.leading, spacing:12) {
+            VStack(alignment:.leading, spacing:10) {
                 Button { expanded.toggle() } label: {
                     HStack(spacing:10) {
                         if running { ProgressView().controlSize(.small) }
@@ -299,7 +320,8 @@ struct Assignment: View {
                         Divider()
                         VStack(alignment:.leading,spacing:7) {
                             Text(worker.title).font(.headline)
-                            Text(worker.phase.rawValue + " · " + worker.note).foregroundStyle(.secondary)
+                            Text(worker.phase == .running ? worker.note : worker.phase.rawValue + " · " + worker.note)
+                                .foregroundStyle(.secondary)
                             ForEach(Array(worker.instructions.dropFirst().enumerated()),id:\.offset) { _, text in
                                 Label(text,systemImage:"arrow.turn.down.right")
                             }
@@ -315,14 +337,9 @@ struct Assignment: View {
                             ForEach(Array(worker.previous.enumerated()),id:\.offset) { index, answer in
                                 DisclosureGroup("Earlier answer \(index + 1)") { Text(answer).textSelection(.enabled) }
                             }
-                            HStack {
-                                Button("Reply",systemImage:"arrowshape.turn.up.left") { reply(worker) }
-                                    .accessibilityLabel("Reply to " + worker.title)
-                                    .accessibilityIdentifier("reply-" + worker.title)
-                                if worker.phase == .running {
-                                    Button("Stop", systemImage:"stop.fill") { store.stop(worker) }
-                                        .accessibilityLabel("Stop " + worker.title)
-                                }
+                            ViewThatFits(in:.horizontal) {
+                                HStack { controls(worker) }
+                                VStack(alignment:.leading) { controls(worker) }
                             }.buttonStyle(.bordered)
                         }.font(.subheadline)
                     }
@@ -331,8 +348,8 @@ struct Assignment: View {
             .padding(.horizontal,14).padding(.vertical,10)
             .background(Color.primary.opacity(0.045), in:RoundedRectangle(cornerRadius:16))
             if let attention = turn.workers.first(where: { $0.phase == .blocked || $0.phase == .paused }) {
-                Text(attention.note).font(.subheadline).foregroundStyle(.secondary)
-                Button(store.tour ? "Use current findings" : "Keep partial work") {
+                if !expanded { Text(attention.note).font(.subheadline).foregroundStyle(.secondary) }
+                Button(store.tour ? "Use current findings" : (attention.answer.isEmpty ? "Close request" : "Keep partial work")) {
                     guard let i = store.channel.turns.firstIndex(where: { $0.id == turn.id }),
                           let j = turn.workers.firstIndex(where: { $0.id == attention.id }) else { return }
                     store.channel.turns[i].workers[j].phase = .partial
@@ -343,6 +360,16 @@ struct Assignment: View {
         .alert("Fictional evidence",isPresented:$example) {
             Button("Done") {}
         } message: { Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.") }
+    }
+
+    @ViewBuilder private func controls(_ worker: Worker) -> some View {
+        Button("Reply",systemImage:"arrowshape.turn.up.left") { reply(worker) }
+            .accessibilityLabel("Reply to " + worker.title)
+            .accessibilityIdentifier("reply-" + worker.title)
+        if worker.phase == .running {
+            Button("Stop", systemImage:"stop.fill") { store.stop(worker) }
+                .accessibilityLabel("Stop " + worker.title)
+        }
     }
 
     private var summary: String {

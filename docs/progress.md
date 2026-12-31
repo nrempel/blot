@@ -15,3 +15,7 @@ Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspect
 - Added local protected archive, channel switching, launch recovery, source evidence and cancellable foreground streams. One actor owns the ChatGPT registration. One reply generation owns each worker. Targeted revisions replace only that generation. Backgrounding cancels local work.
 - Swift 6.1.2 on Linux passed scripts/test.sh. Compiled and invoked PublicHistory.fetch against nrempel/blot on 2026-12-31. Twelve commits returned for the preceding seven days, with the first link matching c4f9f0a. No model or user credentials used. No private GitHub or analytics connection.
 - [First simulator batch](https://github.com/nrempel/blot/actions/runs/52934811897). Review the keyboard, routing, switcher and partial result. Follow-up changes handle revoked refresh grants, disabled plan access and limits.
+
+## First visual review
+
+34f0ef1 passed the iPhone tour. Inspected all four exports. First image showed a usable keyboard and unnecessarily dim send control. In the second the keyboard clipped the other worker. Channel state was distinguishable in the third. Fourth repeated the expired grant and crowded the bottom edge. Next batch includes targeted scrolling, clearer send contrast, compact result controls, a work index, attachment preview, independent parallel review and an isolated consent-cancellation/relaunch test.

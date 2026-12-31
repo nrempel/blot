@@ -74,6 +74,7 @@ struct Channels: View {
 }
 
 struct Details: View {
+    @Binding var destination: UUID?
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var repo = ""
@@ -89,6 +90,22 @@ struct Details: View {
                         Toggle("Pin channel",isOn:$store.channel.pinned)
                     }
                     TextField("Writing preference for this channel",text:$store.channel.preference, axis:.vertical)
+                }
+                if !store.channel.turns.isEmpty {
+                    Section("Work and results") {
+                        ForEach(store.channel.turns.reversed()) { turn in
+                            Button {
+                                destination = turn.id
+                                dismiss()
+                            } label: {
+                                VStack(alignment:.leading,spacing:5) {
+                                    Text(turn.prompt).lineLimit(2)
+                                    Text(turn.workers.map { $0.phase.rawValue }.joined(separator:" · "))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }.multilineTextAlignment(.leading)
+                            }
+                        }
+                    }
                 }
                 if !store.tour {
                     Section {
