@@ -974,3 +974,47 @@ extension Workspace {
         }
     }
 }
+
+struct PendingReminder: Identifiable {
+    let id: UUID
+    let schedule: ReminderSchedule
+}
+
+struct ChannelReminder: Identifiable {
+    let id: UUID
+    let prompt: String
+    let due: Date?
+    let schedule: ReminderSchedule
+}
+
+extension Channel {
+    /// Resolve the system's opaque IDs against this channel only. Never store
+    /// prompts in the notification center or show another account's requests.
+    func reminderTarget(_ key: UUID, prompt: String, due: Date?) -> Bool {
+        if let due {
+            return upcoming.contains { $0.id == key && $0.text == prompt && $0.due == due }
+        }
+        return turns.contains { $0.id == key && $0.prompt == prompt }
+    }
+
+    func reminders(_ pending: [PendingReminder], now: Date) -> [ChannelReminder] {
+        var schedules = [UUID: ReminderSchedule]()
+        for entry in pending where entry.schedule.date > now {
+            schedules[entry.id] = entry.schedule
+        }
+        guard !schedules.isEmpty else { return [] }
+        var rows = [ChannelReminder]()
+        for item in upcoming {
+            if let schedule = schedules[item.id] {
+                rows.append(
+                    ChannelReminder(id: item.id, prompt: item.text, due: item.due, schedule: schedule))
+            }
+        }
+        for turn in turns {
+            if let schedule = schedules[turn.id] {
+                rows.append(ChannelReminder(id: turn.id, prompt: turn.prompt, due: nil, schedule: schedule))
+            }
+        }
+        return rows.sorted { $0.schedule.date < $1.schedule.date }
+    }
+}

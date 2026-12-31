@@ -249,14 +249,19 @@ struct Details: View {
     }
 
     @ViewBuilder private var history: some View {
-        if !store.channel.turns.isEmpty {
+        if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
             Section {
-                NavigationLink("Work and results") {
-                    WorkHistory { id in
-                        destination = id
-                        dismiss()
-                    }
-                }.accessibilityIdentifier("work-history")
+                if !store.channel.turns.isEmpty {
+                    NavigationLink("Work and results") {
+                        WorkHistory { id in
+                            destination = id
+                            dismiss()
+                        }
+                    }.accessibilityIdentifier("work-history")
+                }
+                if !store.tour && !store.sourceTour {
+                    NavigationLink("Reminders") { ChannelReminders() }
+                }
             }
         }
     }

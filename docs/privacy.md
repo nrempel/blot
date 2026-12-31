@@ -42,7 +42,7 @@ To erase an entire local conversation, open the channel title and choose **Clear
 
 ## Local reminders
 
-After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. It contains a random assignment ID and generic text. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. **Reminders** under the channel title reads pending notification dates from iOS and matches opaque identifiers to local requests and open follow-ups in that channel. Opening the list does not request permission. An upcoming date shows the schedule, not a guarantee of delivery. It contains a random assignment ID and generic text. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
 
 ## Recent context
 

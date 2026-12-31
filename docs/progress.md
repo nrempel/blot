@@ -230,3 +230,7 @@ Move a plain draft into a new named channel or keep it there as a free-form role
 ## Compare earlier answers across channels
 
 A request can now include up to four individually reviewed excerpts. The cap bounds additional input and fits the selection in a compact list. Numbering reflects attachment order. Source names and links remain local, and both independent workers receive the same selected excerpts. Recheck every grant before dispatch and after waiting for a token. A changed selection blocks sending without consuming the draft. Revoking the third source stopped both active workers in the portable suite, including late callbacks. Also verified ordered excerpts, excluded metadata, truncation, duplicate rejection, individual removal and relaunch. The updated native picker and live model citations await verification.
+
+## Channel reminders
+
+Added a management list for pending one-time and weekly local alerts, scoped to the selected channel. Resolve prompts only on the device. Recheck the target before requesting notification permission and after the system prompt. Revisit the system schedule after edits, foregrounding and the next trigger. Portable tests passed for chronological order, expiry, unknown and out-of-scope IDs, changed or completed follow-ups and daylight saving transitions. Actual scheduling, delivery and the list UI remain device checks. This does not authorize automatic work.

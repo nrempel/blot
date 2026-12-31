@@ -20,7 +20,7 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 
 ## Local behavior
 
-Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and VoiceOver. Check that titles wrap, the keyboard leaves the last action reachable, reply targets are announced and streaming does not interrupt reading. Schedule one reminder, deny permission once, then allow it in Settings. Check generic notification content while locked and exact navigation after relaunch. Change to a weekly reminder. Verify the weekday, time zone, next delivery and removal after relaunch. Switch accounts before tapping a reminder and check that no content crosses workspaces. Verify clearing its channel and opening a stale notification. No reminder should dispatch a request.
+Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and VoiceOver. Check that titles wrap, the keyboard leaves the last action reachable, reply targets are announced and streaming does not interrupt reading. Schedule one reminder, deny permission once, then allow it in Settings. Check generic notification content while locked and exact navigation after relaunch. Change to a weekly reminder. Verify the weekday, time zone, next delivery and removal after relaunch. Open **Reminders** under the channel title, verify ordering and time zones, edit a reminder, let a one-time reminder fire with the list open, then remove a weekly one. Confirm the list refreshes when returning from notification settings. Switch accounts before tapping a reminder and check that no content crosses workspaces. Verify clearing its channel and opening a stale notification. No reminder should dispatch a request.
 
 ## Domain briefs
 

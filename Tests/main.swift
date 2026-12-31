@@ -291,6 +291,29 @@ assert(weekly.year == nil && weekly.month == nil && weekly.day == nil)
 let following = weekly.calendar!.nextDate(after: regular, matching: weekly, matchingPolicy: .nextTime)
 assert(following == ISO8601DateFormatter().date(from: "2026-03-13T16:00:00Z"))
 print("Fixed instant and weekly local reminder across daylight saving passed")
+var reminderRoom = Channel(name: "Scope")
+let requestTarget = Turn(prompt: "Check the draft", workers: [])
+reminderRoom.turns = [requestTarget]
+let upcomingTarget = BriefItem(kind: .commitment, text: "Check in", due: following)
+let closedTarget = BriefItem(kind: .commitment, text: "Closed", due: following, done: true)
+reminderRoom.savedItems = [upcomingTarget, closedTarget]
+let oneShot = ReminderSchedule(date: regular, weekly: false, zone: pacific)
+let repeating = ReminderSchedule(date: following!, weekly: true, zone: pacific)
+let alerts = [
+    PendingReminder(id: UUID(), schedule: oneShot),
+    PendingReminder(id: requestTarget.id, schedule: repeating),
+    PendingReminder(id: closedTarget.id, schedule: repeating),
+    PendingReminder(id: upcomingTarget.id, schedule: oneShot),
+]
+let upcomingAlerts = reminderRoom.reminders(alerts, now: regular.addingTimeInterval(-1))
+assert(upcomingAlerts.map(\.id) == [upcomingTarget.id, requestTarget.id])
+assert(reminderRoom.reminders(alerts, now: regular).map(\.id) == [requestTarget.id])
+assert(Channel(name: "Other").reminders(alerts, now: .distantPast).isEmpty)
+assert(upcomingAlerts.allSatisfy { reminderRoom.reminderTarget($0.id, prompt: $0.prompt, due: $0.due) })
+assert(!reminderRoom.reminderTarget(upcomingTarget.id, prompt: "Old", due: following))
+assert(!reminderRoom.reminderTarget(upcomingTarget.id, prompt: upcomingTarget.text, due: regular))
+assert(!reminderRoom.reminderTarget(closedTarget.id, prompt: closedTarget.text, due: following))
+print("Reminder scope, order, one-shot expiry, completion, unknown IDs and stale edits passed")
 let supplied = "📦 See 01234567, then 0123456789. Skip abcdefab and x01234567. [Open](https://example.org)"
 let cited = report.cited(supplied)
 assert(String(cited.characters) == supplied)
