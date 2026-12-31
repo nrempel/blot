@@ -11,6 +11,8 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
     }
 }
 
+try await checkDocuments()
+
 func rejects(_ action: () throws -> Void) {
     do {
         try action()
@@ -201,7 +203,10 @@ calendar.timeZone = TimeZone(identifier: "America/Vancouver")!
 let iso = ISO8601DateFormatter()
 let boundary = PublicHistory.suggestedStart(
     gitLink, now: iso.date(from: "2026-12-31T00:01:00Z")!, calendar: calendar)
-assert(iso.string(from: boundary) == "2026-12-25T08:00:00Z")
+// Time zone databases can differ on Vancouver’s winter offset. The
+// picker promises midnight on the previous local Friday.
+let friday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 0))!
+assert(boundary == friday)
 let ignored = Evidence(id: "hidden", title: "Excluded", url: URL(string: "https://github.com")!)
 var review = Channel(name: "Studio", draft: gitLink)
 assert(review.suggestedRepo == "example/project")
@@ -505,7 +510,6 @@ try checkAttention()
 try checkAttentionActions()
 try checkResults()
 try await checkSnapshots()
-try await checkDocuments()
 try checkSnapshotReceipt()
 try checkMembership()
 

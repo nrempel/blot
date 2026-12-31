@@ -446,3 +446,7 @@ Offline checks cover page ordering, overlap, missing text, size limits, draft de
 ## Keep the reply composer focused
 
 The plus menu previously opened with every option unavailable during a targeted reply. It now yields that space to the message. Returning to Blot restores the menu. Group file, answer and GitHub sources together, with separate review and draft actions. Omit duplicate actions when a file, repository or independent reviewer is already attached. Check the menu at accessibility sizes and the reply transition with the keyboard open during the next combined review.
+
+## Apple build follow-up
+
+The [first PDF build](https://github.com/nrempel/blot/actions/runs/52978954735) compiled the app and UI tests. The macOS executable stopped on a previous test assuming a fixed Vancouver winter offset before reaching PDFKit. Compare the exact date against local Friday midnight with the selected calendar. Run the document check first. The SDK also flagged Safari’s nonisolated delegate callback. Move only dismissal to the main actor and keep the simulator diagnostics independent of UI state. The signed-in callback still requires a real account.

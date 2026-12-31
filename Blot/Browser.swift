@@ -28,26 +28,27 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
 
         // Safari's Done button must also unwind the SwiftUI sheet so that
         // Login.dismissed() can retire a pending listener and release the composer.
-        func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-            dismiss()
+        nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            Task { @MainActor in self.dismiss() }
         }
 
         #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
             // The remote Safari view may be invisible to XCTest. Only fixed flags
             // leave this delegate. Never record a URL, state or browser content.
-            func record(_ stage: String) {
+            nonisolated func record(_ stage: String) {
                 let file = URL.cachesDirectory.appending(path: "blot-check-" + stage)
                 try? Data().write(to: file)
             }
 
-            func safariViewController(
+            nonisolated func safariViewController(
                 _ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool
             ) {
                 record(didLoadSuccessfully ? "loaded" : "load-failed")
             }
 
-            func safariViewController(_ controller: SFSafariViewController, initialLoadDidRedirectTo url: URL)
-            {
+            nonisolated func safariViewController(
+                _ controller: SFSafariViewController, initialLoadDidRedirectTo url: URL
+            ) {
                 record("redirected")
             }
         #endif
