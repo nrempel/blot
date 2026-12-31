@@ -8,9 +8,9 @@ Already typing? Choose **+ → New channel from draft** to move your unsent text
 
 Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Tap the task name to open its full thread, evidence and earlier answers. Blot keeps your channel draft and each worker’s unsent reply separately.
 
-![Dark-mode iPhone tour showing the composer, two workers, channels and a partial result](docs/screenshots/dark.jpg)
+![Blot welcomes a question, takes a targeted reply and highlights two decisions](docs/screenshots/ink.jpg)
 
-*Fictional simulator investigation.* [Light appearance](docs/screenshots/light.jpg) · [Worker thread](docs/screenshots/thread.jpg) · [GitHub review](docs/screenshots/review.jpg) · [Channel brief](docs/screenshots/brief.jpg) · [Needs you and answer review](docs/screenshots/results.jpg) · [Test evidence](docs/progress.md)
+*Fictional iPhone simulator screens at [acac454](https://github.com/nrempel/blot/tree/acac4548eb8aae9dbf2a8cd3a34d71b9a58d9411).* [Channels and comparison](docs/screenshots/channels.jpg) · [Worker thread](docs/screenshots/thread.jpg) · [GitHub review](docs/screenshots/review.jpg) · [Channel brief](docs/screenshots/brief.jpg) · [Needs you and answer review](docs/screenshots/results.jpg) · [Test evidence](docs/progress.md)
 
 ## Development status
 

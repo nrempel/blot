@@ -254,3 +254,13 @@ Encode shared background as individual typed entries with only the kind, text an
 ## Combined visual checks to keep open
 
 Reviewed twelve relevant Apple design topics and linked them in the [design guide](../Design/README.md). After the ink build started, changed the welcome actions to bordered controls, moved glass to Jump to Latest, increased hit regions for removing attachments and replies, and limited composer growth at accessibility sizes. Portable checks and formatting passed. At the next combined review check those changes on a compact phone, especially with the keyboard up. Check Reduce Motion, Increase Contrast, Reduce Transparency, haptics and VoiceOver on device. Keep hosted tours exceptional.
+
+## Ink simulator review
+
+[Run 52959252085](https://github.com/nrempel/blot/actions/runs/52959252085) at `acac454` built with Xcode 26.6 on iPhone 17 Pro, iOS 26.4.1. The job took 18m23s. Five of six tests passed, including the ink tap, answer selection, denial callback, domain brief and worker thread. All thirteen fictional images exported and were inspected at phone size. No device authorization or model call took place.
+
+- [01–02](screenshots/thread.jpg) leave the last answer and named destination visible with the keyboard open. [03–06](screenshots/review.jpg) show the smaller ink character looking toward the draft and a readable selection count. Check the muted placeholder over busy content on device.
+- [07–08](screenshots/brief.jpg) separate the role from the next decision. [09–10](screenshots/results.jpg) keep the channel names beside the stamps and the answer version above the reviewed text. Saving and sharing are disabled in the tour.
+- [11–13](screenshots/channels.jpg) show an unfocused name field, comparison at apparently standard size and a truncated date in the switcher. The creation test lost keyboard focus before typing Launch. Added default focus and a keyboard wait, moved the debug size override onto the presented picker and put relative time first in switcher previews. The unfiltered list scrolls behind the search field. Check reachability on a compact device.
+
+Portable tests, formatting, diff and link checks passed after the edits. The focus fix, larger sheet text and post-capture material and layout changes await native verification. Reuse these images until a combined review is needed. No automatic rerun.
