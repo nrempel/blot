@@ -78,3 +78,7 @@ A shared coordinator serializes renewal across account handles. A sign-out durin
 ## Local stop commands
 
 Standalone requests such as “stop that” are handled on the phone. A direct reply addresses one worker. Ambiguous requests offer a choice with assignment numbers, roles and prompt excerpts. Selection checks the current channel, task and generation before cancellation. The local store tests passed for ambiguous commands, old choices, scoped cancellation during suspension and ordinary sentences beginning with “stop”. Native dialog presentation awaits the next batched review.
+
+## Draft destinations and correction order
+
+Switching reply targets now parks each unsent message locally. Sending, stopping or clearing a worker reply returns to the channel draft. The most recent available prior answer stays beside its original instruction even if revisions were cancelled before any text arrived. Unknown positions in legacy archives are left unassigned. The local tests switched between two workers, serialized and restored their drafts, and verified request order after three corrections. The existing UI test now checks draft restoration on send. No hosted run requested.

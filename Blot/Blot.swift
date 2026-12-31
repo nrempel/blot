@@ -265,7 +265,7 @@ struct Conversation: View {
                                     "Remove the draft source before replying. Replies use the original evidence."
                                 return
                             }
-                            store.channel.target = worker.id
+                            store.channel.address(worker.id)
                             focused = true
                         }
                         .padding(.horizontal, 20)
@@ -379,7 +379,7 @@ struct Conversation: View {
                     Label("Reply to " + recipient.title, systemImage: "arrowshape.turn.up.left.fill")
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Button("Clear reply", systemImage: "xmark.circle.fill") { store.channel.target = nil }
+                    Button("Clear reply", systemImage: "xmark.circle.fill") { store.channel.address(nil) }
                         .labelStyle(.iconOnly)
                 }.padding(.horizontal, 8)
             } else if let snapshot = channel.selection {
@@ -427,9 +427,12 @@ struct Conversation: View {
                         Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
                     }.accessibilityLabel("Connections and context")
                 }
-                TextField("Message Blot", text: $store.channel.draft, axis: .vertical)
-                    .lineLimit(1...6).focused($focused).padding(.vertical, 12)
-                    .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
+                TextField(
+                    channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
+                    text: $store.channel.draft, axis: .vertical
+                )
+                .lineLimit(1...6).focused($focused).padding(.vertical, 12)
+                .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
                 Button {
                     if channel.requestsStop {
                         let options = channel.stopOptions
@@ -613,9 +616,14 @@ struct Assignment: View {
     }
 
     @ViewBuilder private func controls(_ worker: Worker) -> some View {
-        Button("Reply", systemImage: "arrowshape.turn.up.left") { reply(worker) }
-            .accessibilityLabel("Reply to " + worker.title)
-            .accessibilityIdentifier("reply-" + worker.title)
+        Button(
+            store.channel.parkedDrafts?[worker.id] == nil ? "Reply" : "Resume draft",
+            systemImage: "arrowshape.turn.up.left"
+        ) { reply(worker) }
+        .accessibilityLabel(
+            (store.channel.parkedDrafts?[worker.id] == nil ? "Reply to " : "Resume draft for ") + worker.title
+        )
+        .accessibilityIdentifier("reply-" + worker.title)
         if worker.phase != .running && !store.tour {
             Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
         }
@@ -627,6 +635,11 @@ struct Assignment: View {
 
     private var summary: String {
         if blocked { return "Needs you · Review findings" }
+        if let drafts = store.channel.parkedDrafts,
+            let recipient = turn.workers.first(where: { drafts[$0.id] != nil })
+        {
+            return "Draft reply · " + recipient.title
+        }
         if turn.workers.count > 1 {
             if store.tour { return running ? "Investigating trials · 2 checks" : "Review evidence" }
             let count = turn.workers.filter { $0.phase == .running }.count

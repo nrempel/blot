@@ -263,7 +263,7 @@ final class Store: ObservableObject {
             return
         }
         channel.draft = ""
-        channel.target = nil
+        channel.address(nil)
         stop(worker)
     }
 

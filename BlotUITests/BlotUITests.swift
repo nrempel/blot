@@ -36,14 +36,18 @@ final class BlotUITests: XCTestCase {
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
-        draft.typeText("Only look at iOS")
+        draft.typeText("General question")
         XCTAssertTrue(app.buttons["assignment"].waitForExistence(timeout: 5))
         app.buttons["assignment"].tap()
         let reply = app.buttons["reply-Checkout review"]
         if !reply.isHittable { app.swipeUp() }
         reply.tap()
         XCTAssertTrue(app.buttons["Clear reply"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["send"].isEnabled)
+        draft.tap()
+        draft.typeText("Only look at iOS")
         app.buttons["send"].tap()
+        XCTAssertEqual(draft.value as? String, "General question")
         XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Clear reply"].exists)
         app.buttons["channels"].tap()

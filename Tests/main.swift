@@ -220,3 +220,35 @@ assert(preferred.preference.isEmpty && preferred.turns.count == home.turns.count
 print("Scoped preference replacement and forgetting passed")
 try await WorkerChecks.run()
 try await SessionChecks.run()
+
+var composing = Channel(name: "Parallel", draft: "Review", parallelReview: true)
+let mainTask = composing.submit()!
+let reviewer = composing.workers[1]
+composing.draft = "Main draft"
+composing.address(mainTask.id)
+assert(composing.draft.isEmpty)
+composing.draft = "First reply"
+composing.address(reviewer.id)
+assert(composing.draft.isEmpty)
+composing.draft = "Private review draft"
+composing = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(composing))
+composing.address(mainTask.id)
+assert(composing.draft == "First reply")
+_ = composing.submit()
+assert(composing.draft == "Main draft" && composing.target == nil)
+composing.turns[0].workers[0].answer = "First revision"
+composing.address(mainTask.id)
+composing.draft = "Second reply"
+_ = composing.submit()
+composing.address(mainTask.id)
+composing.draft = "Third reply"
+let third = composing.submit()!
+let sequence = composing.context(for: third).compactMap { $0["content"] }
+assert(
+    Array(sequence.suffix(5)) == ["Review", "First reply", "First revision", "Second reply", "Third reply"])
+assert(!sequence.contains("Private review draft"))
+composing.address(reviewer.id)
+assert(composing.draft == "Private review draft")
+composing.address(nil)
+assert(composing.draft == "Main draft")
+print("Recipient-specific drafts, relaunch and correction chronology passed")

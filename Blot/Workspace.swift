@@ -85,6 +85,23 @@ struct Channel: Codable, Identifiable {
     var passage: Passage?
     var parallelReview: Bool?
     var target: UUID?
+    private(set) var parkedDrafts: [UUID: String]? = nil
+
+    /// Only the active destination uses draft. Inactive text stays keyed to its recipient.
+    mutating func address(_ recipient: UUID?) {
+        guard target != recipient else { return }
+        if let recipient {
+            guard workers.contains(where: { $0.id == recipient }), passage == nil,
+                !includeSource, reference == nil, parallelReview != true
+            else { return }
+        }
+        var pending = parkedDrafts ?? [:]
+        if !draft.isEmpty { pending[target ?? id] = draft }
+        draft = pending.removeValue(forKey: recipient ?? id) ?? ""
+        parkedDrafts = pending.isEmpty ? nil : pending
+        target = recipient
+    }
+
     var turns: [Turn] = []
     var repo: String?
     var selection: SourceSelection?
@@ -139,6 +156,9 @@ struct Channel: Codable, Identifiable {
         if let blocked { return blocked.note }
         if !draft.isEmpty { return "Draft · " + draft }
         if let passage { return "Draft · " + passage.name }
+        if let pending = parkedDrafts, let worker = workers.first(where: { pending[$0.id] != nil }) {
+            return "Draft reply · " + worker.title
+        }
         if runningCount > 0 { return "Working · " + (workers.first { $0.phase == .running }?.title ?? name) }
         guard let last = turns.last else { return "Start a conversation" }
         return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
@@ -179,11 +199,16 @@ struct Channel: Codable, Identifiable {
             else { return nil }
             var revised = turns[i].workers[j]
             guard passage == nil && reference == nil else { return nil }
+            let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
             revised.instructions.append(draft)
             revised.generation = UUID()
             revised.phase = .running
             revised.note = "Revising with your instruction"
-            if !revised.answer.isEmpty { revised.previous.append(revised.answer) }
+            revised.answerPositions = positionsBeforeReply
+            if !revised.answer.isEmpty {
+                revised.answerPositions = positionsBeforeReply + [revised.instructions.count - 2]
+                revised.previous.append(revised.answer)
+            }
             revised.answer = ""
             turns[i].workers[j] = revised
             worker = revised
@@ -215,7 +240,7 @@ struct Channel: Codable, Identifiable {
         selection = nil
         reference = nil
         parallelReview = nil
-        target = nil
+        address(nil)
         return worker
     }
 
@@ -228,12 +253,14 @@ struct Channel: Codable, Identifiable {
             }
         }
         if let role = worker.role { input.append(["role": "developer", "content": role]) }
-        input.append(["role": "user", "content": worker.instructions[0]])
-        if let previous = worker.previous.last {
-            input.append(["role": "assistant", "content": String(previous.prefix(6000))])
-        }
-        for instruction in worker.instructions.dropFirst() {
+        // Keep the most recent available answer beside the instruction it answered.
+        // Never attribute an interrupted revision's output to a later correction.
+        let position = (worker.answerPositions ?? worker.legacyPositions).last
+        for (index, instruction) in worker.instructions.enumerated() {
             input.append(["role": "user", "content": instruction])
+            if index == position, let previous = worker.previous.last {
+                input.append(["role": "assistant", "content": String(previous.prefix(6000))])
+            }
         }
         if let passage = worker.passage {
             input.append([
@@ -294,6 +321,12 @@ struct Worker: Codable, Identifiable, Equatable {
     var note = "Preparing request"
     var answer = ""
     var previous: [String] = []
+    // Older archives omitted empty runs. Keep unknown positions unassigned.
+    var answerPositions: [Int]?
+    var legacyPositions: [Int] {
+        previous.count == instructions.count - 1
+            ? Array(previous.indices) : Array(repeating: -1, count: previous.count)
+    }
     var evidence: [Evidence] = []
     var coverage = ""
     var limitedCoverage: Bool?
