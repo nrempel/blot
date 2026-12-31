@@ -17,6 +17,12 @@ struct BlotApp: App {
                     .preferredColorScheme(
                         store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
                     )
+                    #if DEBUG
+                        .dynamicTypeSize(
+                            (store.tour && ProcessInfo.processInfo.arguments.contains("--comparison-tour")
+                                ? DynamicTypeSize.accessibility1 : .xSmall)...
+                        )
+                    #endif
                     .task(id: store.account.slot) { await store.loadAccount() }
                     .onChange(of: phase) { _, value in
                         if value == .background {
@@ -359,7 +365,7 @@ struct Conversation: View {
         return VStack(alignment: .leading, spacing: 12) {
             InkCompanion(writing: focused, upcoming: next != nil)
                 .scaleEffect(focused ? 0.76 : 1, anchor: .bottomLeading)
-                .padding(.leading, -6).padding(.bottom, 8)
+                .padding(.leading, -6).padding(.top, focused ? -24 : 0).padding(.bottom, focused ? 0 : 8)
             if !focused, let item = next, let due = item.due {
                 Text(
                     (due < now ? "Overdue" : "Coming up") + " · "

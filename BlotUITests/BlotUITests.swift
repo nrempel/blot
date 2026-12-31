@@ -146,6 +146,8 @@ final class BlotUITests: XCTestCase {
 
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         capture("03-general", after: app.buttons["signin"])
+        app.buttons["ink-companion"].tap()
+        XCTAssertFalse(app.buttons["assignment"].exists)
         draft.tap()
         draft.typeText("What changed since Friday? https://github.com/studio/ios")
         let suggestion = app.buttons["suggested-source"]
@@ -190,7 +192,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         app.buttons["channels"].tap()
         let design = app.buttons["channel-Design"]
-        XCTAssertTrue(design.waitForExistence(timeout: 8))
+        capture("13-channels", after: design)
         if !design.isHittable || design.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
         design.tap()
         let role = app.staticTexts["channel-role"]
@@ -232,7 +234,6 @@ final class BlotUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "--tour", "--comparison-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityMedium",
         ]
         app.launch()
         let review = app.buttons["attached-answers"]

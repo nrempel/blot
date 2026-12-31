@@ -242,3 +242,7 @@ Checked OpenAI’s [streaming guide](https://developers.openai.com/api/docs/guid
 ## Ink and deployment
 
 Apple lists [iOS 27](https://support.apple.com/en-us/100100) as current. Set the floor to iOS 26 in both configurations for the requested one-version lookback. Xcode 26 is the minimum, and [Apple's support table](https://developer.apple.com/xcode/system-requirements/) lists Xcode 27 for the newer SDK. The [design notes](../Design/README.md) cover the responsive ink character, channel stamps, state transitions and accessible alternatives. The portable suite checks target membership and deployment. Apple compilation, motion, glass contrast and device feedback remain separate checks.
+
+## Channel creation and comparison review
+
+[Run 52956660926](https://github.com/nrempel/blot/actions/runs/52956660926) at `5fc5528` passed six tests in a 15m27s job on iPhone 17 Pro, iOS 26.4.1. Inspected all twelve fictional captures. Creation explains what moves and shows the role switch off. Removing a numbered answer preserved the remaining selection and draft. Reply keyboard clearance looked good. The comparison sheet still looked like standard text despite the launch argument. Apply a SwiftUI accessibility size floor in the Debug comparison tour and review again alongside the new ink work. Safari exercised denial only.

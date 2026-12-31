@@ -94,6 +94,7 @@ struct InkCompanion: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Blot")
+        .accessibilityIdentifier("ink-companion")
         .accessibilityHint(reduceMotion ? "Make Blot wink" : "Make Blot jump")
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
     }
