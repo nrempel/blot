@@ -136,11 +136,21 @@ final class Store: ObservableObject {
     }
 
     func prepare(_ item: BriefItem) -> Bool {
-        guard channel.emptyComposer, !readingFile, !item.done, item.due != nil,
-            channel.brief.contains(item)
+        prepare([item], in: channel.id)
+    }
+
+    func prepare(_ items: [BriefItem], in id: UUID) -> Bool {
+        guard state.selected == id, channel.emptyComposer, !readingFile, pendingReview == nil,
+            let index = state.channels.firstIndex(where: { $0.id == id }),
+            let text = channel.preparation(for: items)
         else { return false }
-        channel.draft = item.preparation
-        save()
+        var next = state
+        next.channels[index].draft = text
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
         return true
     }
 

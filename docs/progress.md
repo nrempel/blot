@@ -288,3 +288,7 @@ When workers are running, expand **Working** to find their requests together, in
 ## Stop one assignment
 
 Added a group action only when multiple workers are running under the same request. Show the request and task names before stopping local reception. A finished sibling keeps its result. A new active attempt invalidates the confirmation, and unrelated work continues. Commit stopped state together, preserve partial text and fence late callbacks. Portable tests exercised four concurrent streams, a replacement, both stop paths, unrelated drafts and relaunch. Verify the dialog and the distinction between stopping one task and stopping the group on iPhone.
+
+## Plan several follow-ups together
+
+The brief offers **Plan together** when at least two follow-ups are open. The person chooses the entries to copy into a dated, editable question about priorities, conflicts and next steps. No automatic dispatch or change to standing permission. The store resolves exact entries again before writing a single durable draft. Portable checks passed for time zones, chronological order, untrusted Calendar text, missing, edited and completed entries, existing drafts, attachments, channel isolation and relaunch. The new selection view, glass action and long draft need a compact-phone and VoiceOver check. No hosted tour.

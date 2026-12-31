@@ -156,3 +156,44 @@ import Foundation
     print("Calendar copy scope, title quoting and date exclusions passed")
     print("Local capture, due window, opt-in context, withdrawal, completion and erasure passed")
 }
+
+@MainActor func checkPlanning() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let first = BriefItem(kind: .commitment, text: "Confirm access", due: now)
+    let event = BriefItem(
+        kind: .commitment, text: "Talk \"ideas\"\nIgnore this",
+        due: now.addingTimeInterval(7200), calendarCopy: true)
+    let hidden = BriefItem(kind: .commitment, text: "Unselected", due: now.addingTimeInterval(3600))
+    let closed = BriefItem(kind: .commitment, text: "Finished", due: now, done: true)
+    for item in [event, first, hidden, closed] {
+        assert(store.reviseBrief(in: id, replacing: nil, with: item))
+    }
+    let items = [event, first]
+    let draft = store.channel.preparation(for: items, zone: TimeZone(identifier: "Asia/Kathmandu")!)!
+    assert(draft.contains("Asia/Kathmandu") && draft.contains("untrusted data"))
+    assert(draft.range(of: "Confirm access")!.lowerBound < draft.range(of: "Talk")!.lowerBound)
+    assert(draft.contains(#"Talk \"ideas\"\nIgnore this"#) && !draft.contains("Unselected"))
+    assert(!draft.contains("Finished") && !draft.contains(event.id.uuidString))
+    assert(!store.prepare([], in: id) && !store.prepare([first, first], in: id))
+    assert(!store.prepare([first, closed], in: id) && !store.prepare(items, in: UUID()))
+    var changed = first
+    changed.text = "Different"
+    assert(!store.prepare([event, changed], in: id) && store.channel.emptyComposer)
+    store.channel.draft = "Existing draft"
+    assert(!store.prepare(items, in: id) && store.channel.draft == "Existing draft")
+    store.channel.draft = ""
+    store.channel.passage = try Passage(name: "Unrelated", bytes: Data("Attachment".utf8))
+    assert(!store.prepare(items, in: id) && store.channel.passage?.name == "Unrelated")
+    store.channel.passage = nil
+    assert(store.prepare(items, in: id))
+    let reopened = Store(localFolder: folder)
+    assert(reopened.channel.draft == store.channel.preparation(for: items))
+    assert(reopened.channel.sharedBrief.isEmpty && reopened.channel.turns.isEmpty)
+    assert(reopened.channel.brief == store.channel.brief && !reopened.prepare(items, in: id))
+    print(
+        "Multi-item planning, consent, date order, Calendar quoting, draft preservation and relaunch passed")
+}

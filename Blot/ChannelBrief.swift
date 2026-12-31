@@ -130,13 +130,24 @@ struct ChannelBrief: View {
                     }
                     if !channel.upcoming.isEmpty {
                         Section("Coming up") {
+                            if channel.upcoming.count > 1 {
+                                NavigationLink {
+                                    PlanFollowUps(channelID: channel.id) { dismiss() }
+                                } label: {
+                                    Label("Plan together", systemImage: "list.number")
+                                }
+                            }
                             ForEach(channel.upcoming) { item in
                                 VStack(alignment: .leading, spacing: 10) {
                                     entry(item)
                                     HStack(spacing: 18) {
                                         Button("Prepare", systemImage: "text.badge.plus") {
                                             guard store.prepare(item) else {
-                                                busy = true
+                                                if !store.channel.emptyComposer || store.readingFile {
+                                                    busy = true
+                                                } else {
+                                                    failed = true
+                                                }
                                                 return
                                             }
                                             dismiss()
@@ -241,6 +252,78 @@ struct ChannelBrief: View {
                     dismiss()
                 }.font(.caption)
             }
+        }
+    }
+}
+
+private struct PlanFollowUps: View {
+    @EnvironmentObject private var store: Store
+    let channelID: UUID
+    let closeBrief: () -> Void
+    @State private var choices = [UUID: BriefItem]()
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(store.channel.upcoming) { item in
+                    Button {
+                        if choices[item.id] == item {
+                            choices[item.id] = nil
+                        } else {
+                            choices[item.id] = item
+                        }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Image(systemName: choices[item.id] == item ? "checkmark.circle.fill" : "circle")
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.text)
+                                if let due = item.due {
+                                    Text(due, format: .dateTime.year().month().day().hour().minute())
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                if item.calendarCopy == true {
+                                    Label("Calendar copy", systemImage: "calendar").font(.caption)
+                                }
+                            }
+                        }.multilineTextAlignment(.leading).padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.accessibilityAddTraits(choices[item.id] == item ? .isSelected : [])
+                }
+            } header: {
+                Text(store.channel.name)
+            } footer: {
+                Text(
+                    "Choose at least two. Blot copies their text and dates into your draft, even when Use in replies is off. Review before sending."
+                )
+            }
+        }
+        .navigationTitle("Plan together")
+        .safeAreaBar(edge: .bottom) {
+            Button {
+                guard choices.count >= 2, store.prepare(Array(choices.values), in: channelID) else {
+                    failed = true
+                    return
+                }
+                closeBrief()
+            } label: {
+                Text(choices.isEmpty ? "Prepare draft" : "Prepare draft · " + String(choices.count))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+            .disabled(choices.count < 2 || !store.channel.emptyComposer || store.readingFile)
+            .padding(.horizontal).padding(.vertical, 8)
+        }
+        .safeAreaInset(edge: .top) {
+            if !store.channel.emptyComposer || store.readingFile {
+                Text("Finish your current draft first.").font(.subheadline).padding(.vertical, 8)
+            }
+        }
+        .alert("Couldn’t prepare this draft", isPresented: $failed) {
+            Button("OK") { choices = [:] }
+        } message: {
+            Text("Check the follow-ups and your drafts, then choose again.")
         }
     }
 }
