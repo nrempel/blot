@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct BlotApp: App {
@@ -28,6 +29,8 @@ struct Conversation: View {
     @State private var channels = false
     @State private var details = false
     @State private var consent = false
+    @State private var importing = false
+    @State private var preview = false
     @State private var expanded = Set<UUID>()
     @State private var position: UUID?
     @FocusState private var focused: Bool
@@ -69,6 +72,39 @@ struct Conversation: View {
                 .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
                     if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
                 })
+        }
+        .fileImporter(isPresented:$importing, allowedContentTypes:[.plainText]) { result in
+            do {
+                let url = try result.get()
+                let granted = url.startAccessingSecurityScopedResource()
+                defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                let file = try FileHandle(forReadingFrom:url)
+                defer { try? file.close() }
+                let data = try file.read(upToCount:32_769) ?? Data()
+                store.channel.passage = try Passage(name:url.lastPathComponent, bytes:data)
+                preview = true
+            } catch { store.issue = (error as? Problem)?.message ?? "Couldn’t open that file." }
+        }
+        .sheet(isPresented:$preview) {
+            if let passage = channel.passage {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:16) {
+                            Text("On send, this text goes to OpenAI with your message in " + channel.name + ".")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Divider()
+                            Text(passage.text).textSelection(.enabled)
+                        }.padding()
+                    }
+                    .navigationTitle(passage.name).navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement:.cancellationAction) {
+                            Button("Remove") { store.channel.passage = nil; preview = false }
+                        }
+                        ToolbarItem(placement:.confirmationAction) { Button("Done") { preview = false } }
+                    }
+                }
+            }
         }
         .sheet(isPresented: $channels) { Channels() }
         .sheet(isPresented: $details) { Details() }
@@ -119,6 +155,10 @@ struct Conversation: View {
                                 if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
                             }
                         })) { worker in
+                            guard channel.passage == nil && !channel.includeSource else {
+                                store.issue = "Remove the draft source before replying. Replies use the original evidence."
+                                return
+                            }
                             store.channel.target = worker.id
                             focused = true
                         }
@@ -163,6 +203,14 @@ struct Conversation: View {
                     Button(store.suspended ? "Check plan access again" : "Reload ChatGPT models") { store.discover() }
                 }
             }
+            if let passage = channel.passage {
+                HStack {
+                    Button(passage.name, systemImage:"doc.text") { preview = true }.lineLimit(1)
+                    Spacer()
+                    Button("Remove attachment",systemImage:"xmark.circle.fill") { store.channel.passage = nil }
+                        .labelStyle(.iconOnly)
+                }.font(.subheadline).padding(.horizontal,8)
+            }
             if let recipient = channel.recipient {
                 HStack {
                     Label("Reply to " + recipient.title, systemImage:"arrowshape.turn.up.left.fill")
@@ -177,7 +225,11 @@ struct Conversation: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour {
-                    Button { details = true } label: {
+                    Menu {
+                        Button("Attach text file", systemImage:"doc") { importing = true }
+                            .disabled(channel.target != nil)
+                        Button("Public GitHub", systemImage:"point.3.connected.trianglepath.dotted") { details = true }
+                    } label: {
                         Image(systemName:"plus").font(.title3).frame(width:44,height:44)
                     }.accessibilityLabel("Connections and context")
                 }
@@ -213,6 +265,9 @@ struct Assignment: View {
                 .background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:21))
                 .padding(.leading,34).frame(maxWidth:.infinity,alignment:.trailing)
             ForEach(turn.workers) { worker in
+                if let file = worker.passage {
+                    DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
+                }
                 if !worker.answer.isEmpty {
                     VStack(alignment:.leading, spacing:10) {
                         HStack(spacing:6) { Ink(); Text("Blot").bold() }.font(.subheadline)

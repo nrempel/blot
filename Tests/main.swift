@@ -68,3 +68,14 @@ assert(AccessFailure.classify(code:"subscription_sharing_usage_unavailable") == 
 assert(AccessFailure.classify(code:"subscription_sharing_usage_limit_exceeded") == .limit)
 assert(AccessFailure.classify(code:nil, status:403) == .restricted)
 print("Plan grant and recovery checks passed")
+let passage = try Passage(name:"notes.txt",bytes:Data("Release notes".utf8))
+rejects { _ = try Passage(name:"too-big",bytes:Data(repeating:65,count:32_769)) }
+rejects { _ = try Passage(name:"binary",bytes:Data([0,1,2])) }
+var notes = Channel(name:"Notes",draft:"Summarize",passage:passage)
+let attached = notes.submit()!
+assert(notes.passage == nil && attached.passage == passage)
+assert(notes.context(for:attached).last?["content"]?.contains(passage.text) == true)
+notes.draft = "Another question"
+let unrelated = notes.submit()!
+assert(!notes.context(for:unrelated).description.contains(passage.text))
+print("Attachment and destination checks passed")
