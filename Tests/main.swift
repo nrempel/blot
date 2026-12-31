@@ -328,6 +328,22 @@ assert(reduced.count == 11 && !reduced.description.contains("Answer-4"))
 assert(!reduced.description.contains("Prompt-0"))
 rejects { try Workspace(room).checkContext(for: followUp, from: snap) }
 try Workspace(snap).checkContext(for: followUp, from: room)
+var steering = snap
+let targetID = steering.turns[4].workers[0].id
+steering.setReply("Clarify", for: targetID)
+let correction = steering.revise(targetID)!
+let scoped = steering.context(for: correction).compactMap { $0["content"] }
+assert(scoped == ["Prompt-2", "Answer-2", "Prompt-3", "Answer-3", "Prompt-4", "Answer-4", "Clarify"])
+let steeringSnapshot = steering
+steering.draft = "Another job"
+_ = steering.submit()
+try Workspace(steering).checkContext(for: correction, from: steeringSnapshot)
+steering.turns[2].omitFromContext = true
+rejects { try Workspace(steering).checkContext(for: correction, from: steeringSnapshot) }
+steering.turns[1].workers[0].phase = .paused
+let olderRetry = steering.retry(steering.turns[1].workers[0], in: steering.turns[1].id)!
+assert(steering.context(for: olderRetry).compactMap { $0["content"] } == ["Prompt-1"])
+print("Steering and retry stay inside the preview without cancelling concurrent requests")
 room.recentMessages = false
 assert(room.context(for: followUp).count == 1)
 let privateRoom = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(room))

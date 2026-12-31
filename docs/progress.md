@@ -208,3 +208,7 @@ The [sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source
 ## Channel transition recovery
 
 [Run 52950872361](https://github.com/nrempel/blot/actions/runs/52950872361) on b26d641 compiled. Four of five UI tests passed, including the local Safari denial redirect and draft restoration. Inspected all seven exported images. The keyboard leaves the worker reply legible, GitHub review shows the chosen count and disclosure, and the channel brief separates reminders from shared context. The next role was unavailable to the test after switching away from a prepared draft. No image of that state was exported, so the precise cause remains uncertain. Render the opening independently of lazy message rows, key it by channel, scroll partially obscured test rows into view and verify the role label, destination and returning draft. Preserve the named test image before asserting its content. Portable suite and strict format checks passed.
+
+## Steering privacy
+
+A targeted correction or retry used to look back six requests from the original task even if those exchanges were too old for Review recent context. Intersect that window with the current preview at dispatch. Keep the task's own instructions and earlier answer separate. The portable suite covers older retries, steering mid-history, exclusions, and a second job advancing the preview without disturbing an active stream. Strict formatting passed.

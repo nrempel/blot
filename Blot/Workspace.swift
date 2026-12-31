@@ -405,9 +405,19 @@ struct Channel: Codable, Identifiable {
             .flatMap(\.workers).filter(\.isConversationContext)
     }
 
+    /// Submitting a new question appends a turn after the preview. Revising
+    /// or retrying edits a turn in place, so use the current preview as a
+    /// second bound. Never introduce later conversations to an older task.
+    func automaticHistory(for worker: Worker) -> [Worker] {
+        let earlier = recentExchanges(before: worker.id)
+        guard worker.instructions.count > 1 || worker.attempts?.isEmpty == false else { return earlier }
+        let visible = Set(contextWindow().flatMap(\.workers).map(\.id))
+        return earlier.filter { visible.contains($0.id) }
+    }
+
     func context(for worker: Worker) -> [[String: String]] {
         var input = [[String: String]]()
-        for prior in recentExchanges(before: worker.id) {
+        for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
             input.append(["role": "assistant", "content": prior.contextAnswer])
         }
@@ -728,7 +738,9 @@ struct ResultSummary: Identifiable {
 extension Workspace {
     func checkContext(for worker: Worker, from snapshot: Channel) throws {
         guard let current = channels.first(where: { $0.id == snapshot.id }) else { throw CancellationError() }
-        let sent = Set(snapshot.recentExchanges(before: worker.id).map(\.generation))
+        let sent = Set(snapshot.automaticHistory(for: worker).map(\.generation))
+        // A concurrent new question can move the preview. Only withdrawal,
+        // deletion or a replaced answer should invalidate the sent snapshot.
         let allowed = Set(current.recentExchanges(before: worker.id).map(\.generation))
         guard sent.isSubset(of: allowed), snapshot.sharedBrief.allSatisfy(current.sharedBrief.contains),
             snapshot.preference.isEmpty || snapshot.preference == current.preference
