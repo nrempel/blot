@@ -530,3 +530,9 @@ The test previously stopped looking in Blot after 20 seconds and checked the Saf
 Revisited 07-finance from [the saved simulator review](https://github.com/nrempel/blot/actions/runs/52959252085). Keep one conversation row and show how many follow-ups are overdue or due within 24 hours. The brief separates those groups from later dates. Plan together can select due items in one tap while preserving later manual choices. The selection only changes on a tap. Preparing a draft rechecks the selected records and sends nothing.
 
 Linux scripts/test.sh, strict formatting and project checks passed. Covered exact time boundaries, overdue and completed items, agreement with Needs you, preserving a fixed selection as time advances, a later manual choice, and rejection after an edit. Native layout and VoiceOver remain on the [combined device checklist](device-checks.md#plan-the-next-day). No hosted simulator run.
+
+## When follow-ups change before sending
+
+Newly prepared drafts retain local selection IDs and a change flag. The brief and Needs you both flag a prepared draft when selected follow-ups change, close or disappear. The composer offers review before sending. A person can keep edited wording as an independent draft or explicitly replace it with a preview built from the remaining selected items. A stale review cannot overwrite later edits. No second copy of source text is persisted. Drafts prepared by earlier builds have no selection metadata and remain ordinary drafts.
+
+Linux scripts/test.sh, strict formatting and project checks passed. Covered rescheduling, completion from Needs you, deletion, changes to unrelated records, cancellation by leaving the review unresolved, stale choices, relaunch and separate worker drafts. The [native review sheet check](device-checks.md#update-a-prepared-draft) remains queued for the next combined review. No Mac run.

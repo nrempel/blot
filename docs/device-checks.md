@@ -99,3 +99,7 @@ Search for a saved pull request title. Expand **Review sources**. Check the dest
 ## Plan the next day
 
 Give a channel an overdue item, two items due within 24 hours and one later item. Check the counts in the empty conversation and again after sending a question. Open the brief and verify the groups and dates with VoiceOver and at accessibility text sizes. Mark the overdue item complete and verify the summary changes. In **Plan together**, select the later item manually, then select and deselect due items. Confirm the later item stays selected. Clear it and select due items again. Leave the picker open while another item crosses the 24-hour boundary. Verify the original choices stay fixed, then prepare a draft and check the dates and text. Nothing should send automatically.
+
+## Update a prepared draft
+
+Prepare a plan for two follow-ups, edit the text and switch to a worker reply. Reschedule one selected item in the brief and complete the other from Needs you. Reopen Blot and check that the worker reply is unchanged. Return to the channel draft. Expect a review action in place of Send. Compare both versions with VoiceOver, cancel, and verify that your wording remains. Replace the draft and verify only the open item appears, with its new date. Delete that item and keep your wording. The next send should still require a deliberate tap.

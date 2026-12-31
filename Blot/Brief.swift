@@ -61,6 +61,51 @@ struct BriefItem: Identifiable, Codable, Equatable {
     }
 }
 
+/// Track the selection without archiving another copy of the user's text.
+struct PreparedFollowUps: Codable, Equatable {
+    let ids: Set<UUID>
+    var changed = false
+
+    func affected(by old: [BriefItem], now current: [BriefItem]) -> Bool {
+        let selected = current.filter { ids.contains($0.id) }
+        guard selected.count == ids.count else { return true }
+        return selected.contains { item in
+            guard let previous = old.first(where: { $0.id == item.id }) else { return true }
+            return previous.text != item.text || previous.due != item.due || previous.done != item.done
+                || previous.calendarCopy != item.calendarCopy || previous.answerCopy != item.answerCopy
+        }
+    }
+}
+
+struct FollowUpReview: Identifiable, Equatable {
+    enum Choice { case keep, replace }
+    let id: UUID
+    let draft: String
+    let original: Set<UUID>
+    let current: [BriefItem]
+    let replacement: String?
+    var removed: Int { original.count - current.count }
+}
+
+extension Channel {
+    var needsFollowUpReview: Bool {
+        target == nil && preparedFollowUps?.changed == true
+    }
+
+    var followUpReview: FollowUpReview? {
+        guard needsFollowUpReview, let preparedFollowUps else { return nil }
+        let current = upcoming.filter { preparedFollowUps.ids.contains($0.id) }
+        return FollowUpReview(
+            id: id, draft: draft, original: preparedFollowUps.ids,
+            current: current, replacement: preparation(for: current))
+    }
+
+    mutating func installPreparation(_ text: String, for items: [BriefItem]) {
+        draft = text
+        preparedFollowUps = PreparedFollowUps(ids: Set(items.map(\.id)))
+    }
+}
+
 struct ChannelDraft: Identifiable, Equatable {
     let id: UUID
     let text: String
@@ -121,7 +166,8 @@ struct FollowUpWindow {
 
 extension Channel {
     var movableDraft: ChannelDraft? {
-        guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true,
+        guard !needsFollowUpReview, target == nil, !includeSource, reference == nil, passage == nil,
+            parallelReview != true,
             !requestsStop, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return ChannelDraft(id: id, text: draft)

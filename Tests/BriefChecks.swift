@@ -375,3 +375,70 @@ import Foundation
     assert(restored.state.reminderDestination(reopened.reminderID) == .unavailable)
     print("Follow-up links survive date changes while old alert targets expire across relaunch")
 }
+
+@MainActor func checkPreparedChanges() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    let id = store.channel.id
+    let now = Date()
+    let first = BriefItem(kind: .commitment, text: "First", due: now)
+    let other = BriefItem(kind: .commitment, text: "Second", due: now.addingTimeInterval(60))
+    let worker = Worker(title: "Existing", instructions: ["Question"], phase: .finished, answer: "Reply")
+    store.channel.turns = [Turn(prompt: "Question", workers: [worker])]
+    for item in [first, other] {
+        assert(store.reviseBrief(in: id, replacing: nil, with: item))
+    }
+    assert(store.prepare([first, other], in: id))
+    store.channel.draft += "\nMy edits"
+    let original = store.channel.draft
+    let later = BriefItem(kind: .commitment, text: "Separate", due: now.addingTimeInterval(30))
+    assert(store.reviseBrief(in: id, replacing: nil, with: later))
+    assert(!store.channel.needsFollowUpReview)
+    store.channel.address(worker.id)
+    assert(store.channel.draft.isEmpty)
+    store.channel.draft = "Independent reply"
+    var edited = first
+    edited.text = "New time"
+    edited.due = now.addingTimeInterval(180)
+    assert(store.reviseBrief(in: id, replacing: first, with: edited))
+    assert(!store.channel.needsFollowUpReview && store.channel.draft == "Independent reply")
+    store.channel.address(nil)
+    assert(store.channel.draft == original && store.channel.needsFollowUpReview)
+    assert(store.save())
+    let reopened = Store(localFolder: root)
+    reopened.accountStatus = .enabled("Fixture")
+    reopened.model = "Fixture"
+    assert(reopened.canRequest && !reopened.canReviewDraft && reopened.channel.movableDraft == nil)
+    reopened.submit()
+    assert(reopened.channel.turns.count == 1 && reopened.channel.draft == original)
+    let stale = reopened.channel.followUpReview!
+    assert(stale.current.map(\.text) == ["Second", "New time"])
+    assert(stale.replacement?.contains("Separate") == false)
+    let row = reopened.state.attention(at: now).first { $0.followUp == other }!
+    try reopened.actOnFollowUp(row, action: .complete, now: now)
+    assert(!reopened.resolveFollowUpDraft(stale, choice: .replace))
+    let updated = reopened.channel.followUpReview!
+    assert(updated.removed == 1 && updated.replacement?.contains("Second") == false)
+    assert(reopened.resolveFollowUpDraft(updated, choice: .replace))
+    assert(reopened.channel.draft == updated.replacement && reopened.channel.followUpReview == nil)
+    assert(reopened.channel.reply(to: worker.id) == "Independent reply")
+    assert(!reopened.resolveFollowUpDraft(updated, choice: .keep))
+    let current = reopened.channel.upcoming.first { $0.id == first.id }!
+    assert(reopened.reviseBrief(in: id, replacing: current, with: nil))
+    let gone = reopened.channel.followUpReview!
+    assert(gone.replacement == nil && !reopened.resolveFollowUpDraft(gone, choice: .replace))
+    reopened.channel.draft += " Final edit"
+    assert(!reopened.resolveFollowUpDraft(gone, choice: .keep))
+    assert(reopened.resolveFollowUpDraft(reopened.channel.followUpReview!, choice: .keep))
+    let restored = Store(localFolder: root)
+    assert(restored.channel.draft.hasSuffix("Final edit") && restored.channel.preparedFollowUps == nil)
+    restored.channel.draft = ""
+    let remaining = restored.state.attention(at: now).first { $0.followUp == later }!
+    try restored.actOnFollowUp(remaining, action: .prepare, now: now)
+    try restored.actOnFollowUp(remaining, action: .complete, now: now)
+    assert(restored.channel.needsFollowUpReview)
+    restored.channel.draft = ""
+    assert(restored.channel.emptyComposer && restored.channel.preparedFollowUps == nil)
+    print("Changed follow-up drafts survive reply parking and relaunch, require review and never auto-send")
+}

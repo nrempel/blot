@@ -429,3 +429,55 @@ struct AnswerCaptureSheet: View {
         }
     }
 }
+
+struct FollowUpDraftSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let review: FollowUpReview
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(verbatim: review.draft).textSelection(.enabled)
+                    Button("Keep my wording") { resolve(.keep) }
+                } header: {
+                    Text("Your draft")
+                } footer: {
+                    Text(
+                        "Keep this text as an independent draft. Future changes to these follow-ups won’t flag it again."
+                    )
+                }
+                Section {
+                    if let replacement = review.replacement {
+                        Text(verbatim: replacement).textSelection(.enabled)
+                        Button("Replace draft with this text") { resolve(.replace) }
+                    } else {
+                        Text("None of the selected follow-ups are still open.")
+                    }
+                } header: {
+                    Text("Current follow-ups")
+                } footer: {
+                    if review.removed > 0, review.replacement != nil {
+                        Text("This version leaves out completed or removed follow-ups.")
+                    }
+                    Text("Nothing is sent until you tap Send in the conversation.")
+                }
+            }
+            .navigationTitle("Review draft").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .alert("Couldn’t update the draft", isPresented: $failed) {
+                Button("OK") { dismiss() }
+            } message: {
+                Text("Your draft is unchanged. Check the latest follow-ups and try again.")
+            }
+        }
+    }
+
+    private func resolve(_ choice: FollowUpReview.Choice) {
+        if store.resolveFollowUpDraft(review, choice: choice) { dismiss() } else { failed = true }
+    }
+}

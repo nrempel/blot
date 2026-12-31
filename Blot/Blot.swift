@@ -73,6 +73,7 @@ struct Conversation: View {
     }
     @State private var capture: Capture?
     @State private var answerCapture: AnswerCapture?
+    @State private var planReview: FollowUpReview?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var consent = false
@@ -298,6 +299,7 @@ struct Conversation: View {
         .sheet(item: $capture) { selection in
             BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
         }
+        .sheet(item: $planReview) { FollowUpDraftSheet(review: $0) }
         .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
         .sheet(item: $reminderRequest) { request in
             ReminderSheet(
@@ -367,7 +369,8 @@ struct Conversation: View {
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, !accounts, !details, !brief,
-            capture == nil, answerCapture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult,
+            capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
+            reminderRequest == nil, !choosingResult,
             !preview, document == nil,
             !reviewSource,
             !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
@@ -684,7 +687,14 @@ struct Conversation: View {
                     }
                 }
             }
-            if let item = channel.capture {
+            if channel.needsFollowUpReview && !channel.requestsStop {
+                Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
+                    focused = false
+                    planReview = channel.followUpReview
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("review-follow-ups")
+            } else if let item = channel.capture {
                 Button("Keep in brief · " + item.kind.rawValue, systemImage: "bookmark") {
                     focused = false
                     capture = Capture(channel: channel.id, draft: channel.draft, item: item)
@@ -794,6 +804,9 @@ struct Conversation: View {
                     if channel.requestsStop {
                         let options = channel.stopOptions
                         if options.count > 1 { stopOptions = options } else { store.submit() }
+                    } else if let review = channel.followUpReview {
+                        focused = false
+                        planReview = review
                     } else if store.identityMismatch {
                         accounts = true
                     } else if ready {
@@ -807,7 +820,11 @@ struct Conversation: View {
                         store.discover()
                     }
                 } label: {
-                    Image(systemName: channel.requestsStop ? "stop.fill" : "arrow.up").font(.headline.bold())
+                    Image(
+                        systemName: channel.requestsStop
+                            ? "stop.fill"
+                            : (channel.needsFollowUpReview ? "doc.text.magnifyingglass" : "arrow.up")
+                    ).font(.headline.bold())
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 36, height: 36)
                         .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
@@ -816,7 +833,8 @@ struct Conversation: View {
                 }.buttonStyle(.plain).accessibilityLabel(
                     channel.requestsStop
                         ? "Stop task"
-                        : (ready ? "Send" : store.accountStatus.action)
+                        : (channel.needsFollowUpReview
+                            ? "Review draft" : (ready ? "Send" : store.accountStatus.action))
                 ).accessibilityIdentifier("send")
                     .disabled(!canSend)
             }

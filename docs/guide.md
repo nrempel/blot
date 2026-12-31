@@ -70,6 +70,8 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
 
+If you edit, reschedule, complete or delete a follow-up after preparing a draft, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
+
 ## Review or share a result
 
 Open **Work and results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.

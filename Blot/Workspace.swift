@@ -92,7 +92,15 @@ struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
     var pinned = false
-    var savedItems: [BriefItem]?
+    var savedItems: [BriefItem]? {
+        didSet {
+            if let tracked = preparedFollowUps, !tracked.changed,
+                tracked.affected(by: oldValue ?? [], now: brief)
+            {
+                preparedFollowUps?.changed = true
+            }
+        }
+    }
     var snapshotJob: SnapshotJob?
     var snapshotProgress: SnapshotProgress?
     var sharingGrant: UUID?
@@ -146,7 +154,12 @@ struct Channel: Codable, Identifiable {
         return latest.filter { $0.needsAttention } + latest.filter { !$0.needsAttention }
     }
 
-    var draft = ""
+    var preparedFollowUps: PreparedFollowUps?
+    var draft = "" {
+        didSet {
+            if target == nil && draft.isEmpty { preparedFollowUps = nil }
+        }
+    }
     var passage: Passage?
     var parallelReview: Bool?
     var target: UUID?
@@ -162,9 +175,9 @@ struct Channel: Codable, Identifiable {
         }
         var pending = parkedDrafts ?? [:]
         if !draft.isEmpty { pending[target ?? id] = draft }
+        target = recipient
         draft = pending.removeValue(forKey: recipient ?? id) ?? ""
         parkedDrafts = pending.isEmpty ? nil : pending
-        target = recipient
     }
 
     var turns: [Turn] = []
@@ -424,7 +437,9 @@ struct Channel: Codable, Identifiable {
 
     // A correction is a new generation of one worker. Old callbacks lose authority.
     mutating func submit() -> Worker? {
-        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard !needsFollowUpReview, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
         var worker: Worker
         if let target {
             guard passage == nil, reference == nil, !includeSource, parallelReview != true else { return nil }

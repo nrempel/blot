@@ -286,7 +286,7 @@ final class Store: ObservableObject {
                 next.channels[index].emptyComposer,
                 let draft = next.channels[index].preparation(for: [item])
             else { throw Problem("Finish the draft in " + row.channel + " first. Nothing changed.") }
-            next.channels[index].draft = draft
+            next.channels[index].installPreparation(draft, for: [item])
             next.open(id)
         case .complete:
             next.channels[index].savedItems?[position].done = true
@@ -312,7 +312,26 @@ final class Store: ObservableObject {
             let text = channel.preparation(for: items)
         else { return false }
         var next = state
-        next.channels[index].draft = text
+        next.channels[index].installPreparation(text, for: items)
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
+    func resolveFollowUpDraft(_ review: FollowUpReview, choice: FollowUpReview.Choice) -> Bool {
+        guard channel.followUpReview == review, pendingReview == nil, draftReview == nil,
+            direction == nil, let index = state.channels.firstIndex(where: { $0.id == review.id })
+        else { return false }
+        var next = state
+        switch choice {
+        case .keep: next.channels[index].preparedFollowUps = nil
+        case .replace:
+            guard let replacement = review.replacement else { return false }
+            next.channels[index].installPreparation(replacement, for: review.current)
+        }
         guard checkpointState(next) else {
             scheduleSave()
             return false
@@ -1013,6 +1032,7 @@ final class Store: ObservableObject {
 
     var canReviewDraft: Bool {
         !tour && !sourceTour && !readingFile && canRequest && channel.target == nil
+            && !channel.needsFollowUpReview
             && !channel.requestsStop && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && pendingReview == nil && draftReview == nil
     }
