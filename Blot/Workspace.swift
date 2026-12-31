@@ -193,6 +193,7 @@ struct Channel: Codable, Identifiable {
     var selection: SourceSelection?
     var repositoryCheck: RepositoryCheck?
     var commitChecks: [CommitCheck]?
+    var onReturn: ReturnCheck?
     var includeSource: Bool { selection != nil }
     struct ReviewContinuation: Equatable {
         let through: Date
@@ -908,6 +909,7 @@ struct PullReview: Codable, Equatable {
 
 /// A channel-local, unsent public read. Only a reviewed SourceSelection enters a request.
 struct RepositoryCheck: Codable, Identifiable, Equatable {
+    var permission: UUID?
     enum Stage: String, Codable { case reading, linking, ready, paused, failed }
     let id: UUID
     let repo: String
@@ -927,6 +929,12 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
         case .ready:
             if incomplete || rows?.contains(where: { $0.pulls?.limited == true }) == true {
                 return "Review partial results · " + repo
+            }
+            if permission != nil, let rows {
+                let count = rows.filter { $0.reviewedBefore != true }.count
+                if count > 0 {
+                    return "Review " + String(count) + (count == 1 ? " new commit" : " new commits")
+                }
             }
             return "Review " + String(rows?.count ?? 0) + " commits · " + repo
         }
@@ -1776,6 +1784,14 @@ struct Revisit: Identifiable, Equatable {
     func text(for worker: Worker) -> String {
         worker.instructions.joined(separator: "\n\n")
     }
+}
+
+struct ReturnCheck: Codable, Equatable {
+    var id = UUID()
+    let repo: String
+    let owner: UUID?
+    var attempted: Date?
+    var next: Date? { attempted?.addingTimeInterval(86400) }
 }
 
 struct CommitCheck: Codable, Equatable, Identifiable {

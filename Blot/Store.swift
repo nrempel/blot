@@ -244,6 +244,7 @@ final class Store: ObservableObject {
     @Published private(set) var responseWindow: ResponseWindow?
     private var endWindow: (@MainActor () -> Void)?
     private var away = false
+    var wasInBackground: Bool { away }
     private var pendingSave: Task<Void, Never>?
     private var writing = false
     private var dirty = false
@@ -1198,11 +1199,63 @@ final class Store: ObservableObject {
         return true
     }
 
+    func setCheckOnReturn(_ enabled: Bool, repo: String, in id: UUID, now: Date = .now) {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch,
+            channel.id == id, channel.repo == repo,
+            let index = state.channels.firstIndex(where: { $0.id == id })
+        else { return }
+        var next = state
+        var stop: UUID?
+        if enabled {
+            guard channel.onReturn == nil, channel.archived != true,
+                channel.nextReview(for: repo, now: now) != nil
+            else { return }
+            next.channels[index].onReturn = ReturnCheck(repo: repo, owner: state.owner)
+        } else {
+            guard let permission = channel.onReturn else { return }
+            next.channels[index].onReturn = nil
+            if let check = channel.repositoryCheck, check.permission == permission.id, check.active {
+                stop = check.id
+                next.channels[index].repositoryCheck = nil
+            }
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return
+        }
+        state = next
+        if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
+    }
+
+    /// Called only on an active channel transition or foreground entry.
+    /// The persisted attempt time caps traffic even after a crash or failure.
+    func checkOnReturn(
+        now: Date = .now, read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) {
+        guard let permission = channel.onReturn, permission.owner == state.owner,
+            permission.repo == channel.repo, !sourceTour,
+            permission.next.map({ $0 <= now }) ?? true,
+            let previous = channel.nextReview(for: permission.repo, now: now),
+            let source = try? previous.history(permission.repo, now: now),
+            source.window.end > previous.through
+        else { return }
+        try? startRepositoryCheck(
+            source, in: channel.id, automatic: (permission, previous, now), read: read)
+    }
+
     /// The only authority granted here is a public, bounded read. Never attach to a
     /// moving draft, follow provider-supplied links or send evidence on completion.
     func checkRepository(
         _ source: PublicHistory, in destination: UUID,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        try startRepositoryCheck(source, in: destination, automatic: nil, read: read)
+    }
+
+    private func startRepositoryCheck(
+        _ source: PublicHistory, in destination: UUID,
+        automatic: (permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date)?,
+        read: @escaping PublicHistory.Read
     ) throws {
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away,
             channel.id == destination, channel.archived != true, channel.repositoryCheck == nil,
@@ -1211,6 +1264,10 @@ final class Store: ObservableObject {
         else { throw Problem("Review this check in its original channel.") }
         var check = RepositoryCheck(id: UUID(), repo: source.repo, window: source.window, range: source.range)
         var next = state
+        if let automatic {
+            check.permission = automatic.permission.id
+            next.channels[index].onReturn?.attempted = automatic.date
+        }
         next.channels[index].repositoryCheck = check
         guard checkpointState(next) else { throw Problem("Couldn’t save the check. Nothing was started.") }
         state = next
@@ -1223,6 +1280,30 @@ final class Store: ObservableObject {
                     let i = state.channels.firstIndex(where: { $0.id == destination }),
                     state.channels[i].repositoryCheck?.id == id, state.channels[i].archived != true
                 else { return false }
+                if let automatic {
+                    let channel = state.channels[i]
+                    guard channel.onReturn?.id == automatic.permission.id, channel.repo == source.repo
+                    else { return false }
+                    let result = check.rows.map {
+                        PublicHistory.Result(rows: $0, incomplete: check.incomplete)
+                    }
+                    if let outcome = channel.commitCheckResult(
+                        source, from: automatic.prior, response: result, now: automatic.date)
+                    {
+                        let entry = CommitCheck(
+                            id: id, repo: source.repo, window: source.window,
+                            result: outcome, date: automatic.date)
+                        var saved = state
+                        saved.channels[i].commitChecks = [entry] + (channel.commitChecks ?? [])
+                        if outcome == .unchanged {
+                            saved.channels[i].repositoryCheck = nil
+                            guard checkpointState(saved) else { return false }
+                            state = saved
+                            return true
+                        }
+                        state.channels[i].commitChecks = saved.channels[i].commitChecks
+                    }
+                }
                 state.channels[i].repositoryCheck = check
                 if !check.active && state.selected != destination { state.channels[i].unread = true }
                 if !save() {
@@ -1251,7 +1332,10 @@ final class Store: ObservableObject {
                 check.rows = result.rows
                 check.incomplete = result.incomplete
                 // A partial commit read can be caused by rate limiting. Stop there.
-                if !result.incomplete {
+                if let automatic {
+                    guard let origin = state.channels.first(where: { $0.id == destination }) else { return }
+                    check.rows = origin.comparingCommits(result.rows, for: source.repo, now: automatic.date)
+                } else if !result.incomplete {
                     for (index, commit) in result.rows.prefix(5).enumerated() {
                         check.stage = .linking
                         guard update() else { return }
@@ -1292,6 +1376,7 @@ final class Store: ObservableObject {
         pendingReview = nil
         draftReview = nil
         for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
+        channel.onReturn = nil
         channel.repo = nil
         channel.selection = nil
         save()

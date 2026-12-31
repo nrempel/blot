@@ -439,6 +439,7 @@ extension HistoryChecks {
                 && !restored.channel.context(for: ordinary).description.contains(source.repo))
         let successful = rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count
         if live {
+            try await checkLiveReturn(store: restored)
             print(
                 "Live channel check recovered", rows.count, "commits and", successful,
                 "successful association reads. Partial commit coverage:", done.incomplete)
@@ -486,5 +487,139 @@ extension HistoryChecks {
         print(
             "Channel investigation, lookup cap, rate limits, isolation, interrupted review and disconnect passed"
         )
+    }
+}
+
+extension HistoryChecks {
+    @MainActor static func checkLiveReturn(store: Store) async throws {
+        let now = Date()
+        let repo = "nrempel/blot"
+        let history = try PublicHistory(repo, until: now.addingTimeInterval(-3600))
+        let worker = Worker(
+            title: "Local test", instructions: ["Test checkpoint"], repo: repo,
+            phase: .finished, answer: "Test checkpoint", coverage: history.range,
+            limitedCoverage: false, sourceWindow: history.window)
+        guard store.createChannel(named: "Return check") else { throw Problem.invalid }
+        let origin = store.channel.id
+        store.channel.turns = [Turn(prompt: "Local test", workers: [worker])]
+        store.channel.repo = repo
+        store.channel.draft = "Unsent"
+        store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
+        store.checkOnReturn(now: now)
+        guard store.channel.repositoryCheck?.active == true else { throw Problem.invalid }
+        store.open(store.state.channels[0].id)
+        let deadline = Date().addingTimeInterval(120)
+        while let channel = store.state.channels.first(where: { $0.id == origin }) {
+            guard Date() < deadline, channel.selection == nil, channel.draft == "Unsent",
+                channel.turns.count == 1
+            else { throw Problem.invalid }
+            if let result = channel.repositoryCheck {
+                if result.active {
+                    try await Task.sleep(for: .milliseconds(20))
+                    continue
+                }
+                guard result.stage == .ready, let rows = result.rows, !rows.isEmpty,
+                    rows.allSatisfy({ $0.pulls == nil }), channel.unread == true
+                else { throw Problem(result.message ?? "No confirmed return check") }
+                print("Live return check surfaced", rows.count, "commits without attaching or sending")
+            } else {
+                guard channel.commitChecks?.first?.result == .unchanged else { throw Problem.invalid }
+                print("Live return check saved a quiet result")
+            }
+            return
+        }
+        throw Problem.invalid
+    }
+
+    @MainActor static func checkReturns() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let repo = "example/project"
+        let id = store.channel.id
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = now.addingTimeInterval(86400)
+        let first = try PublicHistory(repo, until: now.addingTimeInterval(-300))
+        let known = Evidence(
+            id: String(repeating: "a", count: 40), title: "Old",
+            url: URL(string: "https://github.com/")!)
+        let worker = Worker(
+            title: "Review", instructions: ["Check"], repo: repo, phase: .finished,
+            answer: "Done", evidence: [known], coverage: first.range,
+            limitedCoverage: false, sourceWindow: first.window)
+        store.channel.repo = repo
+        store.channel.draft = "Keep this"
+        store.setCheckOnReturn(true, repo: repo, in: id, now: now)
+        assert(store.channel.onReturn == nil)
+        store.channel.turns = [Turn(prompt: "Check", workers: [worker])]
+        var calls = 0
+        var sha = known.id
+        var status = 200
+        let read: PublicHistory.Read = { request in
+            calls += 1
+            assert(request.url?.path == "/repos/example/project/commits")
+            assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+            return (
+                try JSONSerialization.data(withJSONObject: [["sha": sha, "commit": ["message": "Change"]]]),
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        @MainActor func settle(_ target: Store) async throws {
+            let deadline = Date().addingTimeInterval(4)
+            while target.channel.repositoryCheck?.active == true {
+                guard Date() < deadline else { throw Problem.invalid }
+                await Task.yield()
+            }
+        }
+        store.checkOnReturn(now: now, read: read)
+        assert(store.channel.repositoryCheck == nil)
+        store.setCheckOnReturn(true, repo: repo, in: id, now: now)
+        store.channel.archived = true
+        store.checkOnReturn(now: now, read: read)
+        assert(store.channel.repositoryCheck == nil)
+        store.channel.archived = false
+        store.enterBackground()
+        store.checkOnReturn(now: now, read: read)
+        assert(store.channel.repositoryCheck == nil)
+        store.enterForeground()
+        store.checkOnReturn(now: now, read: read)
+        store.checkOnReturn(now: now, read: read)
+        try await settle(store)
+        assert(calls == 1 && store.channel.repositoryCheck == nil)
+        assert(store.channel.commitChecks?.first?.result == .unchanged)
+        let saved = Store(localFolder: root)
+        assert(saved.channel.onReturn?.next == day)
+        saved.checkOnReturn(now: day.addingTimeInterval(-1), read: read)
+        saved.state.owner = UUID()
+        saved.checkOnReturn(now: day, read: read)
+        assert(saved.channel.repositoryCheck == nil)
+        saved.state.owner = store.state.owner
+        status = 429
+        saved.checkOnReturn(now: day, read: read)
+        try await settle(saved)
+        assert(calls == 2 && saved.channel.repositoryCheck?.stage == .failed)
+        assert(saved.channel.commitChecks?.first?.result == .failed)
+        saved.endRepositoryCheck(saved.channel.repositoryCheck!.id, discard: true)
+        status = 200
+        sha = String(repeating: "b", count: 40)
+        let later = day.addingTimeInterval(86400)
+        saved.checkOnReturn(now: later, read: read)
+        try await settle(saved)
+        let result = saved.channel.repositoryCheck!
+        assert(calls == 3 && result.stage == .ready && result.rows?.first?.id == sha)
+        assert(result.window.start == now.addingTimeInterval(-1))
+        assert(
+            saved.channel.draft == "Keep this" && saved.channel.selection == nil
+                && saved.channel.turns.count == 1)
+        saved.endRepositoryCheck(result.id, discard: true)
+        saved.checkOnReturn(now: later.addingTimeInterval(86400), read: read)
+        saved.setCheckOnReturn(false, repo: repo, in: id)
+        await Task.yield()
+        assert(saved.channel.onReturn == nil && saved.channel.repositoryCheck == nil && calls == 3)
+        saved.setCheckOnReturn(true, repo: repo, in: id, now: later)
+        saved.detachSource()
+        assert(Store(localFolder: root).channel.onReturn == nil)
+        print(
+            "Opt-in return checks, quiet success, daily cap, missed period, isolation and revocation passed")
     }
 }

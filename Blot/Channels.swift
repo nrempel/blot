@@ -294,6 +294,59 @@ struct Channels: View {
     }
 }
 
+private struct ReturnCheckSettings: View {
+    @EnvironmentObject private var store: Store
+    let channel: UUID
+    let repo: String
+
+    var body: some View {
+        Form {
+            if store.channel.id == channel, store.channel.repo == repo {
+                Section {
+                    Label(repo, systemImage: "point.3.connected.trianglepath.dotted")
+                    Toggle(
+                        "Check when I return",
+                        isOn: Binding(
+                            get: { store.channel.onReturn != nil },
+                            set: { store.setCheckOnReturn($0, repo: repo, in: channel) }
+                        )
+                    )
+                    .disabled(store.identityMismatch || store.channel.archived == true)
+                } footer: {
+                    Text(
+                        "When you open this channel or return to Blot here, this iPhone checks public commits at most once every 24 hours. Blot must be open."
+                    )
+                }
+                Section {
+                    if let permission = store.channel.onReturn {
+                        if let attempted = permission.attempted, let next = permission.next {
+                            LabeledContent("Last attempt") { Text(attempted.formatted()) }
+                            LabeledContent("Next visit after") { Text(next.formatted()) }
+                        } else {
+                            Label("On your next visit", systemImage: "arrow.turn.down.left")
+                        }
+                    }
+                    if let prior = store.channel.nextReview(for: repo, now: .now) {
+                        LabeledContent("Check since") { Text(prior.through.formatted()) }
+                    } else {
+                        Text("Waiting for a complete review.")
+                    }
+                    if store.channel.repositoryCheck != nil || store.channel.includeSource {
+                        Text("Finish the current review before the next check.")
+                    }
+                } footer: {
+                    Text(
+                        "GitHub receives the public repository name and dates. Blot reads up to 40 default branch commits. Quiet results go to Saved checks. You review changes in this channel. Nothing goes to ChatGPT automatically."
+                    )
+                }
+            } else {
+                Text("This source has changed.")
+            }
+        }
+        .navigationTitle("Return checks").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct Details: View {
     @Binding var destination: UUID?
     @Binding var enablePlan: Bool
@@ -424,6 +477,16 @@ struct Details: View {
                 ) {
                     source = true
                 }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
+                if let repo = store.channel.repo,
+                    store.channel.onReturn != nil || store.channel.nextReview(for: repo, now: .now) != nil
+                {
+                    NavigationLink {
+                        ReturnCheckSettings(channel: store.channel.id, repo: repo)
+                    } label: {
+                        LabeledContent(
+                            "Check when I return", value: store.channel.onReturn == nil ? "Off" : "On")
+                    }
+                }
                 if let checks = store.channel.commitChecks, !checks.isEmpty {
                     NavigationLink("Saved checks") {
                         List {
@@ -526,13 +589,14 @@ struct Details: View {
                 Button("Cancel", role: .cancel) {}
             }
             .confirmationDialog(
-                "Archive this channel? Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
+                "Archive this channel? Return checks turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
                 isPresented: $archive, titleVisibility: .visible
             ) {
                 Button("Archive") {
                     if let check = store.channel.repositoryCheck, check.active {
                         store.endRepositoryCheck(check.id)
                     }
+                    store.channel.onReturn = nil
                     store.channel.archived = true
                     store.channel.pinned = false
                     store.open(store.state.channels[0].id)

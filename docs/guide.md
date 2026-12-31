@@ -74,6 +74,12 @@ To narrow a long review, choose **Select by title** and enter a phrase. Blot sea
 
 For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Reviewed before** marks a commit that also appeared in a complete review in this channel. A commit without a label may still be familiar. **Preview earlier half** narrows a partial result.
 
+### Check for changes when you return
+
+After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. The app must be open. It waits if you already have commits to review or attach.
+
+If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+
 ## Return to a decision
 
 **Since you left** shows what finished while you were in another channel or reading a different thread. Tap it to open a result or pick one from the list. Replies to the same request stay together. If a follow-up is due, you can reach it from the same place.

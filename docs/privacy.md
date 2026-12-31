@@ -50,6 +50,8 @@ Requests set `store: false`. This is a protocol setting, not a guarantee of zero
 
 ## GitHub
 
+**Check when I return** is off by default. After a complete review, you can authorize repeat public reads of that repository for this channel. Opening the channel or returning to it in the foreground can send the repository name and time window to GitHub, at most once every 24 hours while enabled. The check uses no GitHub credentials, requests no linked pull requests and sends no messages. Blot saves the attempt time on this iPhone. A complete check with no new commit IDs advances the date. New results wait for review. Disable it under the channel title to stop future checks. Ending access does not remove earlier results.
+
 When continuing a complete review, **Save check** records the public repository, time range, save time and outcome on this iPhone. This action leaves your draft intact and makes no model request. You can find the record under the channel title in **Saved checks**. Disconnect keeps records. Clearing or deleting the channel removes them.
 
 “No new commits” applies to default branch commits returned for the displayed dates. It requires complete pagination and either no rows or only commit IDs already reviewed in that channel. It says nothing about changes to existing pull requests. Partial or failed checks never advance the next start date.

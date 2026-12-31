@@ -213,3 +213,9 @@ Use a normal build with no tour arguments. A public read requires no account.
 ## Plan my day
 
 With two or more overdue or upcoming follow-ups across active, unmuted channels, open **Channels → Needs you → Plan my day**. Check VoiceOver labels, the selected trait, largest text sizes and the review button with long titles. Try two items in the same minute. Include one Calendar copy and one private title. Nothing starts selected. Verify that the review leaves out channel names, shows the zone and includes only the chosen items. Change selection, cancel, then try again with a draft in General. Verify no replacement occurs. With General empty, copy the plan, relaunch, edit the question and remove the attachment. Verify no message, Calendar edit or reminder change occurred.
+
+## Check a public source on return
+
+1. Finish a complete public GitHub review. Choose **Check when I return** under the channel title and confirm it starts off. Turn it on, leave an unsent draft and switch channels.
+2. Return and change channels again while the check runs. Confirm an unchanged result goes to **Saved checks** quietly. A new result stays in the original channel until reviewed. Neither case should attach data, notify the lock screen or send a message.
+3. Reopen Blot within 24 hours and verify the attempt time stays the same. Check Dynamic Type and VoiceOver for the dates and permission. On separate runs try disabling during a read, disconnecting, archiving and returning offline. Confirm queued work stops and the next complete review still includes any missed dates.

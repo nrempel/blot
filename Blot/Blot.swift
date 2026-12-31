@@ -20,6 +20,10 @@ struct BlotApp: App {
                     .task(id: store.account.slot) {
                         if phase == .active { store.refreshShare() }
                         await store.loadAccount()
+                        if !Task.isCancelled, phase == .active { store.checkOnReturn() }
+                    }
+                    .onChange(of: store.state.selected) { _, _ in
+                        if phase == .active { store.checkOnReturn() }
                     }
                     .onReceive(
                         NotificationCenter.default.publisher(
@@ -29,7 +33,9 @@ struct BlotApp: App {
                     }
                     .onChange(of: phase) { _, value in
                         if value == .active {
+                            let returning = store.wasInBackground
                             store.enterForeground()
+                            if returning { store.checkOnReturn() }
                             store.refreshShare()
                         }
                         if value == .background {
