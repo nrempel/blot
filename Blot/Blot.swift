@@ -83,7 +83,7 @@ struct Conversation: View {
     @State private var document: DocumentChoice?
     @State private var preview = false
     @State private var reviewSource = false
-    @State private var stopOptions = [StopOption]()
+    @State private var stopOptions = [RunningTask]()
     @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
@@ -222,6 +222,26 @@ struct Conversation: View {
         } message: {
             _ in
             Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
+        }
+        .confirmationDialog(
+            "Where should this go?",
+            isPresented: Binding(
+                get: { store.direction != nil }, set: { if !$0 { store.cancelDirection() } }),
+            titleVisibility: .visible, presenting: store.direction
+        ) { choice in
+            ForEach(choice.options) { task in
+                Button("Revise " + task.label) {
+                    if let turn = store.directDraft(choice.id, to: task) {
+                        withAnimation(reduceMotion ? nil : .snappy) { position = turn }
+                    }
+                }
+            }
+            Button("Send as new question") { store.directDraft(choice.id, to: nil) }
+            Button("Cancel", role: .cancel) { store.cancelDirection() }
+        } message: { _ in
+            Text(
+                "Revising starts a new answer for one task. Earlier text stays in its thread. Both requests may count toward usage."
+            )
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in
             guard let id = selectionID else { return }
@@ -365,6 +385,7 @@ struct Conversation: View {
             !preview, document == nil,
             !reviewSource,
             !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
+            store.direction == nil,
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
         return id
@@ -610,6 +631,11 @@ struct Conversation: View {
                 if channel.parallelReview != true && !channel.includeSource {
                     Button("Add independent review", systemImage: "person.2") {
                         store.channel.parallelReview = true
+                    }
+                }
+                if store.canDirectDraft {
+                    Button("Reply to running task…", systemImage: "arrowshape.turn.up.left") {
+                        store.chooseDirection()
                     }
                 }
                 if store.canReviewDraft {

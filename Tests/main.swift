@@ -270,6 +270,7 @@ preferred.setPreference("")
 assert(preferred.preference.isEmpty && preferred.turns.count == home.turns.count)
 print("Scoped preference replacement and forgetting passed")
 try await WorkerChecks.run()
+try await WorkerChecks.checkDirection()
 try await SessionChecks.run()
 
 var composing = Channel(name: "Parallel", draft: "Review", parallelReview: true)

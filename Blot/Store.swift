@@ -82,6 +82,15 @@ struct DraftReview: Identifiable {
     }
 }
 
+struct DraftDirection: Identifiable {
+    let id = UUID()
+    let draft: ChannelDraft
+    let owner: UUID?
+    let account: String
+    let model: String
+    let options: [RunningTask]
+}
+
 @MainActor
 final class Store: ObservableObject {
     @Published var state: Workspace
@@ -89,6 +98,7 @@ final class Store: ObservableObject {
     @Published private(set) var lastFailure: (generation: UUID, diagnostic: RequestDiagnostic)?
     @Published private(set) var pendingReview: ReplyReview?
     @Published private(set) var draftReview: DraftReview?
+    @Published private(set) var direction: DraftDirection?
     @Published private(set) var readingFile = false
     private var fileSelection: UUID?
     @Published var accountStatus = AccountStatus.signedOut
@@ -490,6 +500,7 @@ final class Store: ObservableObject {
 
     func open(_ id: UUID) {
         cancelFileSelection()
+        direction = nil
         pendingReview = nil
         draftReview = nil
         state.open(id)
@@ -646,6 +657,7 @@ final class Store: ObservableObject {
     }
 
     @discardableResult func interrupt() -> Bool {
+        direction = nil
         pendingReview = nil
         draftReview = nil
         lastFailure = nil
@@ -742,6 +754,7 @@ final class Store: ObservableObject {
             scheduleSave()
             return false
         }
+        direction = nil
         pendingReview = nil
         draftReview = nil
         cancelFileSelection()
@@ -759,6 +772,7 @@ final class Store: ObservableObject {
     }
 
     func detachSource() {
+        direction = nil
         pendingReview = nil
         draftReview = nil
         for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
@@ -837,7 +851,7 @@ final class Store: ObservableObject {
         state = candidate
     }
 
-    func confirmStop(_ option: StopOption) {
+    func confirmStop(_ option: RunningTask) {
         guard channel.id == option.channel, channel.requestsStop,
             channel.target == nil || channel.target == option.worker,
             let worker = channel.workers.first(where: { $0.id == option.worker }),
@@ -951,7 +965,7 @@ final class Store: ObservableObject {
     }
 
     func reviewDraft() {
-        guard canReviewDraft, let label else { return }
+        guard direction == nil, canReviewDraft, let label else { return }
         let sources = channel.references.compactMap { state.reviewed($0, in: channel.id) }
         guard channel.validReferences, sources.count == channel.references.count else {
             issue = "Check the selected answers before reviewing this draft."
@@ -976,8 +990,58 @@ final class Store: ObservableObject {
         sendDraft(review: review, choices: choices)
     }
 
+    var canDirectDraft: Bool {
+        canReviewDraft && direction == nil && channel.movableDraft != nil && channel.runningCount > 0
+    }
+
+    func chooseDirection() {
+        guard canDirectDraft, let draft = channel.movableDraft, let label else { return }
+        direction = DraftDirection(
+            draft: draft, owner: state.owner, account: label,
+            model: model, options: channel.runningTasks)
+    }
+
+    func cancelDirection() { direction = nil }
+
+    /// Resolve a one-use choice against live state. A task can finish, be
+    /// replaced or acquire its own draft while the chooser is visible.
+    @discardableResult func directDraft(_ id: UUID, to task: RunningTask?) -> UUID? {
+        guard let choice = direction, choice.id == id else { return nil }
+        direction = nil
+        guard canReviewDraft, choice.draft == channel.movableDraft, choice.owner == state.owner,
+            choice.account == label, choice.model == model
+        else {
+            issue = "The draft or account changed. Check your message again. Nothing was sent."
+            return nil
+        }
+        guard let task else {
+            sendDraft()
+            return nil
+        }
+        guard choice.options.contains(task), channel.runningTasks.contains(task) else {
+            issue = "That task finished or changed. Your draft is still here. Open the task to reply."
+            return nil
+        }
+        guard channel.reply(to: task.worker).isEmpty else {
+            issue = "That task already has a draft. Resume it from the task first. Both drafts are unchanged."
+            return nil
+        }
+        var next = channel
+        next.draft = ""
+        next.address(task.worker)
+        next.draft = choice.draft.text
+        guard next.target == task.worker else { return nil }
+        channel = next
+        let route = WorkerRoute(channel: task.channel, turn: task.turn, worker: task.worker)
+        submitReply(route, generation: task.generation)
+        guard let current = route.resolve(in: channel), current.generation != task.generation else {
+            return nil
+        }
+        return route.turn
+    }
+
     func submit() {
-        guard draftReview == nil else { return }
+        guard draftReview == nil, pendingReview == nil, direction == nil else { return }
         if channel.requestsStop {
             let options = channel.stopOptions
             if options.count == 1 {
@@ -999,6 +1063,10 @@ final class Store: ObservableObject {
             else { return }
             let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: target)
             submitReply(route, generation: worker.generation)
+            return
+        }
+        if channel.suggestsRevision && canDirectDraft {
+            chooseDirection()
             return
         }
         sendDraft()

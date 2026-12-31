@@ -25,6 +25,33 @@ struct Assignment: View {
                     Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
                 )
                 .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
+            if !expanded {
+                ForEach(turn.workers) { worker in
+                    if worker.instructions.count > 1, let latest = worker.instructions.last {
+                        NavigationLink(
+                            value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                        ) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if turn.workers.count > 1 {
+                                        Text(worker.title).font(.caption.weight(.semibold))
+                                    }
+                                    Text(verbatim: latest).lineLimit(2)
+                                }
+                            }
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Latest reply to " + worker.title + ". " + latest)
+                        .accessibilityHint("Open worker thread")
+                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 34)
+                        .padding(.top, -12)
+                    }
+                }
+            }
             ForEach(Array((turn.workers.first?.references ?? []).enumerated()), id: \.element.id) {
                 index, link in
                 if let source = store.state.reviewed(link, in: store.channel.id) {

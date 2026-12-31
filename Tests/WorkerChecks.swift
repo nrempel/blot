@@ -1116,3 +1116,111 @@ extension WorkerChecks {
         print("Access recovery requires renewed access, model, stable owner and explicit retry")
     }
 }
+
+extension WorkerChecks {
+    static func checkDirection() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("A")
+        store.model = "M"
+        store.channel.draft = "Compare both options"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let primary = store.channel.workers[0]
+        let sibling = store.channel.workers[1]
+        for question in ["What else?", "Only", "I meantimes", "Only included one", "Stop using jargon"] {
+            store.channel.draft = question
+            assert(!store.channel.suggestsRevision)
+        }
+        let message = "  Only include recurring costs. "
+        store.channel.draft = message
+        store.submit()
+        let first = store.direction!
+        assert(first.options.count == 2 && first.options[0].label != first.options[1].label)
+        assert(store.channel.turns.count == 1 && Responses.calls.count == 2)
+        store.cancelDirection()
+        store.directDraft(first.id, to: first.options[0])
+        assert(store.channel.draft == message && store.channel.target == nil)
+        store.submit()
+        let edited = store.direction!
+        store.channel.draft = "Actually, I have another question."
+        store.directDraft(edited.id, to: edited.options[1])
+        assert(store.issue != nil && store.channel.workers[1] == sibling)
+        store.issue = nil
+        store.submit()
+        let owner = store.direction!
+        store.state.owner = UUID()
+        store.directDraft(owner.id, to: nil)
+        assert(store.issue != nil && store.channel.turns.count == 1)
+        store.issue = nil
+        store.channel.draft = message
+        store.channel.setReply("Private unsent reply", for: sibling.id)
+        store.submit()
+        let busy = store.direction!
+        store.directDraft(busy.id, to: busy.options[1])
+        assert(store.issue != nil && store.channel.draft == message && store.channel.target == nil)
+        assert(store.channel.reply(to: sibling.id) == "Private unsent reply")
+        store.issue = nil
+        store.submit()
+        let choice = store.direction!
+        Responses.calls["Compare both options"]!.deliver("Early text")
+        let changedTurn = store.directDraft(choice.id, to: choice.options[0])
+        let duplicate = store.directDraft(choice.id, to: choice.options[1])
+        assert(changedTurn == store.channel.turns.first!.id && duplicate == nil)
+        try await Responses.waitFor { Responses.calls[message] != nil }
+        let updated = store.channel.workers[0]
+        assert(updated.id == primary.id && updated.generation != primary.generation)
+        assert(
+            updated.instructions == ["Compare both options", message] && updated.previous == ["Early text"])
+        assert(store.channel.emptyComposer && store.channel.workers[1] == sibling)
+        assert(store.channel.reply(to: sibling.id) == "Private unsent reply")
+        Responses.finish("Compare both options", "Stale")
+        store.channel.draft = "Actually, what else?"
+        store.submit()
+        let separate = store.direction!
+        store.directDraft(separate.id, to: nil)
+        try await Responses.waitFor { Responses.calls["Actually, what else?"] != nil }
+        assert(store.channel.turns.count == 2 && store.channel.runningCount == 3)
+        store.channel.draft = "Shorter please"
+        store.chooseDirection()
+        let late = store.direction!
+        Responses.finish(message, "Confirmed")
+        try await Responses.waitFor { store.channel.workers[0].phase == .finished }
+        store.directDraft(late.id, to: late.options.first { $0.worker == primary.id }!)
+        assert(store.channel.draft == "Shorter please" && store.channel.workers[0].answer == "Confirmed")
+        assert(store.issue != nil && store.channel.target == nil)
+        store.issue = nil
+        Responses.finish("Compare both options-review", "Independent")
+        Responses.finish("Actually, what else?", "Separate")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(!store.canDirectDraft && store.channel.workers[1].answer == "Independent")
+        let file = try Passage(name: "notes.txt", bytes: Data("Private".utf8))
+        store.channel.passage = file
+        let withFile = store.channel.submit()!
+        store.channel.draft = "Only look at page one"
+        store.submit()
+        let reuse = store.direction!
+        assert(reuse.options.count == 1)
+        store.directDraft(reuse.id, to: reuse.options[0])
+        assert(store.pendingReview?.original.passage == file && store.channel.target == withFile.id)
+        assert(Responses.calls.isEmpty)
+        store.dismissReview()
+        store.channel.address(nil)
+        store.channel.draft = "Correction: use my notes"
+        store.channel.passage = file
+        assert(!store.canDirectDraft)
+        store.channel.passage = nil
+        store.submit()
+        let beforeLeaving = store.direction!
+        assert(store.interrupt())
+        store.directDraft(beforeLeaving.id, to: nil)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.draft == "Correction: use my notes")
+        assert(restored.channel.reply(to: withFile.id) == "Only look at page one")
+        assert(restored.channel.turns.count == 3 && Responses.calls.isEmpty)
+        print(
+            "Correction choices, concurrent replies, stale delivery, file consent and draft recovery passed")
+    }
+}

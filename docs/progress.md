@@ -458,3 +458,9 @@ The [second native check](https://github.com/nrempel/blot/actions/runs/529796003
 Reinspected the existing ink tour at phone size. With the keyboard open, sign-in and a suggested source already occupy much of the lower screen. Keep PDF page controls in the preview and avoid adding another toolbar. The existing captures predate the PDF and menu changes.
 
 Both [macOS](https://github.com/nrempel/blot/actions/runs/52980255105) and [Linux](https://github.com/nrempel/blot/actions/runs/52980256733) passed at 749275d. Confirmed PDFKit extracted only the requested pages. The macOS rerun skipped iOS compilation as intended. No simulator, screenshot tour, account or distribution was involved.
+
+## Steer after typing in the channel
+
+A plain draft can now go to one running task from **+ → Reply to running task…**. Sending a correction that starts with a narrow local English cue, including “Only include …”, asks for a destination. Keep a separate question, cancellation and specific tasks as explicit choices. No model sees the message to make that choice. Existing source reviews still apply. A direct revision brings the assignment back into view. Collapsed assignments show the latest reply per worker and link back to its thread.
+
+The portable store check controls two simultaneous responses. It exercises an unrelated question, partial output, duplicate actions, a late response after revision, task completion during the choice, a parked draft, edited message, changed owner, consent to reuse a file, interruption and restoration. This is deterministic client testing with no OpenAI account. Check the choice with long titles, cancellation, transition to file review, scroll position, large text and VoiceOver on the next combined native pass. Live signed-in steering still needs an eligible account and device.

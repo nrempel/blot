@@ -225,15 +225,32 @@ struct Channel: Codable, Identifiable {
         return ["stop", "stop that", "stop this", "stop it", "please stop", "cancel that"].contains(command)
     }
 
-    var stopOptions: [StopOption] {
-        guard requestsStop else { return [] }
+    var stopOptions: [RunningTask] {
+        requestsStop ? runningTasks : []
+    }
+
+    /// Conservative local cues only open a choice. Never infer a destination.
+    var suggestsRevision: Bool {
+        guard let message = movableDraft?.text else { return false }
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cues = [
+            "only include", "only look at", "focus instead on", "actually,", "correction:", "i meant",
+            "limit that to", "change that to", "instead of that,",
+        ]
+        return cues.contains { cue in
+            text.hasPrefix(cue) && text.dropFirst(cue.count).first?.isWhitespace == true
+                && text.count > cue.count + 1
+        }
+    }
+
+    var runningTasks: [RunningTask] {
         return turns.enumerated().reversed().flatMap { index, turn in
-            turn.workers.compactMap { worker -> StopOption? in
+            turn.workers.compactMap { worker -> RunningTask? in
                 guard worker.phase == .running, target == nil || worker.id == target else { return nil }
                 let role = turn.workers.count > 1 ? worker.title + " · " : ""
                 let prompt = String(turn.prompt.prefix(54)).replacingOccurrences(of: "\n", with: " ")
-                return StopOption(
-                    channel: id, worker: worker.id, generation: worker.generation,
+                return RunningTask(
+                    channel: id, turn: turn.id, worker: worker.id, generation: worker.generation,
                     label: "#\(index + 1) · " + role + prompt)
             }
         }
@@ -549,9 +566,10 @@ struct AssignmentStop {
     }
 }
 
-struct StopOption: Identifiable {
+struct RunningTask: Identifiable, Equatable {
     var id: UUID { generation }
     let channel: UUID
+    let turn: UUID
     let worker: UUID
     let generation: UUID
     let label: String
