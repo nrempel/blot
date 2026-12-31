@@ -506,6 +506,11 @@ struct Assignment: View {
                                 _, text in
                                 Label(text, systemImage: "arrow.turn.down.right")
                             }
+                            if !store.tour, worker.instructions.count > 1,
+                                let correction = worker.instructions.last
+                            {
+                                KeepPreference(turn: turn.id, correction: correction)
+                            }
                             ForEach(worker.evidence) { item in
                                 if store.tour {
                                     Button(item.title, systemImage: "doc.text") { example = true }
@@ -598,5 +603,53 @@ struct Assignment: View {
         if running { return worker.note }
         return worker.phase == .finished
             ? (worker.evidence.isEmpty ? "Details & reply" : "Review sources") : worker.phase.rawValue
+    }
+}
+
+private struct KeepPreference: View {
+    @EnvironmentObject private var store: Store
+    let turn: UUID
+    let correction: String
+    @State private var reviewing = false
+    @State private var proposed = ""
+    @State private var undo: Restore?
+
+    private struct Restore {
+        let text: String
+        let source: UUID?
+        let applied: String
+    }
+
+    var body: some View {
+        if let undo, store.channel.preferenceSource == turn, store.channel.preference == undo.applied {
+            HStack {
+                Label("Saved in " + store.channel.name, systemImage: "checkmark")
+                Spacer()
+                Button("Undo") {
+                    store.channel.setPreference(undo.text, from: undo.source)
+                    store.save()
+                    self.undo = nil
+                }
+            }
+        } else {
+            Button("Keep as writing preference", systemImage: "bookmark") {
+                proposed = correction
+                reviewing = true
+            }.alert("Remember in " + store.channel.name + "?", isPresented: $reviewing) {
+                TextField("Writing preference", text: $proposed)
+                Button("Save") {
+                    undo = Restore(
+                        text: store.channel.preference, source: store.channel.preferenceSource,
+                        applied: proposed)
+                    store.channel.setPreference(proposed, from: turn)
+                    store.save()
+                }.disabled(proposed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Just this time", role: .cancel) {}
+            } message: {
+                Text(
+                    "This replaces the channel’s writing preference and goes to OpenAI with future messages here. It grants no access. You can change or forget it under the channel title."
+                )
+            }
+        }
     }
 }

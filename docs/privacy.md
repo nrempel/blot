@@ -37,3 +37,7 @@ Use **+ → Earlier answer** to search completed answers locally. By default thi
 Review the answer before attaching it. The draft keeps a reference to a specific revision. The first 6,000 characters of the selected answer are quoted in the next request, with a truncation notice when applicable. Selecting an answer does not attach the original prompt, source files, credentials, or other messages from the source channel. Answers can contain quotations from those materials. A targeted correction can use the new answer but does not automatically attach the original quote again.
 
 Revision, removal or withdrawal of permission invalidates a pending selection. Restoring permission requires a fresh selection. Withdrawing permission stops local reception of dependent work in other channels. Already sent requests cannot be recalled. Clear the destination channel separately to erase its responses.
+
+## Writing preferences
+
+After a targeted correction, expand the assignment to review the latest instruction as a possible writing preference. It is only saved when you choose **Save**. This replaces the prior preference for that channel and links to the original assignment. Use **Undo** there or edit or forget the preference under the channel title. The preference is passed as user context. Forgetting it does not delete the correction or earlier answers from history.

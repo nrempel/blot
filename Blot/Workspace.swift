@@ -97,6 +97,12 @@ struct Channel: Codable, Identifiable {
         return words.isDisjoint(with: ["commit", "commits", "changed", "changes", "github"]) ? nil : repo
     }
     var preference = ""
+    var preferenceSource: UUID?
+
+    mutating func setPreference(_ text: String, from source: UUID? = nil) {
+        preference = text
+        preferenceSource = text.isEmpty ? nil : source
+    }
     var anchor: UUID?
 
     var workers: [Worker] { turns.flatMap(\.workers) }

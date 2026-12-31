@@ -210,3 +210,11 @@ try await InferenceChecks.run()
 if CommandLine.arguments.contains("--live") {
     try await HistoryChecks.run(live: true)
 }
+var preferred = home
+preferred.setPreference("Lead with a summary", from: home.turns[0].id)
+assert(preferred.preferenceSource == home.turns[0].id && travel.preference.isEmpty)
+preferred.setPreference("Show dates")
+assert(preferred.preferenceSource == nil)
+preferred.setPreference("")
+assert(preferred.preference.isEmpty && preferred.turns.count == home.turns.count)
+print("Scoped preference replacement and forgetting passed")

@@ -123,8 +123,22 @@ struct Details: View {
                         }
                     }
                     TextField(
-                        "Writing preference for this channel", text: $store.channel.preference,
+                        "Writing preference for this channel",
+                        text: Binding(
+                            get: { store.channel.preference }, set: { store.channel.setPreference($0) }),
                         axis: .vertical)
+                    if let source = store.channel.preferenceSource {
+                        Button("View original correction", systemImage: "arrow.turn.up.left") {
+                            destination = source
+                            dismiss()
+                        }
+                    }
+                    if !store.channel.preference.isEmpty {
+                        Button("Forget preference") {
+                            store.channel.setPreference("")
+                            store.save()
+                        }
+                    }
                 }
                 Section {
                     Toggle(
