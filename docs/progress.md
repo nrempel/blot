@@ -166,3 +166,13 @@ The user clarified that domain names belong in examples and tests only. A free-f
 ## Safer handoff into the brief
 
 A new channel opens a free-form role editor directly. Draft capture keeps its original channel and text through the review. A notification points to the specific follow-up within a long brief. Restore rejects malformed entries, dangling links and ambiguous notification destinations. Added a duplicate-ID restore check. Portable suite and lint pass.
+
+## Channel brief simulator review
+
+[Batch 52947860769](https://github.com/nrempel/blot/actions/runs/52947860769) tested d660d59 on an iPhone 17 Pro simulator running iOS 26.4.1, Xcode 26.6. All four tests passed in 248 seconds. Total job time was 9 minutes 36 seconds. Inspected all eight images at phone width.
+
+- The worker thread keeps the answer and recipient visible above the open keyboard. The signed-out composer, repository suggestion and source selection fit. The selection count matches the two checked rows.
+- The [fictional brief and follow-up](screenshots/brief.jpg) show the saved decision, local note and due time with room to spare. The speech bubble alone did not clearly indicate sharing. A generic greeting competed with the upcoming commitment on an empty channel.
+- Following review, label shared entries and lead an empty conversation with its urgent follow-up and a Prepare action. Portable checks cover no-send preparation, existing drafts, stale items and completion. Defer further screenshots to a substantial milestone.
+
+Later commits including free-form draft roles, date suggestions, EventKit import and the visual adjustments have local checks only. The simulator used no real accounts. Physical-device authorization, streaming, notifications and real Calendar access are unverified.

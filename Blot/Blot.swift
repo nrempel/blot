@@ -131,7 +131,7 @@ struct Conversation: View {
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
-                        if !focused, !channel.upcoming.isEmpty {
+                        if !focused, !channel.turns.isEmpty, !channel.upcoming.isEmpty {
                             TimelineView(.everyMinute) { timeline in
                                 if let item = channel.attention(at: timeline.date), let due = item.due {
                                     Button {
@@ -305,37 +305,62 @@ struct Conversation: View {
         }
     }
 
+    private func opening(at now: Date) -> some View {
+        let next = channel.attention(at: now)
+        let remit = channel.sharedBrief.first(where: { $0.kind == .remit })?.text
+        return VStack(alignment: .leading, spacing: 12) {
+            Ink(large: true).padding(.bottom, 6)
+            if !focused, let item = next, let due = item.due {
+                Text(
+                    (due < now ? "Overdue" : "Coming up") + " · "
+                        + due.formatted(.relative(presentation: .named))
+                )
+                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text(item.text).font(.title.bold()).fixedSize(horizontal: false, vertical: true).lineLimit(5)
+                if let remit { Text(remit).foregroundStyle(.secondary).lineSpacing(3).lineLimit(4) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) { openingActions(item) }
+                    VStack(alignment: .leading) { openingActions(item) }
+                }
+            } else {
+                Text("What’s on your mind?").font(.largeTitle.bold()).fixedSize(
+                    horizontal: false, vertical: true)
+                if !focused {
+                    Text(remit ?? "Ask a question, plan something together or tell me what to keep track of.")
+                        .foregroundStyle(.secondary).lineSpacing(3).lineLimit(5)
+                    Button(channel.brief.isEmpty ? "Give Blot a role" : "Open brief", systemImage: "bookmark")
+                    {
+                        if channel.brief.isEmpty {
+                            capture = Capture(
+                                channel: channel.id, draft: nil, item: BriefItem(kind: .remit, text: ""))
+                        } else {
+                            brief = true
+                        }
+                    }.frame(minHeight: 44)
+                }
+            }
+        }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24).padding(.top, focused ? 12 : 70)
+    }
+
+    @ViewBuilder private func openingActions(_ item: BriefItem) -> some View {
+        if channel.emptyComposer && !store.readingFile {
+            Button("Prepare", systemImage: "text.badge.plus") {
+                if store.prepare(item) { focused = true }
+            }.frame(minHeight: 44).accessibilityHint("Draft a question for review")
+        }
+        Button("Open brief", systemImage: "bookmark") { brief = true }
+            .frame(minHeight: 44).accessibilityIdentifier("due")
+    }
+
     private var timeline: some View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if channel.turns.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Ink(large: true).padding(.bottom, 6)
-                            Text(channel.brief.isEmpty ? "What’s on your mind?" : "Where should we start?")
-                                .font(.largeTitle.bold()).fixedSize(
-                                    horizontal: false, vertical: true)
-                            if !focused {
-                                Text(
-                                    channel.sharedBrief.first(where: { $0.kind == .remit })?.text
-                                        ?? "Ask a question, plan something together or tell me what to keep track of."
-                                )
-                                .foregroundStyle(.secondary).lineSpacing(3).lineLimit(5)
-                                Button(
-                                    channel.brief.isEmpty ? "Give Blot a role" : "Open brief",
-                                    systemImage: "bookmark"
-                                ) {
-                                    if channel.brief.isEmpty {
-                                        capture = Capture(
-                                            channel: channel.id, draft: nil,
-                                            item: BriefItem(kind: .remit, text: ""))
-                                    } else {
-                                        brief = true
-                                    }
-                                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24).padding(.top, focused ? 12 : 70)
+                        TimelineView(.everyMinute) { time in
+                            opening(at: time.date)
+                        }
                     }
                     ForEach(channel.turns) { turn in
                         Assignment(

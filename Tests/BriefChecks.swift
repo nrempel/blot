@@ -17,6 +17,11 @@ import Foundation
     assert(
         store.channel.attention(at: now) == due
             && store.channel.attention(at: now.addingTimeInterval(-1)) == nil)
+    store.channel.draft = "Keep this"
+    assert(!store.prepare(due) && store.channel.draft == "Keep this")
+    store.channel.draft = ""
+    assert(store.prepare(due) && store.channel.draft == due.preparation && store.channel.turns.isEmpty)
+    store.channel.draft = ""
     let snapshot = store.channel
     let worker = Worker(title: "Check", instructions: ["What next?"])
     let input = try store.state.input(for: worker, in: snapshot)
@@ -28,6 +33,7 @@ import Foundation
     var completed = due
     completed.done = true
     assert(store.reviseBrief(in: id, replacing: due, with: completed))
+    assert(!store.prepare(due) && !store.prepare(completed))
     assert(!store.reviseBrief(in: id, replacing: due, with: nil))
     do {
         try store.state.checkContext(for: worker, from: snapshot)

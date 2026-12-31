@@ -135,12 +135,10 @@ struct ChannelBrief: View {
                                     entry(item)
                                     HStack(spacing: 18) {
                                         Button("Prepare", systemImage: "text.badge.plus") {
-                                            guard channel.emptyComposer else {
+                                            guard store.prepare(item) else {
                                                 busy = true
                                                 return
                                             }
-                                            store.channel.draft = item.preparation
-                                            store.save()
                                             dismiss()
                                         }.accessibilityIdentifier("prepare")
                                         Spacer()
@@ -225,7 +223,7 @@ struct ChannelBrief: View {
                         }
                         Spacer()
                         if item.shared && !item.done {
-                            Image(systemName: "bubble.left").accessibilityLabel("Used in replies")
+                            Label("In replies", systemImage: "bubble.left")
                         }
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }.font(.caption.weight(.medium)).foregroundStyle(.secondary)

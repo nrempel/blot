@@ -130,6 +130,15 @@ final class Store: ObservableObject {
         }
     }
 
+    func prepare(_ item: BriefItem) -> Bool {
+        guard channel.emptyComposer, !readingFile, !item.done, item.due != nil,
+            channel.brief.contains(item)
+        else { return false }
+        channel.draft = item.preparation
+        save()
+        return true
+    }
+
     func dismissFollowUp(_ source: UUID) {
         guard let index = channel.turns.firstIndex(where: { $0.id == source }) else { return }
         channel.turns[index].suggestedDate = nil

@@ -10,7 +10,7 @@ Ask a new question while an answer streams, or expand an assignment and choose *
 
 ![Dark-mode iPhone tour showing the composer, two workers, channels and a partial result](docs/screenshots/dark.jpg)
 
-*Fictional simulator investigation.* [Light appearance](docs/screenshots/light.jpg) · [Worker thread](docs/screenshots/thread.jpg) · [GitHub review](docs/screenshots/review.jpg) · [Test evidence](docs/progress.md)
+*Fictional simulator investigation.* [Light appearance](docs/screenshots/light.jpg) · [Worker thread](docs/screenshots/thread.jpg) · [GitHub review](docs/screenshots/review.jpg) · [Channel brief](docs/screenshots/brief.jpg) · [Test evidence](docs/progress.md)
 
 ## Development status
 
