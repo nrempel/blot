@@ -762,7 +762,7 @@ struct Conversation: View {
                     reviewingShare = item
                 } label: {
                     Label(
-                        item.kind == .link ? "Review shared link" : "Review shared text",
+                        "Review " + item.title.lowercased(),
                         systemImage: "square.and.arrow.down"
                     )
                     .font(.subheadline.weight(.medium)).frame(minHeight: 44)

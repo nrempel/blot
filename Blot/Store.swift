@@ -828,9 +828,10 @@ final class Store: ObservableObject {
                 let index = state.channels.firstIndex(where: {
                     $0.id == destination.id && $0.name == destination.name
                 }),
-                state.channels[index].archived != true, state.channels[index].emptyComposer
+                state.channels[index].acceptsShare, state.channels[index].draft == destination.draft,
+                fileSelection == nil
             else {
-                throw Problem("Choose an available channel with an empty draft.")
+                throw Problem("The draft changed. Choose the channel again.")
             }
             var passage = try Passage(name: item.title, bytes: Data(item.text.utf8))
             passage.sharedKind = item.kind

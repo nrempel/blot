@@ -1,20 +1,49 @@
 import Foundation
 
 struct SharedItem: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case text, link }
+    enum Kind: String, Codable { case text, link, excerpt }
     let id: UUID
     let workspace: UUID
     let created: Date
     let kind: Kind
     let text: String
 
-    var title: String { kind == .link ? "Shared link" : "Shared text" }
+    var title: String {
+        switch kind {
+        case .link: "Shared link"
+        case .text: "Shared text"
+        case .excerpt: "Article excerpt"
+        }
+    }
+
+    func includingExcerpt(_ body: String) -> SharedItem? {
+        guard kind == .link, valid, body.utf16.count <= 8000,
+            var url = URLComponents(string: text, encodingInvalidCharacters: false)
+        else { return nil }
+        url.query = nil
+        url.fragment = nil
+        guard let address = url.string else { return nil }
+        let item = SharedItem(
+            id: id, workspace: workspace, created: created, kind: .excerpt,
+            text: address + "\n\n" + body)
+        return item.valid ? item : nil
+    }
+
     var valid: Bool {
         guard text.utf8.count <= 32768, !text.contains("\0"),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return false }
         if kind == .text { return true }
-        guard let url = URLComponents(string: text, encodingInvalidCharacters: false),
+        var address = text
+        if kind == .excerpt {
+            guard let separator = text.range(of: "\n\n") else { return false }
+            address = String(text[..<separator.lowerBound])
+            let body = text[separator.upperBound...]
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                body.utf16.count <= 8000, !address.contains("?"), !address.contains("#")
+            else { return false }
+        }
+        guard let url = URLComponents(string: address, encodingInvalidCharacters: false),
             url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
             url.user == nil, url.password == nil
         else { return false }

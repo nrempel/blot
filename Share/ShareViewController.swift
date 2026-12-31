@@ -7,7 +7,7 @@ final class ShareViewController: UIViewController {
         super.viewDidLoad()
         let entries = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let providers = entries.flatMap { $0.attachments ?? [] }
-        let view = SharePreview(provider: providers.count == 1 ? providers.first : nil) { [weak self] saved in
+        let view = SharePreview(providers: providers) { [weak self] saved in
             if saved {
                 self?.extensionContext?.completeRequest(returningItems: nil)
             } else {
@@ -24,9 +24,12 @@ final class ShareViewController: UIViewController {
 }
 
 private struct SharePreview: View {
-    let provider: NSItemProvider?
+    let providers: [NSItemProvider]
     let finish: (Bool) -> Void
-    @State private var item: SharedItem?
+    @State private var original: SharedItem?
+    @State private var excerpt: SharedItem?
+    @State private var includeExcerpt = false
+    private var item: SharedItem? { includeExcerpt ? excerpt : original }
     @State private var problem: String?
 
     var body: some View {
@@ -35,6 +38,16 @@ private struct SharePreview: View {
                 if let problem {
                     Text(problem)
                 } else if let item {
+                    if excerpt != nil {
+                        Section {
+                            Toggle("Include article excerpt", isOn: $includeExcerpt)
+                        } footer: {
+                            Text(
+                                includeExcerpt
+                                    ? "Review the excerpt for private details. The address omits everything after ? or #."
+                                    : "Only the address below will be saved.")
+                        }
+                    }
                     Section {
                         Text(verbatim: item.text).privacySensitive()
                     } footer: {
@@ -70,7 +83,36 @@ private struct SharePreview: View {
                 return
             }
             do {
-                guard let provider else { throw ShareInbox.Failure.invalid }
+                let lists = providers.filter {
+                    $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier)
+                }
+                guard providers.count == 1 || (providers.count == 2 && lists.count == 1) else {
+                    throw ShareInbox.Failure.invalid
+                }
+                if let list = lists.first,
+                    let value = try? await list.loadItem(
+                        forTypeIdentifier: UTType.propertyList.identifier, options: nil),
+                    let dictionary = value as? [String: Any],
+                    let page = dictionary[NSExtensionJavaScriptPreprocessingResultsKey] as? [String: String],
+                    let address = page["address"]
+                {
+                    let link = SharedItem(
+                        id: UUID(), workspace: workspace, created: .now, kind: .link, text: address)
+                    guard link.valid else { throw ShareInbox.Failure.invalid }
+                    if let other = providers.first(where: { $0 !== list }) {
+                        guard other.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                            let url = try await other.loadItem(
+                                forTypeIdentifier: UTType.url.identifier, options: nil) as? URL,
+                            url.absoluteString == address
+                        else { throw ShareInbox.Failure.invalid }
+                    }
+                    excerpt = page["excerpt"].flatMap { link.includingExcerpt($0) }
+                    original = link
+                    return
+                }
+                guard providers.count == 1, let provider = providers.first else {
+                    throw ShareInbox.Failure.invalid
+                }
                 let link = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
                 let type = link ? UTType.url : .plainText
                 guard provider.hasItemConformingToTypeIdentifier(type.identifier) else {
@@ -89,7 +131,7 @@ private struct SharePreview: View {
                     id: UUID(), workspace: workspace, created: .now, kind: link ? .link : .text,
                     text: text ?? "")
                 guard selection.valid else { throw ShareInbox.Failure.invalid }
-                item = selection
+                original = selection
             } catch {
                 problem = "Choose one HTTPS link or up to 32 KB of plain text."
             }

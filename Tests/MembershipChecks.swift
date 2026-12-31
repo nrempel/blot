@@ -26,6 +26,7 @@ func checkMembership() throws {
         assert(settings["IPHONEOS_DEPLOYMENT_TARGET"] as? String == "26.0")
     }
     let share = references(root, "targets").first { $0["name"] as? String == "BlotShare" }!
+    assert(membership(share, "PBXResourcesBuildPhase") == ["Share/Article.js"])
     assert(
         membership(share, "PBXSourcesBuildPhase") == [
             "Blot/ShareInbox.swift", "Share/ShareViewController.swift",

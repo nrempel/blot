@@ -12,7 +12,9 @@ ElementTree.parse("Design/Blot.svg")
 share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
+assert share["NSExtensionAttributes"]["NSExtensionJavaScriptPreprocessingFile"] == "Article"
 assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
+    "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
     "NSExtensionActivationSupportsText": True,
     "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
 }
