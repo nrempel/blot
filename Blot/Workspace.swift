@@ -994,7 +994,24 @@ struct BrowserSource: Codable, Equatable {
         "https://www.python.org/",
         "https://www.swift.org/",
     ]
-    var link: URL? { Self.pages.contains(address) ? URL(string: address) : nil }
+    static let wikipedia = "https://en.wikipedia.org/wiki/"
+
+    static func supports(_ address: String) -> Bool {
+        if pages.contains(address) { return true }
+        guard address.utf8.count <= wikipedia.utf8.count + 160, address.hasPrefix(wikipedia)
+        else { return false }
+        let title = address.dropFirst(wikipedia.count)
+        return title.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9_.,()'-]{0,159}/#) != nil
+    }
+
+    static func article(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address =
+            text.hasPrefix(wikipedia) ? text : wikipedia + text.replacingOccurrences(of: " ", with: "_")
+        return supports(address) ? address : nil
+    }
+
+    var link: URL? { Self.supports(address) ? URL(string: address) : nil }
     var summary: String { truncated ? "Truncated page snapshot" : "Page snapshot" }
     var citation: String {
         [summary + " · Imported, unverified", address, ISO8601DateFormatter().string(from: fetched), title]
@@ -1019,7 +1036,7 @@ struct BrowserSource: Codable, Equatable {
         let clock = ISO8601DateFormatter()
         clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let file = try? JSONDecoder().decode(ResultFile.self, from: data),
-            file.status == "finished", pages.contains(file.url),
+            file.status == "finished", supports(file.url),
             let fetched = clock.date(from: file.fetched),
             let finished = clock.date(from: file.finished), finished >= fetched,
             file.untrustedPage.title.unicodeScalars.count <= 300,
@@ -1731,7 +1748,7 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
         }
         guard data.count <= Passage.snapshotLimit,
             let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
-            receipt.id == id, receipt.url == address, BrowserSource.pages.contains(address)
+            receipt.id == id, receipt.url == address, BrowserSource.supports(address)
         else { throw Problem("The host returned a different or unreadable job.") }
         switch (status, receipt.status) {
         case (202, "accepted"): return .accepted

@@ -40,6 +40,34 @@ import Foundation
     rejects { _ = try LocalBrowserGrant.paired(invitation, host: host, now: now.addingTimeInterval(501)) }
     rejects { _ = try LocalBrowserGrant.paired(invitation, host: host, now: now.addingTimeInterval(-120)) }
     let grant = try LocalBrowserGrant.paired(invitation, host: host)
+    let wiki = BrowserSource.wikipedia
+    let article = wiki + "Design_thinking"
+    let invitationData = try JSONSerialization.data(withJSONObject: [
+        "id": job.id.uuidString, "host": host, "url": wiki, "port": 8443,
+        "secret": token, "expires": now.timeIntervalSince1970 + 500, "canStart": true,
+    ])
+    let choice = try LocalBrowserGrant.paired(invitationData, host: host)
+    assert(choice.needsArticle && !BrowserSource.supports(wiki))
+    let selected = try choice.selectingArticle(" Design thinking ")
+    assert(selected.url == article && !selected.needsArticle)
+    assert(BrowserSource.article(article) == article)
+    for invalid in [
+        "", "Talk:Example", "../Example", "Help%3AContents", "A?key=1", "A#history",
+        "https://example.com/", "A/b", String(repeating: "a", count: 161),
+    ] {
+        rejects { _ = try choice.selectingArticle(invalid) }
+        rejects { _ = try Passage(snapshot: receipt("finished", address: wiki + invalid)) }
+    }
+    rejects { _ = try selected.selectingArticle("Different") }
+    rejects { _ = try grant.selectingArticle("Different") }
+    let articleJob = SnapshotJob(
+        id: job.id, address: article, channel: job.channel, owner: job.owner, computer: host)
+    rejects { _ = try choice.request(.start, job: articleJob) }
+    let start = try selected.request(.start, job: articleJob)
+    assert(start.httpBody == Data(article.utf8))
+    let articleFile = try Passage(snapshot: receipt("finished", address: article))
+    assert(articleFile.source?.link?.absoluteString == article)
+    print("Single article choice, exact destination and imported source boundaries passed")
     var remote = job
     remote.computer = host
     rejects { _ = try grant.request(.start, job: remote) }
@@ -197,7 +225,8 @@ import Foundation
             let result: Data?
         }
         let exchange = try JSONDecoder().decode(Exchange.self, from: input)
-        let grant = try Grant.paired(exchange.invitation, host: "test-node.example.ts.net")
+        let invitation = try Grant.paired(exchange.invitation, host: "test-node.example.ts.net")
+        let grant = invitation.needsArticle ? try invitation.selectingArticle("Design thinking") : invitation
         let job = SnapshotJob(
             id: grant.id, address: grant.url, channel: store.channel.id,
             owner: store.state.owner, computer: grant.host)

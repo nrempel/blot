@@ -11,8 +11,9 @@ import tempfile
 import time
 import unittest
 from uuid import uuid4
+from unittest.mock import patch
 
-from jobs import PAGES, inspect, reconcile
+from jobs import PAGES, WIKIPEDIA, inspect, reconcile
 from live_client import CHECK, client
 from loopback import session
 from private_phone import device, tls
@@ -67,6 +68,20 @@ class Pairing(unittest.TestCase):
                 self.assertEqual(self.request(body="12345678")[0], 403)
             self.assertEqual(self.request()[0], 403)
 
+    @patch("loopback.submit", side_effect=OSError("acknowledgement lost"))
+    def test_article_reservation(self, submit):
+        with session(self.root, self.job, WIKIPEDIA, private=self.private):
+            status, grant = self.request()
+            self.assertEqual(status, 200)
+            auth = "Bearer " + grant["secret"]
+            for invalid in [PAGES[0], WIKIPEDIA, WIKIPEDIA + "User:Example", WIKIPEDIA + "A?x=1"]:
+                self.assertEqual(self.request(self.path, "PUT", invalid, Authorization=auth)[0], 400)
+            submit.assert_not_called()
+            page = WIKIPEDIA + "Design_thinking"
+            self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 503)
+            self.assertEqual(self.request(self.path, "PUT", WIKIPEDIA + "Other", Authorization=auth)[0], 400)
+            submit.assert_called_once_with(self.root, self.job, page)
+
     def test_private_address(self):
         node = {"DNSName": HOST + ".", "TailscaleIPs": ["100.100.7.1"]}
         status = {"Self": node, "BackendState": "Running"}
@@ -76,13 +91,13 @@ class Pairing(unittest.TestCase):
             with self.assertRaises(ValueError):
                 device(status)
 
-    @unittest.skipUnless(LIVE, "Pass --live for one IANA read with rootless Docker")
+    @unittest.skipUnless(LIVE, "Pass --live for one Wikipedia read with rootless Docker")
     def test_read_and_resume(self):
         self.assertTrue(CHECK.exists(), "Build Swift checks with scripts/test.sh first")
         archive = self.root / "swift"
         archive.mkdir()
-        page = PAGES[0]
-        with session(self.root, self.job, page, private=self.private):
+        page = WIKIPEDIA + "Design_thinking"
+        with session(self.root, self.job, WIKIPEDIA, private=self.private):
             status, grant = self.request()
             self.assertEqual(status, 200)
             original = grant["secret"]
@@ -105,7 +120,8 @@ class Pairing(unittest.TestCase):
                     time.sleep(1)
                 self.assertEqual(result["status"], "finished")
                 self.assertEqual(result["id"], self.job)
-                self.assertTrue(result["untrustedPage"]["text"])
+                self.assertEqual(result["url"], page)
+                self.assertIn("design thinking", result["untrustedPage"]["text"].lower())
                 self.assertEqual(client("private-recover", archive, {
                     "invitation": invitation, "result": self.payload,
                 }), "recovered")

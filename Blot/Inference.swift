@@ -452,12 +452,23 @@ extension Inference {
     /// Private, one-page capability. Never encode this into a workspace.
     struct LocalBrowserGrant: Decodable, Sendable {
         let id: UUID
-        let url: String
+        private(set) var url: String
         private let port: UInt16
         private let secret: String
         let expires: Double
         let canStart: Bool
         let host: String?
+
+        var needsArticle: Bool { host != nil && canStart && url == BrowserSource.wikipedia }
+
+        func selectingArticle(_ input: String) throws -> Self {
+            guard needsArticle, let address = BrowserSource.article(input),
+                expires > Date().timeIntervalSince1970
+            else { throw Problem("Check the article title and invitation.") }
+            var bound = self
+            bound.url = address
+            return bound
+        }
 
         private static func validHost(_ host: String) -> Bool {
             host.wholeMatch(of: #/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2}ts\.net/#) != nil
@@ -478,7 +489,8 @@ extension Inference {
             guard data.count <= 2048, let grant = try? JSONDecoder().decode(Self.self, from: data),
                 validHost(host), grant.host == host, grant.port == 8443,
                 grant.expires > now.timeIntervalSince1970,
-                grant.expires <= now.timeIntervalSince1970 + 610, BrowserSource.pages.contains(grant.url),
+                grant.expires <= now.timeIntervalSince1970 + 610,
+                grant.needsArticle || BrowserSource.supports(grant.url),
                 grant.secret.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem("The computer returned an invalid or expired invitation.") }
             return grant
@@ -544,7 +556,7 @@ extension Inference {
             }
             guard Date().timeIntervalSince1970 < expires, job.id == id, job.address == url,
                 job.computer == host,
-                BrowserSource.pages.contains(url), port > 1023, action != .start || canStart,
+                BrowserSource.supports(url), port > 1023, action != .start || canStart,
                 secret.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
                 secret.utf8.count == 43,
                 let endpoint = URL(

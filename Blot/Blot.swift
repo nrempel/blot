@@ -1029,6 +1029,8 @@ struct PlanNotice: View {
         let accept: (LocalBrowserGrant) -> Bool
         @State private var host = ""
         @State private var code = ""
+        @State private var choice: LocalBrowserGrant?
+        @State private var title = ""
         @State private var issue: String?
         @State private var contacting = false
         @State private var task: Task<Void, Never>?
@@ -1036,42 +1038,78 @@ struct PlanNotice: View {
         var body: some View {
             NavigationStack {
                 Form {
-                    Section {
-                        if let computer = expected?.computer {
-                            Text(computer).textSelection(.enabled)
-                        } else {
-                            TextField("Computer name ending in .ts.net", text: $host)
-                                .keyboardType(.URL).textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                        SecureField("Eight-digit code", text: $code).keyboardType(.numberPad)
-                    } footer: {
-                        Text(
-                            "Use only the name and code shown on your own computer. The code goes to that address over HTTPS. Your conversation stays here."
-                        )
-                    }
-                    .disabled(contacting)
-                    if let expected {
-                        Section("Resume this job on your computer") {
-                            Text(expected.id.uuidString.lowercased()).textSelection(.enabled)
-                            Text(expected.address)
-                        }
-                    }
-                    Section {
-                        if contacting {
-                            ProgressView("Connecting…")
-                        } else {
-                            Button(
-                                expected == nil ? "Connect" : "Reconnect and check status", action: connect
+                    if let choice {
+                        Section {
+                            TextField("Article title or link", text: $title, axis: .vertical)
+                                .lineLimit(1...4).autocorrectionDisabled()
+                                .textInputAutocapitalization(.sentences)
+                            if let address = BrowserSource.article(title) {
+                                Text(verbatim: address).font(.footnote).foregroundStyle(.secondary)
+                                Button("Choose article") {
+                                    do {
+                                        let selected = try choice.selectingArticle(title)
+                                        if accept(selected) {
+                                            dismiss()
+                                        } else {
+                                            issue = "Reopen the original channel and pair again."
+                                        }
+                                    } catch {
+                                        issue = "Check the title or request a fresh invitation."
+                                    }
+                                }
+                            } else if !title.isEmpty {
+                                Text(
+                                    "Use a plain article title or a direct English Wikipedia link without a query or section."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } header: {
+                            Label("English Wikipedia", systemImage: "book")
+                        } footer: {
+                            Text(
+                                "Choose one article. Blot will ask before sending the address to your computer. Redirects can’t be followed."
                             )
-                            .disabled(code.count != 8 || (expected?.computer ?? host).isEmpty)
                         }
-                        if let issue { Text(issue).foregroundStyle(.secondary) }
-                    } footer: {
-                        Text(
-                            "Access lasts up to ten minutes or until you close Blot. You’ll review any new page before the computer reads it."
-                        )
+                    } else {
+                        Section {
+                            if let computer = expected?.computer {
+                                Text(computer).textSelection(.enabled)
+                            } else {
+                                TextField("Computer name ending in .ts.net", text: $host)
+                                    .keyboardType(.URL).textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            }
+                            SecureField("Eight-digit code", text: $code).keyboardType(.numberPad)
+                        } footer: {
+                            Text(
+                                "Use only the name and code shown on your own computer. The code goes to that address over HTTPS. Your conversation stays here."
+                            )
+                        }
+                        .disabled(contacting)
+                        if let expected {
+                            Section("Resume this job on your computer") {
+                                Text(expected.id.uuidString.lowercased()).textSelection(.enabled)
+                                Text(expected.address)
+                            }
+                        }
+                        Section {
+                            if contacting {
+                                ProgressView("Connecting…")
+                            } else {
+                                Button(
+                                    expected == nil ? "Connect" : "Reconnect and check status",
+                                    action: connect
+                                )
+                                .disabled(code.count != 8 || (expected?.computer ?? host).isEmpty)
+                            }
+
+                        } footer: {
+                            Text(
+                                "Access lasts up to ten minutes or until you close Blot. You’ll review any new page before the computer reads it."
+                            )
+                        }
                     }
+                    if let issue { Text(issue).foregroundStyle(.secondary) }
                 }
                 .navigationTitle("Private browser").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -1099,6 +1137,10 @@ struct PlanNotice: View {
                 do {
                     let grant = try await LocalBrowserGrant.pair(host: computer, code: digits)
                     try Task.checkCancellation()
+                    if grant.needsArticle, expected == nil {
+                        choice = grant
+                        return
+                    }
                     guard accept(grant) else {
                         issue =
                             "This invitation doesn’t match the channel or saved job. Make a new one on your computer."
@@ -1324,7 +1366,7 @@ struct PlanNotice: View {
             guard !privateConnection || pairedChannel == store.channel.id,
                 !store.identityMismatch, !store.tour, store.channel.importedPage == nil,
                 store.channel.snapshotProgress?.preview == nil,
-                BrowserSource.pages.contains(grant.url)
+                BrowserSource.supports(grant.url)
             else { return nil }
             let job = SnapshotJob(
                 id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner,

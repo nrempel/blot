@@ -12,7 +12,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from jobs import PAGES, read_source
+from jobs import WIKIPEDIA, page_arg, read_source, supported
 from loopback import session
 
 
@@ -38,7 +38,9 @@ def tls(cert, key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--page", choices=PAGES)
+    mode.add_argument("--page", type=page_arg)
+    mode.add_argument("--wikipedia", action="store_true",
+                      help="Let the paired phone choose one English Wikipedia article")
     mode.add_argument("--resume", type=UUID)
     args = parser.parse_args()
     if not sys.stdout.isatty() or os.getenv("CI"):
@@ -53,18 +55,18 @@ def main():
         job = folder / identifier
         receipt = job / "evidence.json"
         record = json.loads(receipt.read_text()) if receipt.exists() else read_source(job)
-        if record["id"] != identifier or record["url"] not in PAGES:
+        if record["id"] != identifier or not supported(record["url"]):
             raise SystemExit("Inspect this job locally.")
         url = record["url"]
     else:
-        url = args.page
+        url = WIKIPEDIA if args.wikipedia else args.page
         subprocess.run(["docker", "image", "inspect", "blot-browser:dev"],
                        stdout=subprocess.DEVNULL, check=True)
     code = f"{secrets.randbelow(100_000_000):08d}"
     with session(folder, identifier, url, private=(host, address, context, code)) as grant:
         if grant["canStart"] == bool(args.resume):
             raise SystemExit("Job reservation changed.")
-        print("Job", identifier, url)
+        print("Job", identifier, "One English Wikipedia article chosen on the phone" if args.wikipedia else url)
         print("Computer", host)
         print("One-time code", code)
         print("Keep this terminal open for up to ten minutes. Control-C ends access.")

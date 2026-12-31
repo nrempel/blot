@@ -566,7 +566,7 @@ final class Store: ObservableObject {
     /// that loses the acknowledgement must reconcile the saved ID first.
     func reserveSnapshot(_ job: SnapshotJob) throws {
         guard !locked, !tour, !identityMismatch, job.owner == state.owner, job.channel == state.selected,
-            BrowserSource.pages.contains(job.address), channel.snapshotJob == nil,
+            BrowserSource.supports(job.address), channel.snapshotJob == nil,
             channel.importedPage == nil,
             !state.channels.contains(where: { $0.snapshotJob?.id == job.id }),
             let index = state.channels.firstIndex(where: { $0.id == job.channel })

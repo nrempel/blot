@@ -4,6 +4,7 @@ import base64
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +16,24 @@ PAGES = (
     "https://www.python.org/",
     "https://www.swift.org/",
 )
+WIKIPEDIA = "https://en.wikipedia.org/wiki/"
+
+
+def article(url):
+    return (isinstance(url, str) and url.startswith(WIKIPEDIA)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.,()'-]{0,159}", url[len(WIKIPEDIA):]) is not None)
+
+
+def supported(url):
+    return url in PAGES or article(url)
+
+
+def page_arg(url):
+    if not supported(url):
+        raise argparse.ArgumentTypeError("Choose a supported exact HTTPS address")
+    return url
+
+
 IMAGE = "blot-browser:dev"
 LABEL = "com.nrempel.blot.snapshot"
 
@@ -25,10 +44,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def fetch(url):
-    if url not in PAGES:
+    if not supported(url):
         raise ValueError("Choose an approved public page")
     opener = urllib.request.build_opener(NoRedirect)
-    with opener.open(url, timeout=15) as response:
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "Blot/0.1 (https://github.com/nrempel/blot)"
+    })
+    with opener.open(request, timeout=15) as response:
         if response.status != 200 or response.headers.get_content_type() != "text/html":
             raise ValueError("Expected a complete HTML page")
         data = response.read(2_000_001)
@@ -54,7 +76,7 @@ def persist(path, record):
 
 
 def submit(root, identifier, url):
-    if url not in PAGES:
+    if not supported(url):
         raise ValueError("Choose an approved public page")
     folder = root / str(UUID(identifier))
     try:
@@ -153,7 +175,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["submit", "status", "stop", "release"])
     parser.add_argument("identifier", type=UUID)
-    parser.add_argument("url", nargs="?", choices=PAGES)
+    parser.add_argument("url", nargs="?", type=page_arg)
     args = parser.parse_args()
     os.umask(0o077)
     root = Path.home() / ".blot-jobs"

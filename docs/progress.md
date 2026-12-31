@@ -776,3 +776,9 @@ The Swift suite passed grant parsing, host binding, expiry, recovery-only restri
 [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53019642940) compiled the app and UI test targets at e74146d, including pairing and title selection. Mac checks and [Linux CI](https://github.com/nrempel/blot/actions/runs/53019634213) passed. No simulator or screenshot tour ran.
 
 Extended the Linux live check to pass the exact HTTPS response bodies through private pipes. Three Swift processes saved the job before submission, recovered the real IANA page after listener replacement and attached it offline. The draft survived, no message was sent and neither grant secret appeared in the archive. The TLS client was Python with a temporary test CA. URLSession over a real tailnet and physical iPhone UI review remain open.
+
+## One reference article chosen from a channel
+
+The private browser developer flow now supports a one-article English Wikipedia invitation. The phone can select a title or direct link locally. Starting a read requires review of the exact HTTPS address. The serial listener binds the first valid address before submission and rejects a different page after a lost acknowledgement. Exact article links also work in the CLI, simulator launcher and snapshot importer. See [article selection](../Host/README.md#choose-one-article-on-the-phone) for title limits.
+
+The full offline suite, strict formatting, project checks, seven loopback tests, simulator launcher and private TLS tests passed. A live rootless Chromium run recovered the **Design thinking** article, checked its text and viewport presence, and attached the saved evidence offline through three Swift processes. HTTPS used a local test certificate and Python transport. The new SwiftUI picker awaits a combined native build and device review. No unrestricted browsing, hosted compute or model access was added.

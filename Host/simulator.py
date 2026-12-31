@@ -9,14 +9,14 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from jobs import PAGES, read_source
+from jobs import PAGES, page_arg, read_source, supported
 from loopback import session
 
 
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--page", choices=PAGES)
+    mode.add_argument("--page", type=page_arg)
     mode.add_argument("--resume", type=UUID)
     args = parser.parse_args()
     if sys.platform != "darwin" or os.getenv("CI"):
@@ -28,7 +28,7 @@ def main():
         folder = root / key
         receipt = folder / "evidence.json"
         record = json.loads(receipt.read_text()) if receipt.exists() else read_source(folder)
-        if record["id"] != key or record["url"] not in PAGES:
+        if record["id"] != key or not supported(record["url"]):
             raise SystemExit("Check this job locally.")
         url = record["url"]
     else:

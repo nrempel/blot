@@ -8,16 +8,20 @@ import subprocess
 from threading import Thread
 from uuid import UUID
 
-from jobs import PAGES, read_source, reconcile, submit
+from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported
 
 
 @contextmanager
 def session(root, identifier, url, *, private=None):
-    if url not in PAGES or identifier != str(UUID(identifier)):
+    choose_article = private is not None and url == WIKIPEDIA
+    if (not choose_article and not supported(url)) or identifier != str(UUID(identifier)):
         raise ValueError("Expected a reviewed page and job")
     token = secrets.token_urlsafe(32)
     expires = int(time.time()) + 600
     can_start = not (root / identifier).exists()
+    if choose_article and not can_start:
+        raise ValueError("Resume the exact article instead")
+    selected = None if choose_article else url
     path = "/v1/snapshots/" + identifier
 
     attempts = 5
@@ -79,6 +83,7 @@ def session(root, identifier, url, *, private=None):
             self.reply(200, grant)
 
         def request_job(self):
+            nonlocal selected
             if (not self.direct() or len(self.headers.get_all("Authorization", [])) != 1
                     or not secrets.compare_digest(self.headers["Authorization"].encode(),
                                                   ("Bearer " + token).encode())):
@@ -89,15 +94,24 @@ def session(root, identifier, url, *, private=None):
                 return self.reply(404)
             try:
                 if self.command == "PUT":
-                    expected = url.encode()
-                    if (self.headers.get_all("Content-Length") != [str(len(expected))]
-                            or self.rfile.read(len(expected)) != expected):
+                    lengths = self.headers.get_all("Content-Length", [])
+                    if (len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit()
+                            or len(lengths[0]) > 3 or not 1 <= int(lengths[0]) <= 256):
+                        return self.reply(400)
+                    raw = self.rfile.read(int(lengths[0]))
+                    if not raw.isascii() or len(raw) != int(lengths[0]):
+                        return self.reply(400)
+                    requested = raw.decode("ascii")
+                    if not (article(requested) if selected is None else requested == selected):
                         return self.reply(400)
                     if time.time() >= expires:
                         return self.reply(403)
-                    submit(root, identifier, url)
-                    return self.reply(202, {"id": identifier, "url": url, "status": "accepted"})
-                if not (root / identifier).is_dir():
+                    # HTTPServer is serial. Bind before the first external read,
+                    # including when the client never sees our acknowledgement.
+                    selected = requested
+                    submit(root, identifier, selected)
+                    return self.reply(202, {"id": identifier, "url": selected, "status": "accepted"})
+                if selected is None or not (root / identifier).is_dir():
                     return self.reply(404)
                 if self.command == "DELETE":
                     try:
@@ -106,13 +120,13 @@ def session(root, identifier, url, *, private=None):
                         # Failed fetches have only a terminal receipt. Never stop
                         # a container without a matching source reservation.
                         source = json.loads((root / identifier / "evidence.json").read_text())
-                        if source["url"] != url or source["id"] != identifier:
+                        if source["url"] != selected or source["id"] != identifier:
                             return self.reply(409)
                         return self.reply(200, source)
-                    if source["url"] != url or source["id"] != identifier:
+                    if source["url"] != selected or source["id"] != identifier:
                         return self.reply(409)
                 result = reconcile(root, identifier, "stop" if self.command == "DELETE" else "status")
-                if result["id"] != identifier or result["url"] != url:
+                if result["id"] != identifier or result["url"] != selected:
                     return self.reply(409)
                 return self.reply(200, result)
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):

@@ -22,6 +22,13 @@ class Jobs(unittest.TestCase):
                      "State": {"Status": "running", "Running": True}}
         self.result = {"title": "Title", "text": "Public evidence", "truncated": False}
 
+    def test_titles(self):
+        for title in ("Design_thinking", "Mercury_(planet)", "3D_printing", "A" * 160):
+            self.assertTrue(jobs.supported(jobs.WIKIPEDIA + title))
+        for title in ("", "User:Name", "X#notes", "X?query", "A/b", "A%2Fb",
+                      "../wiki", "Test\n", "A" * 161):
+            self.assertFalse(jobs.supported(jobs.WIKIPEDIA + title))
+
     def test_sources(self):
         for url in ("http://example.org/", "https://example.org@other.com/", "https://127.0.0.1/",
                     self.page + "?token=private", self.page + "other"):
