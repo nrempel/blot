@@ -6,7 +6,7 @@ Blot is an open-source iPhone workspace for an AI assistant. Start in General, w
 
 ![Dark-mode iPhone tour showing the composer, two workers, channels and a partial result](docs/screenshots/dark.jpg)
 
-*Fictional simulator investigation.* [Light appearance](docs/screenshots/light.jpg) · [Test evidence](docs/progress.md)
+*Fictional simulator investigation.* [Light appearance](docs/screenshots/light.jpg) · [Worker thread](docs/screenshots/thread.jpg) · [GitHub review](docs/screenshots/review.jpg) · [Test evidence](docs/progress.md)
 
 ## Development status
 

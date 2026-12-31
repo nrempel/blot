@@ -104,3 +104,11 @@ The [Apple calendar trigger](https://developer.apple.com/documentation/usernotif
 ## Inline public evidence
 
 The live anonymous GitHub check returned 12 commits from the nrempel/blot default branch over the seven-day window ending 31 December 2026, with complete pagination. The test used no ChatGPT credentials. For finished text, Blot links a matching short or full commit ID only if exactly one selected commit matches and its destination agrees with the reviewed repository and full ID. Offline tests covered collisions, changed destinations, Unicode text and model-supplied Markdown. Live synthesis and native presentation are still pending.
+
+## Worker thread simulator evidence
+
+[9c9847d](https://github.com/nrempel/blot/actions/runs/52943071985) passed all three UI tests on Xcode 26.6, iPhone 17 Pro, iOS 26.4.1. The job took 10 minutes 15 seconds. Tests ran for 204 seconds. The first suite started over six minutes after the job began. The runner reported capacity constraints.
+
+All six fictional images were inspected at phone size. The [worker thread](screenshots/thread.jpg) retains the request, scoped correction and answer above the open keyboard. Back restored the independent channel draft. The status “Finished 7 sec” was ambiguous. A local follow-up replaces elapsed time with a timestamp. The [source review](screenshots/review.jpg) shows all three titles above the attachment action after the earlier date and disclosure changes. General and the inline suggestion fit without clipping.
+
+The return summary, persistent plan pauses, weekly reminder options, citation links, explicit coding keys and timestamp change came after this build. The local suite and strict Swift formatting checks cover the branch. Native review of those additions is deferred to a future substantial batch. A fictional tour cannot establish device authentication, notification delivery or entitlement to live inference.

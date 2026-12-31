@@ -129,12 +129,16 @@ struct WorkerThread: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if worker.phase == .running { ProgressView().controlSize(.small) }
-                Text(worker.phase.rawValue).bold()
-                if let updated = worker.updated {
-                    Text(updated, style: .relative)
+                if let updated = worker.updated, worker.phase != .running {
+                    let time = updated.formatted(
+                        date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
+                        time: .shortened)
+                    Text(worker.phase.rawValue + " · " + time).bold()
+                } else {
+                    Text(worker.phase.rawValue).bold()
                 }
             }
-            Text(worker.note)
+            if !store.tour || worker.phase != .finished { Text(worker.note) }
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .combine)
     }
 
