@@ -417,3 +417,124 @@ struct ClockReceipt: View {
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 }
+
+struct DraftReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    let review: DraftReview
+    @State private var choices = DraftReview.Choices()
+    private var channel: Channel { review.snapshot }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Message to " + channel.name) {
+                    Text(channel.draft).textSelection(.enabled)
+                }
+                background
+                attachments
+                Section {
+                    LabeledContent("ChatGPT", value: review.account)
+                    LabeledContent("Model", value: review.model)
+                } footer: {
+                    Text(
+                        channel.parallelReview == true
+                            ? "Both workers receive the same message, attachments and enabled context. The independent review uses a second request on your plan."
+                            : "OpenAI receives your message, attachments and enabled context. Cancel to edit the draft or remove attachments."
+                    )
+                }
+            }
+            .navigationTitle("Review before sending").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { store.dismissDraftReview() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    store.confirmDraft(review.id, choices: choices)
+                } label: {
+                    Text(channel.parallelReview == true ? "Send both requests" : "Send to Blot")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.glassProminent).tint(.primary).padding()
+            }
+        }
+    }
+
+    @ViewBuilder private var background: some View {
+        let history = review.history
+        if !history.isEmpty || !channel.sharedBrief.isEmpty || !channel.preference.isEmpty {
+            Section {
+                if !history.isEmpty {
+                    Toggle(
+                        "Recent messages",
+                        isOn: Binding(
+                            get: { !choices.omitHistory }, set: { choices.omitHistory = !$0 }))
+                    DisclosureGroup("View recent exchanges") {
+                        ForEach(history) { worker in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(worker.contextRequest).fontWeight(.medium)
+                                Text(worker.contextAnswer)
+                            }.textSelection(.enabled).padding(.vertical, 6)
+                        }
+                    }
+                }
+                ForEach(channel.sharedBrief) { item in
+                    Toggle(
+                        isOn: Binding(
+                            get: { !choices.excluded.contains(item.id) },
+                            set: { include in
+                                if include {
+                                    choices.excluded.remove(item.id)
+                                } else {
+                                    choices.excluded.insert(item.id)
+                                }
+                            })
+                    ) {
+                        Text(item.kind.rawValue)
+                        Text(item.description)
+                    }
+                }
+                if !channel.preference.isEmpty {
+                    Toggle(
+                        isOn: Binding(get: { !choices.omitPreference }, set: { choices.omitPreference = !$0 })
+                    ) {
+                        Text("Writing preference")
+                        Text(channel.preference)
+                    }
+                }
+            } header: {
+                Text("Include this time")
+            } footer: {
+                Text(
+                    "These choices apply to this send only. Channel settings stay the same. Earlier messages can contain copies of brief entries."
+                )
+            }
+        }
+    }
+
+    @ViewBuilder private var attachments: some View {
+        if channel.passage != nil || channel.selection != nil || !review.excerpts.isEmpty {
+            Section("Attachments") {
+                if let file = channel.passage {
+                    DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
+                }
+                if let source = channel.selection {
+                    DisclosureGroup(source.repo) {
+                        Text(source.coverage)
+                        ForEach(source.items) { item in
+                            CommitLinks(item: item)
+                            if let date = item.committed {
+                                Text(date, format: .dateTime.year().month().day().hour().minute())
+                            }
+                        }
+                    }
+                }
+                ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, result in
+                    DisclosureGroup("Answer " + String(index + 1) + " · " + result.channelName) {
+                        Text(result.excerpt).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+    }
+}

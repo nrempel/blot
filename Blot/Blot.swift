@@ -256,6 +256,11 @@ struct Conversation: View {
                 }
             }
         }
+        .sheet(
+            item: Binding(get: { store.draftReview }, set: { if $0 == nil { store.dismissDraftReview() } })
+        ) {
+            DraftReviewSheet(review: $0)
+        }
         .sheet(item: Binding(get: { store.pendingReview }, set: { if $0 == nil { store.dismissReview() } })) {
             review in
             ReplyReviewSheet(review: review)
@@ -351,7 +356,7 @@ struct Conversation: View {
             !preview,
             !reviewSource,
             !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
-            store.pendingReview == nil, store.issue == nil
+            store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
         return id
     }
@@ -692,6 +697,12 @@ struct Conversation: View {
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour {
                     Menu {
+                        if store.canReviewDraft {
+                            Button("Review before sending", systemImage: "text.magnifyingglass") {
+                                focused = false
+                                store.reviewDraft()
+                            }
+                        }
                         if let role = channel.draftRole {
                             Button("Use draft as channel role", systemImage: "bookmark") {
                                 focused = false

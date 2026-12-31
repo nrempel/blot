@@ -903,3 +903,86 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkDraftReview() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let prior = Worker(
+            title: "Earlier", instructions: ["Question"], phase: .finished, answer: "Old history")
+        let other = Worker(title: "Another", instructions: ["Another"])
+        store.channel.turns = [
+            Turn(prompt: "Question", workers: [prior]), Turn(prompt: "Another", workers: [other]),
+        ]
+        let role = BriefItem(kind: .remit, text: "Check assumptions", shared: true)
+        let decision = BriefItem(kind: .decision, text: "Exclude this", shared: true)
+        store.channel.savedItems = [role, decision, BriefItem(kind: .fact, text: "Private")]
+        store.channel.setPreference("Use bullets")
+        store.channel.draft = "Plan"
+        store.channel.parallelReview = true
+        store.channel.passage = try Passage(name: "File", bytes: Data("Only this file".utf8))
+        func review() -> DraftReview {
+            store.reviewDraft()
+            return store.draftReview!
+        }
+        let cancelled = review()
+        store.dismissDraftReview()
+        store.confirmDraft(cancelled.id, choices: .init())
+        assert(store.channel.turns.count == 2 && store.channel.draft == "Plan")
+        let changed = review()
+        store.channel.passage = nil
+        store.confirmDraft(changed.id, choices: .init())
+        assert(store.draftReview == nil && Responses.calls.isEmpty)
+        store.channel.passage = changed.snapshot.passage
+        let switched = review()
+        store.model = "Different"
+        store.confirmDraft(switched.id, choices: .init())
+        assert(Responses.calls.isEmpty && store.channel.draft == "Plan")
+        store.model = "Fixture"
+        let withdrawn = review()
+        store.channel.savedItems?.removeFirst()
+        store.confirmDraft(withdrawn.id, choices: .init())
+        assert(Responses.calls.isEmpty && store.channel.draft == "Plan")
+        store.channel.savedItems = withdrawn.snapshot.savedItems
+        let accepted = review()
+        assert(accepted.history == [prior] && accepted.snapshot.sharedBrief == [role, decision])
+        store.channel.turns[1].workers[0].phase = .finished
+        store.channel.turns[1].workers[0].answer = "Late text"
+        let choices = DraftReview.Choices(omitHistory: true, omitPreference: true, excluded: [decision.id])
+        store.confirmDraft(accepted.id, choices: choices)
+        store.confirmDraft(accepted.id, choices: .init())
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        for key in Array(Responses.calls.keys) {
+            let request = Responses.calls[key]!
+            let sent = request.input.compactMap { $0["content"] }.joined(separator: "|")
+            assert(
+                sent.contains("Check assumptions") && sent.contains("Only this file") && sent.contains("Plan")
+            )
+            assert(!sent.contains("Exclude this") && !sent.contains("Private") && request.preference.isEmpty)
+            assert(!sent.contains("Old history") && !sent.contains("Late text"))
+            Responses.finish(key, "Reviewed")
+        }
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.turns.count == 3 && store.channel.emptyComposer)
+        assert(store.channel.sharedBrief == [role, decision] && store.channel.preference == "Use bullets")
+        store.channel.draft = "Next question"
+        let normal = review()
+        assert(normal.history.contains(prior))
+        store.interrupt()
+        store.confirmDraft(normal.id, choices: .init())
+        assert(store.draftReview == nil && Responses.calls.isEmpty)
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Next question"] != nil }
+        let ordinary = Responses.calls["Next question"]!
+        assert(ordinary.preference == "Use bullets" && ordinary.input.description.contains("Old history"))
+        assert(ordinary.input.description.contains("Exclude this"))
+        Responses.finish("Next question", "Done")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        print(
+            "One-send context controls cover both requests and preserve future defaults, cancellation and stale edits"
+        )
+    }
+}

@@ -352,3 +352,7 @@ Expanded active assignments offer one opt-in local alert. Checked Apple’s [not
 ## Review the context that will be sent
 
 Saved-material replies and retries now preview the actual thread messages, enabled brief entries and writing preference. The request uses the context from the moment the sheet opened. Late text still appears in local revision history. Recheck included text and permissions at confirmation and when accessing a grant for each model round. The portable suite and Swift formatting passed, including new tests for concurrent output, context withdrawal, unreviewed additions, same-generation edits and draft preservation. The expanded sheet and live review during streaming remain device checks.
+
+## Review a draft before sending
+
+The composer’s optional review shows the account, model, message, attachments and enabled channel context. Exclude recent messages, the writing preference or individual brief entries for this send. Both independent workers use the same choices. The portable suite and strict formatting passed for cancellation, stale attachment or model, changed context, two concurrent workers, duplicate confirmation and restoration of normal defaults on the next question. Check Dynamic Type, VoiceOver and the Cancel path on iPhone.

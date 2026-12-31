@@ -37,12 +37,47 @@ struct ReplyReview: Identifiable {
     }
 }
 
+/// A draft review is a one-use view of a channel. Choices can only remove
+/// context. The channel itself keeps its current settings and live results.
+struct DraftReview: Identifiable {
+    struct Choices {
+        var omitHistory = false
+        var omitPreference = false
+        var excluded = Set<UUID>()
+    }
+
+    let id = UUID()
+    let snapshot: Channel
+    let account: String
+    let owner: UUID?
+    let model: String
+    let excerpts: [ResultSummary]
+
+    var history: [Worker] { snapshot.recentExchanges() }
+
+    func scope(_ choices: Choices) -> Channel {
+        var scope = snapshot
+        if choices.omitHistory { scope.recentMessages = false }
+        if choices.omitPreference { scope.setPreference("") }
+        scope.savedItems = snapshot.sharedBrief.filter { !choices.excluded.contains($0.id) }
+        return scope
+    }
+
+    func matches(_ channel: Channel) -> Bool {
+        channel.id == snapshot.id && channel.name == snapshot.name && channel.target == nil
+            && channel.draft == snapshot.draft && channel.parallelReview == snapshot.parallelReview
+            && channel.passage == snapshot.passage && channel.selection == snapshot.selection
+            && channel.references == snapshot.references && channel.validReferences
+    }
+}
+
 @MainActor
 final class Store: ObservableObject {
     @Published var state: Workspace
     @Published var issue: String?
     @Published private(set) var lastFailure: (generation: UUID, diagnostic: RequestDiagnostic)?
     @Published private(set) var pendingReview: ReplyReview?
+    @Published private(set) var draftReview: DraftReview?
     @Published private(set) var readingFile = false
     private var fileSelection: UUID?
     @Published var accountStatus = AccountStatus.signedOut
@@ -352,6 +387,7 @@ final class Store: ObservableObject {
     func open(_ id: UUID) {
         cancelFileSelection()
         pendingReview = nil
+        draftReview = nil
         state.open(id)
         save()
     }
@@ -480,6 +516,7 @@ final class Store: ObservableObject {
 
     @discardableResult func interrupt() -> Bool {
         pendingReview = nil
+        draftReview = nil
         lastFailure = nil
         resultAlerts.removeAll()
         for job in jobs.values { job.cancel() }
@@ -575,6 +612,7 @@ final class Store: ObservableObject {
             return false
         }
         pendingReview = nil
+        draftReview = nil
         cancelFileSelection()
         state = next
         lastFailure = nil
@@ -591,6 +629,7 @@ final class Store: ObservableObject {
 
     func detachSource() {
         pendingReview = nil
+        draftReview = nil
         for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
         channel.repo = nil
         channel.selection = nil
@@ -773,7 +812,40 @@ final class Store: ObservableObject {
         dispatch([revised], in: next, review: review)
     }
 
+    var canReviewDraft: Bool {
+        !tour && !sourceTour && !readingFile && canRequest && channel.target == nil
+            && !channel.requestsStop && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && pendingReview == nil && draftReview == nil
+    }
+
+    func reviewDraft() {
+        guard canReviewDraft, let label else { return }
+        let sources = channel.references.compactMap { state.reviewed($0, in: channel.id) }
+        guard channel.validReferences, sources.count == channel.references.count else {
+            issue = "Check the selected answers before reviewing this draft."
+            return
+        }
+        draftReview = DraftReview(
+            snapshot: channel, account: label, owner: state.owner,
+            model: model, excerpts: sources)
+    }
+
+    func dismissDraftReview() { draftReview = nil }
+
+    func confirmDraft(_ id: UUID, choices: DraftReview.Choices) {
+        guard let review = draftReview, review.id == id else { return }
+        draftReview = nil
+        guard canReviewDraft, review.matches(channel), label == review.account,
+            state.owner == review.owner, model == review.model
+        else {
+            issue = "The draft or account changed. Review it again. Nothing was sent."
+            return
+        }
+        sendDraft(review: review, choices: choices)
+    }
+
     func submit() {
+        guard draftReview == nil else { return }
         if channel.requestsStop {
             let options = channel.stopOptions
             if options.count == 1 {
@@ -797,6 +869,10 @@ final class Store: ObservableObject {
             submitReply(route, generation: worker.generation)
             return
         }
+        sendDraft()
+    }
+
+    private func sendDraft(review: DraftReview? = nil, choices: DraftReview.Choices = .init()) {
         guard channel.validReferences,
             channel.references.allSatisfy({ state.reviewed($0, in: channel.id) != nil })
         else {
@@ -804,14 +880,28 @@ final class Store: ObservableObject {
             return
         }
         var next = channel
-        guard next.submit() != nil, let assignment = next.turns.last else { return }
+        guard let worker = next.submit(), let assignment = next.turns.last else { return }
+        let scope = review?.scope(choices)
+        if let scope, let review {
+            do {
+                try state.checkContext(for: worker, from: scope)
+                guard try state.quotes(for: worker, in: channel.id) == review.excerpts else {
+                    throw Problem.invalid
+                }
+            } catch {
+                issue = "Context changed. Review your draft again. Nothing was sent."
+                return
+            }
+        }
         #if os(iOS)
             if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
         #endif
-        dispatch(assignment.workers, in: next)
+        dispatch(assignment.workers, in: next, draftScope: scope)
     }
 
-    private func dispatch(_ workers: [Worker], in next: Channel, review: ReplyReview? = nil) {
+    private func dispatch(
+        _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil
+    ) {
         let before = channel
         channel = next
         guard save() else {
@@ -820,7 +910,7 @@ final class Store: ObservableObject {
         }
         cancelFileSelection()
         cancelAlerts(for: Set(workers.map(\.id)))
-        for worker in workers { run(worker, in: next, review: review) }
+        for worker in workers { run(worker, in: draftScope ?? next, review: review) }
     }
 
     private func run(_ worker: Worker, in next: Channel, review: ReplyReview?) {

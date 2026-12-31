@@ -442,7 +442,7 @@ struct Channel: Codable, Identifiable {
         return turns[..<end].suffix(6)
     }
 
-    func recentExchanges(before worker: UUID) -> [Worker] {
+    func recentExchanges(before worker: UUID? = nil) -> [Worker] {
         guard usesRecentMessages else { return [] }
         return contextWindow(before: worker).filter { $0.omitFromContext != true }
             .flatMap(\.workers).filter(\.isConversationContext)
@@ -718,7 +718,7 @@ struct PullReview: Codable, Equatable {
     }
 }
 
-struct SourceSelection: Codable {
+struct SourceSelection: Codable, Equatable {
     let repo: String
     let items: [Evidence]
     let incompleteCommits: Bool?
