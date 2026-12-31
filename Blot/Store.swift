@@ -964,7 +964,10 @@ final class Store: ObservableObject {
         let next = Store(localFolder: root, account: candidate)
         guard next.historyAvailable else { throw Problem("Couldn’t open this account’s local history.") }
         try await next.validateOwner()
-        guard previous === current, !Task.isCancelled else { throw Problem.login }
+        // Reading history and validating its owner both leave time for sign-out.
+        guard try await candidate.status().planLabel != nil, previous === current,
+            previous.canSwitch, !Task.isCancelled
+        else { throw Problem.login }
         guard previous.retire() else { throw Problem("Couldn’t save the current workspace. Check storage.") }
         defaults.set(candidate.slot.key, forKey: Self.key)
         current = next

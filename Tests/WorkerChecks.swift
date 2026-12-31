@@ -20,7 +20,12 @@ actor Account: PlanGrant {
     func declinePlan() { planOff = true }
     private var confirmed = false
     func confirm() { confirmed = true }
-    func owner() throws -> UUID? { slot.id }
+    private var revokeOnOwnerRead = false
+    func revokeDuringSwitch() { revokeOnOwnerRead = true }
+    func owner() throws -> UUID? {
+        if revokeOnOwnerRead { confirmed = false }
+        return slot.id
+    }
     func disconnect() throws {}
     func access() throws -> String { fatalError("Unexpected network request") }
 }
@@ -254,6 +259,30 @@ extension Inference {
         primary.submit()
         try await Responses.waitFor { Responses.calls["Prior request"] != nil }
         primary.channel.draft = "First workspace draft"
+        let revoked = Account(slot: AccountSlot(id: UUID()))
+        await revoked.confirm()
+        await revoked.revokeDuringSwitch()
+        do {
+            try await hub.activate(revoked)
+            fatalError("Opened a workspace after its grant disappeared")
+        } catch is Problem {}
+        let damaged = Account(slot: AccountSlot(id: UUID()))
+        await damaged.confirm()
+        let damagedFolder = damaged.slot.folder(in: folder)
+        try FileManager.default.createDirectory(at: damagedFolder, withIntermediateDirectories: true)
+        let damagedFile = damagedFolder.appendingPathComponent("workspace.json")
+        try bad.write(to: damagedFile)
+        do {
+            try await hub.activate(damaged)
+            fatalError("Opened a workspace with unreadable history")
+        } catch is Problem {}
+        let untouched = try Data(contentsOf: damagedFile)
+        assert(untouched == bad && hub.current === primary)
+        assert(
+            primary.channel.draft == "First workspace draft"
+                && primary.channel.workers.last?.phase == .running)
+        assert(defaults.string(forKey: "activeLocalAccount") == nil)
+        print("Lost access and unreadable history during a switch preserve the active draft and worker")
         await candidate.confirm()
         try await hub.activate(candidate)
         Responses.finish("Prior request", "Delayed reply")

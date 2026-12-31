@@ -484,9 +484,7 @@ struct AccountPicker: View {
             .toolbar { Button("Done") { dismiss() }.disabled(login.busy || loading) }
             .interactiveDismissDisabled(login.busy || loading)
             .task {
-                do { saved = try await store.account.profiles() } catch {
-                    problem = "Couldn’t read saved accounts. Unlock this iPhone and try again."
-                }
+                await reloadProfiles()
                 loading = false
             }
             .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
@@ -547,6 +545,21 @@ struct AccountPicker: View {
         }.disabled(login.busy || loading)
     }
 
+    private func reloadProfiles() async {
+        do {
+            saved = try await store.account.profiles()
+            if saved.contains(where: { $0.id == newAccount }) {
+                newAccount = AccountSlot(id: UUID())
+            }
+        } catch {
+            // An exchange may have succeeded before Keychain became unavailable.
+            // Never offer a potentially registered slot as a fresh account.
+            saved = []
+            problem = [problem, "Unlock this iPhone and reopen accounts to check which sign-ins were saved."]
+                .compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
     private func disconnect(_ profile: SavedAccount) {
         guard !loading, !login.busy, profile.id != store.account.slot else { return }
         loading = true
@@ -558,12 +571,7 @@ struct AccountPicker: View {
             } catch {
                 problem = (error as? Problem)?.message ?? "Check Keychain access and try signing out again."
             }
-            do {
-                saved = try await store.account.profiles()
-            } catch {
-                saved = []
-                if problem == nil { problem = "Unlock this iPhone and reopen accounts." }
-            }
+            await reloadProfiles()
         }
     }
 
@@ -572,30 +580,21 @@ struct AccountPicker: View {
         problem = nil
         let candidate = Account(slot: slot)
         login.start(candidate) { result in
-            switch result {
-            case .success:
-                loading = true
-                Task {
-                    defer { loading = false }
-                    do {
-                        try await hub.activate(candidate)
-                        hub.current.issue =
-                            "You’re using the selected ChatGPT plan. Manage usage in ChatGPT settings."
-                    } catch {
-                        problem = (error as? Problem)?.message ?? "Couldn’t open that workspace."
+            loading = true
+            Task {
+                defer { loading = false }
+                do {
+                    _ = try result.get()
+                    try await hub.activate(candidate)
+                    hub.current.issue =
+                        "You’re using the selected ChatGPT plan. Manage usage in ChatGPT settings."
+                } catch {
+                    if !(error is CancellationError) {
+                        problem =
+                            (error as? Problem)?.message
+                            ?? "Couldn’t switch accounts. Your workspace is unchanged."
                     }
-                }
-            case .failure(let error):
-                if !(error is CancellationError) {
-                    problem = (error as? Problem)?.message ?? "Sign-in failed. Your workspace is unchanged."
-                    loading = true
-                    Task {
-                        defer { loading = false }
-                        saved = (try? await store.account.profiles()) ?? saved
-                        if saved.contains(where: { $0.id == newAccount }) {
-                            newAccount = AccountSlot(id: UUID())
-                        }
-                    }
+                    await reloadProfiles()
                 }
             }
         }

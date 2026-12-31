@@ -316,3 +316,7 @@ The portable checks now exercise the app’s authorization URL, token grants and
 ## Superseded sign-in
 
 The conversation and account picker share a single pending browser attempt through Sessions. Only its intended account can claim it, once. Starting a new attempt or signing out during verification prevents an older result from installing credentials. Local tests paused verification and exercised competing attempts, duplicate delivery, wrong slot, a different verified subject with the same email, an existing registration, sign-out and successful return to the original history. The full portable suite and formatting passed. These tests use controlled identity results. Safari and Apple signature verification remain device checks.
+
+## Account switch recovery
+
+When an exchange succeeds but local history cannot open, refresh the picker and reserve a new slot for adding an account. If the list cannot reload, hide stale actions until it can be read. Check plan access again after opening history and before stopping current work. Tests passed for an unreadable destination archive and loss of access during the owner check. Both leave the current draft, running worker and workspace selection intact. Inspect the saved list after a failed switch on iPhone.
