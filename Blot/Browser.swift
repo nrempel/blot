@@ -56,7 +56,8 @@ final class Login: ObservableObject {
                                 // opens the provider or exchanges an authorization code.
                                 if self.testingDenial {
                                     let flow = Attempt(
-                                        generation: nil, registration: nil, host: "local-test",
+                                        generation: nil, registration: nil, savedClient: nil,
+                                        host: "local-test",
                                         redirect: redirect, askAgain: false, identityHint: nil)
                                     guard let url = URL(string: "http://127.0.0.1:\(port)/local-test") else {
                                         throw Problem.invalid

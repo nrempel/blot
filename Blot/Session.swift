@@ -52,6 +52,31 @@ actor Sessions {
     private let delay: (UInt64) async throws -> Void
     private var renewals = [AccountSlot: Task<Void, Error>]()
     private var signingOut = Set<AccountSlot>()
+    // A rejected first code may already have allocated a public client ID.
+    // Retain only that ID for one new consent attempt, never the code or verifier.
+    private var retryRegistration: (slot: AccountSlot, host: String, client: String)?
+
+    func beginRegistration(_ record: Registration) throws -> String? {
+        try requireIdle(record.slot)
+        defer { retryRegistration = nil }
+        if let client = record.client { return client }
+        guard let retry = retryRegistration, retry.slot == record.slot, retry.host == record.host else {
+            return nil
+        }
+        return retry.client
+    }
+
+    func codeRejected(slot: AccountSlot, host: String, client: String, generation: UUID?) throws {
+        try requireIdle(slot)
+        guard generation == generations[slot] else { throw Problem.invalid }
+        let record = try load(slot)
+        guard record.host == host, record.client == nil || record.client == client,
+            !client.isEmpty, client != "dynamic_agent_client"
+        else { throw Problem.invalid }
+        if record.client == nil {
+            retryRegistration = (slot, host, client)
+        }
+    }
     private(set) var generations = [AccountSlot: UUID]()
 
     init(
@@ -143,6 +168,7 @@ actor Sessions {
         guard signingOut.insert(slot).inserted else { throw Problem.login }
         defer { signingOut.remove(slot) }
         generations[slot] = UUID()
+        if retryRegistration?.slot == slot { retryRegistration = nil }
         if let task = renewals[slot] { _ = await task.result }
         var record = try load(slot)
         let secret = record.tokens?.refreshToken

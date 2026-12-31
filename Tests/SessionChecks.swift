@@ -68,6 +68,23 @@ enum SessionChecks {
         let serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! NSDictionary
         let original = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary
         assert(serialized == original)
+        let pendingClient = Storage()
+        pendingClient.record = Registration()
+        let trial = pendingClient.make(refresh: { _, _ in fatalError() })
+        let host = pendingClient.record.host
+        try await trial.codeRejected(slot: .primary, host: host, client: "issued", generation: nil)
+        let retry = try await trial.beginRegistration(pendingClient.record)
+        let after = try await trial.beginRegistration(pendingClient.record)
+        assert(retry == "issued" && after == nil && pendingClient.saves == 0)
+        try await trial.codeRejected(slot: .primary, host: host, client: "issued", generation: nil)
+        let other = try await trial.beginRegistration(Registration(host: host, partition: UUID()))
+        assert(other == nil)
+        try await trial.disconnect(.primary)
+        do {
+            try await trial.codeRejected(slot: .primary, host: host, client: "old", generation: nil)
+            fatalError()
+        } catch is Problem {}
+        print("Rejected code retains the issued client once in memory for the same registration only")
         let storage = Storage()
         let gate = Gate()
         let sessions = storage.make(refresh: gate.refresh)

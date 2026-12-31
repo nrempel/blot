@@ -387,6 +387,7 @@ struct AccountPicker: View {
     @StateObject private var login = Login()
     @State private var saved = [SavedAccount]()
     @State private var loading = true
+    @State private var newAccount = AccountSlot(id: UUID())
     @State private var pending: AccountSlot?
     @State private var problem: String?
 
@@ -420,7 +421,7 @@ struct AccountPicker: View {
                     }
                     Section {
                         Button("Add ChatGPT account", systemImage: "person.badge.plus") {
-                            pending = AccountSlot(id: UUID())
+                            pending = newAccount
                         }.disabled(login.busy)
                     } footer: {
                         Text(
@@ -477,7 +478,12 @@ struct AccountPicker: View {
             case .failure(let error):
                 if !(error is CancellationError) {
                     problem = (error as? Problem)?.message ?? "Sign-in failed. Your workspace is unchanged."
-                    Task { saved = (try? await store.account.profiles()) ?? saved }
+                    Task {
+                        saved = (try? await store.account.profiles()) ?? saved
+                        if saved.contains(where: { $0.id == newAccount }) {
+                            newAccount = AccountSlot(id: UUID())
+                        }
+                    }
                 }
             }
         }

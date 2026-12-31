@@ -20,6 +20,7 @@ extension Data {
 struct Attempt {
     let generation: UUID?
     let registration: String?
+    let savedClient: String?
     let host: String
     let state = UUID().uuidString
     let nonce = UUID().uuidString
@@ -113,15 +114,20 @@ private struct Identity: Decodable {
     }
 }
 
+private struct ExpiredCode: Error {}
+
 extension Tokens {
     fileprivate static func exchange(_ fields: [String: String]) async throws -> Tokens {
         let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
         let (data, response) = try await post(
             url, fields.merging(["resource": "https://api.openai.com/v1"]) { a, _ in a })
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let nested = fields?["error"] as? [String: Any]
-            let code = fields?["error"] as? String ?? nested?["code"] as? String
+            let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let nested = envelope?["error"] as? [String: Any]
+            let code = envelope?["error"] as? String ?? nested?["code"] as? String
+            if code == "invalid_grant", fields["grant_type"] == "authorization_code" {
+                throw ExpiredCode()
+            }
             if let reason = AccessFailure.classify(
                 code: code, status: (response as? HTTPURLResponse)?.statusCode)
             {
@@ -281,7 +287,8 @@ extension Sessions {
         let record = try Registration.load(slot)
         return Attempt(
             generation: generations[slot],
-            registration: record.client, host: record.host, redirect: redirect,
+            registration: try beginRegistration(record), savedClient: record.client, host: record.host,
+            redirect: redirect,
             askAgain: record.needsConsent == true, identityHint: record.hint)
     }
 
@@ -290,16 +297,27 @@ extension Sessions {
     {
         try requireIdle(slot)
         guard attempt.generation == generations[slot] else { throw Problem.invalid }
-        let result = try await Tokens.exchange([
-            "grant_type": "authorization_code", "client_id": callback.client,
-            "code": callback.code, "code_verifier": attempt.verifier, "redirect_uri": attempt.redirect,
-        ])
+        let result: Tokens
+        do {
+            result = try await Tokens.exchange([
+                "grant_type": "authorization_code", "client_id": callback.client,
+                "code": callback.code, "code_verifier": attempt.verifier, "redirect_uri": attempt.redirect,
+            ])
+        } catch is ExpiredCode {
+            try Task.checkCancellation()
+            try codeRejected(
+                slot: slot, host: attempt.host, client: callback.client, generation: attempt.generation)
+            throw Problem(
+                "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved.")
+        } catch let failure as AccessFailure {
+            throw failure.problem
+        }
         guard let jwt = result.idToken else { throw Problem.invalid }
         let user = try await Identity.verify(jwt, client: callback.client, nonce: attempt.nonce)
         try Task.checkCancellation()
         var record = try Registration.load(slot)
         try requireIdle(slot)
-        guard attempt.generation == generations[slot], record.client == attempt.registration,
+        guard attempt.generation == generations[slot], record.client == attempt.savedClient,
             record.host == attempt.host,
             record.subject == nil || record.subject == user.sub
         else { throw Problem.invalid }

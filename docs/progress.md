@@ -200,3 +200,7 @@ The portable suite now reads the OpenStep project via Foundation and resolves ac
 ## Connection recovery
 
 Checked the official [error contract](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery). Distinguish invalid user context, unsupported routes, unsupported options and grant restrictions. Retain filtered diagnostics only for the latest model failure in memory. Portable transport tests cover structured errors, admission detail, streaming errors, parameter allowlisting and request ID validation. Native disclosure presentation remains unverified.
+
+## Retry an expired first authorization
+
+The [sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) distinguishes an invalid code grant from a revoked refresh token. On a rejected first code, keep only the issued public client ID in memory for the next sign-in on that installation and registration. Generate a new state, nonce and verifier. Never install credentials or label an identity from an unverified callback. Existing registrations keep their verified identity checks. Portable tests verify one-use recovery, no credential writes, slot separation and sign-out invalidation. Real code rejection and identity checks require device testing.
