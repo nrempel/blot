@@ -10,6 +10,12 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 4. Choose **ChatGPT accounts** from the menu. Start a second registration, cancel, and check the first workspace. Finish with another account or workspace. Verify independent drafts, differently numbered entries even for matching emails, no cross-account search and a freshly loaded model catalog. Switch back while work is active. Verify the interruption and check that late output never reaches the new account. Sign out, then reauthorize the same registration.
 5. Repeat sign-in on a second device and verify a separate host registration. Sign out on one and confirm independence.
 
+## A role of your own
+
+1. Describe a responsibility in your own words, including a decision to respect and when to ask first. Move the draft to a new channel with a neutral name. Make it the role and leave **Use in replies** off. Check that it stays local after relaunch.
+2. Enable it for replies. Ask for a plan that conflicts with the saved decision. Check whether Blot notices, asks before proceeding and makes no claims of background work. Repeat in another channel without sharing any context. No details from the first channel should appear.
+3. Add a due follow-up. Verify **Prepare** gives you an editable question and leaves an existing draft intact. Mark the item done and check that the prompt disappears from **Needs you**. Remove the role, start a fresh task with recent context off and verify the request excludes it.
+
 ## Foreground work
 
 - Ask for a streamed explanation. Confirm incremental text appears and successful completion requires the terminal event. Stop reception halfway and confirm the partial answer survives switching channels. Edit a copy without sending. Verify the original remains intact.
@@ -19,6 +25,8 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 - Include public commits for a known project. Compare dates and links against the default branch. Try nonexistent and rate-limited sources. Disconnect during retrieval and confirm no further data is sent. Read-only investigation must never cause a write.
 
 ## Local behavior
+
+Tap the ink character with and without Reduce Motion. Expect a wink or a hop respectively, light feedback when enabled and no effect on the draft. With Reduce Transparency on, scroll long text under both composers and verify contrast. Test the largest text size with a long channel name. Check that VoiceOver announces the channel once, skips decorative stamps and names the actual worker state.
 
 Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and VoiceOver. Check that titles wrap, the keyboard leaves the last action reachable, reply targets are announced and streaming does not interrupt reading. Schedule one reminder, deny permission once, then allow it in Settings. Check generic notification content while locked and exact navigation after relaunch. Change to a weekly reminder. Verify the weekday, time zone, next delivery and removal after relaunch. Open **Reminders** under the channel title, verify ordering and time zones, edit a reminder, let a one-time reminder fire with the list open, then remove a weekly one. Confirm the list refreshes when returning from notification settings. Switch accounts before tapping a reminder and check that no content crosses workspaces. Verify clearing its channel and opening a stale notification. No reminder should dispatch a request.
 
