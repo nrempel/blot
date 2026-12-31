@@ -3,11 +3,12 @@ import UniformTypeIdentifiers
 
 @main
 struct BlotApp: App {
+    @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
-            Conversation().environmentObject(store).tint(.primary)
+            Conversation().environmentObject(store).environmentObject(reminders).tint(.primary)
                 .task { await store.loadAccount() }
                 .onChange(of: phase) { _, value in
                     if value == .background { store.interrupt() }
@@ -25,6 +26,7 @@ struct Ink: View {
 
 struct Conversation: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @State private var channels = false
     @State private var details = false
@@ -74,6 +76,21 @@ struct Conversation: View {
                 .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
                     if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
                 })
+        }
+        .onChange(of: reminders.destination, initial:true) { _, id in
+            guard let id, !store.tour else { return }
+            reminders.destination = nil
+            channels = false
+            details = false
+            preview = false
+            focused = false
+            guard let origin = store.state.channels.first(where: { $0.turns.contains { $0.id == id } }) else {
+                store.issue = "That request is no longer on this iPhone."
+                return
+            }
+            store.open(origin.id)
+            store.channel.anchor = id
+            destination = id
         }
         .fileImporter(isPresented:$importing, allowedContentTypes:[.plainText]) { result in
             do {
@@ -284,6 +301,7 @@ struct Assignment: View {
     @Binding var expanded: Bool
     let reply: (Worker) -> Void
     @State private var example = false
+    @State private var remind = false
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.workers.contains { $0.phase == .blocked } }
 
@@ -343,6 +361,10 @@ struct Assignment: View {
                             }.buttonStyle(.bordered)
                         }.font(.subheadline)
                     }
+                    if !store.tour && !running {
+                        Divider()
+                        Button("Remind me to revisit", systemImage:"bell") { remind = true }.font(.subheadline)
+                    }
                 }
             }
             .padding(.horizontal,14).padding(.vertical,10)
@@ -357,6 +379,7 @@ struct Assignment: View {
                 }.buttonStyle(.bordered)
             }
         }
+        .sheet(isPresented:$remind) { ReminderSheet(turn:turn,channel:store.channel.name) }
         .alert("Fictional evidence",isPresented:$example) {
             Button("Done") {}
         } message: { Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.") }

@@ -185,6 +185,7 @@ struct Details: View {
             }
             .confirmationDialog("Delete " + store.channel.name + "? This stops " + String(store.channel.runningCount) + " active tasks and erases all local history and drafts. Data already sent to other services remains.",isPresented:$remove,titleVisibility:.visible) {
                 Button("Delete channel",role:.destructive) {
+                    if !store.tour { ReminderDelegate.clear(store.channel.turns.map(\.id)) }
                     for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
                     let id = store.channel.id
                     store.state.remove(id)
@@ -197,6 +198,7 @@ struct Details: View {
             }
             .confirmationDialog("Stop local work and erase this channel’s messages, drafts, evidence and preferences? This won’t remove data already sent to services.",isPresented:$clear,titleVisibility:.visible) {
                 Button("Clear channel",role:.destructive) {
+                    if !store.tour { ReminderDelegate.clear(store.channel.turns.map(\.id)) }
                     for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
                     store.channel = Channel(id:store.channel.id,name:store.channel.name,pinned:store.channel.pinned)
                     store.save()

@@ -20,6 +20,10 @@ Disconnect cancels active source workers and removes the repository binding. Pri
 
 ## Storage and interruption
 
-The versioned workspace lives under Application Support with complete file protection and backup exclusion. Changes coalesce briefly while typing or streaming. Sending checkpoints first. A damaged archive is never silently replaced. Relaunch marks unfinished work interrupted. No automatic retries, scheduled work, iCloud sync, third-party analytics or push notifications.
+The versioned workspace lives under Application Support with complete file protection and backup exclusion. Changes coalesce briefly while typing or streaming. Sending checkpoints first. A damaged archive is never silently replaced. Relaunch marks unfinished work interrupted. No automatic retries, scheduled model work, iCloud sync, third-party analytics or push notifications.
 
 Signing out stops local jobs and clears local tokens. Blot retains the verified registration to support reauthorization of the same account. If upstream revocation cannot be confirmed, disconnect the application in ChatGPT settings. Sign-out leaves the transcript on the phone. To erase local conversation content, open each channel title and choose **Clear channel**.
+
+## One-time reminders
+
+After work stops, expand the result and choose **Remind me to revisit**. Confirm the time to request iOS notification permission. One local notification per assignment can be changed or removed there. It contains a random assignment ID and generic text. Tapping opens that assignment. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
