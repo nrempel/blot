@@ -1,0 +1,213 @@
+import SwiftUI
+
+struct SourceReview: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var repo: String
+    @State private var since: Date
+    @State private var selection: Set<String>
+    @State private var preview: Preview?
+    @State private var problem: String?
+    @State private var request: PublicHistory?
+    @FocusState private var editing: Bool
+    private let channelID: UUID
+
+    private struct Preview {
+        let rows: [Evidence]
+        let range: String
+        let incomplete: Bool
+    }
+
+    init(channel: Channel) {
+        channelID = channel.id
+        _repo = State(initialValue: channel.selection?.repo ?? channel.suggestedRepo ?? channel.repo ?? "")
+        _since = State(initialValue: PublicHistory.suggestedStart(channel.draft))
+        _selection = State(initialValue: Set(channel.selection?.items.map(\.id) ?? []))
+        if let saved = channel.selection {
+            _preview = State(
+                initialValue: Preview(rows: saved.items, range: saved.range, incomplete: saved.limited))
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if store.sourceTour {
+                    Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(.secondary)
+                }
+                if let preview {
+                    evidence(preview)
+                } else {
+                    Section {
+                        TextField("GitHub link or owner/project", text: $repo)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($editing)
+                            .accessibilityIdentifier("public-repo")
+                        DatePicker("Since", selection: $since, in: ...Date.now, displayedComponents: .date)
+                    } header: {
+                        Text("Public repository")
+                    } footer: {
+                        Text(
+                            "From midnight in " + TimeZone.current.identifier
+                                + " until now. GitHub receives the repository name and dates. No account is used."
+                        )
+                    }.disabled(request != nil)
+                    Section {
+                        if request != nil {
+                            HStack {
+                                ProgressView()
+                                Text("Reading public commits…")
+                            }
+                            Button("Stop") { request = nil }
+                        } else {
+                            Button("Preview commits", systemImage: "doc.text.magnifyingglass") {
+                                editing = false
+                                problem = nil
+                                do {
+                                    let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let links = PublicHistory.suggestedRepos(in: text)
+                                    let input = links.count == 1 ? links[0] : text
+                                    request = try PublicHistory(
+                                        input, since: Calendar.current.startOfDay(for: since))
+                                } catch { problem = error.localizedDescription }
+                            }.disabled(repo.isEmpty).accessibilityIdentifier("preview-commits")
+                        }
+                    } footer: {
+                        Text(
+                            "Read up to 40 commit titles on the default branch. Previewing stays on this iPhone. Choose what to include before sending."
+                        )
+                    }
+                    if let problem {
+                        Section {
+                            Text(problem)
+                            Button("Use pasted changes instead") { dismiss() }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(preview == nil ? "Public GitHub" : "Review commits")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let preview {
+                    VStack(spacing: 12) {
+                        Text(
+                            "Send the repository name, date range and selected commit dates, titles and short IDs to OpenAI with your next message in "
+                                + store.channel.name + "."
+                        )
+                        .font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            attach(preview)
+                        } label: {
+                            Text(
+                                preview.rows.isEmpty
+                                    ? "Attach empty result" : "Attach selection (\(selection.count))"
+                            )
+                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .background(Color(uiColor: .label), in: Capsule())
+                        }.buttonStyle(.plain)
+                            .disabled(!preview.rows.isEmpty && selection.isEmpty)
+                            .accessibilityIdentifier("attach-commits")
+                    }.padding().background(.bar)
+                }
+            }
+            .task(id: request?.until) {
+                guard let current = request else { return }
+                do {
+                    let result = try await fetch(current)
+                    try Task.checkCancellation()
+                    guard request?.until == current.until else { return }
+                    repo = current.repo
+                    selection = Set(result.rows.map(\.id))
+                    preview = Preview(rows: result.rows, range: current.range, incomplete: result.incomplete)
+                } catch {
+                    guard !Task.isCancelled, request?.until == current.until else { return }
+                    problem =
+                        (error as? Problem)?.message
+                        ?? "Couldn’t finish the read. Check your connection or paste the changes."
+                }
+                request = nil
+            }
+            .onChange(of: store.channel.id) { _, id in if id != channelID { dismiss() } }
+        }
+    }
+
+    @ViewBuilder private func evidence(_ preview: Preview) -> some View {
+        Section {
+            Label(repo, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+            Text(preview.range).font(.subheadline).foregroundStyle(.secondary)
+            if preview.incomplete {
+                Label("Partial coverage. Other changes may exist.", systemImage: "exclamationmark.circle")
+            }
+            Button("Change source or dates") { self.preview = nil }
+        }
+        if preview.rows.isEmpty {
+            Section { Text("GitHub returned no commits for this period on the default branch.") }
+        } else {
+            Section("Default branch") {
+                ForEach(preview.rows) { row in
+                    HStack(alignment: .top, spacing: 12) {
+                        Button {
+                            if !selection.insert(row.id).inserted { selection.remove(row.id) }
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(
+                                    systemName: selection.contains(row.id)
+                                        ? "checkmark.circle.fill" : "circle")
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(row.title.isEmpty ? "Untitled commit" : row.title)
+                                    HStack {
+                                        Text(String(row.id.prefix(8))).monospaced()
+                                        if let date = row.committed { Text(date, style: .date) }
+                                    }.font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }.contentShape(Rectangle()).multilineTextAlignment(.leading)
+                        }.buttonStyle(.plain)
+                            .accessibilityValue(selection.contains(row.id) ? "Included" : "Excluded")
+                            .accessibilityIdentifier("include-" + String(row.id.prefix(8)))
+                        Link(destination: row.url) {
+                            Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel(
+                            "Open commit " + String(row.id.prefix(8)))
+                    }
+                }
+            }
+        }
+    }
+
+    private func fetch(_ source: PublicHistory) async throws -> PublicHistory.Result {
+        #if DEBUG
+            if store.sourceTour {
+                let examples = [
+                    ("a839f024", "Move plan selection to the first tap"),
+                    ("b735aac0", "Refresh internal test snapshots"),
+                    ("ceb280c3", "Clarify the trial start button on iOS"),
+                ]
+                return PublicHistory.Result(
+                    rows: examples.map { item in
+                        Evidence(id: item.0, title: item.1, url: URL(string: "https://example.org")!)
+                    }, incomplete: false)
+            }
+        #endif
+        return try await source.read()
+    }
+
+    private func attach(_ preview: Preview) {
+        guard store.channel.id == channelID, store.channel.target == nil,
+            store.channel.parallelReview != true
+        else { return }
+        do {
+            let snapshot = try SourceSelection(
+                repo: repo, rows: preview.rows, selected: selection,
+                range: preview.range, incomplete: preview.incomplete)
+            if let existing = store.channel.repo, existing != repo { store.detachSource() }
+            store.channel.repo = repo
+            store.channel.selection = snapshot
+            if store.save() { dismiss() }
+        } catch { problem = error.localizedDescription }
+    }
+}

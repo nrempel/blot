@@ -94,8 +94,7 @@ struct Details: View {
     @Binding var destination: UUID?
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
-    @State private var repo = ""
-    @State private var invalid = false
+    @State private var source = false
     @State private var signOut = false
     @State private var clear = false
     @State private var rename = false
@@ -145,31 +144,20 @@ struct Details: View {
                 }
                 if !store.tour {
                     Section {
-                        TextField("owner/project", text: $repo).textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if invalid { Text("Enter owner/project.").foregroundStyle(.red) }
-                        Button("Include public commits once") {
-                            guard let source = try? PublicHistory(repo) else {
-                                invalid = true
-                                return
-                            }
-                            if source.repo != store.channel.repo { store.detachSource() }
-                            store.channel.repo = source.repo
-                            store.channel.includeSource = true
-                            store.save()
-                            dismiss()
+                        Button(
+                            store.channel.repo ?? "Review public commits",
+                            systemImage: "point.3.connected.trianglepath.dotted"
+                        ) {
+                            source = true
                         }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
                         if store.channel.repo != nil {
-                            Button("Disconnect GitHub", role: .destructive) {
-                                store.detachSource()
-                                repo = ""
-                            }
+                            Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
                         }
                     } header: {
                         Text("Connections · Public GitHub")
                     } footer: {
                         Text(
-                            "Read the last 7 days on the default branch anonymously. On send, GitHub receives the repository name and dates. OpenAI receives up to 40 commit titles and IDs for review. Disconnect stops active reads. Existing evidence stays in history."
+                            "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                         )
                     }
                     if let label = store.label {
@@ -193,7 +181,7 @@ struct Details: View {
             }
             .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .onAppear { repo = store.channel.repo ?? "" }
+            .sheet(isPresented: $source) { SourceReview(channel: store.channel) }
             .alert("Rename channel", isPresented: $rename) {
                 TextField("Name", text: $newName)
                 Button("Save") {

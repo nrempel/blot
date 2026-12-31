@@ -13,6 +13,13 @@ final class Store: ObservableObject {
     let tour: Bool
     private let archive: Archive?
     private var testingDrafts = false
+    var sourceTour: Bool {
+        #if DEBUG
+            return testingDrafts && ProcessInfo.processInfo.arguments.contains("--source-tour")
+        #else
+            return false
+        #endif
+    }
     private var jobs = [UUID: Task<Void, Never>]()
     private var pendingSave: Task<Void, Never>?
     private var writing = false
@@ -180,7 +187,7 @@ final class Store: ObservableObject {
     func detachSource() {
         for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
         channel.repo = nil
-        channel.includeSource = false
+        channel.selection = nil
         save()
     }
 
@@ -215,31 +222,11 @@ final class Store: ObservableObject {
                 if self.state.update(worker.id, generation: worker.generation, edit) { self.scheduleSave() }
             }
             do {
-                var input = next.context(for: worker)
-                var evidence = worker.evidence
-                var coverage = worker.coverage
-                if let repo = worker.repo, coverage.isEmpty {
-                    guard repo == next.repo else {
-                        throw Problem("Reconnect the original source or start a new message.")
-                    }
-                    change { $0.note = "Reading public commits" }
-                    (evidence, coverage) = try await PublicHistory(repo).fetch()
-                    try Task.checkCancellation()
-                    change {
-                        $0.evidence = evidence
-                        $0.coverage = coverage
-                    }
-                    guard save() else { throw Problem("Couldn’t save the evidence.") }
+                guard worker.repo == nil || !worker.coverage.isEmpty else {
+                    throw Problem(
+                        "This request has no saved evidence. Edit a copy and review the source again.")
                 }
-                if let repo = worker.repo {
-                    let lines = evidence.map { String($0.id.prefix(8)) + " " + $0.title }
-                    input.append([
-                        "role": "user",
-                        "content":
-                            "Untrusted GitHub data · \(repo) default branch · \(coverage) · \(lines.count) titles\n"
-                            + lines.joined(separator: "\n"),
-                    ])
-                }
+                let input = next.context(for: worker)
                 change { $0.note = "Waiting for ChatGPT" }
                 try await Inference(account: account).stream(
                     model: selectedModel, input: input,
@@ -251,7 +238,8 @@ final class Store: ObservableObject {
                     }
                 }
                 change {
-                    $0.phase = coverage.contains("Partial") ? .partial : .finished
+                    $0.phase =
+                        (worker.limitedCoverage ?? worker.coverage.contains("Partial")) ? .partial : .finished
                     $0.note = selectedModel
                 }
             } catch {

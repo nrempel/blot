@@ -142,3 +142,32 @@ assert(recovery.editCopy(attached.id) && recovery.draft == "Summarize" && recove
 assert(!recovery.editCopy(unrelated.id))
 assert(recovery.turns.count == 2 && recovery.target == nil && !recovery.includeSource)
 print("Manual recovery preserves existing drafts and never dispatches automatically")
+let gitLink = "What changed in https://github.com/example/project/pull/12 since Friday?"
+assert(PublicHistory.suggestedRepos(in: gitLink) == ["example/project"])
+assert(
+    PublicHistory.suggestedRepos(
+        in: "https://github.com.evil.test/one/two https://github.com/user/%2E%2E https://pat@github.com/x/y"
+    ).isEmpty)
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = TimeZone(identifier: "America/Vancouver")!
+let iso = ISO8601DateFormatter()
+let boundary = PublicHistory.suggestedStart(
+    gitLink, now: iso.date(from: "2026-12-31T00:01:00Z")!, calendar: calendar)
+assert(iso.string(from: boundary) == "2026-12-25T08:00:00Z")
+let ignored = Evidence(id: "hidden", title: "Excluded", url: URL(string: "https://github.com")!)
+var review = Channel(name: "Studio", draft: gitLink)
+assert(review.suggestedRepo == "example/project")
+let approved = try SourceSelection(
+    repo: "example/project", rows: evidence + [ignored], selected: Set(evidence.map(\.id)), range: "Period",
+    incomplete: false)
+review.selection = approved
+assert(review.submit() == nil)
+review.repo = approved.repo
+let report = review.submit()!
+let reportContext = review.context(for: report).description
+assert(reportContext.contains("Partial coverage") && !reportContext.contains("Excluded"))
+assert(review.selection == nil && report.evidence == evidence)
+review.draft = "New question"
+let clean = review.submit()!
+assert(clean.evidence.isEmpty && !review.context(for: clean).description.contains("Period"))
+print("Source origin, local dates, one-shot selection and excluded evidence passed")

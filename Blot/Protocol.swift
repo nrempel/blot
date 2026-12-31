@@ -89,14 +89,21 @@ struct StreamEvent: Decodable {
 
 struct PublicHistory {
     struct Commit: Decodable {
-        struct Detail: Decodable { let message: String }
+        struct Detail: Decodable {
+            struct Stamp: Decodable { let date: String? }
+            let message: String
+            let committer: Stamp?
+        }
         let sha: String
         let commit: Detail
     }
     let repo: String
     let until: Date
+    let since: Date
 
-    init(_ repo: String, until: Date = Date()) throws {
+    init(_ repo: String, since: Date? = nil, until: Date = Date()) throws {
+        let start = since ?? until.addingTimeInterval(-7 * 86400)
+        guard start < until else { throw Problem("Choose a date before the end of this review.") }
         guard repo.wholeMatch(of: #/[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9_.-]{1,100}/#) != nil,
             !repo.hasSuffix("/."), !repo.hasSuffix("/..")
         else {
@@ -104,9 +111,44 @@ struct PublicHistory {
         }
         self.repo = repo
         self.until = until
+        self.since = start
     }
 
-    var since: Date { until.addingTimeInterval(-7 * 86400) }
+    /// Never fetch a suggested URL. Only the validated owner/name is used on our fixed API origin.
+    static func suggestedRepos(in text: String) -> [String] {
+        var results = [String]()
+        for token in text.split(whereSeparator: { $0.isWhitespace }) {
+            let raw = token.trimmingCharacters(in: CharacterSet(charactersIn: "().,;<>[]!?"))
+            guard let url = URLComponents(string: raw), url.scheme?.lowercased() == "https",
+                url.host?.lowercased() == "github.com", url.user == nil, url.password == nil, url.port == nil
+            else { continue }
+            let path = url.percentEncodedPath.split(separator: "/")
+            guard path.count >= 2 else { continue }
+            var repo = String(path[0]) + "/" + String(path[1])
+            if repo.hasSuffix(".git") { repo.removeLast(4) }
+            guard (try? PublicHistory(repo)) != nil,
+                !results.contains(where: { $0.caseInsensitiveCompare(repo) == .orderedSame })
+            else { continue }
+            results.append(repo)
+        }
+        return results
+    }
+
+    static func suggestedStart(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let words = text.lowercased().split(whereSeparator: { !$0.isLetter })
+        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        if let since = words.lastIndex(of: "since"), words.indices.contains(since + 1),
+            let weekday = days.firstIndex(of: String(words[since + 1]))
+        {
+            var distance = (calendar.component(.weekday, from: now) - 1 - weekday + 7) % 7
+            if distance == 0 { distance = 7 }
+            if let day = calendar.date(byAdding: .day, value: -distance, to: now) {
+                return calendar.startOfDay(for: day)
+            }
+        }
+        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: -7, to: now) ?? now)
+    }
+
     var range: String {
         let iso = ISO8601DateFormatter()
         return iso.string(from: since) + " – " + iso.string(from: until) + " (UTC)"
@@ -123,15 +165,19 @@ struct PublicHistory {
             let title = first.replacingOccurrences(
                 of: #"(?i)(github_pat_|gh[pousr]_|sk-|bearer |password|token|secret|api[_-]?key).*"#,
                 with: "[redacted]", options: .regularExpression)
-            return Evidence(id: item.sha, title: title, url: url)
+            let committed = item.commit.committer?.date.flatMap { ISO8601DateFormatter().date(from: $0) }
+            return Evidence(id: item.sha, title: title, url: url, committed: committed)
         }
     }
 
     typealias Read = (URLRequest) async throws -> (Data, URLResponse)
 
-    func fetch(read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> (
-        [Evidence], String
-    ) {
+    struct Result {
+        let rows: [Evidence]
+        let incomplete: Bool
+    }
+
+    func read(using read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> Result {
         var results = [Evidence]()
         for page in 1...2 {
             try Task.checkCancellation()
@@ -155,14 +201,14 @@ struct PublicHistory {
                 }
                 let rows = try decode(data)
                 for row in rows where !results.contains(where: { $0.id == row.id }) { results.append(row) }
-                if rows.count < 20 { return (results, range) }
+                if rows.count < 20 { return Result(rows: results, incomplete: false) }
             } catch {
                 try Task.checkCancellation()
                 if results.isEmpty { throw error }
                 break
             }
         }
-        return (results, range + " · Partial coverage, more changes may exist.")
+        return Result(rows: results, incomplete: true)
     }
 }
 

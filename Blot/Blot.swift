@@ -21,8 +21,13 @@ struct BlotApp: App {
 }
 
 struct Ink: View {
+    @ScaledMetric private var height: CGFloat = 16
+    let large: Bool
+    init(large: Bool = false) { self.large = large }
+
     var body: some View {
-        Image(systemName: "drop.fill").rotationEffect(.degrees(16)).accessibilityHidden(true)
+        Image("Ink").resizable().scaledToFit().frame(height: large ? 3 * height : height)
+            .accessibilityHidden(true)
     }
 }
 
@@ -35,6 +40,8 @@ struct Conversation: View {
     @State private var consent = false
     @State private var importing = false
     @State private var preview = false
+    @State private var reviewSource = false
+    @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
     @State private var position: UUID?
     @State private var atEnd = true
@@ -63,7 +70,9 @@ struct Conversation: View {
                             details = true
                         } label: {
                             HStack(spacing: 5) {
-                                Text(channel.name + (store.tour ? " · Tour" : "")).font(.headline).lineLimit(
+                                Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
+                                    .headline
+                                ).lineLimit(
                                     1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
                                     .secondary)
@@ -96,6 +105,7 @@ struct Conversation: View {
             channels = false
             details = false
             preview = false
+            reviewSource = false
             focused = false
             guard let origin = store.state.channels.first(where: { $0.turns.contains { $0.id == id } }) else {
                 store.issue = "That request is no longer on this iPhone."
@@ -143,6 +153,7 @@ struct Conversation: View {
                 }
             }
         }
+        .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $channels) { Channels() }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
@@ -185,11 +196,17 @@ struct Conversation: View {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if channel.turns.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Ink().font(.largeTitle)
-                            Text("What’s on your mind?").font(.largeTitle.bold())
-                            Text("Ask a question or paste something to review. Your draft stays here.")
-                                .foregroundStyle(.secondary)
-                        }.padding(.horizontal, 20).padding(.top, 58)
+                            Ink(large: true).padding(.bottom, 6)
+                            Text("What’s on your mind?").font(.largeTitle.bold()).fixedSize(
+                                horizontal: false, vertical: true)
+                            if !focused {
+                                Text(
+                                    "Start with a question, a text file or a GitHub link. Your draft stays in this channel."
+                                )
+                                .foregroundStyle(.secondary).lineSpacing(3)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 24).padding(.top, focused ? 12 : 70)
                     }
                     ForEach(channel.turns) { turn in
                         Assignment(
@@ -317,11 +334,29 @@ struct Conversation: View {
                     Button("Clear reply", systemImage: "xmark.circle.fill") { store.channel.target = nil }
                         .labelStyle(.iconOnly)
                 }.padding(.horizontal, 8)
-            } else if channel.includeSource, let repo = channel.repo {
-                Button("Remove " + repo + " · Last 7 days", systemImage: "xmark.circle") {
-                    store.channel.includeSource = false
-                }
-                .font(.subheadline)
+            } else if let snapshot = channel.selection {
+                HStack {
+                    Button(
+                        snapshot.repo + " · " + String(snapshot.items.count) + " commits",
+                        systemImage: "doc.text"
+                    ) {
+                        reviewSource = true
+                    }.lineLimit(2).accessibilityIdentifier("selection")
+                    Spacer()
+                    Button("Remove commits", systemImage: "xmark.circle.fill") {
+                        declined[channel.id] = snapshot.repo
+                        store.channel.selection = nil
+                    }.labelStyle(.iconOnly)
+                }.font(.subheadline).padding(.horizontal, 8)
+            } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
+                HStack {
+                    Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {
+                        focused = false
+                        reviewSource = true
+                    }.accessibilityIdentifier("suggested-source")
+                    Spacer()
+                    Button("Later") { declined[channel.id] = repo }
+                }.font(.subheadline).padding(.horizontal, 8)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour {
@@ -333,8 +368,9 @@ struct Conversation: View {
                         }
                         .disabled(channel.target != nil || channel.includeSource)
                         Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
-                            details = true
-                        }
+                            focused = false
+                            reviewSource = true
+                        }.disabled(channel.target != nil || channel.parallelReview == true)
                     } label: {
                         Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
                     }.accessibilityLabel("Connections and context")
@@ -345,6 +381,7 @@ struct Conversation: View {
                 Button {
                     if ready {
                         store.submit()
+                        declined[channel.id] = nil
                     } else if store.label == nil {
                         consent = true
                     } else {
