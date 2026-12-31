@@ -246,3 +246,7 @@ Apple lists [iOS 27](https://support.apple.com/en-us/100100) as current. Set the
 ## Channel creation and comparison review
 
 [Run 52956660926](https://github.com/nrempel/blot/actions/runs/52956660926) at `5fc5528` passed six tests in a 15m27s job on iPhone 17 Pro, iOS 26.4.1. Inspected all twelve fictional captures. Creation explains what moves and shows the role switch off. Removing a numbered answer preserved the remaining selection and draft. Reply keyboard clearance looked good. The comparison sheet still looked like standard text despite the launch argument. Apply a SwiftUI accessibility size floor in the Debug comparison tour and review again alongside the new ink work. Safari exercised denial only.
+
+## Keep a role distinct from notes
+
+Encode shared background as individual typed entries with only the kind, text and optional UTC date. An embedded line in a note cannot add another entry. Calendar titles carry an explicit untrusted source label, including when preparing an editable draft. These labels guide the model. Permission checks stay in Blot. The portable suite covers multiline text, quoted field names, copied Calendar events, completed items and a user-defined role in French. Live model behavior is pending.

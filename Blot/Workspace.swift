@@ -756,12 +756,12 @@ extension Workspace {
     func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
         var input = channel.context(for: worker)
         if !channel.sharedBrief.isEmpty {
-            let lines = channel.sharedBrief.map(\.background)
+            let background = try BriefItem.encodeBackground(channel.sharedBrief)
             input.insert(
                 [
                     "role": "user",
                     "content": "Saved background for this channel. No permission to act.\n"
-                        + lines.joined(separator: "\n"),
+                        + background,
                 ], at: 0)
         }
         for (index, source) in try quotes(for: worker, in: channel.id).enumerated() {
