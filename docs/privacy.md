@@ -34,7 +34,7 @@ Pasting a GitHub URL suggests the owner and repository locally. Blot also sugges
 
 **Attach selection** saves the reviewed lookup information and the chosen commit IDs, dates, links and first lines (up to 160 characters), the repository and the coverage window. Deselect sensitive titles even though some credential patterns are filtered. No model call happens at this stage. On send, OpenAI receives the short IDs, dates and titles, the repository, and the coverage window. A targeted revision asks you to confirm the saved evidence again, including after disconnection. It never refreshes that evidence automatically. Start a new preview to refresh the data. Ordinary follow-ups can see earlier completed answers, which may quote commit titles.
 
-For a fresh preview of the same public project, **Since last complete review** uses the saved end time from the most recent fully covered, completed check in this channel. It starts one second earlier so a change at the exact boundary can appear again. An empty result can count when the request finishes. Skipped titles, partial coverage and interrupted checks never advance the time. Older snapshots without exact timestamps cannot supply a starting point. You can always pick a date instead. No background reads occur.
+For a fresh preview of the same public project, **Since last complete review** uses the end of continuous coverage from completed checks in this channel. If a later check skipped a period, **Review missed period** offers the gap first. It starts one second earlier so a change at the exact boundary can appear again. An empty result can count when the request finishes. Skipped titles, partial coverage and interrupted checks never advance the time. Older snapshots without exact timestamps cannot supply a starting point. You can always pick a date instead. No background reads occur.
 
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 
@@ -46,9 +46,15 @@ Signing out stops local jobs and immediately disables the session. Only the toke
 
 To erase an entire local conversation, open the channel title and choose **Clear channel**.
 
+## Result alerts
+
+Blot stays quiet by default. **Alert me in other channels** asks for permission to show a single local notification about the current assignment. It uses an opaque identifier and a generic message. The system receives no channel name, request or answer text. Tapping the notification opens the request in the active account. Blot sends no remote push.
+
+The choice lasts for the current attempts while Blot stays open. Changing the request, stopping a selected task, muting results, signing out or leaving the app cancels it. Blot stays quiet if you are in the originating channel when the last task finishes. The alert is separate from any scheduled reminder.
+
 ## Local reminders
 
-After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. **Reminders** under the channel title reads pending notification dates from iOS and matches opaque identifiers to local requests and open follow-ups in that channel. Opening the list does not request permission. An upcoming date shows the schedule, not a guarantee of delivery. It contains a random assignment ID and generic text. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. **Reminders** under the channel title reads pending notification dates from iOS and matches opaque identifiers to local requests and open follow-ups in that channel. Opening the list does not request permission. An upcoming date shows the schedule, not a guarantee of delivery. A scheduled alert contains a random identifier and generic text. Changing a follow-up deadline or reopening a completed item invalidates the previous alert target. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
 
 ## Recent context
 

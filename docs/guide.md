@@ -20,6 +20,8 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 | See what’s running | Expand **Working** in the sidebar. Tap a task to see its thread, earlier answers and evidence. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
 
+To get one notification while working in another channel, expand a running assignment and choose **Alert me in other channels**. Confirm and allow notifications if prompted. For two workers, the alert waits until both have ended. Keep Blot open. To change your mind, choose **Cancel result alert** before the task ends.
+
 When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
 
 ## Bring context

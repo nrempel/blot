@@ -222,6 +222,9 @@ struct Assignment: View {
                         }.buttonStyle(.bordered)
                     }.font(.subheadline)
                 }
+                if running && !store.tour && !store.sourceTour {
+                    ResultAlertButton(turn: turn)
+                }
                 if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
                     Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
                         .accessibilityHint("Review which tasks will stop")

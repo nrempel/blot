@@ -344,3 +344,7 @@ An edited deadline or reopened follow-up gets a fresh alert target. Its original
 ## Nested reminder navigation
 
 Assignment confirmation dialogs, preference edits and saved-answer follow-up and export screens defer notification navigation. The latest explicit tap is consumed once, after every presentation releases its own token. Local tests exercised multiple taps, duplicate dismissal and out-of-order release. Swift formatting and the portable suite passed. Verify the actual sheet lifecycle by tapping a reminder during a worker thread’s Make a follow-up flow on iPhone.
+
+## One result alert across channels
+
+Expanded active assignments offer one opt-in local alert. Checked Apple’s [notification request initializer](https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init%28identifier%3Acontent%3Atrigger%3A%29) for immediate delivery. Wait for the selected attempts to end and save, check the current channel and mute state, then hand iOS a generic notification with a separate identifier from any reminder. The choice lives only in memory. The portable suite and formatting passed for denial, stale permission, grouped completion, blocked results, muting, interruption and relaunch. Actual presentation and notification delivery remain [device checks](device-checks.md).

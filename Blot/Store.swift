@@ -48,6 +48,57 @@ final class Store: ObservableObject {
             return false
         #endif
     }
+    @Published private(set) var resultAlerts = [UUID: ResultAlert]()
+    var postResult: (ResultAlert.Notice) async throws -> Void = { notice in
+        #if os(iOS)
+            try await ReminderDelegate.post(notice)
+        #endif
+    }
+
+    func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
+        guard !tour, !sourceTour, alert.canEnable(in: state), resultAlerts[alert.id] == nil else { return }
+        do {
+            let allowed = try await authorize()
+            guard !Task.isCancelled, alert.canEnable(in: state) else { return }
+            guard allowed else {
+                issue = "To receive result alerts, allow notifications for Blot in Settings."
+                return
+            }
+            resultAlerts[alert.id] = alert
+        } catch {
+            issue = "Couldn’t enable result alerts. Check notification settings."
+        }
+    }
+
+    func cancelResultAlert(_ id: UUID) {
+        resultAlerts[id] = nil
+    }
+
+    func muteResults(_ muted: Bool) {
+        channel.muteResults = muted
+        if muted { resultAlerts = resultAlerts.filter { $0.value.channel != state.selected } }
+        save()
+    }
+
+    private func cancelAlerts(for workers: Set<UUID>) {
+        guard !resultAlerts.isEmpty else { return }
+        resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
+    }
+
+    private func checkAlert(after worker: Worker, saved: Bool) async {
+        guard let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation })
+        else { return }
+        let outcome = alert.outcome(in: state)
+        guard outcome != .waiting else { return }
+        resultAlerts[alert.id] = nil
+        guard saved, case .deliver(let notice) = outcome else { return }
+        do {
+            try await postResult(notice)
+        } catch {
+            issue = "Couldn’t deliver a result alert. Check Channels for updates."
+        }
+    }
+
     private var jobs = [UUID: Task<Void, Never>]()
     private var pendingSave: Task<Void, Never>?
     private var writing = false
@@ -415,6 +466,7 @@ final class Store: ObservableObject {
     @discardableResult func interrupt() -> Bool {
         pendingReview = nil
         lastFailure = nil
+        resultAlerts.removeAll()
         for job in jobs.values { job.cancel() }
         jobs.removeAll()
         for i in state.channels.indices { state.channels[i].pauseRunning() }
@@ -449,6 +501,7 @@ final class Store: ObservableObject {
         }
         guard !cancelled.isEmpty else { return }
         state = next
+        cancelAlerts(for: Set(cancelled))
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         save()
     }
@@ -510,11 +563,13 @@ final class Store: ObservableObject {
         cancelFileSelection()
         state = next
         lastFailure = nil
+        cancelAlerts(for: Set(cancelled))
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
             let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.reminderID) ?? [])
             ReminderDelegate.clear(
-                Array(deleted) + original.brief.map(\.reminderID).filter { !retained.contains($0) })
+                Array(deleted) + original.brief.map(\.reminderID).filter { !retained.contains($0) },
+                includingResults: true)
         #endif
         return true
     }
@@ -744,6 +799,7 @@ final class Store: ObservableObject {
             return
         }
         cancelFileSelection()
+        cancelAlerts(for: Set(workers.map(\.id)))
         for worker in workers { run(worker, in: next) }
     }
 
@@ -818,7 +874,8 @@ final class Store: ObservableObject {
             }
             if !Task.isCancelled {
                 jobs[worker.id] = nil
-                save()
+                let saved = save()
+                await checkAlert(after: worker, saved: saved)
             }
         }
     }

@@ -738,3 +738,85 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkResultAlerts() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Fixture")
+        let original = store.channel.id
+        let other = Channel(name: "Other")
+        store.state.channels.append(other)
+        var delivered = [ResultAlert.Notice]()
+        store.postResult = { delivered.append($0) }
+        func start(_ name: String, parallel: Bool = false) async throws -> ResultAlert {
+            store.open(original)
+            store.channel.draft = name
+            store.channel.parallelReview = parallel
+            store.submit()
+            try await Responses.waitFor { Responses.calls.count == (parallel ? 2 : 1) }
+            return ResultAlert(channel: store.channel, turn: store.channel.turns.last!)!
+        }
+        let result = try await start("Secret prompt", parallel: true)
+        await store.enableResultAlert(result) { false }
+        assert(store.issue != nil && store.resultAlerts.isEmpty)
+        store.issue = nil
+        await store.enableResultAlert(result) { true }
+        assert(store.resultAlerts[result.id] == result)
+        store.open(other.id)
+        Responses.finish("Secret prompt", "Sensitive output")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 1 }
+        assert(result.outcome(in: store.state) == .waiting && delivered.isEmpty)
+        Responses.finish("Secret prompt-review", "Other output")
+        try await Responses.waitFor { delivered.count == 1 }
+        let notice = delivered[0]
+        assert(
+            !notice.needsReview && !notice.message.contains("Secret") && !notice.message.contains("output"))
+        assert(ResultAlert.Notice.target(notice.identifier) == result.id)
+        assert(
+            ResultAlert.Notice.target(result.id.uuidString) == nil
+                && UUID(uuidString: notice.identifier) == nil)
+        assert(store.state.reminderDestination(notice.turn) == .request(channel: original))
+        assert(store.resultAlerts.isEmpty)
+        let stayed = try await start("Stay")
+        await store.enableResultAlert(stayed) { true }
+        Responses.finish("Stay", "Here")
+        try await Responses.waitFor { store.resultAlerts.isEmpty }
+        assert(delivered.count == 1)
+        let changed = try await start("Authorization race")
+        await store.enableResultAlert(changed) {
+            store.stop(store.channel.workers.last!)
+            return true
+        }
+        Responses.finish("Authorization race", "Late")
+        assert(store.resultAlerts.isEmpty)
+        let muted = try await start("Mute")
+        await store.enableResultAlert(muted) { true }
+        store.muteResults(true)
+        assert(store.resultAlerts.isEmpty && !muted.canEnable(in: store.state))
+        store.muteResults(false)
+        store.open(other.id)
+        Responses.finish("Mute", "No alert")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 0 }
+        assert(delivered.count == 1)
+        let blocked = try await start("Unavailable")
+        await store.enableResultAlert(blocked) { true }
+        store.open(other.id)
+        Responses.calls.removeValue(forKey: "Unavailable")!.continuation.resume(throwing: Problem.interrupted)
+        try await Responses.waitFor { delivered.count == 2 }
+        assert(delivered[1].needsReview && delivered[1].turn == blocked.id)
+        let paused = try await start("Pause")
+        await store.enableResultAlert(paused) { true }
+        store.open(other.id)
+        assert(store.interrupt() && store.resultAlerts.isEmpty)
+        Responses.finish("Pause", "Late")
+        let restored = Store(localFolder: folder)
+        assert(restored.resultAlerts.isEmpty && delivered.count == 2)
+        assert(restored.state.channels[0].workers.last?.phase == .paused)
+        print(
+            "Opt-in result alerts, grouped completion, stale permission, muting, blocking and interruption passed"
+        )
+    }
+}

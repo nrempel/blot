@@ -25,7 +25,9 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         }
         let identifier = response.notification.request.identifier
         DispatchQueue.main.async {
-            if let id = UUID(uuidString: identifier) { self.navigation.receive(id) }
+            if let id = UUID(uuidString: identifier) ?? ResultAlert.Notice.target(identifier) {
+                self.navigation.receive(id)
+            }
             completionHandler()
         }
     }
@@ -37,8 +39,16 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         completionHandler([.banner, .list])
     }
 
-    static func clear(_ ids: [UUID]) {
-        let identifiers = ids.map(\.uuidString)
+    static func post(_ notice: ResultAlert.Notice) async throws {
+        let content = UNMutableNotificationContent()
+        content.body = notice.message
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: nil))
+    }
+
+    static func clear(_ ids: [UUID], includingResults: Bool = false) {
+        var identifiers = ids.map(\.uuidString)
+        if includingResults { identifiers += ids.map { "result." + $0.uuidString } }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
@@ -342,6 +352,50 @@ struct ChannelReminders: View {
             let zone = trigger.repeats ? (trigger.dateComponents.timeZone ?? .current) : TimeZone.current
             return PendingReminder(
                 id: id, schedule: ReminderSchedule(date: next, weekly: trigger.repeats, zone: zone))
+        }
+    }
+}
+
+/// The notification is optional and scoped to this set of running attempts.
+struct ResultAlertButton: View {
+    @EnvironmentObject private var store: Store
+    let turn: Turn
+    @State private var confirming: ResultAlert?
+    @State private var requesting = false
+
+    var body: some View {
+        if store.resultAlerts[turn.id] != nil {
+            Button("Cancel result alert", systemImage: "bell.slash") {
+                store.cancelResultAlert(turn.id)
+            }
+        } else if let alert = ResultAlert(channel: store.channel, turn: turn) {
+            Button("Alert me in other channels", systemImage: "bell") {
+                confirming = alert
+            }
+            .disabled(requesting)
+            .deferReminderNavigation(while: confirming != nil || requesting)
+            .alert(
+                "Alert when this request ends?",
+                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                presenting: confirming
+            ) { selection in
+                Button("Allow one alert") {
+                    requesting = true
+                    Task {
+                        defer { requesting = false }
+                        await store.enableResultAlert(selection) {
+                            try await UNUserNotificationCenter.current().requestAuthorization(options: [
+                                .alert
+                            ])
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(
+                    "If you switch channels, Blot can show one notification when these tasks finish or need attention. It hides the details. Keep Blot open. Leaving the app pauses work and cancels this alert."
+                )
+            }
         }
     }
 }

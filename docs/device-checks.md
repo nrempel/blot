@@ -50,3 +50,9 @@ Try a busy repository. On a partial result, check the date range under **Preview
 ## Alerts during editing
 
 Schedule an alert on a follow-up. Edit its due date while the alert is delivered and tap the banner before saving. Confirm the editor stays open, then save. The old tap should report an unavailable item. Check the new date in the brief, add a new alert, relaunch, and confirm tapping the new notification opens the correct entry. Repeat with completion and reopening. A completed entry should be identified as complete until reopened, after which its old notification should no longer navigate.
+
+## One result alert
+
+Use a sufficiently long request with independent review. Expand it, choose **Alert me in other channels** and inspect the explanation before granting permission. Switch to another channel in Blot and keep the app open. Expect one generic banner after the last task ends, even for a pair of workers. Check a blocked response and a successful response separately. Tap through and verify the originating request opens with both results.
+
+Repeat with permission denied, by returning to the original channel before completion, cancelling the alert, muting results, modifying a worker and backgrounding the app. Check that no result banner appears in these cases. Verify a scheduled reminder for the same request survives the result alert and that deleting the request clears both. Test tapping while a saved answer’s follow-up sheet or file exporter is open. Dismissing the sheet should consume the latest pending tap once.

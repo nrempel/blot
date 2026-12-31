@@ -1192,3 +1192,61 @@ extension Channel {
         return rows.sorted { $0.schedule.date < $1.schedule.date }
     }
 }
+
+/// A foreground-only request to alert once for the exact attempts in progress.
+/// No account, channel name, prompt or result text goes into the notification.
+struct ResultAlert: Identifiable, Equatable {
+    let id: UUID
+    let channel: UUID
+    let attempts: [UUID: UUID]
+
+    init?(channel: Channel, turn: Turn) {
+        guard channel.muteResults != true else { return nil }
+        let running = turn.workers.filter { $0.phase == .running }
+        guard !running.isEmpty else { return nil }
+        id = turn.id
+        self.channel = channel.id
+        attempts = Dictionary(uniqueKeysWithValues: running.map { ($0.id, $0.generation) })
+    }
+
+    func canEnable(in workspace: Workspace) -> Bool {
+        guard workspace.selected == channel,
+            let current = workspace.channels.first(where: { $0.id == channel }),
+            let turn = current.turns.first(where: { $0.id == id })
+        else { return false }
+        return self == ResultAlert(channel: current, turn: turn)
+    }
+
+    struct Notice: Equatable {
+        let turn: UUID
+        let needsReview: Bool
+        var identifier: String { "result." + turn.uuidString }
+        var message: String {
+            needsReview ? "A request needs your attention in Blot." : "Your result is ready in Blot."
+        }
+
+        static func target(_ identifier: String) -> UUID? {
+            guard identifier.hasPrefix("result.") else { return nil }
+            return UUID(uuidString: String(identifier.dropFirst("result.".count)))
+        }
+    }
+
+    enum Outcome: Equatable {
+        case waiting, quiet
+        case deliver(Notice)
+    }
+
+    func outcome(in workspace: Workspace) -> Outcome {
+        guard let current = workspace.channels.first(where: { $0.id == channel }),
+            current.muteResults != true,
+            let turn = current.turns.first(where: { $0.id == id })
+        else { return .quiet }
+        let workers = turn.workers.filter { attempts[$0.id] == $0.generation }
+        guard workers.count == attempts.count,
+            !workers.contains(where: { [.stopped, .paused, .closed].contains($0.phase) })
+        else { return .quiet }
+        if workers.contains(where: { $0.phase == .running }) { return .waiting }
+        guard workspace.selected != channel else { return .quiet }
+        return .deliver(Notice(turn: id, needsReview: workers.contains { $0.phase != .finished }))
+    }
+}

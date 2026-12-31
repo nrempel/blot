@@ -243,14 +243,14 @@ struct Details: View {
             "Mute result updates",
             isOn: Binding<Bool>(
                 get: { store.channel.muteResults == true },
-                set: { store.channel.muteResults = $0 })
+                set: { store.muteResults($0) })
         )
         .accessibilityHint(
             "Quiet results stay in the conversation. Decisions and scheduled reminders still appear."
         )
         if store.channel.muteResults == true {
             Text(
-                "Results stay in this channel without a new badge or summary. Decisions and scheduled reminders still appear."
+                "Results stay in this channel without a new badge, summary or result alert. Decisions and scheduled reminders still appear."
             ).font(.footnote).foregroundStyle(.secondary)
         }
     }
