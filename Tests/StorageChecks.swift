@@ -1,7 +1,7 @@
 import Foundation
 
-@main struct StorageChecks {
-    static func main() throws {
+struct StorageChecks {
+    static func run() throws {
         let fs = FileManager.default
         let root = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fs.createDirectory(at: root, withIntermediateDirectories: true)

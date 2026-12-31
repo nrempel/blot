@@ -12,7 +12,7 @@ private actor GrantFixture: PlanGrant {
     }
 }
 
-@main struct InferenceChecks {
+struct InferenceChecks {
     typealias Feed = (AsyncStream<String>, URLResponse, () -> Void)
     static func response(_ request: URLRequest, _ status: Int) -> URLResponse {
         HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -25,7 +25,7 @@ private actor GrantFixture: PlanGrant {
         return (events, response(request, status), {})
     }
 
-    @MainActor static func main() async throws {
+    @MainActor static func run() async throws {
         let service = Inference(account: GrantFixture())
         let models = try await service.catalog { request in
             assert(request.url?.absoluteString == "https://api.openai.com/v1/models")

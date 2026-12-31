@@ -203,3 +203,10 @@ library.channels[0].target = originalWorker.id
 _ = library.channels[0].submit()
 assert(library.reviewed(newer, in: destination.id) == nil)
 print("Explicit result sharing, isolation, grant rotation and stale revision checks passed")
+
+try StorageChecks.run()
+try await HistoryChecks.run()
+try await InferenceChecks.run()
+if CommandLine.arguments.contains("--live") {
+    try await HistoryChecks.run(live: true)
+}

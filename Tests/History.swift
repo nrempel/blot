@@ -4,10 +4,10 @@ import Foundation
     import FoundationNetworking
 #endif
 
-@main struct HistoryChecks {
-    static func main() async throws {
+struct HistoryChecks {
+    static func run(live: Bool = false) async throws {
         let source = try PublicHistory("nrempel/blot")
-        if CommandLine.arguments.contains("--live") {
+        if live {
             let live = try await source.read()
             print(
                 "Public GitHub read returned", live.rows.count, "commits for", source.range, "partial:",
