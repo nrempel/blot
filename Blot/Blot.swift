@@ -86,7 +86,8 @@ struct Conversation: View {
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
     @State private var reviewSource = false
-    @State private var stopOptions = [RunningTask]()
+    @State private var picker: TaskChoice?
+    @State private var selectedDirection: (UUID, RunningTask?)?
     @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
@@ -198,39 +199,23 @@ struct Conversation: View {
         .onChange(of: readyReminder, initial: true) { _, id in
             if let id { openReminder(id) }
         }
-        .confirmationDialog(
-            "Which task should stop?",
-            isPresented: Binding(
-                get: { !stopOptions.isEmpty }, set: { if !$0 { stopOptions = [] } }
-            ), titleVisibility: .visible, presenting: stopOptions
-        ) { options in
-            ForEach(options) { option in
-                Button(option.label) { store.confirmStop(option) }
+        .onChange(of: store.direction?.id) { _, id in
+            if let id, let choice = store.direction {
+                focused = false
+                picker = TaskChoice(direction: id, options: choice.options, message: choice.draft.text)
+            } else if picker?.direction != nil {
+                picker = nil
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            _ in
-            Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
         }
-        .confirmationDialog(
-            "Where should this go?",
-            isPresented: Binding(
-                get: { store.direction != nil }, set: { if !$0 { store.cancelDirection() } }),
-            titleVisibility: .visible, presenting: store.direction
-        ) { choice in
-            ForEach(choice.options) { task in
-                Button("Revise " + task.label) {
-                    if let turn = store.directDraft(choice.id, to: task) {
-                        withAnimation(reduceMotion ? nil : .snappy) { position = turn }
-                    }
+        .sheet(item: $picker, onDismiss: finishChoice) { choice in
+            RunningTaskPicker(choice: choice) { task in
+                if let id = choice.direction {
+                    selectedDirection = (id, task)
+                } else if let task {
+                    store.confirmStop(task)
                 }
+                picker = nil
             }
-            Button("Send as new question") { store.directDraft(choice.id, to: nil) }
-            Button("Cancel", role: .cancel) { store.cancelDirection() }
-        } message: { _ in
-            Text(
-                "Revising starts a new answer for one task. Earlier text stays in its thread. Both requests may count toward usage."
-            )
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in
             guard let id = selectionID else { return }
@@ -377,7 +362,7 @@ struct Conversation: View {
             reminderRequest == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
             !reviewSource,
-            !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
+            !importing, !store.readingFile, !login.busy, !consent, !resume, picker == nil,
             store.direction == nil,
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
@@ -409,6 +394,18 @@ struct Conversation: View {
                 path.removeAll()
                 destination = id
             }
+        }
+    }
+
+    // Wait until the picker is gone before presenting a source review.
+    private func finishChoice() {
+        guard let (id, task) = selectedDirection else {
+            store.cancelDirection()
+            return
+        }
+        selectedDirection = nil
+        if let turn = store.directDraft(id, to: task) {
+            withAnimation(reduceMotion ? nil : .snappy) { position = turn }
         }
     }
 
@@ -837,7 +834,12 @@ struct Conversation: View {
                 Button {
                     if channel.requestsStop {
                         let options = channel.stopOptions
-                        if options.count > 1 { stopOptions = options } else { store.submit() }
+                        if options.count > 1 || (!options.isEmpty && channel.asksWhichTaskToStop) {
+                            focused = false
+                            picker = TaskChoice(direction: nil, options: options, message: channel.draft)
+                        } else {
+                            store.submit()
+                        }
                     } else if let review = channel.followUpReview {
                         focused = false
                         planReview = review

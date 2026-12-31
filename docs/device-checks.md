@@ -110,3 +110,7 @@ Prepare a plan for two follow-ups, edit the text and switch to a worker reply. R
 2. Tap **Later** and verify the draft is unchanged. Start typing. The review shortcut should leave the composer and remain available under **+**. Switch channels and relaunch. Verify the page appears only in the original channel.
 3. Attach a plain text file. In **+ → Review saved page**, verify that Attach is unavailable and explains why. Cancel a discard. Confirm both copies remain.
 4. Remove the text file. Attach the saved page and check its contents from the composer. No message should have been sent. Reopen the app and remove the attachment. Import it again and discard the preview. Verify the original file still exists.
+
+## Choose between similar tasks
+
+Start an independent review and a second assignment with the same first sentence. Add a correction to one worker and leave an unsent reply on another. Use **+ → Reply to running task…** and check that the full requests, latest correction, distinct task numbers and source are readable at large text sizes. Check VoiceOver reads the action and assignment together. Cancel by swiping down and verify the draft. Choose a worker with a saved file and confirm that its review appears after the picker closes. Cancel and check the targeted reply remains. Finish one task while the picker is open and verify its row becomes unavailable. Type “stop the review” with one worker left and cancel the choice. Confirm the worker continues.

@@ -20,7 +20,9 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 | See what’s running | Expand **Working** in the sidebar. Tap a task to see its thread, earlier answers and evidence. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
 
-**Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. Blot never picks the latest task on your behalf.
+**Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. The list shows the original request, the latest correction and the attached file or repository when present. A task with an unsent reply stays unavailable for revision until you return to that thread. Blot never picks the latest task on your behalf.
+
+**Stopping a review.** Type “stop the review” in the channel to choose a task, even when only one is running. “Stop that” immediately stops a single running task and offers a choice when several are running. Longer instructions such as “stop using jargon” remain messages.
 
 A revision stops receiving the old answer on this iPhone. The old request may still count toward usage. Other tasks continue. If a task has its own draft, open it to resume that draft first. If the task finished while you were choosing, tap **Reply** on the result. For a draft with new attachments, send a new question instead.
 

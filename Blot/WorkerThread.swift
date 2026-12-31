@@ -543,3 +543,82 @@ struct DraftReviewSheet: View {
         }
     }
 }
+
+struct TaskChoice: Identifiable {
+    let id = UUID()
+    let direction: UUID?
+    let options: [RunningTask]
+    let message: String
+}
+
+struct RunningTaskPicker: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let choice: TaskChoice
+    let select: (RunningTask?) -> Void
+    private var stopping: Bool { choice.direction == nil }
+
+    var body: some View {
+        let live = store.channel.runningTasks
+        NavigationStack {
+            List {
+                if !stopping {
+                    Section {
+                        Text(verbatim: choice.message).lineLimit(4)
+                        Button("Send as new question", systemImage: "arrow.up.circle") { select(nil) }
+                    }
+                }
+                Section {
+                    ForEach(choice.options) { task in
+                        let current = live.contains(task)
+                        let occupied = !stopping && !store.channel.reply(to: task.worker).isEmpty
+                        Button {
+                            select(task)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(task.label).font(.subheadline.weight(.semibold)).foregroundStyle(
+                                    .secondary)
+                                Text(verbatim: task.prompt).font(.body.weight(.medium))
+                                if let correction = task.correction {
+                                    Label(correction, systemImage: "arrow.turn.down.right")
+                                        .font(.subheadline)
+                                }
+                                if let source = task.source {
+                                    Label(source, systemImage: "paperclip").font(.footnote)
+                                }
+                                if !current || occupied {
+                                    Text(!current ? "Task ended or changed" : "Draft waiting in this thread")
+                                        .font(.footnote.weight(.medium))
+                                } else {
+                                    Label(
+                                        stopping
+                                            ? "Stop" : (task.source == nil ? "Revise" : "Review and revise"),
+                                        systemImage: stopping ? "stop.circle" : "arrowshape.turn.up.left"
+                                    )
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(stopping ? Color.red : Color.accentColor)
+                                }
+                            }
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(!current || occupied)
+                    }
+                } header: {
+                    Text(stopping ? "Stop one task" : "Revise one task")
+                } footer: {
+                    Text(
+                        stopping
+                            ? "Stops receiving that answer on this iPhone. Usage may still count."
+                            : "Revising starts a new answer. Both requests may count toward usage. Earlier text stays in the thread."
+                    )
+                }
+            }
+            .navigationTitle(stopping ? "Which task?" : "Where should this go?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+}

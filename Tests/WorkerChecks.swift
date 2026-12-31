@@ -1233,6 +1233,15 @@ extension WorkerChecks {
             store.channel.draft = question
             assert(!store.channel.suggestsRevision)
         }
+        var similar = store.channel
+        similar.turns[0].workers[1].title = primary.title
+        similar.turns[0].prompt = String(repeating: "Very similar ", count: 10) + "different suffix"
+        similar.turns[0].workers[0].instructions.append("Only the latest")
+        similar.turns[0].workers[0].repo = "sample/project"
+        let tasks = similar.runningTasks
+        assert(tasks[0].label != tasks[1].label && tasks[0].prompt.hasSuffix("different suffix"))
+        assert(tasks[0].correction == "Only the latest" && tasks[1].correction == nil)
+        assert(tasks[0].source == "sample/project" && tasks[1].source == nil)
         let message = "  Only include recurring costs. "
         store.channel.draft = message
         store.submit()
@@ -1298,6 +1307,15 @@ extension WorkerChecks {
         let file = try Passage(name: "notes.txt", bytes: Data("Private".utf8))
         store.channel.passage = file
         let withFile = store.channel.submit()!
+        store.channel.draft = "Stop the review!"
+        assert(store.channel.asksWhichTaskToStop && store.channel.stopOptions.count == 1)
+        assert(store.channel.stopOptions[0].source == "notes.txt")
+        store.submit()
+        assert(store.channel.runningCount == 1 && store.channel.draft == "Stop the review!")
+        assert(Responses.calls.isEmpty && store.issue != nil)
+        store.issue = nil
+        store.channel.draft = "Stop the review from getting too long."
+        assert(!store.channel.requestsStop)
         store.channel.draft = "Only look at page one"
         store.submit()
         let reuse = store.direction!

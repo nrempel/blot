@@ -256,7 +256,20 @@ struct Channel: Codable, Identifiable {
     var workers: [Worker] { turns.flatMap(\.workers) }
     // Recognize only standalone controls. A sentence such as “stop using jargon”
     // is still an instruction, as is a question about the word “stop”.
-    var requestsStop: Bool { Self.isStop(draft) }
+    var requestsStop: Bool { Self.isStop(draft) || asksWhichTaskToStop }
+
+    /// A descriptive stop request is never permission to stop the only
+    /// remaining worker. It might be a different task than the user meant.
+    var asksWhichTaskToStop: Bool {
+        guard target == nil else { return false }
+        let command = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
+        return [
+            "stop the review", "stop the task", "stop the investigation",
+            "cancel the review", "cancel the task", "cancel the investigation",
+        ].contains(command)
+    }
+
     static func isStop(_ draft: String) -> Bool {
         let command = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
@@ -283,13 +296,17 @@ struct Channel: Codable, Identifiable {
 
     var runningTasks: [RunningTask] {
         return turns.enumerated().reversed().flatMap { index, turn in
-            turn.workers.compactMap { worker -> RunningTask? in
+            turn.workers.enumerated().compactMap { slot, worker -> RunningTask? in
                 guard worker.phase == .running, target == nil || worker.id == target else { return nil }
-                let role = turn.workers.count > 1 ? worker.title + " · " : ""
-                let prompt = String(turn.prompt.prefix(54)).replacingOccurrences(of: "\n", with: " ")
+                let number = "#\(index + 1)"
+                let label = turn.workers.count > 1 ? number + ".\(slot + 1) · " + worker.title : number
+                let source = [worker.repo, worker.passage?.source?.link?.host ?? worker.passage?.name]
+                    .compactMap { $0 }.joined(separator: " · ")
                 return RunningTask(
                     channel: id, turn: turn.id, worker: worker.id, generation: worker.generation,
-                    label: "#\(index + 1) · " + role + prompt)
+                    label: label, prompt: turn.prompt,
+                    correction: worker.instructions.count > 1 ? worker.instructions.last : nil,
+                    source: source.isEmpty ? nil : source)
             }
         }
     }
@@ -643,6 +660,9 @@ struct RunningTask: Identifiable, Equatable {
     let worker: UUID
     let generation: UUID
     let label: String
+    let prompt: String
+    let correction: String?
+    let source: String?
 }
 
 struct Turn: Codable, Identifiable, Equatable {

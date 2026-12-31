@@ -576,3 +576,9 @@ A globe beside a channel opens its pending review. Channel search continues to m
 Browse previous attachments under the channel title. Group matching inputs from parallel workers in one assignment. Search labels, source addresses, page titles and requests locally. Preview the saved text and attach it explicitly to a new draft without rereading the original file. Reject missing source turns, changed content, occupied drafts and other channels.
 
 The portable workflow covers reuse, restoration and stale selections. Check native navigation, large text, VoiceOver and draft preservation with a PDF, a text attachment and a browser page during the combined visual review. After reconnection, local scripts/test.sh and strict Swift formatting passed.
+
+## Choosing one worker during concurrent work
+
+Revisited the saved simulator captures 01, 02 and 09. Replace the short action labels with a native task list showing the full assignment, distinct task numbers, latest correction and file or repository. Keep a separate new-question action. A worker with a parked reply cannot receive a replacement draft from the chooser. Named channel commands such as “stop the review” require selection even with one remaining task. The app still uses a narrow set of local English cues.
+
+Linux scripts/test.sh, strict Swift formatting and project checks passed. Covered identical worker names, long shared prompts, latest instructions, sources, a single remaining task, longer sentences, concurrent replies and stale delivery. The [native picker checks](device-checks.md#choose-between-similar-tasks) remain queued, including the transition to saved material review. No hosted Mac run.

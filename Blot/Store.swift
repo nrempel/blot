@@ -1182,7 +1182,7 @@ final class Store: ObservableObject {
         guard draftReview == nil, pendingReview == nil, direction == nil else { return }
         if channel.requestsStop {
             let options = channel.stopOptions
-            if options.count == 1 {
+            if options.count == 1 && !channel.asksWhichTaskToStop {
                 confirmStop(options[0])
             } else if options.isEmpty {
                 issue =
