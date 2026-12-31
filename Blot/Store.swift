@@ -49,8 +49,47 @@ struct ReplyReview: Identifiable {
     let owner: UUID?
     let model: String
     private(set) var snapshot: Channel
-    let planned: Worker
+    private(set) var planned: Worker
+    private(set) var answerVersion: UUID?
     var channel: String { snapshot.name }
+
+    // Refresh only this generation's answer. Rebuilding the review from the
+    // live channel would silently pick up sibling results and new background.
+    var reviewedAnswer: String {
+        guard !retry, planned.answerPositions?.last == original.instructions.count - 1,
+            let answer = planned.previous.last
+        else { return "" }
+        return String(answer.prefix(6000))
+    }
+
+    func liveWorker(in channel: Channel) -> Worker? {
+        guard !retry, original.phase == .running, let current = route.resolve(in: channel),
+            current.generation == original.generation,
+            current.instructions == original.instructions
+        else { return nil }
+        return current
+    }
+
+    func canRefresh(_ current: Worker) -> Bool {
+        let prior = reviewedAnswer
+        return !retry && current.id == original.id && current.generation == original.generation
+            && current.contextAnswer != prior && current.answer.hasPrefix(prior)
+    }
+
+    func refreshingAnswer(in channel: Channel) -> Self? {
+        guard let current = liveWorker(in: channel), canRefresh(current),
+            channel.reply(to: current.id) == message,
+            let turn = snapshot.turns.firstIndex(where: { $0.id == route.turn }),
+            let index = snapshot.turns[turn].workers.firstIndex(where: { $0.id == current.id })
+        else { return nil }
+        var preview = snapshot
+        preview.turns[turn].workers[index].answer = current.contextAnswer
+        guard let revised = preview.revise(current.id) else { return nil }
+        var copy = self
+        copy.planned = revised
+        copy.answerVersion = UUID()
+        return copy
+    }
 
     // Preview the same thread and earlier exchanges used by the transport.
     // Separate controls already disclose files, repository data and quotations.
@@ -1186,8 +1225,21 @@ final class Store: ObservableObject {
 
     func dismissReview() { pendingReview = nil }
 
-    func confirmReview(_ id: UUID, selected: Set<UUID> = [], choices: RequestChoices = .init()) {
-        guard let pendingReview = self.pendingReview, pendingReview.id == id else { return }
+    func refreshReplyAnswer(_ id: UUID) {
+        guard let review = pendingReview, review.id == id, canRequest, label == review.account,
+            state.owner == review.owner, model == review.model,
+            let refreshed = review.refreshingAnswer(in: channel)
+        else { return }
+        pendingReview = refreshed
+    }
+
+    func confirmReview(
+        _ id: UUID, selected: Set<UUID> = [], choices: RequestChoices = .init(),
+        answerVersion: UUID? = nil
+    ) {
+        guard let pendingReview = self.pendingReview, pendingReview.id == id,
+            pendingReview.answerVersion == answerVersion
+        else { return }
         self.pendingReview = nil
         guard let review = pendingReview.scoped(choices).selecting(selected) else {
             issue = "Review and select each earlier answer again. Nothing was sent."
@@ -1204,6 +1256,7 @@ final class Store: ObservableObject {
             model == review.model, channel.name == review.channel,
             let current = review.route.resolve(in: channel),
             current.generation == source.generation, current.instructions == source.instructions,
+            review.answerVersion == nil || current.answer.hasPrefix(review.reviewedAnswer),
             current.passage == source.passage, current.repo == source.repo,
             current.references == source.references,
             current.evidence == source.evidence, current.coverage == source.coverage,

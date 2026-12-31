@@ -1593,3 +1593,75 @@ extension WorkerChecks {
         print("Stream following respects reading position, interaction, VoiceOver and channel switches")
     }
 }
+
+extension WorkerChecks {
+    @MainActor static func checkLiveReplyReview() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let sibling = Worker(title: "Second", instructions: ["Different assignment"])
+        let target = Worker(
+            title: "Reading", instructions: ["Inspect"],
+            passage: try Passage(name: "Notes", bytes: Data("Page evidence".utf8)))
+        let turn = Turn(prompt: "Inspect", workers: [target])
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: target.id)
+        store.channel.turns = [Turn(prompt: "Different assignment", workers: [sibling]), turn]
+        store.channel.draft = "Keep my question"
+        store.channel.setReply("Only the changes", for: target.id)
+        let omit = BriefItem(kind: .fact, text: "Omitted", shared: true)
+        store.channel.savedItems = [omit]
+        store.submitReply(route, generation: target.generation)
+        let opened = store.pendingReview!
+        assert(opened.reviewedAnswer.isEmpty && opened.refreshingAnswer(in: store.channel) == nil)
+        store.channel.turns[0].workers[0].answer = "Private sibling"
+        store.channel.turns[0].workers[0].phase = .finished
+        store.channel.savedItems?.append(BriefItem(kind: .fact, text: "New background", shared: true))
+        store.channel.turns[1].workers[0].answer = "Opening"
+        store.refreshReplyAnswer(opened.id)
+        let first = store.pendingReview!
+        assert(first.id == opened.id && first.answerVersion != nil && first.reviewedAnswer == "Opening")
+        assert(first.refreshingAnswer(in: store.channel) == nil)
+        var changed = store.channel
+        changed.turns[1].workers[0].generation = UUID()
+        changed.turns[1].workers[0].answer += " from another run"
+        assert(first.liveWorker(in: changed) == nil && first.refreshingAnswer(in: changed) == nil)
+        changed = store.channel
+        changed.turns[1].workers[0].answer += String(repeating: "x", count: 6100)
+        let limited = first.refreshingAnswer(in: changed)!
+        assert(limited.reviewedAnswer.count == 6000 && limited.refreshingAnswer(in: changed) == nil)
+        store.channel.turns[1].workers[0].answer += " and new details"
+        store.refreshReplyAnswer(opened.id)
+        let updated = store.pendingReview!
+        assert(updated.answerVersion != first.answerVersion)
+        store.channel.turns[1].workers[0].answer += " and unreviewed end"
+        store.channel.turns[1].workers[0].phase = .finished
+        assert(updated.liveWorker(in: store.channel)?.phase == .finished)
+        assert(
+            updated.conversation.compactMap { $0["content"] } == [
+                "Inspect", "Opening and new details", "Only the changes",
+            ])
+        store.confirmReview(opened.id)
+        store.confirmReview(first.id, answerVersion: first.answerVersion)
+        assert(store.pendingReview != nil && Responses.calls.isEmpty)
+        store.confirmReview(
+            updated.id, choices: RequestChoices(excluded: [omit.id]), answerVersion: updated.answerVersion)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let key = Responses.calls.keys.first!
+        let body = Responses.calls[key]!.input.compactMap { $0["content"] }.joined(separator: "|")
+        assert(body.contains("Opening and new details") && body.contains("Page evidence"))
+        for excluded in ["Omitted", "New background", "Private sibling", "unreviewed end"] {
+            assert(!body.contains(excluded))
+        }
+        Responses.finish(key, "Revised")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let restored = Store(localFolder: root)
+        assert(restored.channel.draft == "Keep my question")
+        assert(
+            route.resolve(in: restored.channel)?.previous.last == "Opening and new details and unreviewed end"
+        )
+        assert(restored.channel.turns.first?.workers.first?.answer == "Private sibling")
+        print("Explicit answer refresh, frozen context, version checks and completed original restored")
+    }
+}

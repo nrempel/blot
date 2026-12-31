@@ -666,3 +666,9 @@ Built the image using the cached Playwright 1.62.0 wheels offline after the Dock
 Linux scripts/test.sh, strict Swift lint, local transport and simulator launcher checks passed. Native follow-up includes image sizing in the review sheet and assignment, VoiceOver reading order, large text, and full-size scrolling. No hosted tour.
 
 A separate run of Host/live_client.py --pair confirmed two overlapping containers and both finishing after the Swift client exited. New clients retrieved the same receipts with fresh grants. Each image was present in the local archive. Both containers were released and the evidence attached offline in reverse order with separate drafts intact. This exercises the Swift store on Linux, without an iPhone or hosted computer service.
+
+## Correct a task while its answer is still arriving
+
+The saved-material review now notices when the target finishes. It offers **Include newer text** for that answer alone. Each update freezes the visible prefix, capped at 6,000 characters, and invalidates the previous send confirmation. The reviewed channel history, brief, model, source attachments and selected quotations keep their existing boundaries. Subsequent output stays in local history unless explicitly included. Sending after completion starts a new response and keeps the original in its thread.
+
+Linux scripts/test.sh and strict Swift lint passed. A controlled transport check started with an empty answer, refreshed twice, rejected stale confirmations and another generation, and inspected the request. Unselected notes, a late sibling result and text after the last refresh stayed out. Reload restored the original answer and unrelated draft. The [device review](device-checks.md#foreground-work) still needs a live eligible account, VoiceOver and Dynamic Type. No hosted tour.

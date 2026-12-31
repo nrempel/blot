@@ -272,9 +272,48 @@ struct ResultText: View {
 
 struct ReplyReviewSheet: View {
     @EnvironmentObject private var store: Store
-    let review: ReplyReview
+    private let initial: ReplyReview
+    init(review: ReplyReview) { initial = review }
+    private var review: ReplyReview {
+        guard let latest = store.pendingReview, latest.id == initial.id else { return initial }
+        return latest
+    }
     @State private var choices = RequestChoices()
     @State private var selected = Set<UUID>()
+
+    @ViewBuilder private var liveAnswer: some View {
+        if let worker = review.liveWorker(in: store.channel) {
+            let changed = review.canRefresh(worker)
+            let finished = worker.phase == .finished || worker.phase == .partial
+            if changed || finished || review.answerVersion != nil || worker.answer.count > 6000 {
+                Section {
+                    if finished {
+                        Label("This task finished while you reviewed", systemImage: "checkmark.circle")
+                            .font(.subheadline.weight(.medium))
+                        Text("Sending starts a new response. The completed answer stays in the thread.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if changed {
+                        Button("Include newer text", systemImage: "arrow.clockwise") {
+                            store.refreshReplyAnswer(review.id)
+                        }
+                    }
+                    if !review.reviewedAnswer.isEmpty {
+                        DisclosureGroup("Answer text included") {
+                            Text(verbatim: review.reviewedAnswer).textSelection(.enabled)
+                        }
+                    }
+                } footer: {
+                    if changed {
+                        Text("More text arrived. It stays out of this reply unless you include it.")
+                    }
+                    if worker.answer.count > 6000 {
+                        Text("Only the first 6,000 characters can be included.")
+                    }
+                }
+            }
+        }
+    }
 
     private var contextReview: some View {
         Section {
@@ -294,7 +333,7 @@ struct ReplyReviewSheet: View {
             Text("Conversation context")
         } footer: {
             Text(
-                "This list reflects your choices. Text that arrives while you review stays out of this request."
+                "This list reflects your choices. New text is never added automatically."
             )
         }
     }
@@ -352,6 +391,7 @@ struct ReplyReviewSheet: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                liveAnswer
                 if review.retry && !review.original.answer.isEmpty {
                     Section {
                         DisclosureGroup("Read partial answer") {
@@ -409,7 +449,8 @@ struct ReplyReviewSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button {
-                    store.confirmReview(review.id, selected: selected, choices: choices)
+                    store.confirmReview(
+                        review.id, selected: selected, choices: choices, answerVersion: review.answerVersion)
                 } label: {
                     Text(review.retry ? "Retry this task" : "Send reply").font(.headline)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
