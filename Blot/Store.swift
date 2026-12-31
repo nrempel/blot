@@ -50,7 +50,7 @@ final class Store: ObservableObject {
     private var catalogTask: Task<Void, Never>?
     private var locked = false
 
-    init(localFolder: URL? = nil, account: Account = Account()) {
+    init(localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false) {
         self.account = account
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tour") {
@@ -74,10 +74,9 @@ final class Store: ObservableObject {
         folder = account.slot.folder(in: folder)
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
-        do { state = try disk.load() } catch {
+        do { state = try disk.load(allowNew: !recovering) } catch {
             state = Workspace()
             locked = true
-            issue = "Couldn’t open local history. Restart after unlocking. Saved data won’t be overwritten."
         }
     }
 
@@ -244,7 +243,7 @@ final class Store: ObservableObject {
     }
 
     func loadAccount() async {
-        guard !tour && !testingDrafts else { return }
+        guard !locked && !tour && !testingDrafts else { return }
         loading = true
         do {
             try await validateOwner()
@@ -788,6 +787,14 @@ final class Store: ObservableObject {
         self.root = root
         let slot = AccountSlot(id: defaults.string(forKey: Self.key).flatMap { UUID(uuidString: $0) })
         current = Store(localFolder: root, account: Account(slot: slot))
+    }
+
+    func reopenHistory() -> Bool {
+        guard !current.historyAvailable else { return true }
+        let restored = Store(localFolder: root, account: current.account, recovering: true)
+        guard restored.historyAvailable else { return false }
+        current = restored
+        return true
     }
 
     func activate(_ candidate: Account) async throws {

@@ -212,3 +212,7 @@ The [sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source
 ## Steering privacy
 
 A targeted correction or retry used to look back six requests from the original task even if those exchanges were too old for Review recent context. Intersect that window with the current preview at dispatch. Keep the task's own instructions and earlier answer separate. The portable suite covers older retries, steering mid-history, exclusions, and a second job advancing the preview without disturbing an active stream. Strict formatting passed.
+
+## Unavailable local storage
+
+Use a read error to distinguish an absent workspace from an inaccessible one. If pages survive without an index, preserve them and stop startup. Show a retry screen instead of accepting unsavable drafts. Retry reads only the existing account archive and starts no inference. Portable checks exercise a missing index with three pages, corrupted data, unchanged bytes after failed saves and reopening a restored draft. Physical device file protection and the recovery screen still require Apple checks.

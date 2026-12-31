@@ -27,10 +27,26 @@ final class Archive: @unchecked Sendable {
         directory = file.appendingPathExtension("pages")
     }
 
-    func load() throws -> Workspace {
+    func load(allowNew: Bool = true) throws -> Workspace {
         try queue.sync {
-            guard FileManager.default.fileExists(atPath: file.path) else { return Workspace() }
-            let data = try Data(contentsOf: file)
+            // fileExists can also return false for inaccessible protected files.
+            // Only initialize a blank workspace after a confirmed missing index
+            // and no surviving history pages.
+            let data: Data
+            do {
+                data = try Data(contentsOf: file)
+            } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+                guard allowNew else { throw CocoaError(.fileReadNoSuchFile) }
+                do {
+                    let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                    guard !names.contains(where: { $0.hasSuffix(".json") }) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+                    // Fresh installation or account.
+                }
+                return Workspace()
+            }
             let decoder = JSONDecoder()
             var state: Workspace
             var loaded: [UUID: Page] = [:]

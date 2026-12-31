@@ -209,6 +209,23 @@ extension Inference {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let hub = WorkspaceHub(defaults: defaults, root: folder)
+        let recoveryFolder = folder.appendingPathComponent("Recovery")
+        try FileManager.default.createDirectory(at: recoveryFolder, withIntermediateDirectories: true)
+        let file = recoveryFolder.appendingPathComponent("workspace.json")
+        let bad = Data("Unreadable".utf8)
+        try bad.write(to: file)
+        let recovery = WorkspaceHub(defaults: defaults, root: recoveryFolder)
+        await recovery.current.loadAccount()
+        assert(
+            !recovery.current.historyAvailable && !recovery.current.save() && recovery.current.label == nil)
+        assert(!recovery.reopenHistory())
+        let preserved = try Data(contentsOf: file)
+        assert(preserved == bad)
+        try FileManager.default.removeItem(at: file)
+        assert(!recovery.reopenHistory())
+        try Archive(file: file).save(Workspace(Channel(name: "Recovered", draft: "My draft")))
+        assert(recovery.reopenHistory() && recovery.current.channel.draft == "My draft")
+        print("Unavailable history prevents login and writes until the existing archive can reopen")
         let primary = hub.current
         let candidate = Account(slot: AccountSlot(id: UUID()))
         do {

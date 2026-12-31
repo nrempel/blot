@@ -9,15 +9,48 @@ struct BlotApp: App {
     var body: some Scene {
         WindowGroup {
             let store = hub.current
-            Conversation().id(store.account.slot)
-                .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(.primary)
-                .preferredColorScheme(
-                    store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
-                )
-                .task(id: store.account.slot) { await store.loadAccount() }
-                .onChange(of: phase) { _, value in
-                    if value == .background { store.interrupt() } else if value == .inactive { store.save() }
-                }
+            if store.historyAvailable {
+                Conversation().id(store.account.slot)
+                    .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
+                        .primary
+                    )
+                    .preferredColorScheme(
+                        store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
+                    )
+                    .task(id: store.account.slot) { await store.loadAccount() }
+                    .onChange(of: phase) { _, value in
+                        if value == .background {
+                            store.interrupt()
+                        } else if value == .inactive {
+                            store.save()
+                        }
+                    }
+            } else {
+                HistoryRecovery(hub: hub)
+            }
+        }
+    }
+}
+
+private struct HistoryRecovery: View {
+    let hub: WorkspaceHub
+    @State private var failed = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("History unavailable", systemImage: "lock.doc")
+        } description: {
+            Text(
+                "Blot couldn’t read your conversations. Unlock this iPhone and try again. Your saved files won’t be replaced."
+            )
+        } actions: {
+            Button("Try again") { failed = !hub.reopenHistory() }
+                .buttonStyle(.bordered).tint(.primary)
+        }
+        .alert("Still unable to open history", isPresented: $failed) {
+            Button("OK") {}
+        } message: {
+            Text("Keep Blot installed to preserve the files. Restart your iPhone and try again.")
         }
     }
 }

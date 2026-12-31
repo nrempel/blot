@@ -64,6 +64,19 @@ struct StorageChecks {
         let intact = try archive.load()
         assert(afterFailure == revised && intact.channels[0].turns == state.channels[0].turns)
 
+        let indexCopy = root.appendingPathComponent("saved-index")
+        try fs.moveItem(at: file, to: indexCopy)
+        do {
+            _ = try Archive(file: file).load()
+            fatalError("Lost index treated as a new workspace")
+        } catch CocoaError.fileReadCorruptFile {}
+        let preserved = try names()
+        assert(preserved == revised && !fs.fileExists(atPath: file.path))
+        try fs.moveItem(at: indexCopy, to: file)
+        let reclaimed = try Archive(file: file).load()
+        assert(reclaimed.channels[0].turns == state.channels[0].turns)
+        print("Missing workspace index preserves history pages and blocks empty replacement")
+
         let page = pages.appendingPathComponent(revised.first!)
         let content = try Data(contentsOf: page)
         try Data("broken".utf8).write(to: page)
