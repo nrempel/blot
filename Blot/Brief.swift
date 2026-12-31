@@ -39,7 +39,19 @@ struct BriefItem: Identifiable, Codable, Equatable {
     }
 }
 
+struct ChannelDraft: Identifiable, Equatable {
+    let id: UUID
+    let text: String
+}
+
 extension Channel {
+    var movableDraft: ChannelDraft? {
+        guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true,
+            !requestsStop, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return ChannelDraft(id: id, text: draft)
+    }
+
     var brief: [BriefItem] { savedItems ?? [] }
     var validBrief: Bool {
         guard !brief.isEmpty else { return true }
@@ -65,11 +77,8 @@ extension Channel {
     var sharedBrief: [BriefItem] { brief.filter { $0.shared && !$0.done } }
 
     var draftRole: BriefItem? {
-        guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true,
-            !requestsStop
-        else { return nil }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
+        guard let draft = movableDraft else { return nil }
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return BriefItem(kind: .remit, text: text)
     }
 

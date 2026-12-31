@@ -34,6 +34,24 @@ final class BlotUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertEqual(draft.value as? String, "Review the launch")
+        app.buttons["Connections and context"].tap()
+        let move = app.buttons["New channel from draft"]
+        XCTAssertTrue(move.waitForExistence(timeout: 8))
+        move.tap()
+        let name = app.textFields["new-channel-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        name.tap()
+        name.typeText("Launch")
+        app.buttons["Create"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["details"].label.contains("Launch"))
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+        XCTAssertTrue(app.buttons["signin"].exists)
+        app.buttons["channels"].tap()
+        XCTAssertTrue(general.waitForExistence(timeout: 8))
+        general.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(draft.value as? String, "Review the launch")
     }
 
     @MainActor func testSafariLoopbackDenial() {

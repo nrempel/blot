@@ -103,6 +103,41 @@ import Foundation
             CalendarMoment(
                 title: "Skip", start: start, now: now, end: end, allDay: allDay, cancelled: cancelled) == nil)
     }
+    let origin = reopened.channel.id
+    reopened.channel.repo = "example/project"
+    reopened.channel.preference = "Local style"
+    reopened.channel.sharingGrant = UUID()
+    reopened.channel.draft = "  Keep the sound archive in order.  "
+    let moving = reopened.channel.movableDraft!
+    assert(!reopened.createChannel(named: " general ", moving: moving))
+    reopened.channel.draft += "Edited"
+    assert(!reopened.createChannel(named: "Archive", moving: moving))
+    reopened.channel.draft = moving.text
+    reopened.channel.parallelReview = true
+    assert(!reopened.createChannel(named: "Archive", moving: moving))
+    reopened.channel.parallelReview = nil
+    assert(reopened.createChannel(named: " Archive ", moving: moving))
+    let archive = Store(localFolder: folder)
+    assert(archive.channel.name == "Archive" && archive.channel.draft == moving.text)
+    assert(archive.channel.turns.isEmpty && archive.channel.preference.isEmpty && archive.channel.repo == nil)
+    assert(archive.channel.sharingGrant == nil && archive.channel.brief.isEmpty)
+    assert(archive.state.channels.first(where: { $0.id == origin })?.draft.isEmpty == true)
+    assert(!archive.createChannel(named: "Stale", moving: moving, asRole: true))
+    assert(archive.createChannel(named: "Private", moving: archive.channel.movableDraft, asRole: true))
+    assert(
+        archive.channel.sharedBrief.isEmpty && archive.channel.brief.count == 1
+            && archive.channel.emptyComposer)
+    archive.channel.draft = String(repeating: "x", count: 601)
+    assert(!archive.createChannel(named: "Oversized", moving: archive.channel.movableDraft, asRole: true))
+    assert(archive.channel.draft.count == 601)
+    archive.channel.draft = "Garde une trace de la provenance de chaque son."
+    assert(
+        archive.createChannel(
+            named: "Sources", moving: archive.channel.movableDraft, asRole: true, shared: true))
+    let created = Store(localFolder: folder)
+    assert(created.channel.sharedBrief.first?.text == "Garde une trace de la provenance de chaque son.")
+    assert(created.channel.turns.isEmpty && created.channel.emptyComposer)
+    print("New channel from draft, stale selection, private and shared roles, isolation and relaunch passed")
     print("Calendar copy scope, title quoting and date exclusions passed")
     print("Local capture, due window, opt-in context, withdrawal, completion and erasure passed")
 }

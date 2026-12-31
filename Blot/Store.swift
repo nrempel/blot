@@ -211,6 +211,39 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Move only the exact reviewed text, atomically with selecting the new channel.
+    func createChannel(
+        named name: String, moving draft: ChannelDraft? = nil, asRole: Bool = false, shared: Bool = false
+    ) -> Bool {
+        guard state.availableName(name), !locked, pendingReview == nil else { return false }
+        var created = Channel(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        var next = state
+        if let draft {
+            guard !readingFile, channel.movableDraft == draft,
+                let index = next.channels.firstIndex(where: { $0.id == draft.id })
+            else { return false }
+            if asRole {
+                guard var role = channel.draftRole else { return false }
+                role.shared = shared
+                guard created.keep(role) else { return false }
+            } else {
+                created.draft = draft.text
+            }
+            next.channels[index].draft = ""
+        } else if asRole || shared {
+            return false
+        }
+        next.channels.append(created)
+        next.open(created.id)
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        cancelFileSelection()
+        state = next
+        return true
+    }
+
     func open(_ id: UUID) {
         cancelFileSelection()
         pendingReview = nil

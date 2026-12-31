@@ -64,10 +64,7 @@ struct Channels: View {
             .alert("New channel", isPresented: $creating) {
                 TextField("Name", text: $name)
                 Button("Create") {
-                    let channel = Channel(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
-                    store.state.channels.append(channel)
-                    store.open(channel.id)
-                    dismiss()
+                    if store.createChannel(named: name) { dismiss() }
                 }.disabled(!store.state.availableName(name))
                 Button("Cancel", role: .cancel) {}
             }
@@ -592,5 +589,79 @@ private struct ContextReview: View {
                 }
             }
         }.navigationTitle("Recent context").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ChannelFromDraft: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let draft: ChannelDraft
+    @State private var name = ""
+    @State private var role = false
+    @State private var shared = false
+    @State private var failed = false
+
+    private var tooLong: Bool {
+        draft.text.trimmingCharacters(in: .whitespacesAndNewlines).count > 600
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Channel name", text: $name).accessibilityIdentifier("new-channel-name")
+                    if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !store.state.availableName(name)
+                    {
+                        Text("A channel already uses this name.").font(.footnote)
+                    }
+                }
+                Section {
+                    Text(draft.text).textSelection(.enabled)
+                } header: {
+                    Text("Draft from " + store.channel.name)
+                } footer: {
+                    Text(
+                        "Only this text moves. Conversations, connections and preferences stay here. Nothing is sent."
+                    )
+                }
+                Section {
+                    Toggle("Make this the channel role", isOn: $role).disabled(tooLong)
+                    if role { Toggle("Use in replies", isOn: $shared) }
+                } footer: {
+                    if tooLong {
+                        Text("To use this text as a role, shorten the draft to 600 characters or fewer.")
+                    } else if role {
+                        Text(
+                            shared
+                                ? "OpenAI receives this role with each request in the new channel until you turn it off or forget it."
+                                : "This role stays in the channel brief on this iPhone. Turn on Use in replies to apply it to requests."
+                        )
+                    } else {
+                        Text("You can edit the draft in the new channel before sending.")
+                    }
+                }
+            }
+            .navigationTitle("New channel").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        if store.createChannel(
+                            named: name, moving: draft, asRole: role, shared: role && shared)
+                        {
+                            dismiss()
+                        } else {
+                            failed = true
+                        }
+                    }.disabled(!store.state.availableName(name))
+                }
+            }
+            .alert("Couldn’t move this draft", isPresented: $failed) {
+                Button("Close") { dismiss() }
+            } message: {
+                Text("Check the original draft and available storage. Nothing moved.")
+            }
+        }
     }
 }

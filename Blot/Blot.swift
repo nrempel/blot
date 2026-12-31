@@ -71,6 +71,7 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @State private var channels = false
+    @State private var movingDraft: ChannelDraft?
     @State private var attentionTarget: AttentionItem.Target?
     @State private var accounts = false
     @State private var details = false
@@ -214,6 +215,7 @@ struct Conversation: View {
             attentionTarget = nil
             channels = false
             capture = nil
+            movingDraft = nil
             choosingResult = false
             accounts = false
             details = false
@@ -298,6 +300,7 @@ struct Conversation: View {
         .sheet(item: $capture) { selection in
             BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
         }
+        .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert("Resume plan requests?", isPresented: $resume) {
@@ -619,6 +622,12 @@ struct Conversation: View {
                             Button("Use draft as channel role", systemImage: "bookmark") {
                                 focused = false
                                 capture = Capture(channel: channel.id, draft: channel.draft, item: role)
+                            }
+                        }
+                        if !store.readingFile, let draft = channel.movableDraft {
+                            Button("New channel from draft", systemImage: "square.and.pencil") {
+                                focused = false
+                                movingDraft = draft
                             }
                         }
                         Button("Earlier answer", systemImage: "text.quote") {
