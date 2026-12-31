@@ -17,12 +17,6 @@ struct BlotApp: App {
                     .preferredColorScheme(
                         store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
                     )
-                    #if DEBUG
-                        .dynamicTypeSize(
-                            (store.tour && ProcessInfo.processInfo.arguments.contains("--comparison-tour")
-                                ? DynamicTypeSize.accessibility1 : .xSmall)...
-                        )
-                    #endif
                     .task(id: store.account.slot) { await store.loadAccount() }
                     .onChange(of: phase) { _, value in
                         if value == .background {
@@ -289,7 +283,17 @@ struct Conversation: View {
             review in
             ReplyReviewSheet(review: review)
         }
-        .sheet(isPresented: $choosingResult) { ResultPicker(channel: store.channel) }
+        .sheet(isPresented: $choosingResult) {
+            #if DEBUG
+                if store.tour && ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
+                    ResultPicker(channel: store.channel).dynamicTypeSize(.accessibility1)
+                } else {
+                    ResultPicker(channel: store.channel)
+                }
+            #else
+                ResultPicker(channel: store.channel)
+            #endif
+        }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels, onDismiss: openAttention) { Channels(selection: $attentionTarget) }

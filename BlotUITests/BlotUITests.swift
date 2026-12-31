@@ -40,7 +40,11 @@ final class BlotUITests: XCTestCase {
         move.tap()
         let name = app.textFields["new-channel-name"]
         capture("11-create", after: name)
-        name.tap()
+        let keyboard = app.keyboards.firstMatch
+        if !keyboard.waitForExistence(timeout: 3) {
+            name.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        }
         name.typeText("Launch")
         app.buttons["Create"].tap()
         XCTAssertTrue(name.waitForNonExistence(timeout: 8))

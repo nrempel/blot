@@ -104,7 +104,8 @@ struct Channels: View {
         guard let item else { return channel.preview }
         switch item.kind {
         case .paused, .blocked: return item.detail
-        case .upcoming, .overdue: return item.title + " · " + item.detail
+        case .upcoming, .overdue:
+            return item.date.formatted(.relative(presentation: .named)) + " · " + item.title
         }
     }
 
@@ -610,6 +611,7 @@ struct ChannelFromDraft: View {
     @Environment(\.dismiss) private var dismiss
     let draft: ChannelDraft
     @State private var name = ""
+    @FocusState private var naming: Bool
     @State private var role = false
     @State private var shared = false
     @State private var failed = false
@@ -622,7 +624,9 @@ struct ChannelFromDraft: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Channel name", text: $name).accessibilityIdentifier("new-channel-name")
+                    TextField("Channel name", text: $name)
+                        .focused($naming).submitLabel(.done)
+                        .accessibilityIdentifier("new-channel-name")
                     if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         && !store.state.availableName(name)
                     {
@@ -656,6 +660,8 @@ struct ChannelFromDraft: View {
                 }
             }
             .navigationTitle("New channel").navigationBarTitleDisplayMode(.inline)
+            .defaultFocus($naming, true)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
