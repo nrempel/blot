@@ -2,6 +2,19 @@
 
 Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. A tour is complete only when all four named screenshots exist.
 
+## Default for contributors and Codex
+
+Run [iPhone simulator tour](https://github.com/nrempel/blot/actions/workflows/simulator.yml) on a pushed branch. No Apple credentials are needed. From an authenticated GitHub CLI checkout:
+
+```sh
+gh workflow run simulator.yml --ref "$(git branch --show-current)"
+gh run list --workflow simulator.yml --commit "$(git rev-parse HEAD)"
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID --dir .tours/review-RUN_ID
+```
+
+Use the matching run ID in the last two commands. Inspect all four screenshots in order. The workflow also runs when its own definition changes on main. Xcode Cloud below is optional and requires initial Apple setup.
+
 ## Local
 
 Use Xcode 16+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
