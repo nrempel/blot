@@ -44,6 +44,7 @@ struct Conversation: View {
     @State private var importing = false
     @State private var preview = false
     @State private var reviewSource = false
+    @State private var stopOptions = [StopOption]()
     @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
@@ -123,6 +124,20 @@ struct Conversation: View {
             store.open(origin.id)
             store.channel.anchor = id
             destination = id
+        }
+        .confirmationDialog(
+            "Which task should stop?",
+            isPresented: Binding(
+                get: { !stopOptions.isEmpty }, set: { if !$0 { stopOptions = [] } }
+            ), titleVisibility: .visible, presenting: stopOptions
+        ) { options in
+            ForEach(options) { option in
+                Button(option.label) { store.confirmStop(option) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            _ in
+            Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
             do {
@@ -301,7 +316,8 @@ struct Conversation: View {
     }
 
     private var canSend: Bool {
-        !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
+        if channel.requestsStop { return true }
+        return !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
             && !store.loading
     }
 
@@ -415,7 +431,10 @@ struct Conversation: View {
                     .lineLimit(1...6).focused($focused).padding(.vertical, 12)
                     .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
                 Button {
-                    if store.identityMismatch {
+                    if channel.requestsStop {
+                        let options = channel.stopOptions
+                        if options.count > 1 { stopOptions = options } else { store.submit() }
+                    } else if store.identityMismatch {
                         accounts = true
                     } else if ready {
                         store.submit()
@@ -426,13 +445,15 @@ struct Conversation: View {
                         store.discover()
                     }
                 } label: {
-                    Image(systemName: "arrow.up").font(.headline.bold())
+                    Image(systemName: channel.requestsStop ? "stop.fill" : "arrow.up").font(.headline.bold())
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 36, height: 36)
                         .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
                             width: 44, height: 44)
                 }.buttonStyle(.plain).accessibilityLabel(
-                    ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access")
+                    channel.requestsStop
+                        ? "Stop task"
+                        : (ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access"))
                 ).accessibilityIdentifier("send")
                     .disabled(!canSend)
             }

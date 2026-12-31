@@ -107,6 +107,28 @@ struct Channel: Codable, Identifiable {
     var anchor: UUID?
 
     var workers: [Worker] { turns.flatMap(\.workers) }
+    // Recognize only standalone controls. A sentence such as “stop using jargon”
+    // is still an instruction, as is a question about the word “stop”.
+    var requestsStop: Bool {
+        let command = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
+        return ["stop", "stop that", "stop this", "stop it", "please stop", "cancel that"].contains(command)
+    }
+
+    var stopOptions: [StopOption] {
+        guard requestsStop else { return [] }
+        return turns.enumerated().reversed().flatMap { index, turn in
+            turn.workers.compactMap { worker -> StopOption? in
+                guard worker.phase == .running, target == nil || worker.id == target else { return nil }
+                let role = turn.workers.count > 1 ? worker.title + " · " : ""
+                let prompt = String(turn.prompt.prefix(54)).replacingOccurrences(of: "\n", with: " ")
+                return StopOption(
+                    channel: id, worker: worker.id, generation: worker.generation,
+                    label: "#\(index + 1) · " + role + prompt)
+            }
+        }
+    }
+
     var recipient: Worker? { workers.first { $0.id == target } }
     var blocked: Worker? { workers.first { $0.phase == .blocked } }
     var runningCount: Int { workers.filter { $0.phase == .running }.count }
@@ -234,6 +256,14 @@ struct Channel: Codable, Identifiable {
         }
         return input
     }
+}
+
+struct StopOption: Identifiable {
+    var id: UUID { generation }
+    let channel: UUID
+    let worker: UUID
+    let generation: UUID
+    let label: String
 }
 
 struct Turn: Codable, Identifiable, Equatable {

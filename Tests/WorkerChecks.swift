@@ -77,12 +77,25 @@ extension Inference {
         try await Responses.waitFor { Responses.calls.count == 2 }
         let first = store.channel.workers[0]
         let second = store.channel.workers[1]
+        store.channel.draft = "Stop using jargon"
+        assert(!store.channel.requestsStop)
+        store.channel.draft = " Stop that! "
+        let options = store.channel.stopOptions
+        assert(options.count == 2 && options[0].label != options[1].label)
+        store.submit()
+        assert(store.channel.runningCount == 2 && store.channel.turns.count == 1)
+        store.issue = nil
         store.channel.target = first.id
         store.channel.draft = "Correction"
         store.submit()
         store.channel.draft = "Question"
         store.submit()
         try await Responses.waitFor { Responses.calls.count == 4 }
+        store.channel.draft = "stop"
+        store.confirmStop(options[0])
+        assert(store.channel.runningCount == 3 && store.channel.draft == "stop")
+        store.channel.draft = ""
+        store.issue = nil
         store.stop(first)
         Responses.finish("Check", "Late event")
         Responses.finish("Correction", "Accepted")
@@ -96,7 +109,12 @@ extension Inference {
         try await Responses.waitFor { store.state.channels[0].unread }
         assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
         store.open(origin)
-        store.stop(second)
+        store.channel.target = second.id
+        store.channel.draft = "please stop."
+        store.suspended = true
+        store.submit()
+        store.suspended = false
+        assert(store.channel.emptyComposer && store.channel.turns.count == 2)
         Responses.finish("Check-review", "Late reviewer")
         assert(store.channel.workers[1].phase == .stopped && store.channel.workers[1].answer.isEmpty)
         store.channel.draft = "Interrupted"

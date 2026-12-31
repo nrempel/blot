@@ -253,7 +253,34 @@ final class Store: ObservableObject {
         save()
     }
 
+    func confirmStop(_ option: StopOption) {
+        guard channel.id == option.channel, channel.requestsStop,
+            channel.target == nil || channel.target == option.worker,
+            let worker = channel.workers.first(where: { $0.id == option.worker }),
+            worker.generation == option.generation, worker.phase == .running
+        else {
+            issue = "That task is no longer running as selected. Nothing was stopped."
+            return
+        }
+        channel.draft = ""
+        channel.target = nil
+        stop(worker)
+    }
+
     func submit() {
+        if channel.requestsStop {
+            let options = channel.stopOptions
+            if options.count == 1 {
+                confirmStop(options[0])
+            } else if options.isEmpty {
+                issue =
+                    channel.target == nil
+                    ? "Nothing is running in this channel." : "That task is no longer running."
+            } else {
+                issue = "Choose a task to stop."
+            }
+            return
+        }
         guard tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil) else {
             return
         }

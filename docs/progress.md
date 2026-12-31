@@ -74,3 +74,7 @@ Local tests exercised the real store with two temporary archive roots and test a
 ## Session reliability
 
 A shared coordinator serializes renewal across account handles. A sign-out during rotation prevents callers from using the replacement and revokes it with bounded backoff. Browser callbacks check the current sign-in attempt again after suspension. Local tests exercised twenty concurrent callers, cancellation, expired grants, loss of plan scope, temporary failures, sign-out during rotation and unsuccessful revocation. These use isolated storage and transport closures. Apple Keychain and real issuer behavior still require [device checks](device-checks.md).
+
+## Local stop commands
+
+Standalone requests such as “stop that” are handled on the phone. A direct reply addresses one worker. Ambiguous requests offer a choice with assignment numbers, roles and prompt excerpts. Selection checks the current channel, task and generation before cancellation. The local store tests passed for ambiguous commands, old choices, scoped cancellation during suspension and ordinary sentences beginning with “stop”. Native dialog presentation awaits the next batched review.
