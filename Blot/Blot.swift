@@ -493,6 +493,14 @@ struct Conversation: View {
         }
         store.open(target.channelID)
         switch target {
+        case .repository:
+            guard !store.identityMismatch else {
+                store.issue = "Check the account for this channel before reviewing its source."
+                return
+            }
+            focused = false
+            freshRepo = nil
+            reviewSource = true
         case .catchUp(let link):
             expanded.insert(link.turn)
             store.channel.anchor = link.turn

@@ -159,7 +159,8 @@ struct Channel: Codable, Identifiable {
             }
         }
         let latest = updates.reversed().compactMap { byID[$0] }
-        return latest.filter { $0.needsAttention } + latest.filter { !$0.needsAttention }
+        return latest.filter { $0.phase == .blocked } + latest.filter { $0.phase == .paused }
+            + latest.filter { !$0.needsAttention }
     }
 
     var preparedFollowUps: PreparedFollowUps?
@@ -920,6 +921,16 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
     var incomplete = false
     var message: String?
     var active: Bool { stage == .reading || stage == .linking }
+    var partial: Bool { incomplete || rows?.contains(where: { $0.pulls?.limited == true }) == true }
+    var canRepeatWindow: Bool { (stage == .failed || stage == .paused) && rows == nil }
+    var attentionKind: AttentionItem.Kind? {
+        switch stage {
+        case .reading, .linking: nil
+        case .failed: .blocked
+        case .paused: .paused
+        case .ready: partial ? .partial : nil
+        }
+    }
     var summary: String {
         switch stage {
         case .reading: return "Checking " + repo
@@ -927,7 +938,7 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
         case .failed: return "Couldn’t check " + repo
         case .paused: return "Check interrupted · " + repo
         case .ready:
-            if incomplete || rows?.contains(where: { $0.pulls?.limited == true }) == true {
+            if partial {
                 return "Review partial results · " + repo
             }
             if permission != nil, let rows {
@@ -1391,19 +1402,25 @@ struct AttentionItem: Identifiable {
         case task(WorkerRoute, generation: UUID)
         case active(WorkerRoute, generation: UUID)
         case catchUp(ResultLink)
+        case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage)
         case followUp(channel: UUID, item: UUID, due: Date)
 
         var channelID: UUID {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel
             case .catchUp(let link): return link.channel
-            case .followUp(let channel, _, _): return channel
+            case .followUp(let channel, _, _), .repository(let channel, _, _): return channel
             }
         }
 
         func available(in workspace: Workspace, now: Date) -> Bool {
             guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
             switch self {
+            case .repository(_, let id, let stage):
+                guard let check = channel.repositoryCheck, check.id == id, check.stage == stage,
+                    channel.selection == nil
+                else { return false }
+                return check.attentionKind != nil
             case .catchUp(let link): return workspace.catchUp.contains { $0.link == link }
             case .active(let route, let generation):
                 // A result can finish between the tap and the sheet dismissing.
@@ -1423,7 +1440,7 @@ struct AttentionItem: Identifiable {
         }
     }
 
-    enum Kind: Int { case blocked, overdue, paused, upcoming }
+    enum Kind: Int { case blocked, overdue, paused, partial, upcoming }
     let id: Target
     let channel: String
     let archived: Bool
@@ -1463,6 +1480,13 @@ extension Workspace {
         var result: [AttentionItem] = []
         var active: [ActiveAssignment] = []
         for channel in channels {
+            if let check = channel.repositoryCheck, let kind = check.attentionKind, channel.selection == nil {
+                result.append(
+                    AttentionItem(
+                        id: .repository(channel: channel.id, check: check.id, stage: check.stage),
+                        channel: channel.name, archived: channel.archived == true, title: check.summary,
+                        detail: check.message ?? check.range, kind: kind, date: check.window.end))
+            }
             for (index, turn) in channel.turns.enumerated() {
                 var tasks: [ActiveAssignment.TaskRow] = []
                 for worker in turn.workers {

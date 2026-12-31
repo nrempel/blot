@@ -459,7 +459,19 @@ extension HistoryChecks {
         try store.checkRepository(source, in: origin, read: read)
         let failed = try await result()
         assert(failed.stage == .failed && failed.rows == nil && calls == 1)
-        store.endRepositoryCheck(failed.id, discard: true)
+        let target = store.state.attention(at: .now).first { $0.id.channelID == origin }!.id
+        assert(target.available(in: store.state, now: .now))
+        rejects { try store.repeatCommitRead(failed, in: UUID(), read: read) }
+        rejects { try store.repeatCommitRead(partial, in: origin, read: read) }
+        try store.repeatCommitRead(failed, in: origin, read: read)
+        assert(!target.available(in: store.state, now: .now))
+        rejects { try store.repeatCommitRead(failed, in: origin, read: read) }
+        let retry = try await result()
+        assert(retry.stage == .ready && retry.window == failed.window && retry.id != failed.id)
+        assert(calls == 2 && retry.rows?.count == 7 && retry.rows?.first?.pulls == nil)
+        assert(store.channel.draft == "Only checkout changes" && store.channel.selection == nil)
+        assert(store.state.attention(at: .now).isEmpty)
+        store.endRepositoryCheck(retry.id, discard: true)
         calls = 0
         failAt = 0
         try store.checkRepository(source, in: origin) { request in

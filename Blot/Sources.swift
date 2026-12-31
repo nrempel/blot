@@ -47,6 +47,7 @@ struct SourceReview: View {
     }
     @State private var selection: Set<String>
     @State private var choosingTitles = false
+    @State private var changingWindow = false
     @State private var preview: Preview?
     @State private var problem: String?
     @State private var request: PublicHistory?
@@ -129,6 +130,8 @@ struct SourceReview: View {
                         pullRequests(preview).disabled(request != nil)
                     }
                     if let problem { Text(problem).font(.subheadline) }
+                } else if let savedCheck, savedCheck.canRepeatWindow, !changingWindow {
+                    recovery(savedCheck)
                 } else {
                     Section {
                         TextField("GitHub link or owner/project", text: $repo)
@@ -260,7 +263,8 @@ struct SourceReview: View {
                             .background(Color(uiColor: .label), in: Capsule())
                         }.buttonStyle(.plain)
                             .disabled(
-                                request != nil || lookup != nil
+                                request != nil || lookup != nil || store.channel.target != nil
+                                    || store.channel.parallelReview == true
                                     || (!preview.rows.isEmpty && selection.isEmpty)
                             )
                             .accessibilityIdentifier("attach-commits")
@@ -331,6 +335,46 @@ struct SourceReview: View {
                     dismiss()
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func recovery(_ pending: RepositoryCheck) -> some View {
+        Section {
+            Label(pending.repo, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+            Text(pending.range).font(.subheadline).foregroundStyle(.secondary)
+            if let problem { Text(problem) }
+        } header: {
+            Text(pending.stage == .failed ? "Couldn’t check commits" : "Check interrupted")
+        }
+        Section {
+            if store.channel.archived == true {
+                Text("Restore this channel to check again.")
+            } else if store.channel.target != nil || store.channel.parallelReview == true {
+                Text("Finish the current reply or independent review to check again.")
+            } else {
+                Button("Check the same dates", systemImage: "arrow.clockwise") {
+                    do {
+                        try store.repeatCommitRead(pending, in: channelID)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                }.accessibilityIdentifier("repeat-commit-check")
+                Button("Change source or dates", systemImage: "pencil") {
+                    problem = nil
+                    changingWindow = true
+                }
+            }
+            Button("Dismiss check", role: .destructive) {
+                guard store.channel.id == channelID, store.channel.repositoryCheck == pending else {
+                    problem = "This check changed. Review the latest result in the channel."
+                    return
+                }
+                store.endRepositoryCheck(pending.id, discard: true)
+                dismiss()
+            }
+        } footer: {
+            Text(
+                "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review."
+            )
         }
     }
 

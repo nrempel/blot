@@ -221,8 +221,9 @@ struct Channels: View {
 
     private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {
         guard let item else { return channel.preview }
+        if case .repository = item.id { return item.title }
         switch item.kind {
-        case .paused, .blocked: return item.detail
+        case .paused, .blocked, .partial: return item.detail
         case .upcoming, .overdue:
             return item.date.formatted(.relative(presentation: .named)) + " · " + item.title
         }
@@ -232,6 +233,7 @@ struct Channels: View {
         switch kind {
         case .blocked: return "Blocked"
         case .paused: return "Interrupted"
+        case .partial: return "Partial results"
         case .overdue: return "Overdue"
         case .upcoming: return "Coming up"
         }
@@ -812,15 +814,7 @@ struct ReturnSummary: View {
                     }
                 } else {
                     Menu {
-                        if let followUp, let due = followUp.due {
-                            Section(dueTitle(due)) {
-                                Button(
-                                    window.count > 1 ? "View follow-ups" : followUp.text, systemImage: "clock"
-                                ) {
-                                    showBrief(followUp.id)
-                                }
-                            }
-                        }
+                        if window.leads(over: first) { reminder }
                         ForEach(groups) { group in
                             if group.results.count > 1 {
                                 Section(group.prompt) {
@@ -832,6 +826,7 @@ struct ReturnSummary: View {
                                 result(change, title: group.prompt)
                             }
                         }
+                        if !window.leads(over: first) { reminder }
                     } label: {
                         headline(first, count: groups.count)
                     }
@@ -854,6 +849,18 @@ struct ReturnSummary: View {
         }
     }
 
+    @ViewBuilder private var reminder: some View {
+        if let followUp, let due = followUp.due {
+            Section(dueTitle(due)) {
+                Button(
+                    window.count > 1 ? "View follow-ups" : followUp.text, systemImage: "clock"
+                ) {
+                    showBrief(followUp.id)
+                }
+            }
+        }
+    }
+
     private func dueTitle(_ due: Date) -> String {
         if window.count > 1 { return window.heading }
         return (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
@@ -870,14 +877,12 @@ struct ReturnSummary: View {
 
     private func headline(_ first: ChannelChange, count: Int) -> some View {
         let title = count == 1 ? "Since you left" : "Since you left · \(count) requests"
-        let heading =
-            (followUp?.due).map {
-                if window.count > 1 { return "Since you left · \(window.count) follow-ups" }
-                return $0 < now ? "Since you left · Overdue follow-up" : "Since you left · Follow-up due soon"
-            } ?? title
+        if window.leads(over: first), let followUp, let due = followUp.due {
+            return row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: true)
+        }
         return row(
             icon: first.needsAttention ? "exclamationmark.circle" : "text.bubble",
-            title: heading, detail: first.summary.isEmpty ? first.prompt : first.summary,
+            title: title, detail: first.summary.isEmpty ? first.prompt : first.summary,
             menu: changes.count > 1 || followUp != nil)
     }
 

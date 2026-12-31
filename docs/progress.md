@@ -802,3 +802,9 @@ At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) 
 The [signed-out handoff](https://github.com/nrempel/blot/actions/runs/53022889104) started its test at 19:22:26 UTC after more than 12 minutes. It reported draft restoration, browser presentation, the real login prompt and native controls. Safari reported presentation, redirect and initial load. The job timed out before dismissal was established. No credentials were entered and no live session or plan usage was tested.
 
 The next manually requested run separates building from booting the fresh device. It caps the build step at eight minutes within the existing 14-minute job and runs the isolated test against the same build products. Workflow parsing, shell syntax and project checks passed. This timing change is unverified on macOS. No rerun scheduled.
+
+## Recover missed investigations from Needs you
+
+Failed, interrupted and partial GitHub reads appear in Needs you. Navigation rechecks the channel, job ID and stage. Opening a check does not dismiss it. Completed results remain separate from decisions. If no rows arrived, **Check the same dates** checkpoints a replacement before reading only public commits for the original interval. Saved evidence stays available for manual review. The **Since you left** heading and detail now follow the same item, with blocked work ahead of reminders and overdue items ahead of paused work.
+
+The local suite, formatting and project checks passed. Tests cover stale and archived targets, rate limiting, exact repeat scope, retained drafts, replacement rejection, attention ordering and reminder priority. Exercise sidebar navigation with a keyboard open, a pending reply, a changed result and large text during the next combined native review.

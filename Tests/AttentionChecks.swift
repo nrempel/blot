@@ -64,6 +64,41 @@ func checkAttention() throws {
     state.channels[1].savedItems?[0].due = now.addingTimeInterval(500)
     assert(!items[1].id.available(in: state, now: now) && !items[3].id.available(in: state, now: now))
     assert(state.channels[1].draft == "Unrelated draft")
+    let channel = restored.channels[1]
+    let window = FollowUpWindow(channel, at: now)
+    let blocked = channel.changes.first!
+    assert(blocked.phase == .blocked && !window.leads(over: blocked))
+    let paused = channel.changes.first { $0.phase == .paused }!
+    assert(window.leads(over: paused))
+    var future = channel
+    future.savedItems = [soon]
+    assert(!FollowUpWindow(future, at: now).leads(over: paused))
+    future.recordUpdate(a.id)
+    let finished = future.changes.first { $0.id == a.id }!
+    assert(FollowUpWindow(future, at: now).leads(over: finished))
+    assert(future.changes.first?.phase == .blocked)
+
+    var reviews = Workspace()
+    let check = RepositoryCheck(
+        id: UUID(), repo: "example/public",
+        window: DateInterval(start: now.addingTimeInterval(-50), end: now), range: "Today")
+    reviews.channels[0].repositoryCheck = check
+    assert(reviews.attention(at: now).isEmpty)
+    try reviews.restore()
+    let interruption = reviews.attention(at: now).first!
+    assert(interruption.kind == .paused && interruption.id.available(in: reviews, now: now))
+    reviews.open(reviews.selected)
+    assert(reviews.attention(at: now).count == 1)
+    reviews.channels[0].repositoryCheck?.stage = .failed
+    assert(!interruption.id.available(in: reviews, now: now))
+    assert(reviews.attention(at: now).first?.kind == .blocked)
+    reviews.channels[0].repositoryCheck?.stage = .ready
+    assert(reviews.attention(at: now).isEmpty)
+    reviews.channels[0].repositoryCheck?.incomplete = true
+    let partial = reviews.attention(at: now).first!
+    assert(partial.kind == .partial && partial.id.available(in: reviews, now: now))
+    reviews.channels[0].repositoryCheck = nil
+    assert(!partial.id.available(in: reviews, now: now))
     state.remove(work.id)
     assert(!single.tasks[0].id.available(in: state, now: now))
     assert(items.allSatisfy { !$0.id.available(in: state, now: now) })

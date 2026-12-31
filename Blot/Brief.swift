@@ -141,6 +141,13 @@ struct FollowUpWindow {
         later = items.filter { ($0.due ?? .distantFuture) > horizon }
     }
 
+    /// Match Needs you priority when both a result and a reminder are visible.
+    func leads(over change: ChannelChange) -> Bool {
+        guard first != nil else { return false }
+        if change.phase == .blocked { return false }
+        return !overdue.isEmpty || change.phase != .paused
+    }
+
     func includesDue(in choices: [UUID: BriefItem]) -> Bool {
         count > 0 && due.allSatisfy { choices[$0.id] == $0 }
     }

@@ -1252,13 +1252,25 @@ final class Store: ObservableObject {
         try startRepositoryCheck(source, in: destination, automatic: nil, read: read)
     }
 
+    /// A manual recovery repeats the original commit read only. It cannot
+    /// expand the time window or authorize linked pull request lookups.
+    func repeatCommitRead(
+        _ check: RepositoryCheck, in destination: UUID,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        guard check.canRepeatWindow else { throw Problem("Review the existing results first.") }
+        let source = try PublicHistory(check.repo, since: check.window.start, until: check.window.end)
+        try startRepositoryCheck(source, in: destination, automatic: nil, replacing: check, read: read)
+    }
+
     private func startRepositoryCheck(
         _ source: PublicHistory, in destination: UUID,
         automatic: (permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date)?,
+        replacing: RepositoryCheck? = nil,
         read: @escaping PublicHistory.Read
     ) throws {
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away,
-            channel.id == destination, channel.archived != true, channel.repositoryCheck == nil,
+            channel.id == destination, channel.archived != true, channel.repositoryCheck == replacing,
             channel.target == nil, !channel.includeSource, channel.parallelReview != true,
             let index = state.channels.firstIndex(where: { $0.id == destination })
         else { throw Problem("Review this check in its original channel.") }
@@ -1332,9 +1344,10 @@ final class Store: ObservableObject {
                 check.rows = result.rows
                 check.incomplete = result.incomplete
                 // A partial commit read can be caused by rate limiting. Stop there.
-                if let automatic {
+                if automatic != nil || replacing != nil {
                     guard let origin = state.channels.first(where: { $0.id == destination }) else { return }
-                    check.rows = origin.comparingCommits(result.rows, for: source.repo, now: automatic.date)
+                    check.rows = origin.comparingCommits(
+                        result.rows, for: source.repo, now: automatic?.date ?? .now)
                 } else if !result.incomplete {
                     for (index, commit) in result.rows.prefix(5).enumerated() {
                         check.stage = .linking

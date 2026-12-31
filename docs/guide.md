@@ -90,7 +90,9 @@ If there’s nothing new, look under **Saved checks**. Otherwise, open the revie
 
 Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Dismiss the summary with **×** to clear the displayed updates. Decisions and follow-ups stay open until you handle them.
 
-**Needs you** collects blocked requests, interrupted work and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
+**Needs you** collects blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
+
+If a public check stopped before returning any commits, open it in **Needs you**. **Check the same dates** repeats the commit read for the exact original window. You can keep chatting while it runs. **Change source or dates** lets you preview another range. For a partial result, inspect the evidence already available before requesting more. Opening the item leaves it pending. A complete read appears in the channel for review.
 
 Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. Blot flags follow-ups due in the same minute on this device. Choose up to eight across channels. Review the exact attachment, then copy it to the first channel’s empty draft. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
 
