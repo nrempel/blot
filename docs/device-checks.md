@@ -199,3 +199,12 @@ Use a signed install with matching App Group entitlements, outside the tour. Use
    - Check a page with two articles, a form inside an article and a page without article markup. Check VoiceOver reads the full address and the excerpt when enabled. Verify Cancel saves nothing.
 3. Share selected text from Notes including a line break and the word “Stop”. Check that it remains inert evidence. Test Discard, then a new share. Check a long address at accessibility text sizes, VoiceOver focus, dark appearance and the keyboard. Confirm no extension access to channel history.
 4. With two local workspaces, verify that switching hides a pending share and returning restores it. Check that sharing before first launch explains how to start. Repeat without the group entitlement and verify ordinary drafting still works.
+
+## Public read across a channel switch
+
+Use a normal build with no tour arguments. A public read requires no account.
+
+1. Start a question with a public GitHub project link. Open the suggested review and pick a start day. Choose **Check in channel**. Check the compact status, Stop and the VoiceOver reading order at a large text size.
+2. Refine the question and switch channels while the read runs. Start another draft. Open Channels and check the original channel’s status. Verify that the result never opens itself over the second draft.
+3. Return to the original channel and review the check. Check the exact dates, commit count and number of linked pull request lookups. Deselect a commit, remove a lookup and attach. Inspect **Review before sending** with a connected test account. Verify the reviewed subset and the revised question. Cancel the send.
+4. Repeat while taking Blot out of the foreground during the read. Verify the interrupted status after relaunch, no automatic retry and access to any completed lookups. While offline, confirm a failed read is distinguishable from a successful empty window.

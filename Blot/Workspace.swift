@@ -191,6 +191,7 @@ struct Channel: Codable, Identifiable {
     var turns: [Turn] = []
     var repo: String?
     var selection: SourceSelection?
+    var repositoryCheck: RepositoryCheck?
     var commitChecks: [CommitCheck]?
     var includeSource: Bool { selection != nil }
     struct ReviewContinuation: Equatable {
@@ -331,6 +332,7 @@ struct Channel: Codable, Identifiable {
     var runningCount: Int { workers.filter { $0.phase == .running }.count }
     var preview: String {
         if let blocked { return blocked.note }
+        if let repositoryCheck { return repositoryCheck.summary }
         if unread, let result = changes.first, !result.summary.isEmpty { return result.summary }
         if !draft.isEmpty { return "Draft · " + draft }
         if let passage { return "Draft · " + passage.name }
@@ -343,6 +345,7 @@ struct Channel: Codable, Identifiable {
     }
 
     mutating func pauseRunning(except allowed: UUID? = nil) {
+        if repositoryCheck?.active == true { repositoryCheck?.stage = .paused }
         for i in turns.indices {
             for j in turns[i].workers.indices
             where turns[i].workers[j].phase == .running && turns[i].workers[j].id != allowed {
@@ -586,7 +589,7 @@ struct Channel: Codable, Identifiable {
                 let date = item.committed.map { formatter.string(from: $0) } ?? "undated"
                 let prior = item.reviewedBefore == true ? " [previously reviewed]" : ""
                 let heading = String(item.id.prefix(8)) + prior + " " + date + " " + item.title
-                guard let pulls = item.pulls else { return heading }
+                guard let pulls = item.pulls else { return heading + " [pull requests unchecked]" }
                 return ([heading, pulls.summary] + pulls.items.map(\.label)).joined(separator: "\n  ")
             }
             input.append([
@@ -886,6 +889,33 @@ struct PullReview: Codable, Equatable {
         if unavailable == true { return "Couldn’t check linked pull requests" }
         if limited { return "Partial pull request coverage" }
         return items.isEmpty ? "No linked pull requests returned" : "Linked pull requests"
+    }
+}
+
+/// A channel-local, unsent public read. Only a reviewed SourceSelection enters a request.
+struct RepositoryCheck: Codable, Identifiable, Equatable {
+    enum Stage: String, Codable { case reading, linking, ready, paused, failed }
+    let id: UUID
+    let repo: String
+    let window: DateInterval
+    let range: String
+    var stage: Stage = .reading
+    var rows: [Evidence]?
+    var incomplete = false
+    var message: String?
+    var active: Bool { stage == .reading || stage == .linking }
+    var summary: String {
+        switch stage {
+        case .reading: return "Checking " + repo
+        case .linking: return "Checking pull requests · " + repo
+        case .failed: return "Couldn’t check " + repo
+        case .paused: return "Check interrupted · " + repo
+        case .ready:
+            if incomplete || rows?.contains(where: { $0.pulls?.limited == true }) == true {
+                return "Review partial results · " + repo
+            }
+            return "Review " + String(rows?.count ?? 0) + " commits · " + repo
+        }
     }
 }
 

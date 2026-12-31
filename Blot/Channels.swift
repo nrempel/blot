@@ -521,6 +521,9 @@ struct Details: View {
                 isPresented: $archive, titleVisibility: .visible
             ) {
                 Button("Archive") {
+                    if let check = store.channel.repositoryCheck, check.active {
+                        store.endRepositoryCheck(check.id)
+                    }
                     store.channel.archived = true
                     store.channel.pinned = false
                     store.open(store.state.channels[0].id)

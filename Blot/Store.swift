@@ -239,6 +239,7 @@ final class Store: ObservableObject {
         }
     }
 
+    private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     @Published private(set) var responseWindow: ResponseWindow?
     private var endWindow: (@MainActor () -> Void)?
@@ -1082,6 +1083,8 @@ final class Store: ObservableObject {
         draftReview = nil
         failures.removeAll()
         resultAlerts.removeAll()
+        for task in repositoryJobs.values { task.cancel() }
+        repositoryJobs.removeAll()
         for id in Array(jobs.keys) where id != allowed { jobs.removeValue(forKey: id)?.cancel() }
         for i in state.channels.indices { state.channels[i].pauseRunning(except: allowed) }
         return save()
@@ -1178,6 +1181,11 @@ final class Store: ObservableObject {
         draftReview = nil
         cancelFileSelection()
         state = next
+        if let check = original.repositoryCheck,
+            !next.channels.contains(where: { $0.repositoryCheck?.id == check.id })
+        {
+            repositoryJobs.removeValue(forKey: check.id)?.cancel()
+        }
         for id in cancelled { failures[id] = nil }
         cancelAttemptOptions(for: Set(cancelled))
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
@@ -1190,7 +1198,96 @@ final class Store: ObservableObject {
         return true
     }
 
+    /// The only authority granted here is a public, bounded read. Never attach to a
+    /// moving draft, follow provider-supplied links or send evidence on completion.
+    func checkRepository(
+        _ source: PublicHistory, in destination: UUID,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        guard !locked, !tour, !testingDrafts, !identityMismatch, !away,
+            channel.id == destination, channel.archived != true, channel.repositoryCheck == nil,
+            channel.target == nil, !channel.includeSource, channel.parallelReview != true,
+            let index = state.channels.firstIndex(where: { $0.id == destination })
+        else { throw Problem("Review this check in its original channel.") }
+        var check = RepositoryCheck(id: UUID(), repo: source.repo, window: source.window, range: source.range)
+        var next = state
+        next.channels[index].repositoryCheck = check
+        guard checkpointState(next) else { throw Problem("Couldn’t save the check. Nothing was started.") }
+        state = next
+        let owner = state.owner
+        let id = check.id
+        repositoryJobs[id] = Task {
+            defer { repositoryJobs[id] = nil }
+            @MainActor func update() -> Bool {
+                guard !Task.isCancelled, !locked, !away, !identityMismatch, owner == state.owner,
+                    let i = state.channels.firstIndex(where: { $0.id == destination }),
+                    state.channels[i].repositoryCheck?.id == id, state.channels[i].archived != true
+                else { return false }
+                state.channels[i].repositoryCheck = check
+                if !check.active && state.selected != destination { state.channels[i].unread = true }
+                if !save() {
+                    if check.active { state.channels[i].repositoryCheck?.stage = .paused }
+                    scheduleSave()
+                    return false
+                }
+                return true
+            }
+            defer {
+                if let i = state.channels.firstIndex(where: { $0.id == destination }),
+                    state.channels[i].repositoryCheck?.id == id,
+                    state.channels[i].repositoryCheck?.active == true
+                {
+                    state.channels[i].repositoryCheck?.stage = .paused
+                    save()
+                }
+            }
+            do {
+                guard !Task.isCancelled, !identityMismatch, !away, state.owner == owner,
+                    state.channels.contains(where: {
+                        $0.id == destination && $0.repositoryCheck?.id == id && $0.archived != true
+                    })
+                else { return }
+                let result = try await source.read(using: read)
+                check.rows = result.rows
+                check.incomplete = result.incomplete
+                // A partial commit read can be caused by rate limiting. Stop there.
+                if !result.incomplete {
+                    for (index, commit) in result.rows.prefix(5).enumerated() {
+                        check.stage = .linking
+                        guard update() else { return }
+                        do {
+                            let pulls = try await source.pulls(for: commit, using: read)
+                            check.rows?[index].pulls = pulls
+                        } catch {
+                            try Task.checkCancellation()
+                            check.rows?[index].pulls = PullReview(items: [], limited: true, unavailable: true)
+                            break
+                        }
+                    }
+                }
+                check.stage = .ready
+            } catch {
+                guard !Task.isCancelled else { return }
+                check.stage = .failed
+                check.message = (error as? Problem)?.message ?? "Check your connection or paste the changes."
+            }
+            _ = update()
+        }
+    }
+
+    func endRepositoryCheck(_ id: UUID, discard: Bool = false) {
+        guard let check = channel.repositoryCheck, check.id == id else { return }
+        repositoryJobs.removeValue(forKey: id)?.cancel()
+        if discard || check.rows == nil {
+            channel.repositoryCheck = nil
+        } else {
+            channel.repositoryCheck?.stage = .paused
+        }
+        save()
+    }
+
     func detachSource() {
+        if let check = channel.repositoryCheck { endRepositoryCheck(check.id, discard: true) }
         direction = nil
         pendingReview = nil
         draftReview = nil

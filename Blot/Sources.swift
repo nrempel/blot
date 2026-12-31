@@ -30,6 +30,7 @@ struct SourceReview: View {
     }
     @FocusState private var editing: Bool
     private let channelID: UUID
+    private let savedCheck: RepositoryCheck?
 
     private struct Preview {
         var rows: [Evidence]
@@ -40,6 +41,26 @@ struct SourceReview: View {
 
     init(channel: Channel, continuing: String? = nil) {
         channelID = channel.id
+        let pending =
+            continuing == nil && channel.selection == nil && channel.repositoryCheck?.active == false
+            ? channel.repositoryCheck : nil
+        savedCheck = pending
+        if let pending, !pending.active {
+            _repo = State(initialValue: pending.repo)
+            _since = State(initialValue: pending.window.start)
+            _selection = State(initialValue: Set(pending.rows?.map(\.id) ?? []))
+            if let rows = pending.rows {
+                _preview = State(
+                    initialValue: Preview(
+                        rows: rows, range: pending.range, window: pending.window,
+                        incomplete: pending.incomplete))
+            } else {
+                _problem = State(
+                    initialValue: pending.message
+                        ?? "The read was interrupted. Check the dates before trying again.")
+            }
+            return
+        }
         let project = continuing.flatMap { $0 == channel.repo && channel.selection == nil ? $0 : nil }
         _continuingFrom = State(initialValue: project.flatMap { channel.nextReview(for: $0, now: .now) })
         _repo = State(
@@ -147,11 +168,33 @@ struct SourceReview: View {
                             "Read up to 40 commit titles on the default branch. Previewing stays on this iPhone. Choose what to include before sending."
                         )
                     }
+                    if !store.tour && !store.sourceTour && continuingFrom == nil && request == nil,
+                        store.channel.repositoryCheck == nil, store.channel.selection == nil
+                    {
+                        Section {
+                            Button("Check in channel", systemImage: "arrow.turn.down.left") {
+                                do {
+                                    let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let links = PublicHistory.suggestedRepos(in: text)
+                                    let source = try PublicHistory(
+                                        links.count == 1 ? links[0] : text,
+                                        since: Calendar.current.startOfDay(for: since))
+                                    try store.checkRepository(source, in: channelID)
+                                    dismiss()
+                                } catch { problem = error.localizedDescription }
+                            }.disabled(repo.isEmpty).accessibilityIdentifier("check-in-channel")
+                        } footer: {
+                            Text(
+                                "Keep chatting in Blot during the read. If the commit list is complete, Blot asks GitHub about pull requests for the first five commits. Review the results before sharing them."
+                            )
+                        }
+                    }
                     if let problem {
                         Section {
                             Text(problem)
                             checkAction
                             Button("Use pasted changes instead") {
+                                if let savedCheck { store.endRepositoryCheck(savedCheck.id, discard: true) }
                                 store.channel.selection = nil
                                 store.save()
                                 dismiss()
@@ -318,6 +361,16 @@ struct SourceReview: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            if let savedCheck, savedCheck.repo == repo && savedCheck.window == preview.window {
+                let checked = preview.rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count
+                if !preview.rows.isEmpty {
+                    Text(
+                        "Pull requests checked for " + String(checked) + " of " + String(preview.rows.count)
+                            + " commits. Each lookup includes up to ten pull requests."
+                    )
+                    .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
         } header: {
             if store.sourceTour { Text("Fictional tour") }
         } footer: {
@@ -440,6 +493,11 @@ struct SourceReview: View {
             let snapshot = try SourceSelection(
                 repo: repo, rows: preview.rows, selected: selection,
                 range: preview.range, incomplete: preview.incomplete, window: preview.window)
+            if let savedCheck {
+                guard store.channel.repositoryCheck == savedCheck, store.channel.selection == nil
+                else { throw Problem("This check changed. Review the latest result in the channel.") }
+                store.channel.repositoryCheck = nil
+            }
             if let existing = store.channel.repo, existing != repo { store.detachSource() }
             store.channel.repo = repo
             store.channel.selection = snapshot

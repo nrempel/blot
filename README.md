@@ -35,7 +35,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 ## Keep talking while work is underway
 
 - **Get a second opinion.** Add an independent review to run two requests side by side. Reply to one worker without losing your draft for the channel.
-- **Bring the evidence.** Preview public GitHub changes, choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
+- **Bring the evidence.** Check public GitHub changes while you keep chatting, choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
 - **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a private follow-up, or set a reminder to revisit the request.
 
 <details>
@@ -99,6 +99,6 @@ For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own revers
 
 Start with the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
-Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-docs` to search and read one public page through OpenAI’s documentation MCP server without an account.
+Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-channel` for a public read across a channel switch and local relaunch. Use `--live-docs` to search and read one public page through OpenAI’s documentation MCP server without an account.
 
 Run affected native tests in Xcode. For visual changes, see the [simulator review guide](docs/tours.md). Include reproduction steps, checks and remaining gaps in pull requests. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.

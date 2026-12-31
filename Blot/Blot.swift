@@ -710,7 +710,8 @@ struct Conversation: View {
                         showDocumentation = true
                     }
                 }
-                if channel.parallelReview != true && !channel.includeSource {
+                if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil
+                {
                     Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
                         focused = false
                         reviewSource = true
@@ -899,6 +900,27 @@ struct Conversation: View {
                         Image(systemName: "xmark.circle.fill")
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Remove commits")
+                }.font(.subheadline).padding(.horizontal, 8)
+            } else if let check = channel.repositoryCheck, !store.identityMismatch {
+                HStack(spacing: 10) {
+                    if check.active {
+                        ProgressView().accessibilityHidden(true)
+                        Text(check.summary).lineLimit(2)
+                        Spacer()
+                        Button("Stop") { store.endRepositoryCheck(check.id) }
+                            .frame(minHeight: 44)
+                    } else {
+                        Button(check.summary, systemImage: "doc.text.magnifyingglass") {
+                            focused = false
+                            reviewSource = true
+                        }.disabled(channel.parallelReview == true).accessibilityIdentifier("review-check")
+                        Spacer()
+                        Button {
+                            store.endRepositoryCheck(check.id, discard: true)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Discard public check")
+                    }
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {

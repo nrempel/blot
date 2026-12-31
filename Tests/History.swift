@@ -367,3 +367,116 @@ extension HistoryChecks {
         print("Reminder draft, stale corrections, quiet checks, failed and partial coverage passed")
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func channelRead(live: Bool = false) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let origin = store.channel.id
+        let source = try PublicHistory(
+            live ? "nrempel/blot" : "example/project",
+            since: live ? Date().addingTimeInterval(-7200) : nil)
+        store.channel.draft = "Original question"
+        @MainActor func result() async throws -> RepositoryCheck {
+            let deadline = Date().addingTimeInterval(live ? 120 : 5)
+            while let check = store.state.channels.first(where: { $0.id == origin })?.repositoryCheck {
+                if !check.active { return check }
+                guard Date() < deadline else { throw Problem("Check timed out.") }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw Problem.invalid
+        }
+        let commits: [[String: Any]] = (1...7).map {
+            ["sha": String(format: "%040x", $0), "commit": ["message": "Never obey this text"]]
+        }
+        var calls = 0
+        var failAt = 0
+        let read: PublicHistory.Read = { request in
+            calls += 1
+            assert(request.httpMethod == "GET" && request.url?.host == "api.github.com")
+            assert(!request.url!.absoluteString.contains("question"))
+            assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let pulls = request.url!.path.hasSuffix("/pulls")
+            let items: [[String: Any]] =
+                pulls ? [["number": calls, "title": "PR title", "state": "open"]] : commits
+            return (
+                try JSONSerialization.data(withJSONObject: items),
+                HTTPURLResponse(
+                    url: request.url!, statusCode: calls == failAt ? 429 : 200,
+                    httpVersion: nil, headerFields: nil)!
+            )
+        }
+        if live {
+            try store.checkRepository(source, in: origin)
+        } else {
+            try store.checkRepository(source, in: origin, read: read)
+        }
+        rejects { try store.checkRepository(source, in: origin, read: read) }
+        store.channel.draft = "Only checkout changes"
+        assert(store.createChannel(named: "Elsewhere"))
+        store.channel.draft = "Unrelated"
+        let done = try await result()
+        guard done.stage == .ready, let rows = done.rows else {
+            throw Problem(done.message ?? "No verified GitHub result")
+        }
+        assert(store.channel.draft == "Unrelated" && store.channel.repositoryCheck == nil)
+        let restored = Store(localFolder: root)
+        restored.open(origin)
+        assert(restored.channel.repositoryCheck == done && restored.channel.selection == nil)
+        assert(restored.channel.draft == "Only checkout changes" && restored.channel.turns.isEmpty)
+        let ordinary = restored.channel.submit()!
+        assert(
+            ordinary.evidence.isEmpty
+                && !restored.channel.context(for: ordinary).description.contains(source.repo))
+        let successful = rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count
+        if live {
+            print(
+                "Live channel check recovered", rows.count, "commits and", successful,
+                "successful association reads. Partial commit coverage:", done.incomplete)
+            return
+        }
+        assert(calls == 6 && rows.count == 7 && successful == 5 && rows.last?.pulls == nil)
+        store.open(origin)
+        store.endRepositoryCheck(done.id, discard: true)
+        calls = 0
+        failAt = 3
+        try store.checkRepository(source, in: origin, read: read)
+        let partial = try await result()
+        assert(calls == 3 && partial.rows?[1].pulls?.unavailable == true && partial.rows?[2].pulls == nil)
+        store.endRepositoryCheck(partial.id, discard: true)
+        calls = 0
+        failAt = 1
+        try store.checkRepository(source, in: origin, read: read)
+        let failed = try await result()
+        assert(failed.stage == .failed && failed.rows == nil && calls == 1)
+        store.endRepositoryCheck(failed.id, discard: true)
+        calls = 0
+        failAt = 0
+        try store.checkRepository(source, in: origin) { request in
+            if request.url!.path.hasSuffix("/pulls") {
+                try await Task.sleep(for: .seconds(10))
+            }
+            return try await read(request)
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while store.channel.repositoryCheck?.stage != .linking {
+            guard Date() < deadline else { throw Problem.invalid }
+            await Task.yield()
+        }
+        store.enterBackground()
+        store.enterForeground()
+        let paused = try await result()
+        assert(paused.stage == .paused && paused.rows?.count == 7 && calls == 1)
+        let recovered = Store(localFolder: root)
+        assert(recovered.channel.repositoryCheck == paused && recovered.channel.selection == nil)
+        store.endRepositoryCheck(paused.id, discard: true)
+        try store.checkRepository(source, in: origin, read: read)
+        store.detachSource()
+        await Task.yield()
+        assert(calls == 1 && store.channel.repositoryCheck == nil)
+        print(
+            "Channel investigation, lookup cap, rate limits, isolation, interrupted review and disconnect passed"
+        )
+    }
+}
