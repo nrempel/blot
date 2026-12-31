@@ -216,3 +216,9 @@ A targeted correction or retry used to look back six requests from the original 
 ## Unavailable local storage
 
 Use a read error to distinguish an absent workspace from an inaccessible one. If pages survive without an index, preserve them and stop startup. Show a retry screen instead of accepting unsavable drafts. Retry reads only the existing account archive and starts no inference. Portable checks exercise a missing index with three pages, corrupted data, unchanged bytes after failed saves and reopening a restored draft. Physical device file protection and the recovery screen still require Apple checks.
+
+## Verified channel round trip
+
+[Simulator run 52952808211](https://github.com/nrempel/blot/actions/runs/52952808211) at 50ef86d passed all five tests on iPhone 17 Pro, iOS 26.4.1, Xcode 26.6. Total job time 16m15s, UI tests 344s. The local Safari denial redirect preserved the draft. No real plan grant, exchange, paid request or device access was involved.
+
+Inspected all ten named captures at phone size. In 01–02 the dark thread kept the reply target and last answer visible with the keyboard up. In 03–06 the inline suggestion stayed above the draft, review distinguished the public read from sending to OpenAI and the count matched the selections. In [07–08](screenshots/brief.jpg) the role and upcoming item belonged to the new channel, and the previous draft returned only after switching back. In [09–10](screenshots/results.jpg) the filter put blocked work ahead of follow-ups, and version review kept the export separate from the prompt. The timestamp wrapped awkwardly. A subsequent change shows just the time for today and numeric dates on other days. The updated timestamp, steering preview limit and storage recovery postdate this simulator build. Batch their native checks with the next milestone. Verify VoiceOver and accessibility sizes on device.

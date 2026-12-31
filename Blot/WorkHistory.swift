@@ -167,7 +167,11 @@ struct AnswerReview: View {
     }
 
     private func versionLabel(_ answer: SavedAnswer, number: Int) -> String {
-        let date = answer.date.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
+        let date =
+            answer.date.map { timestamp in
+                let today = Calendar.current.isDateInToday(timestamp)
+                return " · " + timestamp.formatted(date: today ? .omitted : .numeric, time: .shortened)
+            } ?? ""
         return "Version " + String(number) + " · " + answer.label + date
     }
 }
