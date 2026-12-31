@@ -97,14 +97,16 @@ final class Store: ObservableObject {
         }
     }
 
-    @discardableResult func save() -> Bool {
+    @discardableResult func save() -> Bool { checkpointState(state) }
+
+    private func checkpointState(_ candidate: Workspace) -> Bool {
         checkpoint &+= 1
         dirty = false
         pendingSave?.cancel()
         pendingSave = nil
         guard !locked else { return false }
         do {
-            try archive?.save(state)
+            try archive?.save(candidate)
             return true
         } catch {
             issue = "Changes couldn’t be saved. Check available storage."
@@ -242,6 +244,64 @@ final class Store: ObservableObject {
         guard current else { return }
         jobs.removeValue(forKey: worker.id)?.cancel()
         save()
+    }
+
+    enum Erasure {
+        case request(UUID)
+        case clear
+        case delete
+    }
+
+    /// Publish one durable snapshot before cancelling streams or removing reminders.
+    /// On a storage failure the old channel, active jobs and drafts are still intact.
+    func erase(_ scope: Erasure, in channelID: UUID) -> Bool {
+        guard !tour, !locked, state.selected == channelID,
+            let index = state.channels.firstIndex(where: { $0.id == channelID })
+        else { return false }
+        let original = state.channels[index]
+        var next = state
+        let removed: [Turn]
+        switch scope {
+        case .request(let id):
+            guard let turn = original.turns.first(where: { $0.id == id }) else { return false }
+            removed = [turn]
+            next.channels[index].removeRequest(id)
+        case .clear:
+            removed = original.turns
+            next.channels[index] = Channel(
+                id: original.id, name: original.name,
+                pinned: original.pinned, archived: original.archived)
+        case .delete:
+            guard index != 0 else { return false }
+            removed = original.turns
+            next.remove(channelID)
+        }
+
+        let deleted = Set(removed.map(\.id))
+        var cancelled = Set(removed.flatMap(\.workers).map(\.id))
+        // A draft reference must stay visibly invalid. Removing it silently
+        // would allow an unrelated send without the user's chosen evidence.
+        let dependents = next.channels.flatMap(\.workers).filter { worker in
+            guard worker.phase == .running, let link = worker.reference else { return false }
+            return link.channel == channelID && deleted.contains(link.turn)
+        }
+        for worker in dependents {
+            next.update(worker.id, generation: worker.generation) {
+                $0.phase = .stopped
+                $0.note = "Source removed. Stopped receiving on this iPhone. Usage may still count."
+            }
+            cancelled.insert(worker.id)
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
+        #if os(iOS)
+            ReminderDelegate.clear(Array(deleted))
+        #endif
+        return true
     }
 
     func detachSource() {

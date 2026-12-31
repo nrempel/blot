@@ -513,6 +513,7 @@ struct Assignment: View {
     @State private var example = false
     @State private var remind = false
     @State private var copying: Worker?
+    @State private var deleting = false
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.workers.contains { $0.phase == .blocked } }
 
@@ -614,10 +615,33 @@ struct Assignment: View {
                             }.buttonStyle(.bordered)
                         }.font(.subheadline)
                     }
-                    if !running && !blocked {
+                    if !running && !blocked || !store.tour {
                         Divider()
-                        Button("Remind me to revisit", systemImage: "bell") { remind = true }
-                            .font(.subheadline).accessibilityIdentifier("reminder")
+                        HStack {
+                            if !running && !blocked {
+                                Button("Remind me to revisit", systemImage: "bell") { remind = true }
+                                    .accessibilityIdentifier("reminder")
+                            }
+                            if !store.tour {
+                                Spacer()
+                                Button("Delete request", systemImage: "trash", role: .destructive) {
+                                    deleting = true
+                                }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                    .confirmationDialog(
+                                        "Delete this request?", isPresented: $deleting,
+                                        titleVisibility: .visible
+                                    ) {
+                                        Button("Delete request", role: .destructive) {
+                                            _ = store.erase(.request(turn.id), in: store.channel.id)
+                                        }
+                                        Button("Cancel", role: .cancel) {}
+                                    } message: {
+                                        Text(
+                                            "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved preferences and data already sent to services remain."
+                                        )
+                                    }
+                            }
+                        }.font(.subheadline)
                     }
                 }
             }

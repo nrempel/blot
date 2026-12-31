@@ -242,3 +242,75 @@ extension Inference {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkErasure() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.label = "Fictional"
+        let origin = store.channel.id
+        assert(!store.erase(.delete, in: origin))
+        store.channel.draft = "Remove this request"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        Responses.finish("Remove this request", "First answer")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        let removed = store.channel.turns[0]
+        store.channel.draft = "Unrelated"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Unrelated"] != nil }
+        store.channel.anchor = removed.id
+        store.channel.setPreference("Short", from: removed.id)
+        store.channel.draft = "Parent draft"
+        store.channel.setReply("Never share", for: removed.workers[1].id)
+        store.channel.address(removed.workers[0].id)
+        store.channel.draft = "Unsent correction"
+        store.setSharing(true)
+        let destination = Channel(name: "Other")
+        store.state.channels.append(destination)
+        let quote = store.state.results(in: destination.id, matching: "First answer")[0].link
+        store.open(destination.id)
+        store.channel.reference = quote
+        store.channel.draft = "Use quote"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.keys.contains(where: { $0.contains("First answer") }) }
+        let pending = Responses.calls.keys.first { $0.contains("First answer") }!
+        store.channel.reference = quote
+        store.channel.draft = "Separate draft"
+        assert(!store.erase(.request(removed.id), in: origin))
+        store.open(origin)
+        let saved = store.channel.visited
+        store.channel.visited = Date(timeIntervalSinceReferenceDate: .infinity)
+        assert(!store.erase(.request(removed.id), in: origin))
+        assert(store.channel.draft == "Unsent correction" && store.channel.runningCount == 2)
+        assert(store.state.channels[1].runningCount == 1)
+        store.channel.visited = saved
+        assert(store.erase(.request(removed.id), in: origin))
+        assert(store.channel.turns.count == 1 && store.channel.runningCount == 1)
+        assert(store.channel.draft == "Parent draft" && store.channel.parkedDrafts == nil)
+        assert(store.channel.target == nil && store.channel.anchor == nil)
+        assert(store.channel.preference == "Short" && store.channel.preferenceSource == nil)
+        assert(store.state.channels[1].workers[0].phase == .stopped)
+        Responses.finish(pending, "Late quote")
+        Responses.finish("Remove this request-review", "Late review")
+        Responses.finish("Unrelated", "Keep this")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        let reopened = Store(localFolder: root)
+        assert(reopened.channel.turns.count == 1 && reopened.channel.workers[0].answer == "Keep this")
+        assert(reopened.state.channels[1].workers[0].answer.isEmpty)
+        store.open(destination.id)
+        store.submit()
+        assert(store.channel.draft == "Separate draft" && store.channel.turns.count == 1)
+        assert(store.erase(.clear, in: destination.id))
+        assert(store.channel.emptyComposer && store.channel.turns.isEmpty)
+        assert(store.erase(.delete, in: destination.id))
+        assert(store.channel.id == origin && store.state.channels.count == 1)
+        let final = Store(localFolder: root)
+        assert(final.state.channels.count == 1 && final.channel.draft == "Parent draft")
+        assert(Responses.calls.isEmpty)
+        print("Per-request erasure, rollback, invalid quotes, stale delivery and unrelated work passed")
+    }
+}

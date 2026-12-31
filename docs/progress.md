@@ -112,3 +112,7 @@ The live anonymous GitHub check returned 12 commits from the nrempel/blot defaul
 All six fictional images were inspected at phone size. The [worker thread](screenshots/thread.jpg) retains the request, scoped correction and answer above the open keyboard. Back restored the independent channel draft. The status “Finished 7 sec” was ambiguous. A local follow-up replaces elapsed time with a timestamp. The [source review](screenshots/review.jpg) shows all three titles above the attachment action after the earlier date and disclosure changes. General and the inline suggestion fit without clipping.
 
 The return summary, persistent plan pauses, weekly reminder options, citation links, explicit coding keys and timestamp change came after this build. The local suite and strict Swift formatting checks cover the branch. Native review of those additions is deferred to a future substantial batch. A fictional tour cannot establish device authentication, notification delivery or entitlement to live inference.
+
+## Selective local deletion
+
+Deletion now saves a single replacement snapshot before cancelling affected work or clearing reminders. Tests covered failure during the save, deletion with a targeted reply active, parked drafts, linked work in another channel, late output and preservation of unrelated work across restart. A stale quote stays visibly unavailable until the user replaces or removes it. Clear and delete use the same path. Local tests passed. Native confirmation and reminder removal are pending device review.

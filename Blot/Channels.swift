@@ -100,6 +100,7 @@ struct Details: View {
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
     @State private var signOut = false
+    @State private var erasureChannel: UUID?
     @State private var clear = false
     @State private var rename = false
     @State private var newName = ""
@@ -204,8 +205,16 @@ struct Details: View {
                                 turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
                             }.joined(separator: "\n\n"))
                     }
-                    Button("Clear channel", role: .destructive) { clear = true }
-                    if !home { Button("Delete channel", role: .destructive) { remove = true } }
+                    Button("Clear channel", role: .destructive) {
+                        erasureChannel = store.channel.id
+                        clear = true
+                    }
+                    if !home {
+                        Button("Delete channel", role: .destructive) {
+                            erasureChannel = store.channel.id
+                            remove = true
+                        }
+                    }
                 }
             }
             .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
@@ -236,13 +245,7 @@ struct Details: View {
                 isPresented: $remove, titleVisibility: .visible
             ) {
                 Button("Delete channel", role: .destructive) {
-                    store.setSharing(false)
-                    if !store.tour { ReminderDelegate.clear(store.channel.turns.map(\.id)) }
-                    for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
-                    let id = store.channel.id
-                    store.state.remove(id)
-                    store.save()
-                    dismiss()
+                    if let erasureChannel, store.erase(.delete, in: erasureChannel) { dismiss() }
                 }
             }
             .confirmationDialog(
@@ -259,13 +262,7 @@ struct Details: View {
                 isPresented: $clear, titleVisibility: .visible
             ) {
                 Button("Clear channel", role: .destructive) {
-                    store.setSharing(false)
-                    if !store.tour { ReminderDelegate.clear(store.channel.turns.map(\.id)) }
-                    for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
-                    store.channel = Channel(
-                        id: store.channel.id, name: store.channel.name, pinned: store.channel.pinned)
-                    store.save()
-                    dismiss()
+                    if let erasureChannel, store.erase(.clear, in: erasureChannel) { dismiss() }
                 }
             }
         }

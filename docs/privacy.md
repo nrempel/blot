@@ -26,7 +26,9 @@ Disconnect cancels active source workers and removes the repository binding. Pri
 
 The versioned workspace lives under Application Support with complete file protection and backup exclusion. Changes coalesce briefly while typing or streaming. Sending checkpoints first. A damaged archive is never silently replaced. Relaunch marks unfinished work interrupted. No automatic retries, scheduled model work, iCloud sync, third-party analytics or push notifications.
 
-Signing out stops local jobs and clears local tokens. Blot retains the verified registration to support reauthorization of the same account. If upstream revocation cannot be confirmed, disconnect the application in ChatGPT settings. Sign-out leaves the transcript on the phone. To erase local conversation content, open each channel title and choose **Clear channel**.
+Signing out stops local jobs and clears local tokens. Blot retains the verified registration to support reauthorization of the same account. If upstream revocation cannot be confirmed, disconnect the application in ChatGPT settings. Sign-out leaves the transcript on the phone. To erase a single assignment, expand it and choose **Delete request**. The phone removes the original request, revisions, worker drafts, evidence and local reminder. Blot stops local work for that request and active tasks directly linked to it. Unsent references become unavailable. Separately saved preferences remain and can be forgotten from the channel title. Other answers and exports may still contain quotations. Deletion cannot recall information already sent to a service.
+
+To erase an entire local conversation, open the channel title and choose **Clear channel**.
 
 ## Local reminders
 

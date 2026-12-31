@@ -218,6 +218,21 @@ struct Channel: Codable, Identifiable {
         }
     }
 
+    mutating func removeRequest(_ turnID: UUID) {
+        guard let index = turns.firstIndex(where: { $0.id == turnID }) else { return }
+        let workerIDs = Set(turns[index].workers.map(\.id))
+        if let target, workerIDs.contains(target) {
+            draft = ""
+            address(nil)
+        }
+        for id in workerIDs { parkedDrafts?[id] = nil }
+        if parkedDrafts?.isEmpty == true { parkedDrafts = nil }
+        updates?.removeAll { workerIDs.contains($0) }
+        if preferenceSource == turnID { preferenceSource = nil }
+        if anchor == turnID { anchor = nil }
+        turns.remove(at: index)
+    }
+
     // Restore text for review only. A new send must be deliberate and must never silently
     // renew source access, discard a draft or redirect another pending reply.
     var emptyComposer: Bool {
