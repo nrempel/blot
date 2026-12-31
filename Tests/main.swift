@@ -208,9 +208,6 @@ try StorageChecks.run()
 try await HistoryChecks.run()
 try await HistoryChecks.checkContinuation()
 try await InferenceChecks.run()
-if CommandLine.arguments.contains("--live") {
-    try await HistoryChecks.run(live: true)
-}
 var preferred = home
 preferred.setPreference("Lead with a summary", from: home.turns[0].id)
 assert(preferred.preferenceSource == home.turns[0].id && travel.preference.isEmpty)
@@ -332,7 +329,6 @@ try await WorkerChecks.checkErasure()
 try await WorkerChecks.checkCombinedAnswers()
 try await WorkerChecks.checkComparisonRetry()
 try await HistoryChecks.checkPulls()
-if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 try await WorkerChecks.checkReplyReview()
 try await WorkerChecks.checkImport()
 
@@ -414,3 +410,15 @@ try checkBrief()
 try checkAttention()
 try checkResults()
 try checkMembership()
+
+// Optional remote checks run last so a network outage cannot mask local failures.
+do {
+    if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
+    if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
+} catch {
+    let message =
+        (error as? Problem)?.message
+        ?? "Couldn’t reach the public API. Check your network or run scripts/test.sh offline."
+    FileHandle.standardError.write(Data("Public GitHub check failed. \(message)\n".utf8))
+    exit(EXIT_FAILURE)
+}
