@@ -22,6 +22,8 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 
 To get one notification while working in another channel, expand a running assignment and choose **Alert me in other channels**. Confirm and allow notifications if prompted. For two workers, the alert waits until both have ended. Keep Blot open. To change your mind, choose **Cancel result alert** before the task ends.
 
+If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
+
 When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
 
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.

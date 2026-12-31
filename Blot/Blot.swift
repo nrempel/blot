@@ -95,7 +95,8 @@ struct Conversation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var channel: Channel { store.channel }
-    private var ready: Bool { store.tour || (!store.suspended && !store.model.isEmpty) }
+    private var ready: Bool { store.canRequest }
+    private var checkingAccess: Bool { store.state.planPause == .access }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -303,12 +304,14 @@ struct Conversation: View {
             Details(destination: $destination, enablePlan: $enableAfterDetails)
         }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
-        .alert("Resume plan requests?", isPresented: $resume) {
-            Button("Resume") { store.resumePlan() }
+        .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
+            Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+                checkingAccess
+                    ? "Blot will request the available models for the selected ChatGPT account. Your messages and drafts stay here."
+                    : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
             )
         }
         .alert("Use your ChatGPT plan?", isPresented: $consent) {
@@ -783,8 +786,12 @@ struct PlanNotice: View {
     let resume: () -> Void
     var body: some View {
         VStack(spacing: 6) {
-            Text(reason == .limit ? "Plan limit reached" : "Plan availability unknown")
-                .font(.subheadline.weight(.semibold))
+            Text(
+                reason == .access
+                    ? "Check your ChatGPT account"
+                    : (reason == .limit ? "Plan limit reached" : "Plan availability unknown")
+            )
+            .font(.subheadline.weight(.semibold))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 24) { actions }
                 VStack { actions }
@@ -792,7 +799,11 @@ struct PlanNotice: View {
         }.frame(maxWidth: .infinity)
     }
     @ViewBuilder private var actions: some View {
-        Link("ChatGPT usage", destination: PlanPause.usage).underline()
-        Button("Resume requests…", action: resume)
+        if reason == .access {
+            Button("Check access…", action: resume)
+        } else {
+            Link("ChatGPT usage", destination: PlanPause.usage).underline()
+            Button("Resume requests…", action: resume)
+        }
     }
 }

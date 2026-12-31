@@ -5,7 +5,15 @@ import Foundation
 #endif
 
 enum PlanPause: String, Codable {
-    case limit, unavailable
+    case limit, unavailable, access
+
+    var problem: Problem {
+        switch self {
+        case .limit: return .limit
+        case .unavailable: return AccessFailure.unavailable.problem
+        case .access: return AccessFailure.identity.problem
+        }
+    }
     static let usage = URL(string: "https://chatgpt.com/settings/usage")!
 }
 
@@ -543,6 +551,7 @@ enum AccessFailure: Error, Equatable {
         case "invalid_client": return .configuration
         default:
             switch status {
+            case 401: return .identity
             case 403: return .restricted
             case 429: return .limit
             case 503: return .unavailable
@@ -567,7 +576,8 @@ enum AccessFailure: Error, Equatable {
                 "ChatGPT didn’t authorize this operation. Check the selected workspace and plan permissions.")
         case .identity:
             return Problem(
-                "ChatGPT couldn’t verify this workspace. Check the selected account and its access.")
+                "ChatGPT couldn’t verify access. Check the selected account and its plan permissions.",
+                recovery: .pause(.access))
         case .route:
             return Problem("This version of Blot used an unsupported OpenAI route. Check for an app update.")
         case .configuration:

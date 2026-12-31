@@ -58,9 +58,7 @@ struct Inference {
         let failure = AccessFailure.classify(code: code, status: status)
         var problem =
             failure?.problem
-            ?? (status == 401
-                ? Problem.login
-                : Problem("OpenAI couldn’t accept the request. Check access before sending again."))
+            ?? Problem("OpenAI couldn’t accept the request. Check access before sending again.")
         let shape: RequestDiagnostic.Shape
         if body.isEmpty {
             shape = .empty

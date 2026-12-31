@@ -1013,6 +1013,46 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
+    static func checkAdmissionRecovery() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fictional")
+        store.model = "Old"
+        store.channel.draft = "Review"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Review"] != nil }
+        store.channel.draft = "Unsent"
+        Responses.calls.removeValue(forKey: "Review")!.continuation.resume(
+            throwing: AccessFailure.identity.problem)
+        try await Responses.waitFor { store.channel.blocked != nil }
+        assert(store.state.planPause == .access && store.model.isEmpty && store.label == "Fictional")
+        assert(!store.canRequest && store.channel.blocked?.canRetry == true)
+        let reopened = Store(localFolder: folder)
+        await reopened.loadAccount()
+        assert(reopened.state.planPause == .access && reopened.label == "Fictional" && !reopened.loading)
+        reopened.submit()
+        assert(reopened.channel.draft == "Unsent" && Responses.calls.isEmpty)
+        reopened.resumePlan { _ in throw AccessFailure.unavailable.problem }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.state.planPause == .access && !reopened.canRequest)
+        reopened.resumePlan { _ in [] }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.state.planPause == .access && !reopened.canRequest)
+        reopened.resumePlan { _ in [Model(slug: "Current", displayName: "Current", visibility: "list")] }
+        reopened.resumePlan { _ in fatalError("Duplicate check") }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.model == "Current" && reopened.canRequest && reopened.state.planPause == nil)
+        assert(
+            reopened.channel.draft == "Unsent" && reopened.channel.turns.count == 1 && Responses.calls.isEmpty
+        )
+        let after = Store(localFolder: folder)
+        assert(after.state.planPause == nil && after.channel.blocked == store.channel.blocked)
+        print(
+            "Unconfirmed ChatGPT access keeps the account and requires an explicit catalog check without resending"
+        )
+    }
+
     static func checkAccessRecovery() async throws {
         for failure in [Problem.login, Problem.planOff, AccessFailure.unsupported.problem] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

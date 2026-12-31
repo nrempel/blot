@@ -388,3 +388,9 @@ From the Linux workspace, OpenAI’s public discovery document matched the confi
 When connectivity fails during code exchange or identity verification, keep the issued public registration ID in memory for one fresh sign-in on the same host and account slot. Show the person how to reconnect. A verified account mismatch now points them back to the original registration. Strict Swift formatting and scripts/test.sh passed, including simulated connection loss, verification timeout, cancellation, invalid identity, a superseding attempt and rejection of code replay. These tests used no real tokens.
 
 The earlier signed-out probe used a plain UUID for the host. A follow-up used Blot’s Swift authorization URL builder with the installation’s urn:uuid format and a fresh loopback listener. The same HTTP 530 cf_route_error occurred before a login redirect. This leaves live Safari consent and device recovery unverified.
+
+## Check access without resending
+
+Following OpenAI’s [admission and recovery guidance](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), an unclassified HTTP 401 or subscription_sharing_invalid_user keeps the selected account and pauses new requests. The person can check the selected account and explicitly reload models. A successful model list clears the access pause without replaying anything. It cannot establish remaining allowance or guarantee Responses access. Confirmed terminal refresh errors still require sign-in.
+
+Strict formatting and scripts/test.sh passed. Offline checks cover empty and detail-only 401 responses, structured identity errors, relaunch, unavailable and empty catalogs, duplicate checks, successful discovery, retained drafts and no inference during recovery. The new prompt and provider behavior still need interactive Apple verification. No hosted simulator run.

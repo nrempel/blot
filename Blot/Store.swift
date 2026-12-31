@@ -450,27 +450,48 @@ final class Store: ObservableObject {
     }
 
     /// User initiated only. Loading models cannot verify remaining plan usage.
-    func resumePlan() {
+    func resumePlan(
+        loadModels: @escaping (Account) async throws -> [Model] = {
+            try await Inference(account: $0).catalog()
+        }
+    ) {
         guard suspended, !loading, !identityMismatch, label != nil else { return }
+        if state.planPause == .access {
+            loadCatalog(checkingAccess: true, loadModels: loadModels)
+            return
+        }
         let pause = state.planPause
         state.planPause = nil
         guard save() else {
             state.planPause = pause
             return
         }
-        if model.isEmpty { discover() }
+        if model.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
     }
 
     func discover() {
         guard !suspended, !identityMismatch, label != nil else { return }
+        loadCatalog(checkingAccess: false) { try await Inference(account: $0).catalog() }
+    }
+
+    private func loadCatalog(checkingAccess: Bool, loadModels: @escaping (Account) async throws -> [Model]) {
         catalogTask?.cancel()
         loading = true
         catalogTask = Task {
             do {
-                let list = try await Inference(account: account).catalog()
+                let list = try await loadModels(account)
                 try Task.checkCancellation()
-                models = list
-                model = list[0].slug
+                guard let first = list.first, !first.slug.isEmpty else {
+                    throw Problem("No eligible models were listed for this account.")
+                }
+                if checkingAccess, state.planPause == .access, label != nil, !identityMismatch {
+                    state.planPause = nil
+                    if !save() { state.planPause = .access }
+                }
+                if !suspended, label != nil, !identityMismatch {
+                    models = list
+                    model = first.slug
+                }
             } catch {
                 if Task.isCancelled { return }
                 handle(error)
@@ -486,7 +507,13 @@ final class Store: ObservableObject {
         guard let failure = error as? Problem else { return }
         switch failure.recovery {
         case .pause(let reason):
-            if state.planPause != .limit { state.planPause = reason }
+            if reason == .access {
+                model = ""
+                models = []
+            }
+            if reason == .limit || (state.planPause != .limit && state.planPause != .access) {
+                state.planPause = reason
+            }
             save()
         case .login, .consent:
             model = ""
@@ -954,7 +981,7 @@ final class Store: ObservableObject {
                 let grant = CheckedGrant(account: account) { [weak self] in
                     guard let self else { throw CancellationError() }
                     if let reason = self.state.planPause {
-                        throw reason == .limit ? Problem.limit : AccessFailure.unavailable.problem
+                        throw reason.problem
                     }
                     guard self.label != nil, !self.identityMismatch else { throw Problem.login }
                     if let review {
@@ -1003,6 +1030,7 @@ final class Store: ObservableObject {
                         error is URLError || recovery == .interrupted
                         || recovery == .login || recovery == .consent
                         || recovery == .pause(.limit) || recovery == .pause(.unavailable)
+                        || recovery == .pause(.access)
                     $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."
                 }
             }

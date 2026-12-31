@@ -160,7 +160,8 @@ struct InferenceChecks {
                 AccessFailure.unsupported.problem
             ),
             (403, [#"{"detail":"Unavailable"}"#], AccessFailure.restricted.problem),
-            (401, [], Problem.login),
+            (401, [], AccessFailure.identity.problem),
+            (401, [#"{"detail":"private"}"#], AccessFailure.identity.problem),
             (503, [], AccessFailure.unavailable.problem),
         ] {
             answer = ""
@@ -170,7 +171,7 @@ struct InferenceChecks {
                     deliver: { answer += $0 })
                 fatalError("Accepted a nonterminal stream or an HTTP failure")
             } catch let problem as Problem {
-                assert(problem.message == expected.message)
+                assert(problem.message == expected.message && problem.recovery == expected.recovery)
                 assert(answer == (status == 200 ? "It’s " : ""))
             }
         }
