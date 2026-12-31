@@ -419,3 +419,49 @@ extension Inference {
         throw Problem.interrupted.received(response)
     }
 }
+
+#if targetEnvironment(simulator) || !os(iOS)
+    /// Private, one-page capability. Never encode this into a workspace.
+    struct LocalBrowserGrant: Decodable, Sendable {
+        let id: UUID
+        let url: String
+        private let port: UInt16
+        private let secret: String
+        let expires: Double
+        let canStart: Bool
+
+        // Docker startup can outlast the normal model-request timeout.
+        static let transport: URLSession = {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 125
+            config.timeoutIntervalForResource = 130
+            config.httpShouldSetCookies = false
+            config.httpCookieStorage = nil
+            config.urlCache = nil
+            config.urlCredentialStorage = nil
+            config.connectionProxyDictionary = [:]
+            return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        }()
+
+        enum Action: String {
+            case start = "PUT"
+            case check = "GET"
+            case stop = "DELETE"
+        }
+
+        func request(_ action: Action, job: SnapshotJob) throws -> URLRequest {
+            guard Date().timeIntervalSince1970 < expires, job.id == id, job.address == url,
+                BrowserSource.pages.contains(url), port > 1023, action != .start || canStart,
+                secret.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
+                secret.utf8.count == 43,
+                let endpoint = URL(
+                    string: "http://127.0.0.1:\(port)/v1/snapshots/" + id.uuidString.lowercased())
+            else { throw Problem("Reconnect the browser on your Mac for this page.") }
+            var request = URLRequest(url: endpoint, timeoutInterval: 125)
+            request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")
+            request.httpMethod = action.rawValue
+            if action == .start { request.httpBody = Data(url.utf8) }
+            return request
+        }
+    }
+#endif

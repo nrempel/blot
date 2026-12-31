@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import secrets
+import time
 import subprocess
 from threading import Thread
 from uuid import UUID
@@ -15,6 +16,8 @@ def session(root, identifier, url):
     if url not in PAGES or identifier != str(UUID(identifier)):
         raise ValueError("Expected a reviewed page and job")
     token = secrets.token_urlsafe(32)
+    expires = int(time.time()) + 600
+    can_start = not (root / identifier).exists()
     path = "/v1/snapshots/" + identifier
 
     class Handler(BaseHTTPRequestHandler):
@@ -24,6 +27,14 @@ def session(root, identifier, url):
             pass
 
         def reply(self, status, result=None):
+            # The app may have closed. Never turn a lost acknowledgement
+            # into another response or a second submission.
+            try:
+                self.write_result(status, result)
+            except (ConnectionError, TimeoutError):
+                self.close_connection = True
+
+        def write_result(self, status, result):
             data = json.dumps(result or {}, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -39,6 +50,8 @@ def session(root, identifier, url):
                     or len(self.headers.get_all("Authorization", [])) != 1
                     or not secrets.compare_digest(self.headers["Authorization"].encode(),
                                                   ("Bearer " + token).encode())):
+                return self.reply(403)
+            if time.time() >= expires or (self.command == "PUT" and not can_start):
                 return self.reply(403)
             if self.path != path:
                 return self.reply(404)
@@ -77,7 +90,8 @@ def session(root, identifier, url):
         thread = Thread(target=listener.serve_forever, daemon=True)
         thread.start()
         try:
-            yield {"id": identifier, "url": url, "port": listener.server_port, "secret": token}
+            yield {"id": identifier, "url": url, "port": listener.server_port, "secret": token,
+                   "expires": expires, "canStart": can_start}
         finally:
             listener.shutdown()
             thread.join()

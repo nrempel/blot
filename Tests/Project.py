@@ -69,6 +69,9 @@ inventory = {
 assert target(inventory) == (None, ("Blot Sign-In", phone, runtime))
 inventory[runtime].append(dedicated)
 assert target(inventory) == (udid, None)
+assert target(inventory, "Blot Browser") == (None, ("Blot Browser", phone, runtime))
+inventory[runtime].append(dict(personal, name="Blot Browser"))
+assert target(inventory, "Blot Browser") == (udid, None)
 for invalid in [{}, {runtime: [dedicated, dedicated]}]:
     try:
         target(invalid)

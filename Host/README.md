@@ -1,6 +1,6 @@
 # Local browser worker
 
-Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test uses localhost. There is no iPhone pairing, AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
+Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test and private iPhone simulator launcher use localhost. There is no iPhone pairing, AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
 
 A local operator approves a single public URL by passing it to `submit`. The client fetches up to 2 MB of UTF-8 HTML over HTTPS before starting the job. It accepts only the exact pages in `jobs.PAGES`, refuses redirects and sends no account credentials. Chromium reads a snapshot in a detached container. It has no network, login, JavaScript, downloads, service workers or access to other jobs’ files through a shared volume. The result includes the page title, visible text up to 8,000 characters, truncation status, source URL and times. Content loaded by scripts or additional requests is absent. Treat every result as untrusted evidence.
 
@@ -36,6 +36,18 @@ To check interoperability without an iPhone, run the following command from the 
 ```sh
 scripts/test.sh --snapshot="$HOME/.blot-jobs/$job/evidence.json"
 ```
+
+## Delegate from a private iPhone simulator
+
+This experimental route needs a private Mac with Xcode 26+, Python 3.11+, an iPhone simulator and a **local** Docker engine with the browser image above. The Docker host must support the specified resource limits and read-only mount from your home directory. Do not use a remote Docker context or proxy localhost. The Swift transport runs in the simulator build and portable checks only. The Mac walkthrough still needs verification.
+
+1. From the repository root run `python3 Host/simulator.py --page https://www.iana.org/help/example-domains`. Leave that terminal open. The launcher uses a separate **Blot Browser** simulator. Keep the printed job ID. A fresh grant expires after ten minutes.
+2. Enter a draft in any channel. Choose **Read a page on your Mac** and check the channel and URL. Nothing is fetched before you tap **Read on my Mac**. No ChatGPT login is needed. Close the sheet or switch channels during the read.
+3. Return to the original channel and choose **Check status**. If the host cannot confirm the start, check again using the same ID. **Stop browser** asks the host to stop a running container. A completed page wins a late stop. An unconfirmed stop is still pending.
+4. To check after quitting Blot, end the launcher with Control-C, then run `python3 Host/simulator.py --resume JOB_ID` using the original ID. Reopen the original channel. This grant can only check or stop the existing job. Do not launch a replacement to resolve an uncertain start.
+5. Open **Review page**. Verify the URL, capture time and excerpt. Attach only after review. Check your original draft, then release the exited container using `python3 Host/jobs.py release JOB_ID`. The host retains the receipt.
+
+The launcher hands a single-use file containing a short-lived bearer credential to the dedicated simulator’s temporary directory with owner-only permissions. Blot removes it before use. Closing the launcher removes any unread handoff and closes the listener. The grant covers one job and page, stays out of the workspace and expires independently of the browser. Never forward this port or use this developer flow on shared machines. The simulator and host retain the reviewed page. No result goes to OpenAI until you choose to send it.
 
 ## Test Swift recovery on the same machine
 

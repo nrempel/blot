@@ -105,9 +105,14 @@ def pair():
     with tempfile.TemporaryDirectory() as archive:
         with ExitStack() as stack:
             grants = [stack.enter_context(session(ROOT, key, url)) for key, url in jobs]
-            assert client("pair", archive, grants) == "accepted both"
+            try:
+                assert client("pair", archive, grants) == "accepted both"
+            except RuntimeError:
+                if not all((ROOT / key / "source.json").is_file() for key, _ in jobs):
+                    raise
+                print("Start unconfirmed. Checking the saved IDs without replay.", flush=True)
             exited = datetime.now(timezone.utc)
-        print("Both submitted, Swift process and listeners closed", flush=True)
+        print("Swift process and listeners closed", flush=True)
         containers = set()
         starts, finishes = [], []
         for key, url in jobs:

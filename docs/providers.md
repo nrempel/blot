@@ -24,6 +24,8 @@ The [private check](device-checks.md) requires a completed search action and usa
 
 ## An isolated computer and browser for a worker
 
+A [private Simulator check](../Host/README.md#delegate-from-a-private-iphone-simulator) shares the local transport with the Swift integration executable. A short-lived grant allows one public page on the operator’s Mac. Reconnection to an existing reservation excludes submission. This route is compiled out on physical iPhones.
+
 The iPhone app does not yet provision a computer or open websites for a worker. A [developer-only local host](../Host/README.md) can render approved public HTML snapshots in separate, detached Chromium containers. It has no connection to an AI account or iPhone. The Safari sheet used for ChatGPT sign-in is exclusively for the person signing in.
 
 | Route | Verified interface | What remains |

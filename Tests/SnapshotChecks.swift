@@ -150,55 +150,40 @@ import Foundation
 /// Developer integration only. The short-lived secret arrives on a private
 /// pipe and never becomes part of the persisted job or a process argument.
 @MainActor func runLoopbackCheck(_ action: String, folder: URL) async throws {
-    struct Grant: Decodable {
-        let id: UUID
-        let url, secret: String
-        let port: UInt16
-    }
+    typealias Grant = LocalBrowserGrant
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
-    func request(_ grant: Grant) -> URLRequest {
-        let endpoint = URL(
-            string: "http://127.0.0.1:\(grant.port)/v1/snapshots/" + grant.id.uuidString.lowercased())!
-        var request = URLRequest(url: endpoint, timeoutInterval: 125)
-        request.setValue("Bearer " + grant.secret, forHTTPHeaderField: "Authorization")
-        return request
-    }
     if action == "pair" {
         let grants = try JSONDecoder().decode([Grant].self, from: input)
         guard grants.count == 2, grants[0].id != grants[1].id, store.state.channels.count == 1 else {
             throw Problem.invalid
         }
-        var requests = [(SnapshotJob, URLRequest)]()
+        var requests = [(SnapshotJob, Grant)]()
         for grant in grants {
             if !requests.isEmpty && !store.createChannel(named: "Second") { throw Problem.invalid }
             store.channel.draft = "Review " + grant.url
             let job = SnapshotJob(
                 id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
-            try store.reserveSnapshot(job)
-            var put = request(grant)
-            put.httpMethod = "PUT"
-            put.httpBody = Data(job.address.utf8)
-            requests.append((job, put))
+            requests.append((job, grant))
         }
         let selected = store.channel.id
-        try await withThrowingTaskGroup(of: (SnapshotJob, Data, Int).self) { group in
-            for (job, put) in requests {
-                group.addTask {
-                    let (data, response) = try await NoRedirect.session.data(for: put)
-                    guard let http = response as? HTTPURLResponse, http.mimeType == "application/json" else {
-                        throw Problem.invalid
-                    }
-                    return (job, data, http.statusCode)
-                }
-            }
-            for try await (job, data, status) in group {
-                guard try store.recordSnapshot(job, response: data, status: status) == .accepted else {
-                    throw Problem.invalid
-                }
-                assert(store.channel.id == selected)
-            }
+        // Start each request on its reviewed channel. The first request
+        // suspends on I/O before the second channel starts.
+        let first = requests[0]
+        let second = requests[1]
+        store.open(first.0.channel)
+        let running = Task { @MainActor in
+            try await store.localBrowser(first.1, job: first.0, action: .start)
         }
+        let deadline = Date().timeIntervalSince1970 + 5
+        while store.channel.snapshotJob == nil {
+            guard Date().timeIntervalSince1970 < min(first.1.expires, deadline) else { throw Problem.invalid }
+            await Task.yield()
+        }
+        store.open(second.0.channel)
+        let other = try await store.localBrowser(second.1, job: second.0, action: .start)
+        guard try await running.value == .accepted, other == .accepted else { throw Problem.invalid }
+        assert(store.channel.id == selected)
         print("accepted both")
         return
     }
@@ -232,24 +217,11 @@ import Foundation
     let original = store.state.channels.first { $0.snapshotJob?.id == grant.id }
     let job = SnapshotJob(
         id: grant.id, address: grant.url, channel: original?.id ?? selected, owner: store.state.owner)
-    var request = request(grant)
     defer { assert(store.channel.id == selected) }
-    if action == "submit" {
-        store.channel.draft = "Review before sending"
-        try store.reserveSnapshot(job)
-        request.httpMethod = "PUT"
-        request.httpBody = Data(job.address.utf8)
-    } else {
-        guard original?.snapshotJob == job, ["status", "stop"].contains(action) else {
-            throw Problem.invalid
-        }
-    }
-    if action == "stop" { request.httpMethod = "DELETE" }
-    let (data, response) = try await NoRedirect.session.data(for: request)
-    guard let http = response as? HTTPURLResponse, http.mimeType == "application/json" else {
-        throw Problem.invalid
-    }
-    switch try store.recordSnapshot(job, response: data, status: http.statusCode) {
+    if action == "submit" { store.channel.draft = "Review before sending" }
+    guard ["submit", "status", "stop"].contains(action) else { throw Problem.invalid }
+    let operation: Grant.Action = action == "submit" ? .start : (action == "stop" ? .stop : .check)
+    switch try await store.localBrowser(grant, job: job, action: operation) {
     case .accepted where action == "submit": print("accepted")
     case .running where action == "status": print("running")
     case .interrupted, .unavailable:

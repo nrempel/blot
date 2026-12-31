@@ -108,6 +108,22 @@ class Transport(unittest.TestCase):
             docker.assert_not_called()
 
     @patch("loopback.submit")
+    def test_expiry_and_resume(self, submit):
+        with tempfile.TemporaryDirectory() as folder:
+            key = str(uuid4())
+            root = Path(folder)
+            with session(root, key, PAGES[0]) as grant:
+                self.assertTrue(grant["canStart"])
+                with patch("loopback.time.time", return_value=grant["expires"]):
+                    self.assertEqual(send(grant, "PUT", url=PAGES[0]), 403)
+                    self.assertEqual(send(grant, "GET"), 403)
+            (root / key).mkdir()
+            with session(root, key, PAGES[0]) as grant:
+                self.assertFalse(grant["canStart"])
+                self.assertEqual(send(grant, "PUT", url=PAGES[0]), 403)
+            submit.assert_not_called()
+
+    @patch("loopback.submit")
     def test_scope(self, submit):
         with tempfile.TemporaryDirectory() as folder:
             key = str(uuid4())

@@ -737,6 +737,11 @@ struct Conversation: View {
                     }
                 }
             }
+            #if targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
+                    LocalBrowserControl()
+                }
+            #endif
             if channel.needsFollowUpReview && !channel.requestsStop {
                 Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                     focused = false
@@ -936,3 +941,140 @@ struct PlanNotice: View {
         }
     }
 }
+
+#if targetEnvironment(simulator)
+    /// The operator supplies exactly one capability to this app launch.
+    /// Never attach a page or send a message on completion.
+    private struct LocalBrowserControl: View {
+        @EnvironmentObject private var store: Store
+        @State private var grant: LocalBrowserGrant?
+        @State private var reviewed: SnapshotJob?
+        @State private var submitted = false
+        @State private var busy = false
+        @State private var failure: String?
+
+        var body: some View {
+            VStack(spacing: 0) {
+                if let grant, let job = candidate(grant) {
+                    Button {
+                        failure = nil
+                        reviewed = job
+                    } label: {
+                        Label(title, systemImage: "macbook")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }
+                } else if let job = store.channel.snapshotJob,
+                    store.channel.snapshotProgress?.preview == nil
+                {
+                    Text("Reconnect the browser on your Mac · " + job.id.uuidString.lowercased())
+                        .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            .onAppear {
+                guard grant == nil else { return }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("browser-grant.json")
+                guard let data = try? Data(contentsOf: file) else { return }
+                do {
+                    try FileManager.default.removeItem(at: file)
+                    grant = try JSONDecoder().decode(LocalBrowserGrant.self, from: data)
+                } catch {
+                    store.issue = "Reconnect the browser on your Mac."
+                }
+            }
+            .sheet(item: $reviewed) { job in
+                if let grant {
+                    NavigationStack {
+                        List {
+                            Section {
+                                Text(job.address).textSelection(.enabled)
+                                Label(store.channel.name, systemImage: "number")
+                            } header: {
+                                Text("Public page")
+                            } footer: {
+                                Text(
+                                    "Your Mac fetches this page once. An isolated browser reads the saved HTML without scripts or sign-in. Your draft stays here. Review the result before sharing it with ChatGPT."
+                                )
+                            }
+                            Section {
+                                if busy {
+                                    ProgressView("Contacting your Mac…")
+                                } else if store.channel.snapshotJob == job {
+                                    if let progress = store.channel.snapshotProgress {
+                                        LabeledContent(progress.step == .running ? "Running" : "Accepted") {
+                                            Text(progress.confirmed, style: .relative)
+                                        }
+                                    } else {
+                                        Text("Start unconfirmed")
+                                    }
+                                    Button("Check status") { perform(.check, grant, job) }
+                                    Button("Stop browser", role: .destructive) { perform(.stop, grant, job) }
+                                } else if !submitted && grant.canStart {
+                                    Button("Read on my Mac") { perform(.start, grant, job) }
+                                }
+                                if let failure { Text(failure).foregroundStyle(.secondary) }
+                            } footer: {
+                                Text(job.id.uuidString.lowercased()).textSelection(.enabled)
+                            }
+                        }
+                        .navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { reviewed = nil }
+                            }
+                        }
+                    }
+                    .presentationDetents([.medium, .large])
+                }
+            }
+        }
+
+        private var title: String {
+            if busy { return "Contacting your Mac…" }
+            if store.channel.snapshotJob == nil { return "Read a page on your Mac" }
+            return store.channel.snapshotProgress == nil
+                ? "Check browser on Mac" : "Browser on Mac · Check status"
+        }
+
+        private func candidate(_ grant: LocalBrowserGrant) -> SnapshotJob? {
+            guard !store.identityMismatch, !store.tour, store.channel.importedPage == nil,
+                store.channel.snapshotProgress?.preview == nil,
+                BrowserSource.pages.contains(grant.url)
+            else { return nil }
+            let job = SnapshotJob(
+                id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
+            if let current = store.channel.snapshotJob { return current == job ? job : nil }
+            guard grant.canStart, !submitted,
+                !store.state.channels.contains(where: { $0.snapshotJob?.id == job.id })
+            else { return nil }
+            return job
+        }
+
+        private func perform(
+            _ action: LocalBrowserGrant.Action, _ grant: LocalBrowserGrant, _ job: SnapshotJob
+        ) {
+            guard !busy, candidate(grant) == job else { return }
+            busy = true
+            failure = nil
+            Task {
+                defer { busy = false }
+                do {
+                    let outcome = try await store.localBrowser(grant, job: job, action: action)
+                    submitted = true
+                    switch outcome {
+                    case .ready: reviewed = nil
+                    case .interrupted: failure = "The browser stopped. Your draft is saved."
+                    case .unavailable: failure = "The Mac couldn’t read this page."
+                    case .accepted, .running: break
+                    }
+                } catch {
+                    if store.state.channels.contains(where: { $0.snapshotJob == job }) {
+                        submitted = true
+                    }
+                    failure =
+                        (error as? Problem)?.message
+                        ?? "Couldn’t reach your Mac. Reconnect and check the same job."
+                }
+            }
+        }
+    }
+#endif

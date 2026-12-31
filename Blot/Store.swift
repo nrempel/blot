@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 #if canImport(Combine)
     import Combine
 #endif
@@ -1589,3 +1593,29 @@ final class Store: ObservableObject {
         current = next
     }
 }
+
+#if targetEnvironment(simulator) || !os(iOS)
+    extension Store {
+        /// Capture the destination at review time. Commit the receipt before
+        /// opening a connection, even if the caller subsequently disappears.
+        func localBrowser(_ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action)
+            async throws -> SnapshotJob.Outcome
+        {
+            let request = try grant.request(action, job: job)
+            try Task.checkCancellation()
+            guard !locked, !tour, !identityMismatch, state.owner == job.owner else { throw Problem.invalid }
+            if action == .start {
+                try reserveSnapshot(job)
+            } else {
+                guard let origin = state.channels.first(where: { $0.id == job.channel }),
+                    origin.snapshotJob == job
+                else { throw Problem("Check this page in the original channel.") }
+            }
+            let (data, response) = try await LocalBrowserGrant.transport.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.mimeType == "application/json",
+                http.statusCode == (action == .start ? 202 : 200)
+            else { throw Problem("The host couldn’t confirm this job. Check the same job again.") }
+            return try recordSnapshot(job, response: data, status: http.statusCode)
+        }
+    }
+#endif
