@@ -30,6 +30,8 @@ Pasting a GitHub URL suggests the owner and repository locally. Blot also sugges
 
 **Attach selection** saves the reviewed lookup information and the chosen commit IDs, dates, links and first lines (up to 160 characters), the repository and the coverage window. Deselect sensitive titles even though some credential patterns are filtered. No model call happens at this stage. On send, OpenAI receives the short IDs, dates and titles, the repository, and the coverage window. A targeted revision asks you to confirm the saved evidence again, including after disconnection. It never refreshes that evidence automatically. Start a new preview to refresh the data. Ordinary follow-ups can see earlier completed answers, which may quote commit titles.
 
+For a fresh preview of the same public project, **Since last complete review** uses the saved end time from the most recent fully covered, completed check in this channel. It starts one second earlier so a change at the exact boundary can appear again. An empty result can count when the request finishes. Skipped titles, partial coverage and interrupted checks never advance the time. Older snapshots without exact timestamps cannot supply a starting point. You can always pick a date instead. No background reads occur.
+
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 
 ## Storage and interruption

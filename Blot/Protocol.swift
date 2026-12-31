@@ -215,6 +215,18 @@ struct PublicHistory {
     let until: Date
     let since: Date
 
+    // Match GitHub's second-resolution query, even when the phone clock has fractions.
+    var window: DateInterval {
+        DateInterval(
+            start: Date(timeIntervalSince1970: since.timeIntervalSince1970.rounded(.down)),
+            end: Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.down)))
+    }
+
+    static func continuing(_ repo: String, from end: Date, now: Date = .now) throws -> PublicHistory {
+        guard end <= now else { throw Problem("The saved review is in the future. Check the date.") }
+        return try PublicHistory(repo, since: end.addingTimeInterval(-1), until: now)
+    }
+
     init(_ repo: String, since: Date? = nil, until: Date = Date()) throws {
         let start = since ?? until.addingTimeInterval(-7 * 86400)
         guard start < until else { throw Problem("Choose a date before the end of this review.") }
@@ -306,8 +318,8 @@ struct PublicHistory {
             var parts = URLComponents(string: "https://api.github.com/repos/\(repo)/commits")!
             let iso = ISO8601DateFormatter()
             parts.queryItems = [
-                URLQueryItem(name: "since", value: iso.string(from: since)),
-                URLQueryItem(name: "until", value: iso.string(from: until)),
+                URLQueryItem(name: "since", value: iso.string(from: window.start)),
+                URLQueryItem(name: "until", value: iso.string(from: window.end)),
                 URLQueryItem(name: "per_page", value: "20"),
                 URLQueryItem(name: "page", value: String(page)),
             ]

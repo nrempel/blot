@@ -159,3 +159,62 @@ extension HistoryChecks {
         print("Verified public association with merged swiftlang/swift #95757")
     }
 }
+
+extension HistoryChecks {
+    static func checkContinuation() async throws {
+        let project = "example/project"
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = end.addingTimeInterval(7200)
+        let first = try PublicHistory(project, until: end.addingTimeInterval(0.8))
+        let selection = try SourceSelection(
+            repo: project, rows: [], selected: [],
+            range: first.range, incomplete: false, window: first.window)
+        var channel = Channel(name: "Review", draft: "Any changes?", repo: project, selection: selection)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        channel = try decoder.decode(Channel.self, from: encoder.encode(channel))
+        assert(channel.selection?.window?.end == end)
+        let pending = channel.submit()!
+        assert(pending.sourceWindow == first.window && channel.lastReviewEnd(for: project, now: now) == nil)
+        channel.turns[0].workers[0].answer = "No commits."
+        channel.turns[0].workers[0].phase = .finished
+        channel = try decoder.decode(Channel.self, from: encoder.encode(channel))
+        assert(channel.lastReviewEnd(for: project.uppercased(), now: now) == end)
+        assert(channel.lastReviewEnd(for: "other/project", now: now) == nil)
+        assert(channel.lastReviewEnd(for: project, now: end.addingTimeInterval(-1)) == nil)
+        let next = try PublicHistory.continuing(project, from: end, now: now)
+        _ = try await next.read { request in
+            let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+            let iso = ISO8601DateFormatter()
+            let query = Dictionary(uniqueKeysWithValues: parts.queryItems!.map { ($0.name, $0.value!) })
+            assert(query["since"] == iso.string(from: end.addingTimeInterval(-1)))
+            assert(query["until"] == iso.string(from: now))
+            return (
+                Data("[]".utf8),
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        var newer = Worker(title: "Later", instructions: ["Again"], phase: .finished, answer: "More")
+        newer.repo = project
+        newer.sourceWindow = next.window
+        newer.coverage = next.range
+        newer.limitedCoverage = false
+        channel.turns.append(Turn(prompt: "Again", workers: [newer]))
+        assert(channel.lastReviewEnd(for: project, now: now) == now)
+        for phase in [Worker.Phase.paused, .stopped, .blocked, .running, .partial, .closed] {
+            channel.turns[1].workers[0].phase = phase
+            assert(channel.lastReviewEnd(for: project, now: now) == end)
+        }
+        channel.turns[1].workers[0] = newer
+        channel.turns[1].workers[0].limitedCoverage = true
+        assert(channel.lastReviewEnd(for: project, now: now) == end)
+        channel.turns[1].workers[0] = newer
+        channel.turns[1].workers[0].sourceWindow = nil
+        assert(channel.lastReviewEnd(for: project, now: now) == end)
+        channel.repo = nil
+        assert(channel.lastReviewEnd(for: project, now: now) == nil)
+        print(
+            "Repeat review bounds, one-second overlap, restoration, empty results and skipped partial work passed"
+        )
+    }
+}

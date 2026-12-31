@@ -5,6 +5,10 @@ struct SourceReview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var repo: String
     @State private var since: Date
+    @State private var continuingFrom: Date?
+    private var lastCheck: Date? {
+        store.channel.lastReviewEnd(for: repo, now: .now)
+    }
     @State private var selection: Set<String>
     @State private var preview: Preview?
     @State private var problem: String?
@@ -22,18 +26,20 @@ struct SourceReview: View {
     private struct Preview {
         var rows: [Evidence]
         let range: String
+        let window: DateInterval?
         let incomplete: Bool
     }
 
     init(channel: Channel) {
         channelID = channel.id
         _repo = State(initialValue: channel.selection?.repo ?? channel.suggestedRepo ?? channel.repo ?? "")
-        _since = State(initialValue: PublicHistory.suggestedStart(channel.draft))
+        _since = State(
+            initialValue: channel.selection?.window?.start ?? PublicHistory.suggestedStart(channel.draft))
         _selection = State(initialValue: Set(channel.selection?.items.map(\.id) ?? []))
         if let saved = channel.selection {
             _preview = State(
                 initialValue: Preview(
-                    rows: saved.items, range: saved.range,
+                    rows: saved.items, range: saved.range, window: saved.window,
                     incomplete: saved.incompleteCommits ?? saved.limited))
         }
     }
@@ -53,13 +59,32 @@ struct SourceReview: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .focused($editing)
                             .accessibilityIdentifier("public-repo")
-                        DatePicker("Since", selection: $since, in: ...Date.now, displayedComponents: .date)
+                        if let lastCheck {
+                            Toggle(
+                                isOn: Binding(
+                                    get: { continuingFrom == lastCheck },
+                                    set: { continuingFrom = $0 ? lastCheck : nil }
+                                )
+                            ) {
+                                Text("Since last complete review")
+                                Text(
+                                    lastCheck, format: .dateTime.year().month().day().hour().minute().second()
+                                )
+                            }
+                        }
+                        if continuingFrom == nil || continuingFrom != lastCheck {
+                            DatePicker(
+                                "Since", selection: $since, in: ...Date.now, displayedComponents: .date)
+                        }
                     } header: {
                         Text(store.sourceTour ? "Fictional tour · Public repository" : "Public repository")
                     } footer: {
                         Text(
-                            "From midnight in " + TimeZone.current.identifier
-                                + " until now. GitHub receives the repository name and dates. No account is used."
+                            (continuingFrom == nil || continuingFrom != lastCheck
+                                ? "From midnight in " + TimeZone.current.identifier + " until now."
+                                : "Time shown in " + TimeZone.current.identifier
+                                    + ". Includes a one-second overlap with the previous review. A boundary commit may appear again.")
+                                + " GitHub receives the repository name and dates. No account is used."
                         )
                     }.disabled(request != nil)
                     Section {
@@ -77,8 +102,17 @@ struct SourceReview: View {
                                     let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
                                     let links = PublicHistory.suggestedRepos(in: text)
                                     let input = links.count == 1 ? links[0] : text
-                                    request = try PublicHistory(
-                                        input, since: Calendar.current.startOfDay(for: since))
+                                    if let continuingFrom {
+                                        guard continuingFrom == lastCheck else {
+                                            self.continuingFrom = nil
+                                            throw Problem(
+                                                "The previous review changed. Check the dates again.")
+                                        }
+                                        request = try PublicHistory.continuing(input, from: continuingFrom)
+                                    } else {
+                                        request = try PublicHistory(
+                                            input, since: Calendar.current.startOfDay(for: since))
+                                    }
                                 } catch { problem = error.localizedDescription }
                             }.disabled(repo.isEmpty).accessibilityIdentifier("preview-commits")
                         }
@@ -131,7 +165,9 @@ struct SourceReview: View {
                     guard request?.until == current.until else { return }
                     repo = current.repo
                     selection = Set(result.rows.map(\.id))
-                    preview = Preview(rows: result.rows, range: current.range, incomplete: result.incomplete)
+                    preview = Preview(
+                        rows: result.rows, range: current.range, window: current.window,
+                        incomplete: result.incomplete)
                 } catch {
                     guard !Task.isCancelled, request?.until == current.until else { return }
                     problem =
@@ -156,6 +192,7 @@ struct SourceReview: View {
                 preview?.rows[index].pulls = pulls
                 lookup = nil
             }
+            .onChange(of: repo) { _, _ in continuingFrom = nil }
             .onChange(of: store.channel.id) { _, id in
                 if id != channelID {
                     lookup = nil
@@ -300,7 +337,7 @@ struct SourceReview: View {
         do {
             let snapshot = try SourceSelection(
                 repo: repo, rows: preview.rows, selected: selection,
-                range: preview.range, incomplete: preview.incomplete)
+                range: preview.range, incomplete: preview.incomplete, window: preview.window)
             if let existing = store.channel.repo, existing != repo { store.detachSource() }
             store.channel.repo = repo
             store.channel.selection = snapshot

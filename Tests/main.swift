@@ -206,6 +206,7 @@ print("Explicit result sharing, isolation, grant rotation and stale revision che
 
 try StorageChecks.run()
 try await HistoryChecks.run()
+try await HistoryChecks.checkContinuation()
 try await InferenceChecks.run()
 if CommandLine.arguments.contains("--live") {
     try await HistoryChecks.run(live: true)

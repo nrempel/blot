@@ -157,6 +157,24 @@ struct Channel: Codable, Identifiable {
     var repo: String?
     var selection: SourceSelection?
     var includeSource: Bool { selection != nil }
+    // A partial, dropped or still-running check must never move the next start
+    // past unseen changes. Old localized display strings aren't time bounds.
+    func lastReviewEnd(for project: String, now: Date) -> Date? {
+        guard let repo, repo.caseInsensitiveCompare(project) == .orderedSame else { return nil }
+        var latest: Date?
+        for turn in turns {
+            for worker in turn.workers {
+                guard worker.repo?.caseInsensitiveCompare(repo) == .orderedSame,
+                    worker.phase == .finished, worker.limitedCoverage == false,
+                    !worker.coverage.isEmpty, !worker.answer.isEmpty,
+                    let window = worker.sourceWindow, window.duration > 0, window.end <= now
+                else { continue }
+                latest = max(latest ?? .distantPast, window.end)
+            }
+        }
+        return latest
+    }
+
     var suggestedRepo: String? {
         guard !includeSource, target == nil, parallelReview != true, !draft.isEmpty else { return nil }
         let links = PublicHistory.suggestedRepos(in: draft)
@@ -368,6 +386,7 @@ struct Channel: Codable, Identifiable {
             if let selection {
                 worker.evidence = selection.items
                 worker.coverage = selection.coverage
+                worker.sourceWindow = selection.window
                 worker.limitedCoverage = selection.limited
             }
             if parallelReview == true && source == nil {
@@ -616,6 +635,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var evidence: [Evidence] = []
     var coverage = ""
     var limitedCoverage: Bool?
+    var sourceWindow: DateInterval?
 }
 
 struct Evidence: Codable, Identifiable, Equatable {
@@ -650,16 +670,21 @@ struct SourceSelection: Codable {
     let repo: String
     let items: [Evidence]
     let incompleteCommits: Bool?
+    let window: DateInterval?
     let range: String
     let limited: Bool
     var coverage: String { range + (limited ? " · Partial coverage" : "") }
 
-    init(repo: String, rows: [Evidence], selected: Set<String>, range: String, incomplete: Bool) throws {
+    init(
+        repo: String, rows: [Evidence], selected: Set<String>, range: String, incomplete: Bool,
+        window: DateInterval? = nil
+    ) throws {
         let included = rows.filter { selected.contains($0.id) }
         guard rows.isEmpty || !included.isEmpty else { throw Problem("Select at least one commit.") }
         self.repo = try PublicHistory(repo).repo
         self.items = included
         self.range = range
+        self.window = window
         let partial = incomplete || included.count < rows.count
         self.incompleteCommits = partial
         self.limited = partial || included.contains { $0.pulls?.limited == true }

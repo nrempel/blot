@@ -268,3 +268,9 @@ Portable tests, formatting, diff and link checks passed after the edits. The foc
 ## Recover an interrupted comparison
 
 Retry a single original comparison only after the user reselects every numbered excerpt. Recheck the ordered content, grants, request, account and model before dispatch. Revalidate permissions after waiting for access. Never carry the approval to another attempt. A correction still uses its own context without reattaching the original excerpts. Portable checks passed for omitted and extra selections, changed content, replaced grants, duplicate confirmation, saved partial output, unrelated draft preservation and relaunch. Check the new switches, disclosure groups and send button with VoiceOver during the next combined review. No hosted run.
+
+## Repeat an investigation
+
+Checked the [GitHub commit parameters](https://docs.github.com/en/rest/commits/commits#list-commits). Retain the actual second-resolution query window with each review, separate from the localized display range. Offer a manual continuation for the bound project with one second of overlap. Skip incomplete coverage and legacy snapshots without bounds. GitHub commit times can precede the time a commit reaches the default branch. A time range cannot guarantee detection of late pushes or rewritten history. Choose an earlier date to widen the check.
+
+Portable tests covered the exact follow-up query, relaunch, incomplete and empty results, disconnection, other projects and future dates. The anonymous adapter returned 12 commits from nrempel/blot and verified merged Swift PR 95757. The new native toggle and date disclosure await visual review. No hosted run.
