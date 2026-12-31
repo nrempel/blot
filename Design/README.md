@@ -11,3 +11,13 @@ Blot has one character. Start with the pointed silhouette and loose bead in [the
 ## Check on iPhone
 
 Tap the drop twice, begin a draft and hide the keyboard. Check the landing, haptic and glance. Try both appearances and both accessibility settings. Scroll a long reply under the input bar. Check contrast and tap an earlier answer while streaming. Open two channels with the same initial and verify their full names remain available to VoiceOver. Reopen a completed thread and check that it stays still.
+
+## Apple design review
+
+Use these questions when reviewing changes on iPhone. Keep screenshots fictional and record the revision in [progress](../docs/progress.md).
+
+- [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars). Does the transcript move behind the floating controls while remaining legible? Use regular glass on the writing surface and Jump to Latest. Keep the welcome actions in the page with standard bordered styles. Leave the system navigation background alone.
+- [Layout](https://developer.apple.com/design/human-interface-guidelines/layout), [typography](https://developer.apple.com/design/human-interface-guidelines/typography) and [text fields](https://developer.apple.com/design/human-interface-guidelines/text-fields). Can you see the destination and edit a long message with the keyboard open? Use New York for the opening question, system text styles for conversation and a scrolling input that grows to two lines at accessibility sizes.
+- [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) and [accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility). Can you cancel a reply without accidentally sending it? Give small icons a 44-point target. Check labels by ear, especially where a spoken command could refer to two workers.
+- [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) and [haptics](https://developer.apple.com/design/human-interface-guidelines/playing-haptics). Does a tap feel immediate? Keep the playful hop voluntary and its light impact redundant. A reader should always be able to ignore the animation.
+- [Generative AI](https://developer.apple.com/design/human-interface-guidelines/generative-ai), [writing](https://developer.apple.com/design/human-interface-guidelines/writing) and [notifications](https://developer.apple.com/design/human-interface-guidelines/notifications). Is it clear what Blot knows, what goes to OpenAI and what still needs a tap? Name missing evidence. Keep private content off the lock screen. Save the playful voice for low-stakes moments.

@@ -3,6 +3,7 @@ import SwiftUI
 /// Resolve the live worker on every render. The navigation stack retains IDs only.
 struct WorkerThread: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let route: WorkerRoute
     let connect: () -> Void
@@ -212,7 +213,9 @@ struct WorkerThread: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Message " + worker.title, text: draft, axis: .vertical)
-                    .lineLimit(1...6).padding(.vertical, 12).padding(.leading, 14)
+                    .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).padding(.vertical, 12).padding(
+                        .leading, 14
+                    )
                     .accessibilityIdentifier("thread-draft")
                 Button {
                     if stop || store.canRequest {
@@ -225,7 +228,7 @@ struct WorkerThread: View {
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 36, height: 36)
                         .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(!enabled)
                     .accessibilityLabel((stop ? "Stop " : "Send to ") + worker.title)
                     .accessibilityIdentifier("thread-send")

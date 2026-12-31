@@ -94,6 +94,7 @@ struct Conversation: View {
     @State private var path = [WorkerRoute]()
     @State private var destination: UUID?
     @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var channel: Channel { store.channel }
@@ -399,7 +400,7 @@ struct Conversation: View {
                         } else {
                             brief = true
                         }
-                    }.buttonStyle(.glass).padding(.top, 6)
+                    }.buttonStyle(.bordered).controlSize(.large).padding(.top, 6)
                 }
             }
         }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
@@ -411,10 +412,11 @@ struct Conversation: View {
         if channel.emptyComposer && !store.readingFile {
             Button("Prepare", systemImage: "text.badge.plus") {
                 if store.prepare(item) { focused = true }
-            }.buttonStyle(.glassProminent).tint(.primary).accessibilityHint("Draft a question for review")
+            }.buttonStyle(.borderedProminent).controlSize(.large).tint(.primary).accessibilityHint(
+                "Draft a question for review")
         }
         Button("Open brief", systemImage: "bookmark") { brief = true }
-            .buttonStyle(.glass).accessibilityIdentifier("due")
+            .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("due")
     }
 
     private var timeline: some View {
@@ -506,9 +508,9 @@ struct Conversation: View {
                     Button {
                         reader.scrollTo("end", anchor: .bottom)
                     } label: {
-                        Image(systemName: "arrow.down").frame(width: 44, height: 44).background(
-                            .regularMaterial, in: Circle())
-                    }.accessibilityLabel("Jump to latest").padding(.trailing)
+                        Image(systemName: "arrow.down")
+                    }.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+                        .accessibilityLabel("Jump to latest").padding(.trailing)
                 }
             }
         }
@@ -562,10 +564,12 @@ struct Conversation: View {
                 HStack {
                     Button(passage.name, systemImage: "doc.text") { preview = true }.lineLimit(1)
                     Spacer()
-                    Button("Remove attachment", systemImage: "xmark.circle.fill") {
+                    Button {
                         store.channel.passage = nil
-                    }
-                    .labelStyle(.iconOnly)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Remove attachment")
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             if !channel.references.isEmpty {
@@ -602,8 +606,12 @@ struct Conversation: View {
                     Label("Reply to " + recipient.title, systemImage: "arrowshape.turn.up.left.fill")
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Button("Clear reply", systemImage: "xmark.circle.fill") { store.channel.address(nil) }
-                        .labelStyle(.iconOnly)
+                    Button {
+                        store.channel.address(nil)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Clear reply")
                 }.padding(.horizontal, 8)
             } else if let snapshot = channel.selection {
                 HStack {
@@ -614,10 +622,13 @@ struct Conversation: View {
                         reviewSource = true
                     }.lineLimit(2).accessibilityIdentifier("selection")
                     Spacer()
-                    Button("Remove commits", systemImage: "xmark.circle.fill") {
+                    Button {
                         declined[channel.id] = snapshot.repo
                         store.channel.selection = nil
-                    }.labelStyle(.iconOnly)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Remove commits")
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
@@ -668,7 +679,9 @@ struct Conversation: View {
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
                     text: $store.channel.draft, axis: .vertical
                 )
-                .lineLimit(1...6).focused($focused).padding(.vertical, 12)
+                .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
+                    .vertical, 12
+                )
                 .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
                 Button {
                     if channel.requestsStop {
@@ -691,7 +704,8 @@ struct Conversation: View {
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 36, height: 36)
                         .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
-                            width: 44, height: 44)
+                            width: 44, height: 44
+                        ).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(
                     channel.requestsStop
                         ? "Stop task"

@@ -250,3 +250,7 @@ Apple lists [iOS 27](https://support.apple.com/en-us/100100) as current. Set the
 ## Keep a role distinct from notes
 
 Encode shared background as individual typed entries with only the kind, text and optional UTC date. An embedded line in a note cannot add another entry. Calendar titles carry an explicit untrusted source label, including when preparing an editable draft. These labels guide the model. Permission checks stay in Blot. The portable suite covers multiline text, quoted field names, copied Calendar events, completed items and a user-defined role in French. Live model behavior is pending.
+
+## Combined visual checks to keep open
+
+Reviewed twelve relevant Apple design topics and linked them in the [design guide](../Design/README.md). After the ink build started, changed the welcome actions to bordered controls, moved glass to Jump to Latest, increased hit regions for removing attachments and replies, and limited composer growth at accessibility sizes. Portable checks and formatting passed. At the next combined review check those changes on a compact phone, especially with the keyboard up. Check Reduce Motion, Increase Contrast, Reduce Transparency, haptics and VoiceOver on device. Keep hosted tours exceptional.
