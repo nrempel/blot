@@ -34,7 +34,7 @@ Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and Voic
 
 - In Finance, type “Remind me to check my renewal tomorrow at noon” and use **Keep in brief**. Inspect the suggested time, cancel, then save. Set a generic alert. Change the due time and check that the old alert is gone. Prepare while a draft already exists and confirm it remains unchanged.
 - In Design, send a fictional request mentioning an upcoming critique. Check the proposed date and dismiss the suggestion. Verify that Finance details are absent. Save a design decision, enable it in replies, then disable it. Inspect outgoing context with a local breakpoint.
-- In the Design brief choose **From Calendar**. Test denial and recovery. Use two isolated test calendars with distinct events. Check only timed upcoming events on the selected calendar appear. Cancel review. Repeat and save. Verify exactly one title and start time survive relaunch, with sharing off. Background the picker, change an event and revoke permission. Verify stale selections cannot be saved and that no Calendar events changed.
+- In the Design brief choose **From Calendar**. Test denial and recovery. Use two isolated test calendars with distinct events. Check only timed upcoming events on the selected calendar appear. Cancel review. Select three events, remove one, review and save. Verify only the two chosen titles and start times survive relaunch, with sharing off. Use Plan together to make an editable draft from both. Confirm no automatic send. Background the picker, change an event and revoke permission. Verify stale selections cannot be saved and that no Calendar events changed.
 
 ## Returning from a reminder
 

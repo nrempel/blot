@@ -292,3 +292,7 @@ Added a group action only when multiple workers are running under the same reque
 ## Plan several follow-ups together
 
 The brief offers **Plan together** when at least two follow-ups are open. The person chooses the entries to copy into a dated, editable question about priorities, conflicts and next steps. No automatic dispatch or change to standing permission. The store resolves exact entries again before writing a single durable draft. Portable checks passed for time zones, chronological order, untrusted Calendar text, missing, edited and completed entries, existing drafts, attachments, channel isolation and relaunch. The new selection view, glass action and long draft need a compact-phone and VoiceOver check. No hosted tour.
+
+## Review multiple Calendar events
+
+Choose events from a single calendar, review the destination, account, titles and times, and save them locally in one transaction. Re-read the selected calendar and verify access and the reviewed fields before saving. Match only title and start time. No persistent event identifier, background updates or permission to write events. The portable suite passed for changed, missing, duplicate and already-started events, exclusion, wrong destination, persistence and onward planning. EventKit prompts, revocation, app backgrounding, list selection and VoiceOver require native checks. No hosted run.

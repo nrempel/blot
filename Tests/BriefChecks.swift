@@ -197,3 +197,56 @@ import Foundation
     print(
         "Multi-item planning, consent, date order, Calendar quoting, draft preservation and relaunch passed")
 }
+
+@MainActor func checkCalendarBatch() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let id = store.channel.id
+    func event(_ title: String, _ seconds: Double) -> CalendarMoment {
+        CalendarMoment(
+            title: title, start: now.addingTimeInterval(seconds), now: now,
+            end: now.addingTimeInterval(86400), allDay: false, cancelled: false)!
+    }
+    let first = event("First", 60)
+    let hidden = event("Excluded", 90)
+    let second = event("Second", 120)
+    let rows = [first, hidden, second]
+    let chosen: Set<UUID> = [first.id, second.id]
+    let batch = CalendarBatch(channel: id, rows: rows, selected: chosen)!
+    assert(CalendarBatch(channel: id, rows: rows, selected: []) == nil)
+    assert(CalendarBatch(channel: id, rows: rows, selected: [first.id, UUID()]) == nil)
+    assert(batch.events == [first, second])
+    let fresh = [event("Second", 120), event("First", 60)]
+    store.channel.draft = "Keep"
+    func refuse(_ selection: CalendarBatch, _ refreshed: [CalendarMoment], at date: Date) throws {
+        let prior = store.channel.brief
+        do {
+            try store.saveCalendarBatch(selection, current: refreshed, now: date)
+            assertionFailure("Invalid batch accepted")
+        } catch is Problem {}
+        assert(store.channel.brief == prior)
+    }
+    try refuse(batch, [first], at: now)
+    try refuse(batch, [first, event("Changed", 120)], at: now)
+    try refuse(batch, [first, event("Second", 125)], at: now)
+    try refuse(batch, fresh, at: first.start)
+    try refuse(CalendarBatch(channel: UUID(), rows: rows, selected: chosen)!, fresh, at: now)
+    let double = [first, event("First", 60)]
+    try refuse(CalendarBatch(channel: id, rows: double, selected: Set(double.map(\.id)))!, fresh, at: now)
+    try store.saveCalendarBatch(batch, current: fresh, now: now)
+    try refuse(batch, fresh, at: now)
+    let saved = Store(localFolder: folder).channel
+    assert(saved.draft == "Keep" && saved.turns.isEmpty)
+    assert(saved.upcoming.map(\.text) == ["First", "Second"])
+    assert(
+        saved.sharedBrief.isEmpty
+            && saved.upcoming.allSatisfy {
+                $0.calendarCopy == true && $0.source == nil && !chosen.contains($0.id)
+            })
+    let plan = saved.preparation(for: saved.upcoming)!
+    assert(plan.contains("First") && plan.contains("Second") && !plan.contains("Excluded"))
+    print(
+        "Atomic Calendar copy, stale time, duplicate, selection, channel, fresh preview and planning passed")
+}

@@ -227,3 +227,38 @@ extension Channel {
         return lines.joined(separator: "\n")
     }
 }
+
+/// A single-calendar preview. Row IDs are temporary and never identify provider records.
+struct CalendarBatch {
+    let channel: UUID
+    let events: [CalendarMoment]
+
+    init?(channel: UUID, rows: [CalendarMoment], selected: Set<UUID>) {
+        let events = rows.filter { selected.contains($0.id) }
+        guard !selected.isEmpty, events.count == selected.count, Set(events.map(\.id)) == selected else {
+            return nil
+        }
+        self.channel = channel
+        self.events = events
+    }
+
+    func copies(in destination: Channel, current: [CalendarMoment], now: Date) throws -> [BriefItem] {
+        guard channel == destination.id else { throw Problem("The channel changed. Choose events again.") }
+        var taken = [Date: Set<String>]()
+        for item in destination.upcoming {
+            if let due = item.due { taken[due, default: []].insert(item.text) }
+        }
+        var available = [Date: Set<String>]()
+        for event in current { available[event.start, default: []].insert(event.title) }
+        return try events.map { event in
+            guard event.start > now, available[event.start]?.contains(event.title) == true else {
+                throw Problem("An event changed or started. Review Calendar again.")
+            }
+            guard taken[event.start, default: []].insert(event.title).inserted else {
+                throw Problem(
+                    "A title and start time are repeated or already in the brief. Check the selection.")
+            }
+            return event.entry()
+        }
+    }
+}

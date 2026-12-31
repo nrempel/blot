@@ -154,6 +154,20 @@ final class Store: ObservableObject {
         return true
     }
 
+    func saveCalendarBatch(_ batch: CalendarBatch, current: [CalendarMoment], now: Date = .now) throws {
+        guard !tour, !sourceTour, !locked, batch.channel == state.selected,
+            let index = state.channels.firstIndex(where: { $0.id == batch.channel })
+        else { throw Problem("Choose events in the current channel again.") }
+        let copies = try batch.copies(in: channel, current: current, now: now)
+        var next = state
+        next.channels[index].savedItems = copies + channel.brief
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save these events. Check available storage.")
+        }
+        state = next
+    }
+
     func dismissFollowUp(_ source: UUID) {
         guard let index = channel.turns.firstIndex(where: { $0.id == source }) else { return }
         channel.turns[index].suggestedDate = nil
