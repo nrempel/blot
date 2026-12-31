@@ -144,3 +144,9 @@ Ordinary completed answers use a direct reply and copy row, with additional cont
 ## Scoped retry
 
 Interrupted local attempts can be reviewed and retried as a new request for one worker. The retry sheet explains uncertain prior delivery and plan usage. There is no automatic retry. An explicitly selected earlier answer must be selected anew. Tests covered cancellation, duplicate confirmation, partial output, clock receipt, worker identity, independent sibling completion, draft preservation and relaunch. Native presentation is pending the next batched review.
+
+## Channel responsibilities and follow-ups
+
+Added a per-account, per-channel brief for responsibilities, decisions, notes, procedures and dated commitments. A draft starting with “Remember”, “We decided”, “Look after”, “Remind me to” or “Keep track of” offers local capture before sending. Review detected dates. Saved requests link to their original. The earliest open item within 24 hours surfaces in conversation and Needs you. Prepare creates an editable draft and protects existing work. Optional iOS alerts open the owning channel brief. No provider monitoring, automatic inference or account access.
+
+Local Swift tests cover draft preservation, timing, opt-in scope, context withdrawal during work, stale edits, completion, restart, reopening and erasure. The extended simulator tour exercises fictional Finance and Design channels. Native results pending.

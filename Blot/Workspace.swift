@@ -82,6 +82,7 @@ struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
     var pinned = false
+    var savedItems: [BriefItem]?
     var sharingGrant: UUID?
     var recentMessages: Bool?
     var usesRecentMessages: Bool { recentMessages ?? true }
@@ -245,6 +246,11 @@ struct Channel: Codable, Identifiable {
         for id in workerIDs { parkedDrafts?[id] = nil }
         if parkedDrafts?.isEmpty == true { parkedDrafts = nil }
         updates?.removeAll { workerIDs.contains($0) }
+        savedItems = savedItems?.map { value in
+            var item = value
+            if item.source == turnID { item.source = nil }
+            return item
+        }
         if preferenceSource == turnID { preferenceSource = nil }
         if anchor == turnID { anchor = nil }
         turns.remove(at: index)
@@ -714,7 +720,7 @@ extension Workspace {
         guard let current = channels.first(where: { $0.id == snapshot.id }) else { throw CancellationError() }
         let sent = Set(snapshot.recentExchanges(before: worker.id).map(\.generation))
         let allowed = Set(current.recentExchanges(before: worker.id).map(\.generation))
-        guard sent.isSubset(of: allowed),
+        guard sent.isSubset(of: allowed), snapshot.sharedBrief.allSatisfy(current.sharedBrief.contains),
             snapshot.preference.isEmpty || snapshot.preference == current.preference
         else {
             throw Problem("Channel context changed. Check the request before trying again.")
@@ -728,6 +734,15 @@ extension Workspace {
 
     func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
         var input = channel.context(for: worker)
+        if !channel.sharedBrief.isEmpty {
+            let lines = channel.sharedBrief.map { $0.kind.rawValue + " · " + $0.description }
+            input.insert(
+                [
+                    "role": "user",
+                    "content": "Saved background for this channel. Dates in " + TimeZone.current.identifier
+                        + ". No permission to act.\n" + lines.joined(separator: "\n"),
+                ], at: 0)
+        }
         if let link = worker.reference, worker.instructions.count == 1 {
             guard let source = reviewed(link, in: channel.id) else {
                 throw Problem("The selected answer changed or is no longer shared.")

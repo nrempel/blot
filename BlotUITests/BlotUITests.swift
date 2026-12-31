@@ -133,4 +133,33 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(item.exists)
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
+
+    @MainActor func testDomainBrief() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let due = app.buttons["due"]
+        XCTAssertTrue(due.waitForExistence(timeout: 12))
+        due.tap()
+        let prepare = app.buttons["prepare"]
+        capture("07-finance", after: prepare)
+        prepare.tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
+        app.buttons["channels"].tap()
+        let design = app.buttons["channel-Design"]
+        XCTAssertTrue(design.waitForExistence(timeout: 8))
+        if !design.isHittable { app.swipeUp() }
+        design.tap()
+        capture("08-design", after: app.staticTexts["Keep our visual direction consistent across the app."])
+        XCTAssertFalse((draft.value as? String)?.contains("studio lease") == true)
+        due.tap()
+        let complete = app.buttons["Complete"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 8))
+        complete.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(due.waitForNonExistence(timeout: 8))
+    }
 }

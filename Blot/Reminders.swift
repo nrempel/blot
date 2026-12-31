@@ -42,7 +42,17 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 }
 
 struct ReminderSheet: View {
-    let turn: Turn
+    let id: UUID
+    let prompt: String
+
+    init(id: UUID, prompt: String, channel: String, previewOnly: Bool, initial: Date? = nil) {
+        self.id = id
+        self.prompt = prompt
+        self.channel = channel
+        self.previewOnly = previewOnly
+        _date = State(
+            initialValue: max(initial ?? Date.now.addingTimeInterval(3600), Date.now.addingTimeInterval(60)))
+    }
     let channel: String
     let previewOnly: Bool
     @Environment(\.dismiss) private var dismiss
@@ -72,7 +82,7 @@ struct ReminderSheet: View {
         NavigationStack {
             Form {
                 Section(channel) {
-                    Text(turn.prompt)
+                    Text(prompt)
                     Text(
                         "Only a reminder. Open Blot to review the result or ask again. Nothing runs automatically."
                     )
@@ -125,7 +135,7 @@ struct ReminderSheet: View {
                     if let existing {
                         Text("Currently scheduled for " + existing.formatted())
                         Button("Remove reminder", role: .destructive) {
-                            ReminderDelegate.clear([turn.id])
+                            ReminderDelegate.clear([id])
                             dismiss()
                         }.disabled(saving)
                     }
@@ -139,7 +149,7 @@ struct ReminderSheet: View {
                 defer { loading = false }
                 guard !previewOnly else { return }
                 let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
-                if let request = requests.first(where: { $0.identifier == turn.id.uuidString }),
+                if let request = requests.first(where: { $0.identifier == id.uuidString }),
                     let trigger = request.trigger as? UNCalendarNotificationTrigger,
                     let scheduled = trigger.nextTriggerDate()
                 {
@@ -172,7 +182,7 @@ struct ReminderSheet: View {
             }
             try await center.add(
                 UNNotificationRequest(
-                    identifier: turn.id.uuidString, content: content, trigger: requestTrigger))
+                    identifier: id.uuidString, content: content, trigger: requestTrigger))
             dismiss()
         } catch { issue = "Couldn’t schedule this reminder. Check notification settings." }
     }

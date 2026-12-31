@@ -40,6 +40,8 @@ struct Conversation: View {
     @State private var channels = false
     @State private var accounts = false
     @State private var details = false
+    @State private var brief = false
+    @State private var capture: BriefItem?
     @State private var consent = false
     @State private var resume = false
     @State private var importing = false
@@ -103,6 +105,7 @@ struct Conversation: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
+                            Button("Channel brief", systemImage: "bookmark") { brief = true }
                             Button("Channel details", systemImage: "slider.horizontal.3") { details = true }
                             if store.canSwitch {
                                 Button("ChatGPT accounts", systemImage: "person.crop.circle") {
@@ -120,12 +123,41 @@ struct Conversation: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    ReturnSummary(changes: channel.changes) { route in
-                        focused = false
-                        path.append(route)
-                    } dismiss: {
-                        store.channel.updates = nil
-                        store.save()
+                    VStack(spacing: 0) {
+                        if !focused, !channel.upcoming.isEmpty {
+                            TimelineView(.everyMinute) { timeline in
+                                if let item = channel.attention(at: timeline.date), let due = item.due {
+                                    Button {
+                                        brief = true
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "clock")
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(
+                                                    (due < timeline.date ? "Overdue" : "Coming up") + " · "
+                                                        + due.formatted(.relative(presentation: .named))
+                                                )
+                                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                                Text(item.text).font(.subheadline.weight(.medium)).lineLimit(
+                                                    2
+                                                ).multilineTextAlignment(.leading)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.right").font(.caption.bold())
+                                                .foregroundStyle(.secondary)
+                                        }.padding(.horizontal, 20).padding(.vertical, 10).background(
+                                            .regularMaterial)
+                                    }.accessibilityIdentifier("due")
+                                }
+                            }
+                        }
+                        ReturnSummary(changes: channel.changes) { route in
+                            focused = false
+                            path.append(route)
+                        } dismiss: {
+                            store.channel.updates = nil
+                            store.save()
+                        }
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) { composer }
@@ -143,6 +175,12 @@ struct Conversation: View {
             preview = false
             reviewSource = false
             focused = false
+            if let origin = store.state.channels.first(where: { $0.brief.contains { $0.id == id } }) {
+                store.open(origin.id)
+                brief = true
+                return
+            }
+            brief = false
             guard let origin = store.state.channels.first(where: { $0.turns.contains { $0.id == id } }) else {
                 store.issue = "That request isn’t in this workspace. Check the selected ChatGPT account."
                 return
@@ -208,6 +246,9 @@ struct Conversation: View {
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels) { Channels() }
+        .sheet(isPresented: $brief) { ChannelBrief(destination: $destination) }
+        .sheet(item: $capture) { item in BriefEditor(channelID: channel.id, item: item, draft: channel.draft)
+        }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert("Resume plan requests?", isPresented: $resume) {
@@ -238,7 +279,7 @@ struct Conversation: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference and any selected evidence. Signing in won’t send your draft."
+                "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference, brief entries enabled for replies and any selected evidence. Signing in won’t send your draft."
             )
         }
         .alert(
@@ -257,13 +298,19 @@ struct Conversation: View {
                     if channel.turns.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Ink(large: true).padding(.bottom, 6)
-                            Text("What’s on your mind?").font(.largeTitle.bold()).fixedSize(
-                                horizontal: false, vertical: true)
+                            Text(channel.brief.isEmpty ? "What’s on your mind?" : "Where should we start?")
+                                .font(.largeTitle.bold()).fixedSize(
+                                    horizontal: false, vertical: true)
                             if !focused {
                                 Text(
-                                    "Start with a question, a text file or a GitHub link. Your draft stays in this channel."
+                                    channel.brief.first(where: { $0.kind == .remit })?.text
+                                        ?? "Ask a question, plan something together or tell me what to keep track of."
                                 )
-                                .foregroundStyle(.secondary).lineSpacing(3)
+                                .foregroundStyle(.secondary).lineSpacing(3).lineLimit(5)
+                                Button(
+                                    channel.brief.isEmpty ? "Set a focus" : "Open brief",
+                                    systemImage: "bookmark"
+                                ) { brief = true }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 24).padding(.top, focused ? 12 : 70)
@@ -380,6 +427,12 @@ struct Conversation: View {
                         Button("Reload ChatGPT models") { store.discover() }
                     }
                 }
+            }
+            if let item = channel.capture {
+                Button("Keep in brief · " + item.kind.rawValue, systemImage: "bookmark") {
+                    focused = false
+                    capture = item
+                }.font(.subheadline.weight(.medium)).accessibilityIdentifier("keep-draft")
             }
             if store.readingFile {
                 HStack {

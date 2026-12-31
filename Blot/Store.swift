@@ -130,6 +130,35 @@ final class Store: ObservableObject {
         }
     }
 
+    func reviseBrief(
+        in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil
+    ) -> Bool {
+        guard state.selected == id, let index = state.channels.firstIndex(where: { $0.id == id }),
+            let key = old?.id ?? value?.id, channel.brief.first(where: { $0.id == key }) == old
+        else { return false }
+        var next = state
+        if let draft {
+            guard channel.draft == draft, channel.capture != nil else { return false }
+            next.channels[index].draft = ""
+        }
+        if let value {
+            guard value.id == key, next.channels[index].keep(value) else { return false }
+        } else {
+            next.channels[index].savedItems?.removeAll { $0.id == key }
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        #if os(iOS)
+            if !tour && (value?.done == true || value?.due != old?.due || value == nil) {
+                ReminderDelegate.clear([key])
+            }
+        #endif
+        return true
+    }
+
     func beginFileSelection() -> UUID? {
         guard channel.target == nil, channel.passage == nil, !readingFile else { return nil }
         let id = UUID()
@@ -353,7 +382,9 @@ final class Store: ObservableObject {
         state = next
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
-            ReminderDelegate.clear(Array(deleted))
+            let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.id) ?? [])
+            ReminderDelegate.clear(
+                Array(deleted) + original.brief.map(\.id).filter { !retained.contains($0) })
         #endif
         return true
     }
@@ -637,6 +668,35 @@ final class Store: ObservableObject {
             ]
             var result = Workspace()
             result.channels += [studio, personal, Channel(name: "Travel", draft: "Book the early train")]
+            if ProcessInfo.processInfo.arguments.contains("--brief-tour") {
+                var finance = Channel(name: "Finance")
+                finance.savedItems = [
+                    BriefItem(
+                        kind: .remit, text: "Keep me ahead of renewals and flag avoidable costs.",
+                        shared: true),
+                    BriefItem(
+                        kind: .commitment, text: "Decide whether to renew the annual studio lease",
+                        due: Date.now.addingTimeInterval(10800)),
+                    BriefItem(
+                        kind: .decision, text: "Keep three months of expenses in reserve.", shared: true),
+                    BriefItem(kind: .fact, text: "The landlord offered a monthly option."),
+                ]
+                var design = Channel(name: "Design")
+                design.savedItems = [
+                    BriefItem(
+                        kind: .remit, text: "Keep our visual direction consistent across the app.",
+                        shared: true),
+                    BriefItem(
+                        kind: .commitment, text: "Review the first-run experience",
+                        due: Date.now.addingTimeInterval(3600)),
+                    BriefItem(
+                        kind: .decision, text: "Use one ink color and let typography carry the hierarchy.",
+                        shared: true),
+                ]
+                result.channels += [finance, design]
+                result.open(finance.id)
+                return result
+            }
             result.open(studio.id)
             return result
         }

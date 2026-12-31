@@ -8,14 +8,18 @@ struct Channels: View {
     @State private var creating = false
     @State private var needs = false
     @State private var showArchive = false
+    private func needsAttention(_ channel: Channel) -> Bool {
+        channel.blocked != nil || channel.attention(at: .now) != nil
+    }
     private var normal: [Channel] { visible.filter { $0.archived != true } }
 
     private var visible: [Channel] {
         store.state.channels.filter {
             (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
-                && (!needs || $0.blocked != nil)
+                && (!needs || needsAttention($0))
         }.sorted { left, right in
             if (left.blocked == nil) != (right.blocked == nil) { return left.blocked != nil }
+            if needsAttention(left) != needsAttention(right) { return needsAttention(left) }
             if left.unread != right.unread { return left.unread }
             return left.visited > right.visited
         }
@@ -27,7 +31,7 @@ struct Channels: View {
                 if store.tour {
                     Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(.secondary)
                 }
-                if store.state.channels.contains(where: { $0.blocked != nil }) {
+                if store.state.channels.contains(where: needsAttention) {
                     Toggle("Needs you", isOn: $needs)
                 }
                 group("", visible.filter { $0.id == store.state.channels.first?.id })
@@ -74,11 +78,13 @@ struct Channels: View {
                             Image(systemName: channel.pinned ? "pin" : "number").frame(width: 22)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(channel.name).font(.headline)
-                                Text(channel.preview).font(.subheadline).foregroundStyle(.secondary)
+                                Text(channel.attention(at: .now)?.description ?? channel.preview).font(
+                                    .subheadline
+                                ).foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
                             Spacer()
-                            if channel.blocked != nil {
+                            if needsAttention(channel) {
                                 Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
                                     "Needs you")
                             } else if channel.unread {
@@ -155,7 +161,7 @@ struct Details: View {
                     }
                 } footer: {
                     Text(
-                        "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences and attachments still apply."
+                        "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences, enabled brief entries and attachments still apply."
                     )
                 }
                 Section {
@@ -271,7 +277,7 @@ struct Details: View {
                 }
             }
             .confirmationDialog(
-                "Stop local work and erase this channel’s messages, drafts, evidence and preferences? This won’t remove data already sent to services.",
+                "Stop local work and erase this channel’s messages, drafts, evidence, brief and preferences? This won’t remove data already sent to services.",
                 isPresented: $clear, titleVisibility: .visible
             ) {
                 Button("Clear channel", role: .destructive) {

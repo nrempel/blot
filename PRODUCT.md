@@ -4,6 +4,8 @@
 
 Blot is a free, open-source personal assistant. You talk to the same assistant across channels. You can leave a task, change its direction, and pick it up later without retelling the story.
 
+Each channel gives Blot responsibility for a part of your life. In Finance, help me decide before a lease renews. In Design, remember the direction we chose and prepare for critique. In Engineering, surface a release blocker. In Family, help me stay ahead of school deadlines. These are examples people can define in their own words. Carry decisions forward and bring up the next useful step without requiring a fresh prompt. Make the source and limits of each observation clear.
+
 This is the intended experience. The [current build](README.md#development-status) implements part of this experience. See [verification notes](docs/progress.md). The [architecture](ARCHITECTURE.md) covers what still needs to be proven.
 
 See the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.

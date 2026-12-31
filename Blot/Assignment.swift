@@ -9,6 +9,7 @@ struct Assignment: View {
     @Binding var expanded: Bool
     let reply: (Worker) -> Void
     @State private var example = false
+    @State private var keeping: BriefItem?
     @State private var remind = false
     @State private var copying: Worker?
     @State private var deleting = false
@@ -66,8 +67,10 @@ struct Assignment: View {
                 "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Select GitHub again if needed."
             )
         }
+        .sheet(item: $keeping) { item in BriefEditor(channelID: store.channel.id, item: item) }
         .sheet(isPresented: $remind) {
-            ReminderSheet(turn: turn, channel: store.channel.name, previewOnly: store.tour)
+            ReminderSheet(
+                id: turn.id, prompt: turn.prompt, channel: store.channel.name, previewOnly: store.tour)
         }
         .alert("Fictional evidence", isPresented: $example) {
             Button("Done") {}
@@ -191,6 +194,11 @@ struct Assignment: View {
                         }.buttonStyle(.bordered)
                     }.font(.subheadline)
                 }
+                if !store.tour {
+                    Button("Keep in brief", systemImage: "bookmark") {
+                        keeping = BriefItem(kind: .fact, text: turn.prompt, source: turn.id)
+                    }
+                }
                 if !running && !blocked || !store.tour {
                     Divider()
                     HStack {
@@ -213,7 +221,7 @@ struct Assignment: View {
                                     Button("Cancel", role: .cancel) {}
                                 } message: {
                                     Text(
-                                        "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved preferences and data already sent to services remain."
+                                        "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved brief entries, preferences and data already sent to services remain."
                                     )
                                 }
                         }

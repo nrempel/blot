@@ -1,6 +1,6 @@
 # Screenshot tours
 
-Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The suite checks cancellation and relaunch, dark worker routing, and public source selection. It exports a worker thread, a targeted reply, General, suggestion, permission and commit selection. The source test uses --source-tour with an isolated BLOT_UI_TEST workspace and fictional commits. It never contacts a provider. For manual worker review use --tour and optionally --dark-tour. A tour is complete only when all six named screenshots exist.
+Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The suite checks cancellation and relaunch, dark worker routing, public source selection and domain briefs. It exports a worker thread, a targeted reply, General, suggestion, permission, commit selection, a Finance brief and a Design follow-up. The source test uses --source-tour with an isolated BLOT_UI_TEST workspace and fictional commits. It never contacts a provider. For manual worker review use --tour and optionally --dark-tour. Use --tour --brief-tour for fictional domain examples. A tour is complete only when all eight named screenshots exist.
 
 ## Default for contributors and Codex
 
@@ -13,7 +13,7 @@ gh run watch RUN_ID --exit-status
 gh run download RUN_ID --dir .tours/review-RUN_ID
 ```
 
-Use the matching run ID in the last two commands. Inspect all six screenshots in order. The workflow also runs when its own definition changes on main. Xcode Cloud below is optional and requires initial Apple setup.
+Use the matching run ID in the last two commands. Inspect all eight screenshots in order. The workflow also runs when its own definition changes on main. Xcode Cloud below is optional and requires initial Apple setup.
 
 ## Local
 
