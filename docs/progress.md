@@ -304,3 +304,7 @@ Rechecked OpenAI’s [sign-in](https://developers.openai.com/siwc/token-sharing-
 ## Revocation across interruption
 
 Before waiting for renewal or revocation, persist a disabled record with the secret restricted to revocation. A concurrent rotation can only replace that secret. Clean up after the bounded revocation attempts and warn on unconfirmed remote sign-out. On reopening the account, finish pending revocation without obtaining access. Portable checks covered termination and restoration of the pending record, concurrent callers, replacement handoff, backoff and offline cleanup. Device verification still needs Keychain locking and process termination during a real sign-out. If the process dies after remote rotation and before delivery of the replacement, only the previous secret is available locally. Check connected apps in ChatGPT to confirm removal.
+
+## Sign out without opening another workspace
+
+The account list offers a separate sign-out action for inactive saved sessions. Confirm the account number and label, then check the local owner and registration state again. This also supports removing an identity-only session without granting plan access. Disable account selection while refreshing the list or switching workspaces. Portable tests passed for active-slot refusal, changed owner with matching label and number, repeated confirmation and retained registration. The two-account UI and actual revocation remain device checks.

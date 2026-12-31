@@ -202,6 +202,34 @@ enum SessionChecks {
         assert(
             offline.record.tokens == nil && offline.record.hint == nil
                 && offline.record.pendingRevocation == nil)
+        let saved = Storage()
+        saved.record.partition = UUID()
+        saved.record.owner = UUID()
+        saved.record.number = 2
+        let profile = SavedAccount(saved.record)!
+        let otherAccount = saved.make(
+            refresh: { _, _ in fatalError() },
+            revoke: { client, secret in assert(client == "issued" && secret == "rotate-old") })
+        do {
+            try await otherAccount.disconnectSaved(profile, excluding: profile.id)
+            fatalError("Inactive account flow touched current account")
+        } catch is Problem {}
+        saved.record.owner = UUID()
+        do {
+            try await otherAccount.disconnectSaved(profile, excluding: .primary)
+            fatalError("Stale account with same email and number signed out")
+        } catch is Problem {}
+        assert(saved.saves == 0)
+        let reviewed = SavedAccount(saved.record)!
+        try await otherAccount.disconnectSaved(reviewed, excluding: .primary)
+        assert(
+            saved.record.status == .signedOut && saved.record.number == 2 && saved.record.client == "issued")
+        do {
+            try await otherAccount.disconnectSaved(reviewed, excluding: .primary)
+            fatalError("Reused account confirmation")
+        } catch is Problem {}
+        print("Saved-account sign-out rejects the active slot, replaced profile and duplicate confirmation")
+
         let interrupted = Storage()
         interrupted.record.clearSession()
         interrupted.record.pendingRevocation = "pending"

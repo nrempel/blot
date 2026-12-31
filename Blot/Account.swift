@@ -223,13 +223,6 @@ extension Registration {
 
 }
 
-struct SavedAccount: Identifiable {
-    let id: AccountSlot
-    let label: String
-    let number: Int
-    let status: AccountStatus
-}
-
 struct Account: Sendable {
     private static let sessions = Sessions(
         load: Registration.load, save: { try $0.save() },
@@ -245,6 +238,9 @@ struct Account: Sendable {
 
     func access() async throws -> String { try await Self.sessions.access(slot) }
     func disconnect() async throws { try await Self.sessions.disconnect(slot) }
+    func disconnectSaved(_ profile: SavedAccount) async throws {
+        try await Self.sessions.disconnectSaved(profile, excluding: slot)
+    }
     func profiles() async throws -> [SavedAccount] { try await Self.sessions.profiles() }
     func owner() async throws -> UUID? { try await Self.sessions.owner(slot) }
     func status() async throws -> AccountStatus { try await Self.sessions.status(slot) }
@@ -259,12 +255,7 @@ struct Account: Sendable {
 
 extension Sessions {
     fileprivate func profiles() throws -> [SavedAccount] {
-        try Registration.saved().compactMap { registration -> SavedAccount? in
-            guard registration.client != nil, let label = registration.label else { return nil }
-            return SavedAccount(
-                id: registration.slot, label: label, number: registration.number ?? 1,
-                status: registration.status)
-        }.sorted { $0.number < $1.number }
+        try Registration.saved().compactMap(SavedAccount.init).sorted { $0.number < $1.number }
     }
 
     /// Match Keychain and history with a local random identifier, never email or OAuth data.

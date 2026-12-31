@@ -452,6 +452,7 @@ struct AccountPicker: View {
     @State private var loading = true
     @State private var newAccount = AccountSlot(id: UUID())
     @State private var pending: AccountSlot?
+    @State private var signingOut: SavedAccount?
     @State private var problem: String?
 
     var body: some View {
@@ -461,31 +462,12 @@ struct AccountPicker: View {
                 if let problem { Text(problem).foregroundStyle(.secondary) }
                 if !saved.isEmpty {
                     Section("On this iPhone") {
-                        ForEach(saved) { profile in
-                            Button {
-                                pending = profile.id
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(profile.label).font(.headline)
-                                        Text(
-                                            "Account \(profile.number) · "
-                                                + profile.status.summary
-                                        )
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if profile.id == store.account.slot {
-                                        Image(systemName: "checkmark").accessibilityLabel("Current account")
-                                    }
-                                }
-                            }.disabled(profile.id == store.account.slot || login.busy)
-                        }
+                        ForEach(saved) { profile in accountRow(profile) }
                     }
                     Section {
                         Button("Add ChatGPT account", systemImage: "person.badge.plus") {
                             pending = newAccount
-                        }.disabled(login.busy)
+                        }.disabled(login.busy || loading)
                     } footer: {
                         Text(
                             "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work."
@@ -499,8 +481,8 @@ struct AccountPicker: View {
             }
             .navigationTitle("ChatGPT accounts")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.disabled(login.busy) }
-            .interactiveDismissDisabled(login.busy)
+            .toolbar { Button("Done") { dismiss() }.disabled(login.busy || loading) }
+            .interactiveDismissDisabled(login.busy || loading)
             .task {
                 do { saved = try await store.account.profiles() } catch {
                     problem = "Couldn’t read saved accounts. Unlock this iPhone and try again."
@@ -508,6 +490,18 @@ struct AccountPicker: View {
                 loading = false
             }
             .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+            .confirmationDialog(
+                "Sign out of this saved account?",
+                isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
+                titleVisibility: .visible, presenting: signingOut
+            ) { profile in
+                Button("Sign out of Account \(profile.number)", role: .destructive) { disconnect(profile) }
+                Button("Cancel", role: .cancel) {}
+            } message: { profile in
+                Text(
+                    profile.label + " · Account " + String(profile.number)
+                        + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+            }
             .alert(
                 "Switch after sign-in?",
                 isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -523,13 +517,66 @@ struct AccountPicker: View {
         }
     }
 
+    private func accountRow(_ profile: SavedAccount) -> some View {
+        let current = profile.id == store.account.slot
+        return HStack(spacing: 8) {
+            Button {
+                pending = profile.id
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(profile.label).font(.headline)
+                    Text(
+                        "Account \(profile.number) · "
+                            + (profile.cleanupPending ? "Sign-out pending" : profile.status.summary)
+                    )
+                    .font(.subheadline).foregroundStyle(.secondary)
+                }.multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(current)
+            if current {
+                Image(systemName: "checkmark").accessibilityLabel("Current account")
+            } else if profile.status != .signedOut || profile.cleanupPending {
+                Button {
+                    signingOut = profile
+                } label: {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.borderless).accessibilityLabel("Sign out of Account \(profile.number)")
+            }
+        }.disabled(login.busy || loading)
+    }
+
+    private func disconnect(_ profile: SavedAccount) {
+        guard !loading, !login.busy, profile.id != store.account.slot else { return }
+        loading = true
+        problem = nil
+        Task {
+            defer { loading = false }
+            do {
+                try await store.account.disconnectSaved(profile)
+            } catch {
+                problem = (error as? Problem)?.message ?? "Check Keychain access and try signing out again."
+            }
+            do {
+                saved = try await store.account.profiles()
+            } catch {
+                saved = []
+                if problem == nil { problem = "Unlock this iPhone and reopen accounts." }
+            }
+        }
+    }
+
     private func start(_ slot: AccountSlot) {
+        guard !login.busy, !loading else { return }
         problem = nil
         let candidate = Account(slot: slot)
         login.start(candidate) { result in
             switch result {
             case .success:
+                loading = true
                 Task {
+                    defer { loading = false }
                     do {
                         try await hub.activate(candidate)
                         hub.current.issue =
@@ -541,7 +588,9 @@ struct AccountPicker: View {
             case .failure(let error):
                 if !(error is CancellationError) {
                     problem = (error as? Problem)?.message ?? "Sign-in failed. Your workspace is unchanged."
+                    loading = true
                     Task {
+                        defer { loading = false }
                         saved = (try? await store.account.profiles()) ?? saved
                         if saved.contains(where: { $0.id == newAccount }) {
                             newAccount = AccountSlot(id: UUID())

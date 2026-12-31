@@ -8,7 +8,8 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 2. Complete sign-in. Verify the browser returns to the foreground app on the exact IPv4 loopback port. If Safari or a suspended app cannot finish the callback, record the OS and the step and stop the live test. Do not substitute a custom scheme or pasted code.
 3. Decline plan usage. Confirm there are no model requests. Explicitly enable it later and check the plan disclosure and account-specific model picker. Verify reauthorization binds to the same account and workspace.
 4. Choose **ChatGPT accounts** from the menu. Start a second registration, cancel, and check the first workspace. Finish with another account or workspace. Verify independent drafts, differently numbered entries even for matching emails, no cross-account search and a freshly loaded model catalog. Switch back while work is active. Verify the interruption and check that late output never reaches the new account. Sign out, then reauthorize the same registration.
-5. Repeat sign-in on a second device and verify a separate host registration. Sign out on one and confirm independence.
+5. Sign out a saved, inactive account by its number. Confirm the current stream continues. Relaunch, verify the other registration is signed out and return to its original history through a fresh authorization.
+6. Repeat sign-in on a second device and verify a separate host registration. Sign out on one and confirm independence.
 
 ## A role of your own
 

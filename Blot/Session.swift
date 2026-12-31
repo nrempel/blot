@@ -91,6 +91,26 @@ struct Registration: Codable {
     }
 }
 
+/// A display snapshot with no OAuth identifiers or secrets.
+struct SavedAccount: Identifiable, Equatable {
+    let id: AccountSlot
+    let label: String
+    let number: Int
+    let status: AccountStatus
+    let cleanupPending: Bool
+    private let owner: UUID?
+
+    init?(_ registration: Registration) {
+        guard registration.client != nil, let label = registration.label else { return nil }
+        id = registration.slot
+        self.label = label
+        number = registration.number ?? 1
+        status = registration.status
+        owner = registration.owner
+        cleanupPending = registration.pendingRevocation != nil
+    }
+}
+
 /// A single coordinator across workspace switches serializes rotation per registration.
 /// The synchronous storage boundary keeps each read-modify-write in one actor turn.
 actor Sessions {
@@ -234,6 +254,15 @@ actor Sessions {
         guard record.pendingRevocation != nil else { return record.status }
         try await disconnect(slot)
         return .signedOut
+    }
+
+    func disconnectSaved(_ profile: SavedAccount, excluding active: AccountSlot) async throws {
+        guard profile.id != active, profile.status != .signedOut || profile.cleanupPending,
+            try SavedAccount(load(profile.id)) == profile
+        else {
+            throw Problem("This account changed. Check the account list again.")
+        }
+        try await disconnect(profile.id)
     }
 
     func disconnect(_ slot: AccountSlot) async throws {
