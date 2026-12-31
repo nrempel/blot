@@ -31,7 +31,10 @@ assert(
     })
 assert(state.channels[0].unread && travel.turns.isEmpty)
 let archive = Archive(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-defer { try? FileManager.default.removeItem(at: archive.file) }
+defer {
+    try? FileManager.default.removeItem(at: archive.file)
+    try? FileManager.default.removeItem(at: archive.file.appendingPathExtension("pages"))
+}
 try archive.save(state)
 let restored = try archive.load()
 assert(restored.selected == travel.id && restored.channels[1].draft == travel.draft)

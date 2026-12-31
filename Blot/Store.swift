@@ -15,6 +15,9 @@ final class Store: ObservableObject {
     private var testingDrafts = false
     private var jobs = [UUID: Task<Void, Never>]()
     private var pendingSave: Task<Void, Never>?
+    private var writing = false
+    private var dirty = false
+    private var checkpoint: UInt64 = 0
     private var catalogTask: Task<Void, Never>?
     private var locked = false
 
@@ -55,14 +58,32 @@ final class Store: ObservableObject {
     }
 
     private func scheduleSave() {
-        guard pendingSave == nil else { return }
+        guard !locked, let archive else { return }
+        dirty = true
+        guard !writing, pendingSave == nil else { return }
         pendingSave = Task {
             try? await Task.sleep(for: .milliseconds(250))
-            if !Task.isCancelled { save() }
+            guard !Task.isCancelled else { return }
+            pendingSave = nil
+            dirty = false
+            writing = true
+            let revision = checkpoint
+            archive.enqueue(state) { [weak self] success in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.writing = false
+                    if !success && self.checkpoint == revision {
+                        self.issue = "Changes couldn’t be saved. Check available storage."
+                    }
+                    if self.dirty { self.scheduleSave() }
+                }
+            }
         }
     }
 
     @discardableResult func save() -> Bool {
+        checkpoint &+= 1
+        dirty = false
         pendingSave?.cancel()
         pendingSave = nil
         guard !locked else { return false }

@@ -15,11 +15,13 @@ struct Workspace: Codable {
         guard version == 1, channels.contains(where: { $0.id == selected }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        guard Set(channels.map(\.id)).count == channels.count,
+        let workerIDs = channels.flatMap { $0.workers.map(\.id) }
+        let turnIDs = channels.flatMap { $0.turns.map(\.id) }
+        guard Set(workerIDs).count == workerIDs.count, Set(turnIDs).count == turnIDs.count,
+            Set(channels.map(\.id)).count == channels.count,
             channels.allSatisfy({ channel in
                 let workers = channel.workers
-                return Set(workers.map(\.id)).count == workers.count
-                    && workers.allSatisfy { !$0.instructions.isEmpty }
+                return workers.allSatisfy { !$0.instructions.isEmpty }
                     && (channel.target == nil || channel.recipient != nil)
             })
         else { throw CocoaError(.fileReadCorruptFile) }
@@ -193,14 +195,14 @@ struct Channel: Codable, Identifiable {
     }
 }
 
-struct Turn: Codable, Identifiable {
+struct Turn: Codable, Identifiable, Equatable {
     var id = UUID()
     var date = Date()
     var prompt: String
     var workers: [Worker]
 }
 
-struct Worker: Codable, Identifiable {
+struct Worker: Codable, Identifiable, Equatable {
     enum Phase: String, Codable {
         case running = "Working"
         case paused = "Paused"
@@ -224,33 +226,10 @@ struct Worker: Codable, Identifiable {
     var coverage = ""
 }
 
-struct Evidence: Codable, Identifiable {
+struct Evidence: Codable, Identifiable, Equatable {
     var id: String
     var title: String
     var url: URL
-}
-
-struct Archive {
-    let file: URL
-
-    func load() throws -> Workspace {
-        guard FileManager.default.fileExists(atPath: file.path) else { return Workspace() }
-        var state = try JSONDecoder().decode(Workspace.self, from: Data(contentsOf: file))
-        try state.restore()
-        return state
-    }
-
-    func save(_ state: Workspace) throws {
-        let folder = file.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        #if os(iOS)
-            var directory = folder
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try directory.setResourceValues(values)
-        #endif
-        try JSONEncoder().encode(state).write(to: file, options: [.atomic, .completeFileProtection])
-    }
 }
 
 struct Passage: Codable, Equatable {

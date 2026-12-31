@@ -40,3 +40,9 @@ Portable checks passed with Swift 6.1.2 on Linux, including callback and stream 
 2. Test a public GitHub investigation end to end with a model. Review [registration and SDK constraints](providers.md) before private access. Test denial, isolation and revocation with real accounts. The implementation supports a single ChatGPT registration, anonymous public commit titles and local files.
 3. Check VoiceOver, accessibility sizes, Reduce Motion, lock and reminder delivery on hardware. Profile the whole-workspace JSON checkpoint approach with long transcripts before scaling history.
 4. Remaining product work includes automatic source suggestions, authenticated connectors and account switching, cross-channel scope controls, durable specialist memory, a share extension, optional sync, voice and separately authorized remote execution. No writes, scheduled inference, browser control or background workers are enabled. The app is a development build.
+
+## Long history checkpoints
+
+Swift 6.1.2, optimized Linux build, 12 channels of 250 turns with 2 KB answers. Five whole-workspace checkpoints of a 7.1 MB history took 69–131 ms each. The new immutable 32-turn pages took 264 ms to publish initially, followed by 1.5–4.1 ms per draft checkpoint over four samples. These are local development measurements, not iPhone performance claims.
+
+A serial writer now coalesces autosaves off the main thread. Explicit checkpoints wait for earlier writes before replacing the index. Migration reads the original single-file archive and replaces it only after staging all pages. Portable tests cover migration, corruption, orphan cleanup, a failed commit, stale writes and deletion. Long histories still load into memory on startup. Measure cold launch and memory on hardware.
