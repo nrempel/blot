@@ -442,3 +442,7 @@ Only the test executable uses this transport. It exercises one static read on th
 Files accepts PDFs alongside text and browser snapshots. A one-page document opens directly to its extracted text. Longer documents start on page one with a stepper and range entry. The draft gets the exact reviewed text and PDF page numbers. No PDF bytes, file path or original filename enter the archive or request. The same review appears in the assignment and on targeted follow-ups. Images, OCR and visual table analysis are outside this flow.
 
 Offline checks cover page ordering, overlap, missing text, size limits, draft destination, cancellation, request content and archive restoration. The manual native build now also runs a PDFKit extraction check on macOS. Next device pass should check Files dismissal into preview, a long table, the numeric keyboard, VoiceOver page changes, large type and removing a selection without disturbing a draft.
+
+## Keep the reply composer focused
+
+The plus menu previously opened with every option unavailable during a targeted reply. It now yields that space to the message. Returning to Blot restores the menu. Group file, answer and GitHub sources together, with separate review and draft actions. Omit duplicate actions when a file, repository or independent reviewer is already attached. Check the menu at accessibility sizes and the reply transition with the keyboard open during the next combined review.

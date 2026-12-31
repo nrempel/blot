@@ -585,6 +585,59 @@ struct Conversation: View {
             && !store.loading && !store.readingFile
     }
 
+    private var contextActions: some View {
+        Menu {
+            Section {
+                if channel.passage == nil && !store.readingFile {
+                    Button("Attach from Files", systemImage: "paperclip") {
+                        focused = false
+                        selectionID = store.beginFileSelection()
+                        importing = selectionID != nil
+                    }
+                }
+                Button("Earlier answer", systemImage: "text.quote") {
+                    focused = false
+                    choosingResult = true
+                }
+                if channel.parallelReview != true && !channel.includeSource {
+                    Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
+                        focused = false
+                        reviewSource = true
+                    }
+                }
+            }
+            Section {
+                if channel.parallelReview != true && !channel.includeSource {
+                    Button("Add independent review", systemImage: "person.2") {
+                        store.channel.parallelReview = true
+                    }
+                }
+                if store.canReviewDraft {
+                    Button("Review before sending", systemImage: "text.magnifyingglass") {
+                        focused = false
+                        store.reviewDraft()
+                    }
+                }
+            }
+            if !store.readingFile, let draft = channel.movableDraft {
+                Section {
+                    if let role = channel.draftRole {
+                        Button("Use draft as channel role", systemImage: "bookmark") {
+                            focused = false
+                            capture = Capture(channel: channel.id, draft: channel.draft, item: role)
+                        }
+                    }
+                    Button("New channel from draft", systemImage: "square.and.pencil") {
+                        focused = false
+                        movingDraft = draft
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+        }.accessibilityLabel("Connections and context")
+    }
+
     private var composer: some View {
         VStack(spacing: 10) {
             if !ready {
@@ -706,46 +759,7 @@ struct Conversation: View {
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if !store.tour {
-                    Menu {
-                        if store.canReviewDraft {
-                            Button("Review before sending", systemImage: "text.magnifyingglass") {
-                                focused = false
-                                store.reviewDraft()
-                            }
-                        }
-                        if let role = channel.draftRole {
-                            Button("Use draft as channel role", systemImage: "bookmark") {
-                                focused = false
-                                capture = Capture(channel: channel.id, draft: channel.draft, item: role)
-                            }
-                        }
-                        if !store.readingFile, let draft = channel.movableDraft {
-                            Button("New channel from draft", systemImage: "square.and.pencil") {
-                                focused = false
-                                movingDraft = draft
-                            }
-                        }
-                        Button("Earlier answer", systemImage: "text.quote") {
-                            focused = false
-                            choosingResult = true
-                        }.disabled(channel.target != nil)
-                        Button("Attach from Files", systemImage: "paperclip") {
-                            selectionID = store.beginFileSelection()
-                            importing = selectionID != nil
-                        }.disabled(channel.target != nil || channel.passage != nil || store.readingFile)
-                        Button("Add independent review", systemImage: "person.2") {
-                            store.channel.parallelReview = true
-                        }
-                        .disabled(channel.target != nil || channel.includeSource)
-                        Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
-                            focused = false
-                            reviewSource = true
-                        }.disabled(channel.target != nil || channel.parallelReview == true)
-                    } label: {
-                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Connections and context")
-                }
+                if !store.tour && channel.target == nil { contextActions }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
                     text: $store.channel.draft, axis: .vertical
@@ -753,7 +767,8 @@ struct Conversation: View {
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
                     .vertical, 12
                 )
-                .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
+                .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
+                    "draft")
                 Button {
                     if channel.requestsStop {
                         let options = channel.stopOptions

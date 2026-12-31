@@ -37,6 +37,7 @@ final class BlotUITests: XCTestCase {
         app.buttons["Connections and context"].tap()
         let move = app.buttons["New channel from draft"]
         XCTAssertTrue(move.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Attach from Files"].exists)
         move.tap()
         let name = app.textFields["new-channel-name"]
         capture("11-create", after: name)
