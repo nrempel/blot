@@ -356,3 +356,7 @@ Saved-material replies and retries now preview the actual thread messages, enabl
 ## Review a draft before sending
 
 The composer’s optional review shows the account, model, message, attachments and enabled channel context. Exclude recent messages, the writing preference or individual brief entries for this send. Both independent workers use the same choices. The portable suite and strict formatting passed for cancellation, stale attachment or model, changed context, two concurrent workers, duplicate confirmation and restoration of normal defaults on the next question. Check Dynamic Type, VoiceOver and the Cancel path on iPhone.
+
+## Main integration
+
+The README, gallery, app, tests and guides now live together on main. The clone command uses the default branch. The only integration conflict was the README, resolved with local guide links and the full screenshot gallery. The simulator tour is manual. A separate, manually requested iOS build compiles the app and UI tests without simulator startup or capture. No distribution actions are configured in either workflow.

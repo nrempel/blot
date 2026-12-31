@@ -1,10 +1,6 @@
 name: iPhone simulator tour
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/simulator.yml'
 permissions:
   contents: read
 jobs:

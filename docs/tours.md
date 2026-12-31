@@ -6,12 +6,20 @@ Use one English iPhone simulator per run and Debug for tests. The shared scheme 
 
 Run `scripts/test.sh` and check the [latest reviewed screens](../README.md). On a Mac use Command-B for a native build and run the individual test affected by the change from the Test navigator. Keep a list of outstanding visual questions in [progress](progress.md). Group them for a single review. A full hosted tour can take over fifteen minutes.
 
-## Occasional hosted review
+## Compile without a tour
 
-Run [iPhone simulator tour](https://github.com/nrempel/blot/actions/workflows/simulator.yml) on a pushed branch. No Apple credentials are needed. From an authenticated GitHub CLI checkout:
+To check a substantial batch against the Apple SDK without booting a simulator, run the manual [iOS build](https://github.com/nrempel/blot/actions/workflows/native.yml) on main. It compiles the app and UI tests for a generic iOS Simulator. It does not execute tests, take screenshots, sign or distribute the app. Neither macOS workflow runs on push.
 
 ```sh
-gh workflow run simulator.yml --ref "$(git branch --show-current)"
+gh workflow run native.yml --ref main
+```
+
+## Occasional hosted review
+
+Run [iPhone simulator tour](https://github.com/nrempel/blot/actions/workflows/simulator.yml) on main. No Apple credentials are needed. From an authenticated GitHub CLI checkout:
+
+```sh
+gh workflow run simulator.yml --ref main
 gh run list --workflow simulator.yml --commit "$(git rev-parse HEAD)"
 gh run watch RUN_ID --exit-status
 gh run download RUN_ID --dir .tours/review-RUN_ID
