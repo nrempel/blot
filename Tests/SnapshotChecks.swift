@@ -237,6 +237,23 @@ import Foundation
     typealias Grant = LocalBrowserGrant
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
+    if action == "private-read" {
+        struct Recovery: Decodable {
+            let ticket: Data
+            let result: Data
+        }
+        let recovery = try JSONDecoder().decode(Recovery.self, from: input)
+        let ticket = try JSONDecoder().decode(Grant.Ticket.self, from: recovery.ticket)
+        guard let job = store.channel.snapshotJob else { throw Problem.invalid }
+        let grant = try Grant.restore(ticket, for: job)
+        let request = try grant.request(.check, job: job)
+        guard grant.readOnly, request.httpMethod == "GET", store.pendingBrowser(grant) == job,
+            case .ready = try store.recordSnapshot(job, response: recovery.result, status: 200),
+            store.channel.passage == nil, store.channel.turns.isEmpty
+        else { throw Problem.invalid }
+        print("recovered read-only")
+        return
+    }
     if ["private-reserve", "private-add", "private-recover"].contains(action) {
         // TLS terminates in the Python test client using its disposable CA.
         // Process the exact response bytes here, without trusting test keys in Blot.
@@ -268,6 +285,13 @@ import Foundation
             guard exchange.result == nil else { throw Problem.invalid }
             store.channel.draft = invitation.needsArticle ? "Review before sending" : "Review " + job.address
             try store.reserveSnapshot(job)
+            if let name = ProcessInfo.processInfo.environment["BLOT_TEST_TICKET_FD"] {
+                // The parent keeps the read credential in memory across client exits.
+                // Never route it to standard output, logs or the workspace.
+                guard let fd = Int32(name), fd > 2 else { throw Problem.invalid }
+                let pipe = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job)))
+            }
             print("reserved")
         } else {
             guard store.pendingBrowser(grant) == job, let result = exchange.result,

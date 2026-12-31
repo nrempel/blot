@@ -2,6 +2,7 @@
 import base64
 import http.client
 import json
+import os
 from pathlib import Path
 import socket
 import ssl
@@ -179,34 +180,55 @@ class Pairing(unittest.TestCase):
                     if state["Status"] == "exited":
                         subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
+    @unittest.skipUnless(CHECK.is_file(), "Build the Swift test client first")
+    def test_read_only_relaunch_offline(self):
+        def submit(root, job, page):
+            path = root / job
+            path.mkdir()
+            (path / "evidence.json").write_text(json.dumps({
+                "id": job, "url": page, "status": "finished",
+                "fetched": "2026-12-01T01:02:03.000Z", "finished": "2026-12-01T01:02:04.000Z",
+                "untrustedPage": {"title": "Fixture", "text": "Design thinking", "truncated": False},
+            }))
+
+        with patch("loopback.submit", side_effect=submit) as dispatch:
+            self.check_read_and_resume(live=False)
+            dispatch.assert_called_once()
+
     @unittest.skipUnless(LIVE, "Pass --live for one Wikipedia read with rootless Docker")
     def test_read_and_resume(self):
+        self.check_read_and_resume(live=True)
+
+    def check_read_and_resume(self, *, live):
         self.assertTrue(CHECK.exists(), "Build Swift checks with scripts/test.sh first")
         archive = self.root / "swift"
         archive.mkdir()
         page = WIKIPEDIA + "Design_thinking"
-        with session(self.root, self.job, WIKIPEDIA, private=self.private):
-            status, grant = self.request()
-            self.assertEqual(status, 200)
-            original = grant["secret"]
-            read = grant["readSecret"]
-            self.assertEqual(client("private-reserve", archive, {"invitation": self.payload}), "reserved")
-            auth = "Bearer " + original
-            self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 202)
-            # Close the client connection, then use only the status credential.
-            self.assertEqual(self.request(self.path, "DELETE", None, Authorization="Bearer " + read)[0], 403)
-            status, saved = self.request(self.path, "GET", None, Authorization="Bearer " + read)
-            self.assertEqual(status, 200)
-            self.assertEqual(saved["id"], self.job)
-            self.assertEqual(saved["url"], page)
         try:
-            with session(self.root, self.job, page, private=self.private):
+            with session(self.root, self.job, WIKIPEDIA, private=self.private):
                 status, grant = self.request()
                 self.assertEqual(status, 200)
-                self.assertFalse(grant["canStart"])
-                invitation = self.payload
-                auth = "Bearer " + grant["secret"]
-                self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 403)
+                original = grant["secret"]
+                # Use a private pipe in place of device Keychain in this Linux test.
+                # Only the Swift reservation client sees the paired invitation.
+                incoming, outgoing = os.pipe()
+                with os.fdopen(incoming, "rb") as reader:
+                    with os.fdopen(outgoing, "wb"):
+                        process = subprocess.run(
+                            [str(CHECK), "--loopback-check", "private-reserve", archive],
+                            input=json.dumps({"invitation": self.payload}), text=True,
+                            capture_output=True, timeout=30, pass_fds=(outgoing,),
+                            env={**os.environ, "BLOT_TEST_TICKET_FD": str(outgoing)},
+                        )
+                        self.assertEqual(process.returncode, 0)
+                        self.assertEqual(process.stdout.strip(), "reserved")
+                    ticket = reader.read(2048)
+                read = json.loads(ticket)["key"]
+                self.assertTrue(original.encode() not in ticket and read == grant["readSecret"])
+                auth = "Bearer " + original
+                self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 202)
+                auth = "Bearer " + read
+                self.assertEqual(self.request(self.path, "DELETE", None, Authorization=auth)[0], 403)
                 for _ in range(60):
                     status, result = self.request(self.path, "GET", None, Authorization=auth)
                     self.assertEqual(status, 200)
@@ -217,22 +239,32 @@ class Pairing(unittest.TestCase):
                 self.assertEqual(result["id"], self.job)
                 self.assertEqual(result["url"], page)
                 self.assertIn("design thinking", result["untrustedPage"]["text"].lower())
-                self.assertEqual(client("private-recover", archive, {
-                    "invitation": invitation, "result": self.payload,
-                }), "recovered")
-                print("TLS reconnect:", result["untrustedPage"]["title"],
-                      "viewport:", "viewport" in result["untrustedPage"])
+                self.assertEqual(client("private-read", archive, {
+                    "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
+                }), "recovered read-only")
+                if live:
+                    self.assertIn("viewport", result["untrustedPage"])
+                    print("Read-only TLS recovery with viewport:", result["untrustedPage"]["title"])
+            with session(self.root, self.job, page, private=self.private):
+                status, grant = self.request()
+                self.assertEqual(status, 200)
+                self.assertFalse(grant["canStart"])
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=auth)[0], 403)
+                auth = "Bearer " + grant["secret"]
+                self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 403)
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=auth)[1], result)
             self.assertEqual(client("attach", archive, self.job), "attached " + page)
             for saved in archive.rglob("*"):
                 if saved.is_file():
                     self.assertTrue(all(secret.encode() not in saved.read_bytes()
                                         for secret in (original, read, grant["secret"], grant["readSecret"])))
-            print("Swift reservation, relaunch, recovery and offline attachment passed")
+            print("Live" if live else "Fixture", "Swift reservation, read-only relaunch and offline attachment passed")
         finally:
-            reconcile(self.root, self.job, "stop")
-            container, state = inspect(self.root / self.job)
-            if state["Status"] == "exited":
-                subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+            if (self.root / self.job / "source.json").exists():
+                reconcile(self.root, self.job, "stop")
+                container, state = inspect(self.root / self.job)
+                if state["Status"] == "exited":
+                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
