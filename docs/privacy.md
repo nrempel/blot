@@ -56,6 +56,8 @@ Use **+ → Earlier answer** to search completed answers locally. By default thi
 
 Review each answer before attaching it. The draft keeps references to up to four specific revisions. The first 6,000 characters of each selected answer are quoted in order in the next request, with a truncation notice when applicable. Open the selection above the composer to check numbering after a removal. Blot sends the numbers and excerpts. Source channel names stay local unless they appear in the text itself. Selecting an answer does not attach the original prompt, source files, credentials, or other messages from the source channel. Answers can contain quotations from those materials. A targeted correction can use the new answer but does not automatically attach the original quote again.
 
+For an interrupted comparison, **Review retry** shows the original numbered excerpts. All switches start off. Select each excerpt and confirm once to start a new request for that worker. Blot checks the exact revisions and current grants again. These selections expire when you leave the review. To replace or omit an answer, use **Edit copy** and choose sources again.
+
 Revision, removal or withdrawal of permission invalidates a pending selection and blocks the entire send until you review and remove or replace that answer. Restoring permission requires a fresh selection. Withdrawing permission stops local reception of dependent work in other channels. Already sent requests cannot be recalled. Clear the destination channel separately to erase its responses.
 
 ## Writing preferences

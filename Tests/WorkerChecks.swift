@@ -568,3 +568,69 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkComparisonRetry() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.label = "Fictional"
+        var links = [ResultLink]()
+        for index in 1...2 {
+            var origin = Channel(name: "Private \(index)", sharingGrant: UUID())
+            let answer = Worker(
+                title: "Source", instructions: ["Hidden"], phase: .finished,
+                answer: "Version \(index)")
+            let turn = Turn(prompt: "Hidden", workers: [answer])
+            origin.turns = [turn]
+            store.state.channels.append(origin)
+            links.append(ResultSummary(origin: origin, turn: turn, worker: answer, local: false).link)
+        }
+        var paused = Worker(title: "Compare", instructions: ["Compare"], phase: .paused, answer: "Partial")
+        paused.references = links
+        let turn = Turn(prompt: "Compare", workers: [paused])
+        store.channel.turns = [turn]
+        store.channel.draft = "Other question"
+        let selected = Set(links.map(\.id))
+        for invalid in [Set<UUID>(), [links[0].id], selected.union([UUID()])] {
+            store.reviewRetry(paused, in: turn.id)
+            let review = store.pendingReview!
+            assert(review.excerpts.map(\.link) == links && !review.accepts(invalid))
+            store.confirmReview(review.id, selected: invalid)
+            assert(store.channel.workers.first == paused && Responses.calls.isEmpty)
+        }
+        store.reviewRetry(paused, in: turn.id)
+        let stale = store.pendingReview!
+        store.state.channels[2].turns[0].workers[0].answer = "Unexpected edit"
+        store.confirmReview(stale.id, selected: selected)
+        assert(store.channel.workers.first == paused && Responses.calls.isEmpty)
+        store.state.channels[2].turns[0].workers[0].answer = "Version 2"
+        store.reviewRetry(paused, in: turn.id)
+        let revoked = store.pendingReview!
+        let granted = store.state.channels[2]
+        store.state.channels[2].sharingGrant = UUID()
+        store.confirmReview(revoked.id, selected: selected)
+        store.reviewRetry(paused, in: turn.id)
+        assert(store.pendingReview == nil && store.channel.workers.first == paused && Responses.calls.isEmpty)
+        store.state.channels[2] = granted
+        store.reviewRetry(paused, in: turn.id)
+        let accepted = store.pendingReview!
+        store.confirmReview(accepted.id, selected: selected)
+        store.confirmReview(accepted.id, selected: selected)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let retry = store.channel.workers[0]
+        assert(retry.generation != paused.generation && retry.attempts?.first?.answer == "Partial")
+        let input = try store.state.input(for: retry, in: store.channel)
+        assert(input.count == 3 && input[1]["content"]!.hasSuffix("Version 1"))
+        assert(input[2]["content"]!.hasSuffix("Version 2") && !input.description.contains("Private"))
+        Responses.finish(Responses.calls.keys.first!, "Combined")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        assert(store.channel.draft == "Other question" && store.channel.workers[0].answer == "Combined")
+        let restored = Store(localFolder: root)
+        assert(restored.pendingReview == nil && restored.channel.workers[0].references == links)
+        print(
+            "Comparison retry requires exact, current, individually reselected excerpts and a single confirmation"
+        )
+    }
+}

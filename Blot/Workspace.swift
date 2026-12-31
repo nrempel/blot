@@ -580,7 +580,9 @@ struct Worker: Codable, Identifiable, Equatable {
     var retryable: Bool?
 
     var canRetry: Bool {
-        guard reference == nil, repo == nil || !coverage.isEmpty else { return false }
+        guard validReferences, references.isEmpty || instructions.count == 1,
+            repo == nil || !coverage.isEmpty
+        else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
 
@@ -716,7 +718,7 @@ struct ResultLink: Codable, Hashable, Identifiable {
     var id: UUID { generation }
 }
 
-struct ResultSummary: Identifiable {
+struct ResultSummary: Identifiable, Equatable {
     let link: ResultLink
     let channelName: String
     let date: Date

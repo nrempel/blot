@@ -10,6 +10,11 @@ struct ReplyReview: Identifiable {
     let route: WorkerRoute
     let original: Worker
     let retry: Bool
+    let excerpts: [ResultSummary]
+
+    func accepts(_ selected: Set<UUID>) -> Bool {
+        selected == Set(excerpts.map(\.id))
+    }
     let message: String
     let account: String
     let owner: UUID?
@@ -564,7 +569,8 @@ final class Store: ObservableObject {
         if current.passage != nil || current.repo != nil {
             guard let label else { return }
             pendingReview = ReplyReview(
-                route: route, original: current, retry: false, message: channel.reply(to: current.id),
+                route: route, original: current, retry: false, excerpts: [],
+                message: channel.reply(to: current.id),
                 account: label, owner: state.owner, model: model, channel: channel.name)
         } else {
             dispatchRevision(current.id)
@@ -576,18 +582,31 @@ final class Store: ObservableObject {
         guard !tour, canRequest, let label, worker.canRetry,
             route.resolve(in: channel) == worker
         else { return }
+        guard let excerpts = try? state.quotes(for: worker, in: route.channel) else {
+            issue = "An earlier answer changed or is no longer shared. Use Edit copy to choose answers again."
+            return
+        }
         pendingReview = ReplyReview(
-            route: route, original: worker, retry: true,
+            route: route, original: worker, retry: true, excerpts: excerpts,
             message: worker.contextRequest, account: label, owner: state.owner,
             model: model, channel: channel.name)
     }
 
     func dismissReview() { pendingReview = nil }
 
-    func confirmReview(_ id: UUID) {
+    func confirmReview(_ id: UUID, selected: Set<UUID> = []) {
         guard let review = pendingReview, review.id == id else { return }
         pendingReview = nil
         let source = review.original
+        if review.retry {
+            guard review.accepts(selected),
+                let excerpts = try? state.quotes(for: source, in: review.route.channel),
+                excerpts == review.excerpts
+            else {
+                issue = "Review and select each earlier answer again. Nothing was sent."
+                return
+            }
+        }
         guard canRequest, label == review.account, state.owner == review.owner,
             model == review.model, channel.name == review.channel,
             let current = review.route.resolve(in: channel),

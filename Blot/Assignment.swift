@@ -81,7 +81,7 @@ struct Assignment: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text(
-                "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Select GitHub again if needed."
+                "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
             )
         }
         .sheet(item: $keeping) { item in BriefEditor(channelID: store.channel.id, item: item) }

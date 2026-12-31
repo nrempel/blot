@@ -255,6 +255,37 @@ struct ResultText: View {
 struct ReplyReviewSheet: View {
     @EnvironmentObject private var store: Store
     let review: ReplyReview
+    @State private var selected = Set<UUID>()
+
+    private var answerReview: some View {
+        Section {
+            ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, source in
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(
+                        isOn: Binding(
+                            get: { selected.contains(source.id) },
+                            set: { include in
+                                if include { selected.insert(source.id) } else { selected.remove(source.id) }
+                            }
+                        )
+                    ) {
+                        Text("Answer " + String(index + 1) + " · " + source.channelName)
+                        Text(source.date, format: .dateTime.year().month().day().hour().minute())
+                    }
+                    DisclosureGroup(source.truncated ? "Review excerpt" : "Review answer") {
+                        Text(source.excerpt).textSelection(.enabled)
+                    }
+                    .font(.subheadline)
+                }.padding(.vertical, 4)
+            }
+        } header: {
+            Text("Earlier answers")
+        } footer: {
+            Text(
+                "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy."
+            )
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -269,6 +300,7 @@ struct ReplyReviewSheet: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                if !review.excerpts.isEmpty { answerReview }
                 if let file = review.original.passage {
                     Section("Saved attachment") {
                         DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
@@ -310,13 +342,16 @@ struct ReplyReviewSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button {
-                    store.confirmReview(review.id)
+                    store.confirmReview(review.id, selected: selected)
                 } label: {
                     Text(review.retry ? "Retry this task" : "Send with saved material").font(.headline)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .background(Color(uiColor: .label), in: Capsule())
-                }.buttonStyle(.plain).padding().background(.bar)
+                }.buttonStyle(.plain)
+                    .disabled(!review.accepts(selected))
+                    .opacity(review.accepts(selected) ? 1 : 0.45)
+                    .padding().background(.bar)
             }
         }
     }

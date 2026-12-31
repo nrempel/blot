@@ -264,3 +264,7 @@ Reviewed twelve relevant Apple design topics and linked them in the [design guid
 - [11–13](screenshots/channels.jpg) show an unfocused name field, comparison at apparently standard size and a truncated date in the switcher. The creation test lost keyboard focus before typing Launch. Added default focus and a keyboard wait, moved the debug size override onto the presented picker and put relative time first in switcher previews. The unfiltered list scrolls behind the search field. Check reachability on a compact device.
 
 Portable tests, formatting, diff and link checks passed after the edits. The focus fix, larger sheet text and post-capture material and layout changes await native verification. Reuse these images until a combined review is needed. No automatic rerun.
+
+## Recover an interrupted comparison
+
+Retry a single original comparison only after the user reselects every numbered excerpt. Recheck the ordered content, grants, request, account and model before dispatch. Revalidate permissions after waiting for access. Never carry the approval to another attempt. A correction still uses its own context without reattaching the original excerpts. Portable checks passed for omitted and extra selections, changed content, replaced grants, duplicate confirmation, saved partial output, unrelated draft preservation and relaunch. Check the new switches, disclosure groups and send button with VoiceOver during the next combined review. No hosted run.
