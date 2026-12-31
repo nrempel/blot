@@ -136,3 +136,7 @@ Channels can omit prior exchanges or disable automatic history entirely. The loc
 ## Verifiable clock action
 
 A validated local clock request now records the UTC reading against its original instruction before a second inference request. The expanded task and thread distinguish the local read from completion of the follow-up. A failed local save prevents the next request. The portable stream test compares the recorded instant with the exact submitted tool output. Store tests cover completed and interrupted receipts on relaunch. These tests use isolated responses. They do not prove model tool support on the user’s plan.
+
+## Conversation hierarchy
+
+Ordinary completed answers use a direct reply and copy row, with additional controls behind the ellipsis. Copy is explicit and local to this iPhone. Multi-worker results lead with the main answer, then preview the secondary finding with a link to its thread. Worker counts reflect actual local phases. Closing an empty request now records Closed, while keeping an interrupted answer records Partial result. The resolution checks the generation and saves before publishing. Local state tests passed. A future native batch should inspect the two presentation paths and larger text.

@@ -111,7 +111,7 @@ struct Channel: Codable, Identifiable {
                 case .finished: summary = worker.answer
                 case .partial:
                     summary = "Partial result · " + (worker.answer.isEmpty ? worker.note : worker.answer)
-                case .blocked, .paused, .stopped: summary = worker.note
+                case .blocked, .paused, .stopped, .closed: summary = worker.note
                 case .running: continue
                 }
                 byID[worker.id] = ChannelChange(
@@ -218,6 +218,21 @@ struct Channel: Codable, Identifiable {
                 recordUpdate(turns[i].workers[j].id)
             }
         }
+    }
+
+    mutating func resolve(_ worker: Worker, in turn: UUID) -> Bool {
+        guard let i = turns.firstIndex(where: { $0.id == turn }),
+            let j = turns[i].workers.firstIndex(where: {
+                $0.id == worker.id && $0.generation == worker.generation
+            }),
+            worker.phase == .blocked || worker.phase == .paused,
+            turns[i].workers[j].phase == worker.phase
+        else { return false }
+        let empty = turns[i].workers[j].answer.isEmpty
+        turns[i].workers[j].phase = empty ? .closed : .partial
+        turns[i].workers[j].updated = Date()
+        updates?.removeAll { $0 == worker.id }
+        return true
     }
 
     mutating func removeRequest(_ turnID: UUID) {
@@ -424,6 +439,45 @@ struct Turn: Codable, Identifiable, Equatable {
     var prompt: String
     var omitFromContext: Bool?
     var workers: [Worker]
+
+    var needsDecision: Worker? {
+        workers.first { $0.phase == .blocked } ?? workers.first { $0.phase == .paused }
+    }
+
+    var ordinaryAnswer: Worker? {
+        guard workers.count == 1, let worker = workers.first, worker.phase == .finished,
+            !worker.answer.isEmpty, worker.instructions.count == 1, worker.passage == nil,
+            worker.reference == nil, worker.repo == nil, worker.role == nil,
+            worker.evidence.isEmpty, worker.readings?.isEmpty != false
+        else { return nil }
+        return worker
+    }
+
+    var activity: String {
+        if let decision = needsDecision {
+            if workers.count == 1 { return decision.phase.rawValue }
+            return decision.phase.rawValue + " · " + decision.title
+        }
+        guard workers.count > 1 else {
+            guard let worker = workers.first else { return "Details" }
+            switch worker.phase {
+            case .running: return worker.note
+            case .finished:
+                if worker.repo != nil { return "Review sources" }
+                if worker.readings?.isEmpty == false { return "Review activity" }
+                return "Details & reply"
+            default: return worker.phase.rawValue
+            }
+        }
+        let running = workers.filter { $0.phase == .running }.count
+        let finished = workers.filter { $0.phase == .finished }.count
+        let partial = workers.filter { $0.phase == .partial }.count
+        if running == workers.count { return "\(running) tasks working" }
+        if running > 0 { return "\(running) working · \(finished) finished" }
+        if partial > 0 { return "Partial results · Review tasks" }
+        if finished == workers.count { return "\(finished) answers · Review tasks" }
+        return "\(finished) of \(workers.count) finished · Review tasks"
+    }
 }
 
 struct ClockReading: Codable, Equatable {
@@ -444,6 +498,7 @@ struct Worker: Codable, Identifiable, Equatable {
         case paused = "Paused"
         case blocked = "Needs you"
         case stopped = "Stopped locally"
+        case closed = "Closed"
         case finished = "Finished"
         case partial = "Partial result"
     }

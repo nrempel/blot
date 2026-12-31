@@ -398,6 +398,18 @@ final class Store: ObservableObject {
         save()
     }
 
+    func resolve(_ worker: Worker, in turn: UUID) {
+        var candidate = state
+        guard let index = candidate.channels.firstIndex(where: { $0.id == state.selected }),
+            candidate.channels[index].resolve(worker, in: turn)
+        else { return }
+        guard checkpointState(candidate) else {
+            scheduleSave()
+            return
+        }
+        state = candidate
+    }
+
     func confirmStop(_ option: StopOption) {
         guard channel.id == option.channel, channel.requestsStop,
             channel.target == nil || channel.target == option.worker,

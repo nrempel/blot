@@ -1,0 +1,329 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Assignment: View {
+    @EnvironmentObject private var store: Store
+    var turn: Turn
+    let showSource: (ResultLink) -> Void
+    let edit: (Worker) -> Void
+    @Binding var expanded: Bool
+    let reply: (Worker) -> Void
+    @State private var example = false
+    @State private var remind = false
+    @State private var copying: Worker?
+    @State private var deleting = false
+    private var running: Bool { turn.workers.contains { $0.phase == .running } }
+    private var blocked: Bool { turn.needsDecision != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(turn.prompt).textSelection(.enabled).padding(.horizontal, 16).padding(.vertical, 12)
+                .background(
+                    Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
+                )
+                .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
+            if let link = turn.workers.first?.reference {
+                if let source = store.state.reviewed(link, in: store.channel.id) {
+                    Button("Source · " + source.channelName, systemImage: "text.quote") { showSource(link) }
+                        .font(.subheadline)
+                } else {
+                    Text("Original answer unavailable").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            if let primary = turn.workers.first {
+                if let file = primary.passage {
+                    DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
+                }
+                if !primary.answer.isEmpty {
+                    answer(primary)
+                }
+            }
+            if let worker = turn.ordinaryAnswer, !expanded {
+                quickActions(worker)
+            } else {
+                taskCard
+            }
+            if let attention = turn.needsDecision {
+                if !expanded { Text(attention.note).font(.subheadline).foregroundStyle(.secondary) }
+                Button(
+                    store.tour
+                        ? "Use current findings"
+                        : (attention.answer.isEmpty ? "Close request" : "Keep partial work")
+                ) {
+                    store.resolve(attention, in: turn.id)
+                }.buttonStyle(.bordered)
+            }
+        }
+        .alert(
+            "Edit as a new request?",
+            isPresented: Binding(get: { copying != nil }, set: { if !$0 { copying = nil } }),
+            presenting: copying
+        ) { worker in
+            Button("Copy to draft") { edit(worker) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Select GitHub again if needed."
+            )
+        }
+        .sheet(isPresented: $remind) {
+            ReminderSheet(turn: turn, channel: store.channel.name, previewOnly: store.tour)
+        }
+        .alert("Fictional evidence", isPresented: $example) {
+            Button("Done") {}
+        } message: {
+            Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.")
+        }
+    }
+
+    private func answer(_ worker: Worker) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Ink()
+                Text(worker.role == nil ? "Blot" : worker.title).bold()
+            }.font(.subheadline).accessibilityAddTraits(.isHeader)
+            ResultText(worker: worker, text: worker.answer)
+            if !worker.coverage.isEmpty {
+                Text(worker.coverage).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func quickActions(_ worker: Worker) -> some View {
+        HStack(spacing: 10) {
+            replyButton(worker).frame(minHeight: 44)
+            Spacer(minLength: 0)
+            CopyAnswer(text: worker.answer)
+            Button {
+                expanded = true
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Answer details and actions").accessibilityIdentifier("assignment")
+        }
+        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+        .padding(.top, -12)
+    }
+
+    private var taskCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    if running {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft")
+                    }
+                    Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption.bold())
+                        .rotationEffect(.degrees(expanded ? 180 : 0)).foregroundStyle(.secondary)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("assignment").accessibilityValue(
+                expanded ? "Expanded" : "Collapsed")
+            if !expanded {
+                ForEach(Array(turn.workers.dropFirst())) { worker in
+                    if !worker.answer.isEmpty {
+                        NavigationLink(
+                            value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                        ) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(worker.title).font(.subheadline.weight(.semibold))
+                                Text(worker.answer).lineLimit(2).font(.subheadline).foregroundStyle(
+                                    .secondary)
+                            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.bottom, 10).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityHint("Open full answer")
+                    }
+                }
+            }
+            if expanded {
+                ForEach(turn.workers) { worker in
+                    Divider()
+                    VStack(alignment: .leading, spacing: 7) {
+                        NavigationLink(
+                            value: WorkerRoute(
+                                channel: store.channel.id, turn: turn.id, worker: worker.id)
+                        ) {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(worker.title).font(.headline)
+                                    Text(
+                                        worker.phase == .running
+                                            ? worker.note : worker.phase.rawValue + " · " + worker.note
+                                    )
+                                    .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                    .tertiary)
+                            }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(
+                                Rectangle())
+                        }.buttonStyle(.plain).accessibilityHint("Open worker thread")
+                            .accessibilityIdentifier("thread-" + worker.title)
+                        if worker.id != turn.workers.first?.id && !worker.answer.isEmpty {
+                            ResultText(worker: worker, text: worker.answer)
+                        }
+                        if worker.instructions.count > 1, let text = worker.instructions.last {
+                            Label(text, systemImage: "arrow.turn.down.right").lineLimit(3)
+                        }
+                        if !store.tour, worker.instructions.count > 1,
+                            let correction = worker.instructions.last
+                        {
+                            KeepPreference(turn: turn.id, correction: correction)
+                        }
+                        if let reading = worker.readings?.last,
+                            reading.instruction == worker.instructions.count - 1
+                        {
+                            ClockReceipt(reading: reading, waiting: worker.phase == .running)
+                        }
+                        ForEach(worker.evidence) { item in
+                            if store.tour {
+                                Button(item.title, systemImage: "doc.text") { example = true }
+                            } else {
+                                CommitLinks(item: item)
+                            }
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack { controls(worker) }
+                            VStack(alignment: .leading) { controls(worker) }
+                        }.buttonStyle(.bordered)
+                    }.font(.subheadline)
+                }
+                if !running && !blocked || !store.tour {
+                    Divider()
+                    HStack {
+                        if !running && !blocked {
+                            Button("Remind me to revisit", systemImage: "bell") { remind = true }
+                                .accessibilityIdentifier("reminder")
+                        }
+                        if !store.tour {
+                            Spacer()
+                            Button("Delete request", systemImage: "trash", role: .destructive) {
+                                deleting = true
+                            }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                .confirmationDialog(
+                                    "Delete this request?", isPresented: $deleting,
+                                    titleVisibility: .visible
+                                ) {
+                                    Button("Delete request", role: .destructive) {
+                                        _ = store.erase(.request(turn.id), in: store.channel.id)
+                                    }
+                                    Button("Cancel", role: .cancel) {}
+                                } message: {
+                                    Text(
+                                        "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved preferences and data already sent to services remain."
+                                    )
+                                }
+                        }
+                    }.font(.subheadline)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, expanded ? 10 : 2)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func replyButton(_ worker: Worker) -> some View {
+        Button(
+            store.channel.parkedDrafts?[worker.id] == nil ? "Reply" : "Resume draft",
+            systemImage: "arrowshape.turn.up.left"
+        ) { reply(worker) }
+        .accessibilityLabel(
+            (store.channel.parkedDrafts?[worker.id] == nil ? "Reply to " : "Resume draft for ") + worker.title
+        )
+        .accessibilityIdentifier("reply-" + worker.title)
+    }
+
+    @ViewBuilder private func controls(_ worker: Worker) -> some View {
+        replyButton(worker)
+        if worker.phase != .running && !store.tour {
+            Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
+        }
+        if worker.phase == .running {
+            Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
+                .accessibilityLabel("Stop " + worker.title)
+        }
+    }
+
+    private var summary: String {
+        if blocked { return turn.activity }
+        if let drafts = store.channel.parkedDrafts,
+            let recipient = turn.workers.first(where: { drafts[$0.id] != nil })
+        {
+            return "Draft reply · " + recipient.title
+        }
+        return turn.activity
+    }
+}
+
+private struct CopyAnswer: View {
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true])
+            copied = true
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(copied ? "Copied to this iPhone" : "Copy answer")
+        .sensoryFeedback(.success, trigger: copied) { _, new in new }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { copied = false }
+        }
+    }
+}
+
+private struct KeepPreference: View {
+    @EnvironmentObject private var store: Store
+    let turn: UUID
+    let correction: String
+    @State private var reviewing = false
+    @State private var proposed = ""
+    @State private var undo: Restore?
+
+    private struct Restore {
+        let text: String
+        let source: UUID?
+        let applied: String
+    }
+
+    var body: some View {
+        if let undo, store.channel.preferenceSource == turn, store.channel.preference == undo.applied {
+            HStack {
+                Label("Saved in " + store.channel.name, systemImage: "checkmark")
+                Spacer()
+                Button("Undo") {
+                    store.channel.setPreference(undo.text, from: undo.source)
+                    store.save()
+                    self.undo = nil
+                }
+            }
+        } else {
+            Button("Keep as writing preference", systemImage: "bookmark") {
+                proposed = correction
+                reviewing = true
+            }.alert("Remember in " + store.channel.name + "?", isPresented: $reviewing) {
+                TextField("Writing preference", text: $proposed)
+                Button("Save") {
+                    undo = Restore(
+                        text: store.channel.preference, source: store.channel.preferenceSource,
+                        applied: proposed)
+                    store.channel.setPreference(proposed, from: turn)
+                    store.save()
+                }.disabled(proposed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Just this time", role: .cancel) {}
+            } message: {
+                Text(
+                    "This replaces the channel’s writing preference and goes to OpenAI with future messages here. It grants no access. You can change or forget it under the channel title."
+                )
+            }
+        }
+    }
+}

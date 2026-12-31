@@ -338,3 +338,32 @@ let targeted = room.submit()!
 let thread = room.context(for: targeted).description
 assert(thread.contains("Prompt-4") && thread.contains("Answer-4") && !thread.contains("Prompt-3"))
 print("Channel context switches, exclusions, stable preview window and explicit thread replies passed")
+
+var decisionRoom = Channel(name: "Review", draft: "Question")
+let ordinaryWorker = decisionRoom.submit()!
+decisionRoom.turns[0].workers[0].answer = "Plain answer"
+decisionRoom.turns[0].workers[0].phase = .finished
+assert(decisionRoom.turns[0].ordinaryAnswer?.id == ordinaryWorker.id)
+decisionRoom.turns[0].workers[0].recordClock(Date())
+assert(decisionRoom.turns[0].ordinaryAnswer == nil)
+decisionRoom.draft = "Compare"
+decisionRoom.parallelReview = true
+_ = decisionRoom.submit()
+let pairID = decisionRoom.turns[1].id
+assert(decisionRoom.turns[1].activity == "2 tasks working")
+decisionRoom.turns[1].workers[0].phase = .paused
+decisionRoom.turns[1].workers[0].answer = "Some findings"
+decisionRoom.turns[1].workers[1].phase = .blocked
+let waiting = decisionRoom.turns[1].needsDecision!
+assert(waiting.title == "Independent review")
+assert(decisionRoom.resolve(waiting, in: pairID))
+assert(decisionRoom.turns[1].workers[1].phase == .closed)
+assert(!decisionRoom.resolve(waiting, in: pairID))
+let pausedWorker = decisionRoom.turns[1].needsDecision!
+var staleWorker = pausedWorker
+staleWorker.generation = UUID()
+assert(!decisionRoom.resolve(staleWorker, in: pairID))
+assert(decisionRoom.resolve(pausedWorker, in: pairID))
+assert(decisionRoom.turns[1].workers[0].phase == .partial && decisionRoom.turns[1].needsDecision == nil)
+assert(decisionRoom.turns[1].ordinaryAnswer == nil)
+print("Conversation presentation, blocked priority and generation-safe resolution passed")
