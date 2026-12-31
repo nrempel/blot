@@ -41,7 +41,7 @@ jobs:
         if: always() && env.PHONE != ''
         run: |
           data=$(xcrun simctl get_app_container "$PHONE" com.nrempel.blot data) || exit 0
-          for flag in presented redirected loaded load-failed; do
+          for flag in presented redirected loaded load-failed done; do
             if [ -f "$data/Library/Caches/blot-check-$flag" ]; then
               echo "Safari $flag"
             fi

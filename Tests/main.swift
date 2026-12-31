@@ -62,7 +62,13 @@ func checkSignInPresentation() {
     let first = UUID()
     let next = UUID()
     browser.present(first)
-    assert(browser.failure(.cancel, for: first) is CancellationError)
+    guard let cancelled = browser.failure(.cancel, for: first),
+        cancelled is CancellationError,
+        case .failure(let delivered) = browser.complete(.failure(cancelled)),
+        delivered is CancellationError,
+        case .none = browser.dismissed()
+    else { fatalError() }
+    browser.present(first)  // Swipe dismissal without a Done event
     guard case .cancel = browser.dismissed(), case .none = browser.dismissed() else { fatalError() }
     browser.present(next)
     assert(browser.failure(.cancel, for: first) == nil)

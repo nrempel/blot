@@ -381,7 +381,9 @@ final class BlotUITests: XCTestCase {
             done.tap()
             // A remote Safari service can retain a web view after dismissal.
             // Verify the user can actually reopen consent and cancel again.
-            XCTAssertTrue(signIn.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            // The connecting indicator replaces the button until cancellation.
+            XCTAssertTrue(signIn.waitForExistence(timeout: 20))
+            XCTAssertTrue(signIn.wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertEqual(draft.value as? String, "Save this draft")
             signIn.tap()
             XCTAssertTrue(cancel.waitForExistence(timeout: 10))

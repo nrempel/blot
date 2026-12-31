@@ -600,3 +600,11 @@ Linux scripts/test.sh, strict Swift formatting and project checks passed. Contro
 Rechecked the [plan and tool documentation](providers.md). The private simulator launcher now accepts an explicit web search flag. Review one question, account and model. The request excludes channel context and asks OpenAI for web search. Require a completed search action and usable inline links before saving. Keep URLs in plain copies, exclude the turn from automatic context and require fresh consent for another search.
 
 Linux scripts/test.sh and strict formatting passed. Controlled responses exercised Unicode, invalid links, oversized answers, rejected requests, saved results and follow-up isolation. The new SwiftUI path, live entitlement, source fidelity and provider citation offsets remain unverified. Keep this off on phones. See [private checks](device-checks.md).
+
+## Real login prompt reached on a signed-out simulator
+
+[Release check 52995136114](https://github.com/nrempel/blot/actions/runs/52995136114) at 2c284cf on Xcode 26.6 restored the draft, loaded Safari through a redirect and recognized the OpenAI login page. The test found and tapped a native close control, then failed at BlotUITests.swift line 384 waiting for the sign-in button to become hittable. The run did not establish whether Safari called its delegate or whether SwiftUI finished closing the sheet. No screenshots, credentials, plan grant or inference.
+
+Safari cancellation now releases the busy state immediately on Done. Swipe dismissal still cancels, and an accepted callback retains priority. Keep the native check strict and distinguish a missing button from one still covered. A simulator-only flag records whether the delegate fired. Verify dismissal and a second sign-in attempt in the next private session. Reaching the prompt alone does not justify another hosted run. The remaining high-value proof is an interactive plan grant, account catalog and streamed answer, then a cited investigation.
+
+Strict Swift formatting and Linux scripts/test.sh passed, including immediate cancellation, swipe dismissal, stale events and both exchange completion orders. The updated UI has not run in Simulator.

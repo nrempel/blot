@@ -27,6 +27,9 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
         }
 
         nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
+                record("done")
+            #endif
             Task { @MainActor in self.finish(.cancel) }
         }
 
@@ -141,7 +144,7 @@ final class Login: ObservableObject {
         let id = generation
         presentation.present(id)
         browser = Browser(url: url) { [weak self] event in
-            guard let self, self.browser != nil, let error = self.presentation.failure(event, for: id)
+            guard let self, let error = self.presentation.failure(event, for: id)
             else { return }
             self.end(.failure(error))
         }
@@ -224,6 +227,8 @@ final class Login: ObservableObject {
     }
 
     func dismissed() {
+        // A delayed teardown must never cancel a newly presented browser.
+        guard browser == nil else { return }
         switch presentation.dismissed() {
         case .cancel: end(.failure(CancellationError()))
         case .deliver(let result): deliver(result)

@@ -431,10 +431,14 @@ struct SignInPresentation {
 
     mutating func present(_ id: UUID) { phase = .waiting(id) }
 
-    func failure(_ event: Event, for id: UUID) -> Error? {
+    mutating func failure(_ event: Event, for id: UUID) -> Error? {
         guard case .waiting(id) = phase else { return nil }
         switch event {
-        case .cancel: return CancellationError()
+        case .cancel:
+            // Safari's Done action is terminal. Cancellation needs no alert
+            // or account transition, so it can finish before sheet teardown.
+            phase = .absent
+            return CancellationError()
         case .loadFailed:
             return Problem(
                 "Safari couldn’t open ChatGPT. Check your connection and try again. Your draft is saved.")
