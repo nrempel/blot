@@ -1,0 +1,61 @@
+import Foundation
+
+func rejects(_ action: () throws -> Void) {
+    do { try action(); fatalError("Expected rejection") } catch {}
+}
+
+var home = Channel(name: "Studio")
+home.draft = "Review"
+let first = home.submit()!
+assert(home.submit() == nil)
+home.draft = "Independent question"
+let other = home.submit()!
+home.draft = "Only iOS"
+home.target = first.id
+let revision = home.submit()!
+assert(home.target == nil && revision.id == first.id && first.generation != revision.generation)
+assert(home.workers[1].instructions == other.instructions)
+var state = Workspace(home)
+var travel = Channel(name: "Travel")
+travel.draft = "Train tickets"
+state.channels.append(travel)
+state.open(travel.id)
+assert(!state.update(first.id, generation: first.generation) { $0.answer = "late" })
+assert(state.update(other.id, generation: other.generation) {
+    $0.answer = "Result"
+    $0.phase = .finished
+})
+assert(state.channels[0].unread && travel.turns.isEmpty)
+let archive = Archive(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+defer { try? FileManager.default.removeItem(at: archive.file) }
+try archive.save(state)
+let restored = try archive.load()
+assert(restored.selected == travel.id && restored.channels[1].draft == travel.draft)
+assert(restored.channels[0].workers.map(\.phase) == [.paused, .finished])
+assert(restored.channels[0].context(for: revision).count == 2)
+try Data("corrupt".utf8).write(to: archive.file)
+rejects { _ = try archive.load() }
+
+let path = "/auth/callback?state=correct&code=c"
+let callback = try Callback(path, state: "correct", registered: "issued")
+assert(callback.client == "issued")
+for suffix in ["&state=correct", "&error=access_denied", "&client_id=wrong", "&code=again"] {
+    rejects { _ = try Callback(path + suffix, state: "correct", registered: "issued") }
+}
+rejects { _ = try Callback(path, state: "correct", registered: nil) }
+rejects { _ = try Callback(path, state: "wrong", registered: "issued") }
+let delta = try StreamEvent.read(#"data: {"type":"response.output_text.delta","delta":"Hello"}"#)
+assert(delta == .append("Hello"))
+let done = try StreamEvent.read(#"data: {"type":"response.completed"}"#)
+assert(done == .complete)
+do {
+    _ = try StreamEvent.read(#"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#)
+    fatalError()
+} catch let failure as Problem { assert(failure.message == Problem.limit.message) }
+for name in ["x/..", "x/y/z", "x/y?q", "https://example.org", "x/β"] {
+    rejects { _ = try PublicHistory(name) }
+}
+let source = try PublicHistory("example/project")
+let evidence = try source.decode(Data(#"[{"sha":"0123456789012345678901234567890123456789","commit":{"message":"Fix token=abc\nprivate body"}}]"#.utf8))
+assert(evidence.first?.title == "Fix [redacted]" && evidence.first?.url.host == "github.com")
+print("Workspace, recovery, callback, stream and public evidence checks passed")

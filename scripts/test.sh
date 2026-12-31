@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .build
+swiftc -parse Blot/*.swift BlotUITests/*.swift
+swiftc Blot/Workspace.swift Blot/Protocol.swift Tests/main.swift -o .build/check
+.build/check

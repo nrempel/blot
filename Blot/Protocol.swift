@@ -1,0 +1,146 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+struct Problem: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+    static let login = Problem("Sign in again to use your ChatGPT plan.")
+    static let limit = Problem("ChatGPT usage is limited. Check your plan and try later.")
+    static let interrupted = Problem("The stream ended before completion. Delivery may be partial.")
+    static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
+    static let denied = Problem("ChatGPT plan access wasn’t granted. Your draft is saved.")
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct Callback {
+    let code: String
+    let client: String
+
+    init(_ path: String, state: String, registered: String?) throws {
+        guard path.hasPrefix("/auth/callback?"), let parts = URLComponents(string: path),
+              parts.fragment == nil, let items = parts.queryItems,
+              Set(items.map(\.name)).count == items.count else { throw Problem.invalid }
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        guard value("state") == state else { throw Problem.invalid }
+        guard !items.contains(where: { $0.name == "error" }) else { throw Problem.denied }
+        guard let code = value("code"), !code.isEmpty,
+              let client = value("client_id") ?? registered, !client.isEmpty,
+              client != "dynamic_agent_client", registered == nil || registered == client else {
+            throw Problem.invalid
+        }
+        self.code = code
+        self.client = client
+    }
+}
+
+struct StreamEvent: Decodable {
+    struct Response: Decodable {
+        struct Failure: Decodable { let code: String? }
+        let error: Failure?
+    }
+    let type: String
+    let delta: String?
+    let response: Response?
+    let code: String?
+
+    enum Action: Equatable { case append(String), complete, ignore }
+    static func read(_ line: String) throws -> Action {
+        guard line.hasPrefix("data:") else { return .ignore }
+        let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
+        switch value.type {
+        case "response.output_text.delta", "response.refusal.delta":
+            return .append(value.delta ?? "")
+        case "response.completed": return .complete
+        case "response.failed", "error", "response.incomplete":
+            switch value.response?.error?.code ?? value.code {
+            case "subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable":
+                throw Problem.limit
+            case "invalid_token", "token_expired": throw Problem.login
+            default: throw Problem.interrupted
+            }
+        default: return .ignore
+        }
+    }
+}
+
+struct PublicHistory {
+    struct Commit: Decodable {
+        struct Detail: Decodable { let message: String }
+        let sha: String
+        let commit: Detail
+    }
+    let repo: String
+    let until: Date
+
+    init(_ repo: String, until: Date = Date()) throws {
+        guard repo.wholeMatch(of: #/[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9_.-]{1,100}/#) != nil,
+              !repo.hasSuffix("/."), !repo.hasSuffix("/..") else {
+            throw Problem("Use a public GitHub address like owner/project.")
+        }
+        self.repo = repo
+        self.until = until
+    }
+
+    var since: Date { until.addingTimeInterval(-7 * 86400) }
+    var range: String {
+        let iso = ISO8601DateFormatter()
+        return iso.string(from: since) + " – " + iso.string(from: until) + " (UTC)"
+    }
+
+    func decode(_ data: Data) throws -> [Evidence] {
+        try JSONDecoder().decode([Commit].self, from: data).map { item in
+            guard item.sha.count == 40, item.sha.allSatisfy({ $0.isHexDigit }),
+                  let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)") else {
+                throw Problem("Invalid commit information.")
+            }
+            let first = String(item.commit.message.prefix(160).prefix { !$0.isNewline })
+            let title = first.replacingOccurrences(
+                of: #"(?i)(github_pat_|gh[pousr]_|sk-|bearer |password|token|secret|api[_-]?key).*"#,
+                with: "[redacted]", options: .regularExpression)
+            return Evidence(id: item.sha, title: title, url: url)
+        }
+    }
+
+    func fetch() async throws -> ([Evidence], String) {
+        var results = [Evidence]()
+        for page in 1...2 {
+            try Task.checkCancellation()
+            var parts = URLComponents(string: "https://api.github.com/repos/\(repo)/commits")!
+            let iso = ISO8601DateFormatter()
+            parts.queryItems = [
+                URLQueryItem(name: "since", value: iso.string(from: since)),
+                URLQueryItem(name: "until", value: iso.string(from: until)),
+                URLQueryItem(name: "per_page", value: "20"),
+                URLQueryItem(name: "page", value: String(page))
+            ]
+            var request = URLRequest(url: parts.url!)
+            request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
+            do {
+                let (data, response) = try await NoRedirect.session.data(for: request)
+                switch (response as? HTTPURLResponse)?.statusCode {
+                case 200: break
+                case 403, 429: throw Problem("GitHub limited access. Try later or paste changes.")
+                default: throw Problem("Can’t read this public repository. Check the name or paste changes.")
+                }
+                let rows = try decode(data)
+                for row in rows where !results.contains(where: { $0.id == row.id }) { results.append(row) }
+                if rows.count < 20 { return (results, range) }
+            } catch {
+                if results.isEmpty { throw error }
+                break
+            }
+        }
+        return (results, range + " · Partial coverage, more changes may exist.")
+    }
+}
