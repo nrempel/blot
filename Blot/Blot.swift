@@ -364,12 +364,13 @@ struct Conversation: View {
         guard let target = attentionTarget else { return }
         attentionTarget = nil
         guard target.available(in: store.state, now: .now) else {
-            store.issue = "This item changed. Check Needs you again."
+            store.issue = "This item changed. Open Channels to see its current status."
             return
         }
         store.open(target.channelID)
         switch target {
-        case .task(let route, _):
+        case .task(let route, _), .active(let route, _):
+            expanded.insert(route.turn)
             store.channel.anchor = route.turn
             path = [route]
         case .followUp(_, let id, _):

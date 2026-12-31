@@ -933,11 +933,12 @@ extension Worker {
 struct AttentionItem: Identifiable {
     enum Target: Hashable {
         case task(WorkerRoute, generation: UUID)
+        case active(WorkerRoute, generation: UUID)
         case followUp(channel: UUID, item: UUID, due: Date)
 
         var channelID: UUID {
             switch self {
-            case .task(let route, _): return route.channel
+            case .task(let route, _), .active(let route, _): return route.channel
             case .followUp(let channel, _, _): return channel
             }
         }
@@ -945,6 +946,10 @@ struct AttentionItem: Identifiable {
         func available(in workspace: Workspace, now: Date) -> Bool {
             guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
             switch self {
+            case .active(let route, let generation):
+                // A result can finish between the tap and the sheet dismissing.
+                // Open that result, but never route to a replacement attempt.
+                return route.resolve(in: channel)?.generation == generation
             case .task(let route, let generation):
                 guard let worker = route.resolve(in: channel), worker.generation == generation else {
                     return false
@@ -969,13 +974,48 @@ struct AttentionItem: Identifiable {
     let date: Date
 }
 
+struct ActiveAssignment: Identifiable {
+    struct TaskRow: Identifiable {
+        let id: AttentionItem.Target
+        let name: String?
+        let status: String
+    }
+    let id: UUID
+    let channel: String
+    let archived: Bool
+    let number: Int
+    let prompt: String
+    let date: Date
+    let tasks: [TaskRow]
+
+    var label: String {
+        let time = date.formatted(
+            date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated,
+            time: .shortened)
+        return channel + (archived ? " · Archived" : "") + " · #" + String(number) + " · " + time
+    }
+}
+
 extension Workspace {
-    func attention(at now: Date) -> [AttentionItem] {
+    func attention(at now: Date) -> [AttentionItem] { sidebar(at: now).attention }
+
+    func sidebar(at now: Date) -> (attention: [AttentionItem], active: [ActiveAssignment]) {
         var result: [AttentionItem] = []
+        var active: [ActiveAssignment] = []
         for channel in channels {
-            for turn in channel.turns {
-                for worker in turn.workers where worker.phase == .blocked || worker.phase == .paused {
+            for (index, turn) in channel.turns.enumerated() {
+                var tasks: [ActiveAssignment.TaskRow] = []
+                for worker in turn.workers {
+                    guard worker.phase == .running || worker.phase == .blocked || worker.phase == .paused
+                    else { continue }
                     let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)
+                    if worker.phase == .running {
+                        tasks.append(
+                            .init(
+                                id: .active(route, generation: worker.generation),
+                                name: turn.workers.count > 1 ? worker.title : nil, status: worker.note))
+                        continue
+                    }
                     let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
                     result.append(
                         AttentionItem(
@@ -983,6 +1023,14 @@ extension Workspace {
                             archived: channel.archived == true, title: String(title.prefix(160)),
                             detail: worker.note, kind: worker.phase == .blocked ? .blocked : .paused,
                             date: worker.updated ?? turn.date))
+                }
+                if !tasks.isEmpty {
+                    active.append(
+                        ActiveAssignment(
+                            id: turn.id, channel: channel.name,
+                            archived: channel.archived == true, number: index + 1,
+                            prompt: String(turn.prompt.prefix(160)),
+                            date: turn.date, tasks: tasks))
                 }
             }
             for item in channel.brief where !item.done {
@@ -995,10 +1043,12 @@ extension Workspace {
                         kind: due < now ? .overdue : .upcoming, date: due))
             }
         }
-        return result.sorted {
+        result.sort {
             if $0.kind != $1.kind { return $0.kind.rawValue < $1.kind.rawValue }
             return $0.date < $1.date
         }
+        active.sort { $0.date > $1.date }
+        return (result, active)
     }
 }
 

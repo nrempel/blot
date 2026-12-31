@@ -13,7 +13,8 @@ struct Channels: View {
     var body: some View {
         NavigationStack {
             TimelineView(.everyMinute) { time in
-                let items = store.state.attention(at: time.date)
+                let sidebar = store.state.sidebar(at: time.date)
+                let items = sidebar.attention
                 let first = Dictionary(grouping: items, by: { $0.id.channelID }).compactMapValues { $0.first }
                 let visible = store.state.channels.filter {
                     query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
@@ -36,6 +37,9 @@ struct Channels: View {
                     if needs {
                         attentionRows(items)
                     } else {
+                        if query.isEmpty && !sidebar.active.isEmpty {
+                            activeWork(sidebar.active)
+                        }
                         let home = store.state.channels.first?.id
                         let normal = visible.filter { $0.archived != true && $0.id != home }
                         group("", visible.filter { $0.id == home }, first)
@@ -67,6 +71,45 @@ struct Channels: View {
                     if store.createChannel(named: name) { dismiss() }
                 }.disabled(!store.state.availableName(name))
                 Button("Cancel", role: .cancel) {}
+            }
+        }
+    }
+
+    private func activeWork(_ assignments: [ActiveAssignment]) -> some View {
+        let count = assignments.reduce(0) { $0 + $1.tasks.count }
+        return DisclosureGroup {
+            ForEach(assignments) { assignment in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(assignment.label)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(assignment.prompt).font(.body.weight(.medium)).lineLimit(2)
+                    ForEach(assignment.tasks) { task in
+                        Button {
+                            selection = task.id
+                            dismiss()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if let name = task.name { Text(name).fontWeight(.medium) }
+                                    Text(task.status).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                    .secondary)
+                            }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(
+                                [assignment.label, assignment.prompt, task.name, task.status]
+                                    .compactMap { $0 }.joined(separator: ", ")
+                            )
+                            .accessibilityHint("Open this thread")
+                    }
+                }.multilineTextAlignment(.leading).padding(.vertical, 5)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                WorkingInk()
+                Text("Working · " + String(count))
             }
         }
     }
