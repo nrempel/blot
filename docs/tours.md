@@ -1,6 +1,6 @@
 # Screenshot tours
 
-Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The first test uses a temporary workspace for consent cancellation and draft recovery. The tour uses --tour and --dark-tour, checks worker routing, previews a reminder without scheduling it and returns to a different channel’s draft. For manual light mode omit --dark-tour. A tour is complete only when all four named screenshots exist.
+Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The suite checks cancellation and relaunch, dark worker routing, and public source selection. It exports General, suggestion, permission and commit selection. The source test uses --source-tour with an isolated BLOT_UI_TEST workspace and fictional commits. It never contacts a provider. For manual worker review use --tour and optionally --dark-tour. A tour is complete only when all four named screenshots exist.
 
 ## Default for contributors and Codex
 

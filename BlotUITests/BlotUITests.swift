@@ -33,35 +33,27 @@ final class BlotUITests: XCTestCase {
         app.launchArguments = ["--tour", "--dark-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        func capture(_ name: String, after element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 12))
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            image.name = "BlotTour-" + name
-            image.lifetime = .keepAlways
-            add(image)
-        }
-
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
         draft.typeText("Only look at iOS")
-        capture("01-draft", after: app.buttons["assignment"])
+        XCTAssertTrue(app.buttons["assignment"].waitForExistence(timeout: 5))
         app.buttons["assignment"].tap()
         let reply = app.buttons["reply-Checkout review"]
         if !reply.isHittable { app.swipeUp() }
         reply.tap()
-        capture("02-routing", after: app.buttons["Clear reply"])
+        XCTAssertTrue(app.buttons["Clear reply"].waitForExistence(timeout: 5))
         app.buttons["send"].tap()
         XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Clear reply"].exists)
         app.buttons["channels"].tap()
         let studio = app.buttons["channel-Studio"]
-        capture("03-channels", after: studio)
+        XCTAssertTrue(studio.waitForExistence(timeout: 5))
         studio.tap()
         let keep = app.buttons["Use current findings"]
         XCTAssertTrue(keep.waitForExistence(timeout: 8))
         if !keep.isHittable { app.swipeUp() }
-        capture("04-result", after: keep)
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
         keep.tap()
         XCTAssertFalse(keep.exists)
         XCTAssertFalse(app.buttons["Open PR"].exists)
@@ -78,6 +70,51 @@ final class BlotUITests: XCTestCase {
         travel.tap()
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Book the early train")
+        XCTAssertFalse(app.buttons["assignment"].exists)
+    }
+
+    @MainActor func testPublicReviewTour() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["--source-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        func capture(_ name: String, after element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 12))
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "BlotTour-" + name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        capture("01-general", after: app.buttons["signin"])
+        draft.tap()
+        draft.typeText("What changed since Friday? https://github.com/studio/ios")
+        let suggestion = app.buttons["suggested-source"]
+        capture("02-suggestion", after: suggestion)
+        suggestion.tap()
+        let preview = app.buttons["preview-commits"]
+        capture("03-permission", after: preview)
+        preview.tap()
+        let item = app.buttons["include-b735aac0"]
+        XCTAssertTrue(item.waitForExistence(timeout: 8))
+        if !item.isHittable { app.swipeUp() }
+        item.tap()
+        let attach = app.buttons["attach-commits"]
+        XCTAssertTrue(attach.waitForExistence(timeout: 5))
+        XCTAssertTrue(attach.label.contains("2"))
+        capture("04-selection", after: attach)
+        attach.tap()
+        let selection = app.buttons["selection"]
+        XCTAssertTrue(selection.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(selection.waitForExistence(timeout: 12))
+        selection.tap()
+        XCTAssertTrue(app.buttons["include-a839f024"].waitForExistence(timeout: 5))
+        XCTAssertFalse(item.exists)
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
 }
