@@ -57,11 +57,23 @@ import Foundation
     assert(reopened.channel.turns.last?.suggestedDate == nil)
     assert(reopened.erase(.request(source), in: plan.id))
     assert(reopened.channel.brief.count == 1 && reopened.channel.brief.first?.source == nil)
-    for prompt in ["Our meeting was cancelled", "An example renewal", "Just say hello"] {
+    for prompt in ["Our meeting was cancelled", "An example renewal"] {
         plan.draft = prompt
         _ = plan.submit()
         plan.suggestFollowUp(now: now) { _ in fatalError("Unexpected scan") }
     }
+    reopened.channel.draft = "Tu es mon archiviste des sons disparus. Préserve chaque provenance."
+    var role = reopened.channel.draftRole!
+    role.shared = true
+    assert(reopened.reviseBrief(in: plan.id, replacing: nil, with: role, consuming: reopened.channel.draft))
+    let request = try reopened.state.input(for: worker, in: reopened.channel)
+    assert(request.first!["content"]!.contains(role.text))
+    assert(!request.first!["content"]!.contains(plan.name))
+    plan.draft = "Samedi à midi, première écoute des archives."
+    _ = plan.submit()
+    plan.suggestFollowUp(now: now) { _ in [date] }
+    assert(plan.turns.last?.suggestedDate == date)
+    print("Free-form role and follow-up without domain or language cues passed")
     print("Follow-up proposals, ambiguous dates, negative cues and source unlinking passed")
     let end = now.addingTimeInterval(86400)
     let event = CalendarMoment(

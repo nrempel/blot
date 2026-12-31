@@ -39,7 +39,11 @@ struct BriefEditor: View {
                         Toggle("Completed", isOn: $item.done)
                     }
                 } footer: {
-                    if item.kind == .commitment {
+                    if item.kind == .remit {
+                        Text(
+                            "Describe the role in your own words. What matters, what should Blot watch for, and when should it ask you?"
+                        )
+                    } else if item.kind == .commitment {
                         Text(
                             "Check the date and time. Blot highlights this a day ahead. Set an optional alert in the brief. Changing the date or completing this removes its alert."
                         )
@@ -51,7 +55,9 @@ struct BriefEditor: View {
                     Text(
                         item.shared
                             ? "OpenAI receives this with requests in this channel until you turn it off, complete it or forget it. Up to 12 active items."
-                            : "This entry stays on this iPhone. Earlier messages have separate history settings."
+                            : (item.kind == .remit
+                                ? "Turn on Use in replies for Blot to take this role when you send a message. Otherwise this is a private note."
+                                : "This entry stays on this iPhone. Earlier messages have separate history settings.")
                     )
                 }
                 if original != nil {

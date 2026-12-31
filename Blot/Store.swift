@@ -144,7 +144,7 @@ final class Store: ObservableObject {
         else { return false }
         var next = state
         if let draft {
-            guard channel.draft == draft, channel.capture != nil else { return false }
+            guard channel.draft == draft, channel.draftRole != nil, value != nil else { return false }
             next.channels[index].draft = ""
         }
         if let value {

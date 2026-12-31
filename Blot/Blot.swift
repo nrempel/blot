@@ -303,12 +303,12 @@ struct Conversation: View {
                                     horizontal: false, vertical: true)
                             if !focused {
                                 Text(
-                                    channel.brief.first(where: { $0.kind == .remit })?.text
+                                    channel.sharedBrief.first(where: { $0.kind == .remit })?.text
                                         ?? "Ask a question, plan something together or tell me what to keep track of."
                                 )
                                 .foregroundStyle(.secondary).lineSpacing(3).lineLimit(5)
                                 Button(
-                                    channel.brief.isEmpty ? "Set a focus" : "Open brief",
+                                    channel.brief.isEmpty ? "Give Blot a role" : "Open brief",
                                     systemImage: "bookmark"
                                 ) { brief = true }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                             }
@@ -506,6 +506,12 @@ struct Conversation: View {
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour {
                     Menu {
+                        if let role = channel.draftRole {
+                            Button("Use draft as channel role", systemImage: "bookmark") {
+                                focused = false
+                                capture = role
+                            }
+                        }
                         Button("Earlier answer", systemImage: "text.quote") {
                             focused = false
                             choosingResult = true

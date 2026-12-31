@@ -50,6 +50,15 @@ extension Channel {
 
     var sharedBrief: [BriefItem] { brief.filter { $0.shared && !$0.done } }
 
+    var draftRole: BriefItem? {
+        guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true,
+            !requestsStop
+        else { return nil }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return BriefItem(kind: .remit, text: text)
+    }
+
     var capture: BriefItem? {
         guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true else {
             return nil
@@ -58,6 +67,7 @@ extension Channel {
         for (prefix, kind) in [
             ("remember that ", BriefItem.Kind.fact), ("remember ", .fact), ("we decided ", .decision),
             ("remind me to ", .commitment), ("keep track of ", .commitment), ("look after ", .remit),
+            ("act as ", .remit), ("your role is ", .remit),
         ] where line.lowercased().hasPrefix(prefix) {
             let text = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
@@ -114,12 +124,7 @@ extension Channel {
             !brief.contains(where: { $0.source == last.id || $0.text == last.prompt })
         else { return }
         let words = Set(last.prompt.lowercased().split { !$0.isLetter }.map(String.init))
-        let cues: Set<String> = [
-            "due", "renew", "renews", "renewal", "expires", "deadline", "meeting", "review", "critique",
-            "appointment", "interview", "release", "launch", "submit", "pay", "remind", "follow",
-            "presentation",
-        ]
-        guard !words.isDisjoint(with: cues),
+        guard
             words.isDisjoint(with: [
                 "cancelled", "canceled", "ignore", "hypothetical", "example", "fictional", "already", "never",
                 "not",

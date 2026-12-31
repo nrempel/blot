@@ -158,3 +158,7 @@ After an ordinary request, Blot can suggest a follow-up for a single future date
 ## Calendar into a channel
 
 Implemented a one-time EventKit import for an upcoming timed event. Choose a calendar and confirm one title and time before copying. Calendar access is separate from plan authorization. The copy is local by default, labeled and treated as untrusted if shared. Portable tests pass for time bounds, canceled and all-day exclusions, title handling and default privacy. EventKit permission and live reads remain unverified. The earlier simulator batch predates this change.
+
+## A role in the user’s own words
+
+The user clarified that domain names belong in examples and tests only. A free-form draft in any language can become a channel responsibility using the composer menu. Use in replies remains explicit. There is no role directory or name-based routing. Removed the English topic gate on possible dates. This supersedes the earlier cue requirement. Added a portable test with a French role unrelated to the channel name and a dated request with no English trigger words. The test verifies assembled input, not model behavior or Apple date recognition.

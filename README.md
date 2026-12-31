@@ -2,9 +2,9 @@
 
 **Give it a task. Keep talking.**
 
-Blot is an open-source personal assistant for iPhone. Each channel looks after a part of your life. Use Finance to keep ahead of renewals, Design to carry decisions into the next critique or Engineering to investigate a release. Start in General and create channels as you go.
+Blot is an open-source personal assistant for iPhone. Give each channel any role in your own words. Tell Blot what to look after, what success means and when to ask you. Start in General and create channels as you go.
 
-Open **… → Channel brief** to give a channel a responsibility. Type “We decided to keep three months in reserve” and tap **Keep in brief** to save it locally. Enable **Use in replies** to give Blot that context when you send a request here. Follow-ups surface a day ahead. **Prepare** puts an editable question in the composer.
+Write the role in the composer and choose **+ → Use draft as channel role**. Enable **Use in replies** to apply it when you send a request here. Open **… → Channel brief** to review responsibilities, decisions and follow-ups. Follow-ups surface a day ahead. **Prepare** puts an editable question in the composer.
 
 Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Tap the task name to open its full thread, evidence and earlier answers. Blot keeps your channel draft and each worker’s unsent reply separately.
 
