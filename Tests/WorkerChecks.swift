@@ -491,3 +491,80 @@ extension WorkerChecks {
         print("One-worker retry, prior output, receipt, sibling and draft preservation passed")
     }
 }
+
+extension WorkerChecks {
+    static func checkCombinedAnswers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let destination = store.channel.id
+        var links = [ResultLink]()
+        for index in 1...5 {
+            var origin = Channel(name: "Private name \(index)", sharingGrant: UUID())
+            let worker = Worker(
+                title: "Private", instructions: ["Private instruction"], phase: .finished,
+                answer: "Report \(index)" + (index == 1 ? String(repeating: ".", count: 6000) + "Hidden" : "")
+            )
+            origin.turns = [Turn(prompt: "Private request", workers: [worker])]
+            store.state.channels.append(origin)
+            let link = store.state.results(in: destination, matching: "Report \(index)")[0].link
+            links.append(link)
+            assert(store.selectAnswer(link, in: destination, adding: true) == (index <= 4))
+            assert(!store.selectAnswer(link, in: destination, adding: true))
+        }
+        assert(!store.selectAnswer(links[0], in: UUID(), adding: false))
+        let reopened = Store(localFolder: root)
+        assert(reopened.channel.references == Array(links.prefix(4)))
+        assert(reopened.selectAnswer(links[0], in: destination, adding: false))
+        assert(reopened.channel.references == Array(links[1...3]))
+        assert(reopened.selectAnswer(links[1], in: destination, adding: false))
+        assert(reopened.selectAnswer(links[2], in: destination, adding: false))
+        assert(reopened.channel.reference == links[3] && reopened.channel.additionalReferences == nil)
+
+        store.label = "Fictional"
+        store.model = "Fixture"
+        store.channel.parallelReview = true
+        store.channel.draft = "Compare"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let snapshot = store.channel
+        assert(snapshot.references.isEmpty && snapshot.workers.count == 2)
+        for worker in snapshot.workers {
+            let messages = try store.state.input(for: worker, in: snapshot)
+            let records = messages.suffix(4).compactMap { $0["content"] }
+            for (offset, record) in records.enumerated() {
+                assert(record.contains("answer \(offset + 1)") && record.contains("Report \(offset + 1)"))
+            }
+            assert(records[0].contains("(excerpt)") && !messages.description.contains("Hidden"))
+            assert(!messages.description.contains("Private"))
+        }
+        let keys = Array(Responses.calls.keys)
+        store.channel.draft = "Hold"
+        assert(store.selectAnswer(links[0], in: destination, adding: true))
+        assert(store.selectAnswer(links[2], in: destination, adding: true))
+        store.open(links[2].channel)
+        store.setSharing(false)
+        assert(store.state.channels[0].workers.allSatisfy { $0.phase == .stopped })
+        for key in keys { Responses.finish(key, "Late result") }
+        store.setSharing(true)
+        store.open(destination)
+        store.submit()
+        assert(store.channel.draft == "Hold" && store.channel.references.count == 2)
+        assert(store.channel.turns.count == 1 && store.channel.workers.allSatisfy { $0.answer.isEmpty })
+        do {
+            try store.state.checkContext(for: snapshot.workers[0], from: snapshot)
+            fatalError("Reused withdrawn third answer")
+        } catch is Problem {}
+        assert(store.selectAnswer(links[2], in: destination, adding: false))
+        assert(store.channel.references == [links[0]])
+        var malformed = store.state
+        malformed.channels[0].additionalReferences = [links[0]]
+        do {
+            try malformed.restore()
+            fatalError("Duplicate answers restored")
+        } catch is CocoaError {}
+        print(
+            "Multi-answer consent, ordering, isolation, truncation, relaunch and concurrent withdrawal passed"
+        )
+    }
+}

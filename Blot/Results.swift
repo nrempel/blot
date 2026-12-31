@@ -123,3 +123,46 @@ extension Channel {
         return rows.sorted { $0.date > $1.date }
     }
 }
+
+/// Keep the original single-answer key readable in existing local archives.
+/// Additional selections are addresses, never copies of another channel's text.
+protocol AnswerSelection {
+    var reference: ResultLink? { get set }
+    var additionalReferences: [ResultLink]? { get set }
+}
+
+extension Worker: AnswerSelection {}
+extension Channel: AnswerSelection {}
+
+extension AnswerSelection {
+    var references: [ResultLink] {
+        get { (reference.map { [$0] } ?? []) + (additionalReferences ?? []) }
+        set {
+            reference = newValue.first
+            additionalReferences = newValue.count > 1 ? Array(newValue.dropFirst()) : nil
+        }
+    }
+
+    var validReferences: Bool {
+        let links = references
+        return (reference != nil || links.isEmpty) && links.count <= ResultLink.limit
+            && Set(links.map(\.id)).count == links.count
+    }
+}
+
+extension ResultLink {
+    static let limit = 4
+}
+
+extension Workspace {
+    func quotes(for worker: Worker, in channel: UUID) throws -> [ResultSummary] {
+        guard worker.instructions.count == 1 else { return [] }
+        guard worker.validReferences else { throw Problem("Review the selected answers again.") }
+        return try worker.references.map { link in
+            guard let summary = reviewed(link, in: channel) else {
+                throw Problem("A selected answer changed or is no longer shared. Review the selection.")
+            }
+            return summary
+        }
+    }
+}

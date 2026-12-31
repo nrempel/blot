@@ -563,20 +563,28 @@ struct Conversation: View {
                     .labelStyle(.iconOnly)
                 }.font(.subheadline).padding(.horizontal, 8)
             }
-            if let link = channel.reference {
-                HStack {
-                    let origin = store.state.reviewed(link, in: channel.id)?.channelName
-                    Button(
-                        origin.map { "Answer from " + $0 } ?? "Replace unavailable answer",
-                        systemImage: "text.quote"
-                    ) {
-                        choosingResult = true
-                    }
-                    Spacer()
-                    Button("Remove answer", systemImage: "xmark.circle.fill") {
-                        store.channel.reference = nil
-                    }.labelStyle(.iconOnly)
+            if !channel.references.isEmpty {
+                Button {
+                    focused = false
+                    choosingResult = true
+                } label: {
+                    HStack {
+                        let sources = channel.references.compactMap {
+                            store.state.reviewed($0, in: channel.id)
+                        }
+                        if sources.count != channel.references.count {
+                            Label("Review unavailable answers", systemImage: "exclamationmark.circle")
+                        } else {
+                            Label(
+                                sources.count == 1
+                                    ? "Answer from " + (sources.first?.channelName ?? "")
+                                    : String(sources.count) + " earlier answers", systemImage: "text.quote")
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.lineLimit(2).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
+                    .accessibilityHint("Review, add or remove answers")
             }
             if channel.parallelReview == true {
                 Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {

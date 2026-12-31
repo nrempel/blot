@@ -420,8 +420,10 @@ final class Store: ObservableObject {
         // A draft reference must stay visibly invalid. Removing it silently
         // would allow an unrelated send without the user's chosen evidence.
         let dependents = next.channels.flatMap(\.workers).filter { worker in
-            guard worker.phase == .running, let link = worker.reference else { return false }
-            return link.channel == channelID && deleted.contains(link.turn)
+            worker.phase == .running
+                && worker.references.contains {
+                    $0.channel == channelID && deleted.contains($0.turn)
+                }
         }
         for worker in dependents {
             next.update(worker.id, generation: worker.generation) {
@@ -473,6 +475,30 @@ final class Store: ObservableObject {
         state = updated
     }
 
+    func selectAnswer(_ link: ResultLink, in destination: UUID, adding: Bool) -> Bool {
+        guard destination == channel.id, channel.target == nil,
+            let index = state.channels.firstIndex(where: { $0.id == destination })
+        else { return false }
+        var links = channel.references
+        if adding {
+            guard links.count < ResultLink.limit, !links.contains(where: { $0.id == link.id }),
+                state.reviewed(link, in: destination) != nil
+            else { return false }
+            links.append(link)
+        } else {
+            guard let i = links.firstIndex(of: link) else { return false }
+            links.remove(at: i)
+        }
+        var next = state
+        next.channels[index].references = links
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
     func setSharing(_ enabled: Bool) {
         let origin = channel.id
         if enabled == (channel.sharingGrant != nil) { return }
@@ -480,7 +506,8 @@ final class Store: ObservableObject {
         if !enabled {
             for target in state.channels where target.id != origin {
                 for worker in target.workers
-                where worker.phase == .running && worker.reference?.channel == origin {
+                where worker.phase == .running && worker.references.contains(where: { $0.channel == origin })
+                {
                     stop(worker)
                 }
             }
@@ -611,8 +638,10 @@ final class Store: ObservableObject {
             submitReply(route, generation: worker.generation)
             return
         }
-        if let link = channel.reference, state.reviewed(link, in: channel.id) == nil {
-            issue = "The selected answer changed or is no longer shared. Review it again or remove it."
+        guard channel.validReferences,
+            channel.references.allSatisfy({ state.reviewed($0, in: channel.id) != nil })
+        else {
+            issue = "A selected answer changed or is no longer shared. Review it again or remove it."
             return
         }
         var next = channel

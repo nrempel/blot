@@ -226,3 +226,7 @@ Inspected all ten named captures at phone size. In 01–02 the dark thread kept 
 ## Start a channel from a thought
 
 Move a plain draft into a new named channel or keep it there as a free-form role. Inclusion in model requests is a separate, default-off choice. The store checks the exact source, draft, destination name and absence of attachments or targeting immediately before committing both channels. A failed checkpoint leaves the draft in place. Existing work stays with its original channel. Verified stale moves, duplicate names, prior connection isolation, role limits, opt-in and relaunch in portable tests. Extended the cancellation walkthrough for the next native batch. No additional runner requested.
+
+## Compare earlier answers across channels
+
+A request can now include up to four individually reviewed excerpts. The cap bounds additional input and fits the selection in a compact list. Numbering reflects attachment order. Source names and links remain local, and both independent workers receive the same selected excerpts. Recheck every grant before dispatch and after waiting for a token. A changed selection blocks sending without consuming the draft. Revoking the third source stopped both active workers in the portable suite, including late callbacks. Also verified ordered excerpts, excluded metadata, truncation, duplicate rejection, individual removal and relaunch. The updated native picker and live model citations await verification.

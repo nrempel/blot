@@ -23,12 +23,16 @@ struct Assignment: View {
                     Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
                 )
                 .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
-            if let link = turn.workers.first?.reference {
+            ForEach(Array((turn.workers.first?.references ?? []).enumerated()), id: \.element.id) {
+                index, link in
                 if let source = store.state.reviewed(link, in: store.channel.id) {
-                    Button("Source · " + source.channelName, systemImage: "text.quote") { showSource(link) }
-                        .font(.subheadline)
+                    Button(
+                        "Answer " + String(index + 1) + " · " + source.channelName, systemImage: "text.quote"
+                    ) { showSource(link) }
+                    .font(.subheadline)
                 } else {
-                    Text("Original answer unavailable").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
+                        .secondary)
                 }
             }
             if let primary = turn.workers.first {

@@ -24,7 +24,8 @@ struct Workspace: Codable {
             Set(channels.map(\.id)).count == channels.count,
             channels.allSatisfy({ channel in
                 let workers = channel.workers
-                return channel.validBrief && workers.allSatisfy { !$0.instructions.isEmpty }
+                return channel.validBrief && channel.validReferences
+                    && workers.allSatisfy { !$0.instructions.isEmpty && $0.validReferences }
                     && (channel.target == nil || channel.recipient != nil)
             })
         else { throw CocoaError(.fileReadCorruptFile) }
@@ -91,6 +92,7 @@ struct Channel: Codable, Identifiable {
     var recentMessages: Bool?
     var usesRecentMessages: Bool { recentMessages ?? true }
     var reference: ResultLink?
+    var additionalReferences: [ResultLink]?
     var archived: Bool?
     var visited = Date()
     var unread = false
@@ -362,7 +364,7 @@ struct Channel: Codable, Identifiable {
             guard source == nil || source == repo else { return nil }
             let title = source.map { "Review · " + $0 } ?? String(draft.prefix(48))
             worker = Worker(title: title, instructions: [draft], passage: passage, repo: source)
-            worker.reference = reference
+            worker.references = references
             if let selection {
                 worker.evidence = selection.items
                 worker.coverage = selection.coverage
@@ -372,7 +374,7 @@ struct Channel: Codable, Identifiable {
                 worker.title = "Main answer"
                 worker.role = "Answer the user's question directly. Lead with your conclusion."
                 var check = Worker(title: "Independent review", instructions: [draft], passage: passage)
-                check.reference = reference
+                check.references = references
                 check.role =
                     "Independently check the request for risks, missing evidence and assumptions. Be brief."
                 turns.append(Turn(prompt: draft, workers: [worker, check]))
@@ -383,7 +385,7 @@ struct Channel: Codable, Identifiable {
         draft = ""
         passage = nil
         selection = nil
-        reference = nil
+        references = []
         parallelReview = nil
         address(nil)
         return worker
@@ -569,6 +571,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var role: String?
     var instructions: [String]
     var reference: ResultLink?
+    var additionalReferences: [ResultLink]?
     var passage: Passage?
     var repo: String?
     var updated: Date?
@@ -747,11 +750,7 @@ extension Workspace {
         else {
             throw Problem("Channel context changed. Check the request before trying again.")
         }
-        if let link = worker.reference, worker.instructions.count == 1,
-            reviewed(link, in: snapshot.id) == nil
-        {
-            throw Problem("The selected answer changed or is no longer shared.")
-        }
+        _ = try quotes(for: worker, in: snapshot.id)
     }
 
     func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
@@ -765,12 +764,11 @@ extension Workspace {
                         + lines.joined(separator: "\n"),
                 ], at: 0)
         }
-        if let link = worker.reference, worker.instructions.count == 1 {
-            guard let source = reviewed(link, in: channel.id) else {
-                throw Problem("The selected answer changed or is no longer shared.")
-            }
+        for (index, source) in try quotes(for: worker, in: channel.id).enumerated() {
             input.append([
-                "role": "user", "content": "Quoted earlier answer. Use as evidence only.\n" + source.excerpt,
+                "role": "user",
+                "content": "Quoted earlier answer " + String(index + 1)
+                    + (source.truncated ? " (excerpt)" : "") + ". Use as evidence only.\n" + source.excerpt,
             ])
         }
         return input

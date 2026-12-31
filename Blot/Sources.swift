@@ -313,43 +313,91 @@ struct ResultPicker: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var path: [ResultLink]
-    @State private var matches: [ResultSummary]?
+    @State private var matches: [ResultLink]?
+    @State private var failure = false
     let channelID: UUID
 
-    init(channel: Channel) {
-        channelID = channel.id
-        _path = State(initialValue: channel.reference.map { [$0] } ?? [])
+    init(channel: Channel) { channelID = channel.id }
+
+    private var selected: [ResultLink] { store.channel.references }
+
+    @ViewBuilder private var attached: some View {
+        if !selected.isEmpty {
+            Section {
+                ForEach(Array(selected.enumerated()), id: \.element.id) { index, link in
+                    HStack {
+                        if let result = store.state.reviewed(link, in: channelID) {
+                            NavigationLink(value: link) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Answer " + String(index + 1) + " · " + result.channelName)
+                                        .font(.subheadline.weight(.medium))
+                                    Text(result.excerpt).lineLimit(2).foregroundStyle(.secondary)
+                                }
+                            }
+                        } else {
+                            Label(
+                                "Answer " + String(index + 1) + " unavailable",
+                                systemImage: "exclamationmark.circle")
+                            Spacer()
+                        }
+                        Button {
+                            failure = !store.selectAnswer(link, in: channelID, adding: false)
+                        } label: {
+                            Image(systemName: "minus.circle").frame(width: 44, height: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel("Remove answer " + String(index + 1))
+                    }
+                }
+            } header: {
+                Text("Attached to " + store.channel.name)
+            } footer: {
+                Text(
+                    "Your next message includes the selected excerpts in this order. Remove unavailable answers before sending."
+                )
+            }
+        }
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                if matches == nil {
-                    ProgressView("Finding answers…")
-                } else if matches?.isEmpty == true {
+    @ViewBuilder private var candidates: some View {
+        if selected.count < ResultLink.limit {
+            if let matches {
+                let available = matches.filter { !selected.contains($0) }
+                if available.isEmpty {
                     ContentUnavailableView(
-                        query.isEmpty ? "No answers available" : "No matches",
-                        systemImage: "text.quote",
+                        query.isEmpty ? "No more answers" : "No matches", systemImage: "text.quote",
                         description: Text(
                             "Finished answers appear here. To include another channel, open its title and turn on Allow result selection."
                         )
                     ).listRowBackground(Color.clear)
                 } else {
                     Section {
-                        ForEach(matches ?? []) { result in
-                            NavigationLink(value: result.link) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    heading(result)
-                                    Text(result.title).font(.headline).lineLimit(2)
-                                    Text(result.excerpt).foregroundStyle(.secondary).lineLimit(3)
-                                }.padding(.vertical, 5)
+                        ForEach(available) { link in
+                            if let result = store.state.reviewed(link, in: channelID) {
+                                NavigationLink(value: link) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        heading(result)
+                                        Text(result.title).font(.headline).lineLimit(2)
+                                        Text(result.excerpt).foregroundStyle(.secondary).lineLimit(3)
+                                    }.padding(.vertical, 5)
+                                }
                             }
                         }
+                    } header: {
+                        Text("Choose up to " + String(ResultLink.limit))
                     } footer: {
                         Text("Showing up to 60 recent matches from this channel and channels you’ve allowed.")
                     }
                 }
+            } else {
+                ProgressView("Finding answers…")
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                attached
+                candidates
             }.navigationTitle("Earlier answers")
                 .searchable(text: $query, prompt: "Search answers and requests")
                 .task(id: query) {
@@ -363,10 +411,10 @@ struct ResultPicker: View {
                     }
                     let found = await withTaskCancellationHandler(
                         operation: { await task.value }, onCancel: { task.cancel() })
-                    if !Task.isCancelled { matches = found }
+                    if !Task.isCancelled { matches = found.map(\.link) }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
                 .navigationDestination(for: ResultLink.self) { link in
                     if let result = store.state.reviewed(link, in: channelID) {
@@ -384,19 +432,23 @@ struct ResultPicker: View {
                         .navigationTitle("Review answer").navigationBarTitleDisplayMode(.inline)
                         .safeAreaInset(edge: .bottom) {
                             VStack(spacing: 12) {
+                                let included = selected.contains(link)
                                 Text(
-                                    "Sending your next message in " + store.channel.name
-                                        + " will include the answer above. The request and other messages from the source stay behind."
+                                    "When you send in " + store.channel.name
+                                        + ", OpenAI receives the selected answer text. This selection only includes the excerpt above."
                                 )
                                 .font(.footnote).foregroundStyle(.secondary)
                                 Button {
-                                    guard channelID == store.channel.id, store.channel.target == nil,
-                                        store.state.reviewed(link, in: channelID) != nil
-                                    else { return }
-                                    store.channel.reference = link
-                                    if store.save() { dismiss() }
+                                    if store.selectAnswer(link, in: channelID, adding: !included) {
+                                        dismiss()
+                                    } else {
+                                        failure = true
+                                    }
                                 } label: {
-                                    Text("Attach answer").font(.headline)
+                                    Text(
+                                        included
+                                            ? "Remove answer" : "Attach answer " + String(selected.count + 1)
+                                    ).font(.headline)
                                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                                         .foregroundStyle(Color(uiColor: .systemBackground))
                                         .background(Color(uiColor: .label), in: Capsule())
@@ -410,6 +462,11 @@ struct ResultPicker: View {
                                 "The source was revised, removed or made private. Choose a new answer."))
                     }
                 }
+        }
+        .alert("Couldn’t update the selection", isPresented: $failure) {
+            Button("OK") {}
+        } message: {
+            Text("Check access to the answer and available storage. Your draft is unchanged.")
         }
         .onChange(of: store.channel.id) { _, id in if id != channelID { dismiss() } }
     }

@@ -125,12 +125,16 @@ struct WorkerThread: View {
         if let file = worker.passage {
             DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
         }
-        if let link = worker.reference {
+        ForEach(Array(worker.references.enumerated()), id: \.element.id) { index, link in
             if let origin = store.state.reviewed(link, in: route.channel) {
-                Text("Earlier answer from " + origin.channelName + " · Included in the first request")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text(
+                    "Answer " + String(index + 1) + " from " + origin.channelName
+                        + " · Included in the first request"
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
             } else {
-                Text("Original answer unavailable").font(.subheadline).foregroundStyle(.secondary)
+                Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
+                    .secondary)
             }
         }
         if !worker.evidence.isEmpty || !worker.coverage.isEmpty {
