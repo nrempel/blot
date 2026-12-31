@@ -114,3 +114,7 @@ Prepare a plan for two follow-ups, edit the text and switch to a worker reply. R
 ## Choose between similar tasks
 
 Start an independent review and a second assignment with the same first sentence. Add a correction to one worker and leave an unsent reply on another. Use **+ → Reply to running task…** and check that the full requests, latest correction, distinct task numbers and source are readable at large text sizes. Check VoiceOver reads the action and assignment together. Cancel by swiping down and verify the draft. Choose a worker with a saved file and confirm that its review appears after the picker closes. Cancel and check the targeted reply remains. Finish one task while the picker is open and verify its row becomes unavailable. Type “stop the review” with one worker left and cancel the choice. Confirm the worker continues.
+
+## Reply to a comparison
+
+Compare two answers from different channels. Reply to the comparison, check that both switches start off and cancel after selecting the second. Reopen and confirm both are off. Disable sharing in the first source channel. Return and check that Answer 1 is unavailable and Answer 2 still has its original label. Review the second excerpt, select it and send the reply. Check that the other draft stays unchanged. On the next reply, send without selecting an excerpt. Earlier conversation text may still quote the sources.

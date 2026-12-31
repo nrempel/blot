@@ -42,7 +42,7 @@ If a task stops because your sign-in expired or plan access is off, restore acce
 
 **Review a reply or retry.** When Blot asks to reuse saved material, expand **Messages in this request** to see the conversation that will go to OpenAI. Under **Include this time**, turn off recent exchanges, individual brief entries or the writing preference for this request. The message preview updates with your choices. The task’s own instructions and any previous answer shown there stay in the thread. On a retry, **Read partial answer** lets you inspect unfinished text locally before deciding. To include text that arrived while you were reviewing, cancel and open the review again.
 
-**Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. For an interrupted comparison, open **Review retry** and reselect each answer.
+**Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. When replying to a comparison, turn on only the earlier answers you want to attach again. Answer 2 keeps its number even when Answer 1 is unavailable. Leave all switches off to reply without attaching any excerpts. For an interrupted original comparison, open **Review retry** and reselect each answer.
 
 **Files.** Choose **+ → Attach from Files** to bring a document into the current draft.
 

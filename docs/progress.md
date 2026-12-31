@@ -582,3 +582,9 @@ The portable workflow covers reuse, restoration and stale selections. Check nati
 Revisited the saved simulator captures 01, 02 and 09. Replace the short action labels with a native task list showing the full assignment, distinct task numbers, latest correction and file or repository. Keep a separate new-question action. A worker with a parked reply cannot receive a replacement draft from the chooser. Named channel commands such as “stop the review” require selection even with one remaining task. The app still uses a narrow set of local English cues.
 
 Linux scripts/test.sh, strict Swift formatting and project checks passed. Covered identical worker names, long shared prompts, latest instructions, sources, a single remaining task, longer sentences, concurrent replies and stale delivery. The [native picker checks](device-checks.md#choose-between-similar-tasks) remain queued, including the transition to saved material review. No hosted Mac run.
+
+## Correct a comparison with selected evidence
+
+A reply to a comparison can include any available original excerpts after explicit selection. The switches start off. Numbering remains tied to the original request. Unavailable answers remain visible by number, and a changed selected excerpt or grant invalidates the send. The confirmation lives in memory for that request. Retrying the original comparison still requires selecting every original excerpt. Previous responses can contain quotations.
+
+Linux scripts/test.sh, strict formatting and project checks passed. The controlled inference check inspected the request for Answer 2 alone after Answer 1 became unavailable. It covered cancellation, revoked access, preserved drafts, no channel names, relaunch and a subsequent reply with no excerpts. Live model interpretation and [native review](device-checks.md#reply-to-a-comparison) remain unverified. No hosted simulator run.

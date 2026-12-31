@@ -306,7 +306,7 @@ struct Channel: Codable, Identifiable {
                     channel: id, turn: turn.id, worker: worker.id, generation: worker.generation,
                     label: label, prompt: turn.prompt,
                     correction: worker.instructions.count > 1 ? worker.instructions.last : nil,
-                    source: source.isEmpty ? nil : source)
+                    source: source.isEmpty ? nil : source, hasAnswers: worker.reference != nil)
             }
         }
     }
@@ -663,6 +663,7 @@ struct RunningTask: Identifiable, Equatable {
     let prompt: String
     let correction: String?
     let source: String?
+    let hasAnswers: Bool
 }
 
 struct Turn: Codable, Identifiable, Equatable {
@@ -1038,7 +1039,9 @@ extension Workspace {
         _ = try quotes(for: worker, in: snapshot.id)
     }
 
-    func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
+    func input(for worker: Worker, in channel: Channel, reselected: [ResultSummary] = []) throws -> [[String:
+        String]]
+    {
         var input = channel.context(for: worker)
         if !channel.sharedBrief.isEmpty {
             let background = try BriefItem.encodeBackground(channel.sharedBrief)
@@ -1049,7 +1052,8 @@ extension Workspace {
                         + background,
                 ], at: 0)
         }
-        for (index, source) in try quotes(for: worker, in: channel.id).enumerated() {
+        for source in try quotes(for: worker, in: channel.id, reselected: reselected) {
+            guard let index = worker.references.firstIndex(of: source.link) else { throw Problem.invalid }
             input.append([
                 "role": "user",
                 "content": "Quoted earlier answer " + String(index + 1)

@@ -245,9 +245,18 @@ extension ResultLink {
 }
 
 extension Workspace {
-    func quotes(for worker: Worker, in channel: UUID) throws -> [ResultSummary] {
-        guard worker.instructions.count == 1 else { return [] }
+    func quotes(for worker: Worker, in channel: UUID, reselected: [ResultSummary] = []) throws
+        -> [ResultSummary]
+    {
         guard worker.validReferences else { throw Problem("Review the selected answers again.") }
+        if worker.instructions.count != 1 {
+            // Correction consent lives only for this request. Resolve the
+            // original links again before each model round, never by title.
+            let chosen = Set(reselected.map(\.link))
+            let current = worker.references.filter(chosen.contains).compactMap { reviewed($0, in: channel) }
+            guard current == reselected else { throw Problem("Review the selected answers again.") }
+            return current
+        }
         return try worker.references.map { link in
             guard let summary = reviewed(link, in: channel) else {
                 throw Problem("A selected answer changed or is no longer shared. Review the selection.")

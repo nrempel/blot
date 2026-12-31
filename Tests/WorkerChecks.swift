@@ -754,6 +754,46 @@ extension WorkerChecks {
         assert(store.channel.draft == "Other question" && store.channel.workers[0].answer == "Combined")
         let restored = Store(localFolder: root)
         assert(restored.pendingReview == nil && restored.channel.workers[0].references == links)
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: paused.id)
+        func correction(_ text: String) -> ReplyReview {
+            store.channel.setReply(text, for: paused.id)
+            store.submitReply(route, generation: store.channel.workers[0].generation)
+            return store.pendingReview!
+        }
+        let initial = correction("Revisit the second estimate")
+        assert(initial.accepts([]) && initial.accepts([links[1].id]) && !initial.accepts([UUID()]))
+        store.dismissReview()
+        store.confirmReview(initial.id, selected: selected)
+        assert(Responses.calls.isEmpty)
+        let staleReply = correction("Revisit the second estimate")
+        store.state.channels[2].sharingGrant = nil
+        store.confirmReview(staleReply.id, selected: [links[1].id])
+        assert(Responses.calls.isEmpty && store.channel.reply(to: paused.id) == staleReply.message)
+        store.state.channels[2] = granted
+        store.state.channels[1].sharingGrant = nil
+        let secondOnly = correction("Revisit the second estimate")
+        assert(secondOnly.excerpts.map(\.link) == [links[1]])
+        assert(!secondOnly.accepts([links[0].id]))
+        store.confirmReview(secondOnly.id, selected: [links[1].id])
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let key = Responses.calls.keys.first!
+        let sent = Responses.calls[key]!.input
+        assert(key.hasPrefix("Quoted earlier answer 2") && key.hasSuffix("Version 2"))
+        assert(!sent.description.contains("Version 1") && !sent.description.contains("Private"))
+        assert(sent.description.contains("Combined") && sent.description.contains(secondOnly.message))
+        let saved = Store(localFolder: root)
+        let replay = try saved.state.input(for: saved.channel.workers[0], in: saved.channel)
+        assert(!replay.description.contains("Version 2") && saved.pendingReview == nil)
+        Responses.finish(key, "Revised")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let unquoted = correction("Shorten it")
+        store.confirmReview(unquoted.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        assert(Responses.calls["Shorten it"]?.input.description.contains("Version 2") == false)
+        Responses.finish("Shorten it", "Short")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.draft == "Other question")
+        print("Correction excerpts require fresh consent, preserve numbering and expire after one send")
         print(
             "Comparison retry requires exact, current, individually reselected excerpts and a single confirmation"
         )

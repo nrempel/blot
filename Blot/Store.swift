@@ -27,10 +27,18 @@ struct ReplyReview: Identifiable {
     let route: WorkerRoute
     let original: Worker
     let retry: Bool
-    let excerpts: [ResultSummary]
+    private(set) var excerpts: [ResultSummary]
 
     func accepts(_ selected: Set<UUID>) -> Bool {
-        selected == Set(excerpts.map(\.id))
+        let available = Set(excerpts.map(\.id))
+        return retry ? selected == available : selected.isSubset(of: available)
+    }
+
+    func selecting(_ selected: Set<UUID>) -> Self? {
+        guard accepts(selected) else { return nil }
+        var copy = self
+        copy.excerpts.removeAll { !selected.contains($0.id) }
+        return copy
     }
     let message: String
     let account: String
@@ -54,7 +62,7 @@ struct ReplyReview: Identifiable {
 
     func validate(in workspace: Workspace) throws {
         try workspace.checkContext(for: planned, from: snapshot)
-        guard try workspace.quotes(for: planned, in: snapshot.id) == excerpts else {
+        guard try workspace.quotes(for: planned, in: snapshot.id, reselected: excerpts) == excerpts else {
             throw Problem("A selected answer changed. Review the request again.")
         }
     }
@@ -1022,12 +1030,13 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
-        if current.passage != nil || current.repo != nil {
+        if current.passage != nil || current.repo != nil || current.reference != nil {
             guard let label else { return }
             var preview = channel
             guard let planned = preview.revise(current.id) else { return }
             pendingReview = ReplyReview(
-                route: route, original: current, retry: false, excerpts: [],
+                route: route, original: current, retry: false,
+                excerpts: current.references.compactMap { state.reviewed($0, in: channel.id) },
                 message: channel.reply(to: current.id),
                 account: label, owner: state.owner, model: model, snapshot: channel, planned: planned)
         } else {
@@ -1056,13 +1065,12 @@ final class Store: ObservableObject {
 
     func confirmReview(_ id: UUID, selected: Set<UUID> = [], choices: RequestChoices = .init()) {
         guard let pendingReview = self.pendingReview, pendingReview.id == id else { return }
-        let review = pendingReview.scoped(choices)
         self.pendingReview = nil
-        let source = review.original
-        guard review.accepts(selected) else {
+        guard let review = pendingReview.scoped(choices).selecting(selected) else {
             issue = "Review and select each earlier answer again. Nothing was sent."
             return
         }
+        let source = review.original
         do {
             try review.validate(in: state)
         } catch {
@@ -1074,6 +1082,7 @@ final class Store: ObservableObject {
             let current = review.route.resolve(in: channel),
             current.generation == source.generation, current.instructions == source.instructions,
             current.passage == source.passage, current.repo == source.repo,
+            current.references == source.references,
             current.evidence == source.evidence, current.coverage == source.coverage,
             review.retry ? current == source : channel.reply(to: current.id) == review.message
         else {
@@ -1278,7 +1287,7 @@ final class Store: ObservableObject {
                         "This request has no saved evidence. Edit a copy and review the source again.")
                 }
                 try review?.validate(in: state)
-                let input = try state.input(for: requestWorker, in: scope)
+                let input = try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
                 change { $0.note = "Waiting for ChatGPT" }
                 let grant = CheckedGrant(account: account) { [weak self] in
                     guard let self else { throw CancellationError() }
