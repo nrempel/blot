@@ -400,3 +400,9 @@ Strict formatting and scripts/test.sh passed. Offline checks cover empty and det
 The [first signed-out check](https://github.com/nrempel/blot/actions/runs/52971650131) at e976bfe built Release on a new simulator. Cancellation and draft restoration passed. After Continue, XCTest could not find a web view in the app within 35 seconds. The failure does not establish an OpenAI rejection. No user credentials, plan grant, model requests or screenshot tour.
 
 The follow-up uses normal simulator signing, checks the Safari service and observes Safari’s initial load and redirect delegates through simulator-only flags. It filters the build stream to fixed milestones and error locations. No browser content, callback parameters or result bundles are exported. Local project and formatting checks passed.
+
+## OpenAI login screen reached
+
+[Signed-out Release run](https://github.com/nrempel/blot/actions/runs/52973371042) on bc4a796 restored the draft and recognized a login prompt on the live page. Safari delegate flags confirmed presentation, redirect and successful initial load. The Linux HTTP 530 did not prevent this simulator from reaching sign-in. The test failed after tapping Done while waiting for the web view to disappear. It never entered credentials, completed the callback, exchanged a code or issued a model request. [Portable checks](https://github.com/nrempel/blot/actions/runs/52973358473) passed.
+
+Wired Safari’s Done delegate to SwiftUI sheet dismissal and changed the test to reopen consent from the restored draft. Swift parsing, strict formatting and project checks passed. Native verification of dismissal is pending. No screenshot tour. Keep OpenAI as the only model provider for now, with ownership of conversation state, permission checks and tool execution in Blot.

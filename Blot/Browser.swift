@@ -5,21 +5,36 @@ import SwiftUI
 struct Browser: UIViewControllerRepresentable, Identifiable {
     var id = UUID()
     let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    init(url: URL) { self.url = url }
+
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let browser = SFSafariViewController(url: url)
+        browser.delegate = context.coordinator
         #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
-            browser.delegate = context.coordinator
             context.coordinator.record("presented")
         #endif
         return browser
     }
 
-    #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
-        // The remote Safari view may be invisible to XCTest. Only fixed flags
-        // leave this delegate. Never record a URL, state or browser content.
-        func makeCoordinator() -> Probe { Probe() }
+    func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
 
-        final class Probe: NSObject, SFSafariViewControllerDelegate {
+    @MainActor
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        private let dismiss: DismissAction
+
+        init(dismiss: DismissAction) { self.dismiss = dismiss }
+
+        // Safari's Done button must also unwind the SwiftUI sheet so that
+        // Login.dismissed() can retire a pending listener and release the composer.
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            dismiss()
+        }
+
+        #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
+            // The remote Safari view may be invisible to XCTest. Only fixed flags
+            // leave this delegate. Never record a URL, state or browser content.
             func record(_ stage: String) {
                 let file = URL.cachesDirectory.appending(path: "blot-check-" + stage)
                 try? Data().write(to: file)
@@ -35,8 +50,8 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
             {
                 record("redirected")
             }
-        }
-    #endif
+        #endif
+    }
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
 }
 

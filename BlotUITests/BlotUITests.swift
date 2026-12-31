@@ -336,13 +336,16 @@ final class BlotUITests: XCTestCase {
                 }
             }
             let done = app.buttons["Done"]
-            if done.exists {
-                done.tap()
-                XCTAssertTrue(page.waitForNonExistence(timeout: 12))
-                XCTAssertTrue(signIn.waitForExistence(timeout: 10))
-                XCTAssertEqual(draft.value as? String, "Save this draft")
-                print("BlotCheck browser-dismissed")
-            }
+            XCTAssertTrue(done.waitForExistence(timeout: 10))
+            done.tap()
+            // A remote Safari service can retain a web view after dismissal.
+            // Verify the user can actually reopen consent and cancel again.
+            XCTAssertTrue(signIn.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            XCTAssertEqual(draft.value as? String, "Save this draft")
+            signIn.tap()
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+            cancel.tap()
+            print("BlotCheck browser-dismissed")
             XCTAssertTrue(visible, "No recognizable sign-in prompt")
         }
     }
