@@ -20,6 +20,10 @@ The launcher builds Release and installs it in a simulator named **Blot Sign-In*
 
 This is an interactive test. Keep recording off and use the reporting precautions above. No live grant has been verified in Simulator yet. The automated Safari refusal test uses only a local redirect. A successful Simulator run still leaves real-device suspension, Keychain protection and browser handoff to verify on iPhone.
 
+## Public documentation without an account
+
+In a signed-out channel, enter a draft, open **+ → OpenAI Docs** and check that the search is blank. Search for “streaming responses”. Stop once, retry, then select a result. Check the URL and read time. Verify long pages show an excerpt warning. Return to the list, then cancel. The draft should be unchanged. Repeat and attach a page. Relaunch and verify the original draft, linked source and identical text. Remove it. Check offline errors and make sure an earlier preview cannot replace a current file. No model request should be made.
+
 ## Optional cited search check
 
 After testing a normal streamed answer, quit Blot in the private simulator and run `python3 scripts/sign-in.py --verify-web-search`. This enables a menu action for this launch only. It sends nothing automatically.

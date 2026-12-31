@@ -34,6 +34,12 @@ Sign-in does not send a draft. Model discovery happens after authorization and a
 
 Requests set `store: false`. This is a protocol setting, not a guarantee of zero provider retention. Review the terms for your ChatGPT workspace before sending sensitive data.
 
+## OpenAI Docs
+
+**+ → OpenAI Docs** starts with a blank search. Only tapping **Search** sends the terms to the public documentation server. Tapping a result asks the server for that page. Both actions include protocol and client information. Keep sensitive details out of searches. The server receives no ChatGPT token, drafts, channel history or attachments. Opening a link in the browser visits the site separately.
+
+**Attach** saves the page title, URL, read time, excerpt and truncation status in the current draft. You can remove it before sending. Sending includes the excerpt, URL and coverage with your message. The text is treated as untrusted evidence. No documentation read uses a model request.
+
 ## GitHub
 
 When continuing a complete review, **Save check** records the public repository, time range, save time and outcome on this iPhone. This action leaves your draft intact and makes no model request. You can find the record under the channel title in **Saved checks**. Disconnect keeps records. Clearing or deleting the channel removes them.

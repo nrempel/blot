@@ -443,6 +443,17 @@ struct AttachmentContent: View {
     let file: Passage
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let docs = file.documentation {
+                if let link = docs.link { Link(docs.address, destination: link) }
+                Text(docs.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())
+                Text(
+                    docs.partial
+                        ? "OpenAI Docs · Excerpt only. The rest of this page is omitted."
+                        : "OpenAI Docs · Page text"
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
             if file.pdfPages != nil {
                 Text("Text only. Check tables and reading order against the original PDF.")
                     .font(.subheadline).foregroundStyle(.secondary)

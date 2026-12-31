@@ -648,3 +648,129 @@ struct CommitLinks: View {
         }
     }
 }
+
+/// Search text stays separate from the draft, including on repeated opens.
+struct DocumentationPicker: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let channel: UUID
+    let owner: UUID?
+    @State private var query = ""
+    @State private var results: [Documentation.Page]?
+    @State private var file: Passage?
+    @State private var issue: String?
+    @State private var pending: Request?
+
+    private enum Request: Equatable {
+        case search(String)
+        case fetch(Documentation.Page)
+    }
+
+    private var current: Bool {
+        store.channel.id == channel && store.state.owner == owner && !store.identityMismatch && !store.tour
+            && !store.sourceTour && store.canAttachPage
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let file {
+                    Section {
+                        Button("Back to results", systemImage: "chevron.left") { self.file = nil }
+                        AttachmentContent(file: file)
+                    } footer: {
+                        Text(
+                            "Attaching saves this text and its source in " + store.channel.name
+                                + ". Sending your draft shares them with ChatGPT.")
+                    }
+                } else {
+                    Section {
+                        TextField("Search public documentation", text: $query)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onChange(of: query) { _, _ in
+                                results = nil
+                                issue = nil
+                            }
+                            .accessibilityIdentifier("docs-query")
+                        Button("Search", systemImage: "magnifyingglass") {
+                            results = nil
+                            pending = .search(query)
+                        }.disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !current)
+                    } footer: {
+                        Text(
+                            "OpenAI Docs receives the search terms and the page you choose. No account or channel history is shared. Use public information only."
+                        )
+                    }.disabled(pending != nil)
+                    if let results {
+                        if results.isEmpty {
+                            Text("No matching pages. Try another search.")
+                        } else {
+                            Section("Top matches") {
+                                ForEach(results) { page in
+                                    Button {
+                                        pending = .fetch(page)
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(verbatim: page.title).font(.body.weight(.medium))
+                                            Text(verbatim: page.url.absoluteString).font(.footnote)
+                                                .foregroundStyle(.secondary)
+                                        }.multilineTextAlignment(.leading).padding(.vertical, 5)
+                                    }.accessibilityHint("Read this page from OpenAI Docs")
+                                }
+                            }.disabled(pending != nil || !current)
+                        }
+                    }
+                }
+                if pending != nil {
+                    HStack {
+                        ProgressView()
+                        Spacer()
+                        Button("Stop") { pending = nil }
+                    }
+                }
+                if let issue { Text(issue).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("OpenAI Docs").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                if let file {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Attach") {
+                            guard current, let id = store.beginFileSelection() else { return }
+                            Task {
+                                if await store.attachFile(id, read: { file }) {
+                                    dismiss()
+                                } else {
+                                    issue = "Couldn’t attach this page. Check your draft."
+                                }
+                            }
+                        }.disabled(!current).accessibilityIdentifier("docs-attach")
+                    }
+                }
+            }
+            .task(id: pending) {
+                guard let pending, current else { return }
+                issue = nil
+                defer { if !Task.isCancelled && self.pending == pending { self.pending = nil } }
+                do {
+                    let docs = Documentation()
+                    switch pending {
+                    case .search(let text):
+                        let pages = try await docs.search(text)
+                        guard !Task.isCancelled, current, self.pending == pending else { return }
+                        results = pages
+                    case .fetch(let page):
+                        let value = try await docs.fetch(page)
+                        guard !Task.isCancelled, current, self.pending == pending else { return }
+                        file = value
+                    }
+                } catch {
+                    guard !Task.isCancelled, self.pending == pending else { return }
+                    issue =
+                        (error as? Problem)?.message
+                        ?? "Couldn’t read OpenAI Docs. Check your connection and try again."
+                }
+            }
+        }
+    }
+}

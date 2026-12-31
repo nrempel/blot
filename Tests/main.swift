@@ -12,6 +12,7 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
 }
 
 try await checkDocuments()
+try await DocsChecks.run()
 
 func rejects(_ action: () throws -> Void) {
     do {
@@ -571,12 +572,13 @@ try checkMembership()
 
 // Optional remote checks run last so a network outage cannot mask local failures.
 do {
+    if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 } catch {
     let message =
         (error as? Problem)?.message
         ?? "Couldn’t reach the public API. Check your network or run scripts/test.sh offline."
-    FileHandle.standardError.write(Data("Public GitHub check failed. \(message)\n".utf8))
+    FileHandle.standardError.write(Data("Public source check failed. \(message)\n".utf8))
     exit(EXIT_FAILURE)
 }

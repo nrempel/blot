@@ -44,6 +44,12 @@ Blot checks GitHub’s [pagination links](https://docs.github.com/en/rest/using-
 
 The optional [associated pull requests](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) check uses the selected commit’s full SHA on the same fixed origin. A single page contains at most ten entries. Additional pages and failed checks have explicit partial coverage. The anonymous adapter verified both an empty association in Blot and [Swift PR 95757](https://github.com/swiftlang/swift/pull/95757).
 
+## Public OpenAI Docs
+
+The [official documentation service](https://developers.openai.com/learn/docs-mcp) is a public, read-only [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) MCP endpoint. Blot contacts `https://developers.openai.com/mcp` directly without a ChatGPT account, model request, cookies or redirects. Each explicit read [negotiates](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) version 2025-11-25, checks the server identity and tools capability, and inspects up to five pages of tool definitions. Blot accepts only the expected input fields of `search_openai_docs` and `fetch_openai_doc`. The server receives no authority to call back into Blot. Session-bearing replies, unknown endpoints, unsolicited messages, mismatched response IDs and tool errors fail closed.
+
+This adapter handles the server’s single JSON or event-stream reply per call. It fetches no search results automatically. The picker deduplicates up to ten hits by documentation page and permits only HTTPS pages on developers.openai.com, platform.openai.com and learn.chatgpt.com. Blot rejects envelopes over 4 MiB and shows up to 8,000 Unicode scalars from a page. The preview flags truncation. See the [device walkthrough](device-checks.md). This client implements the limited public service directly with Foundation. Authenticated servers, tool caching, custom endpoints and model-initiated MCP requests remain outside this integration.
+
 ## Private GitHub and MCP
 
 [GitHub’s remote server](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) advertises a read-only repository toolset at `https://api.githubcopilot.com/mcp/x/repos/readonly`. A read-only toolset is only one boundary. Blot still needs appropriate service authorization and an account-specific channel binding.

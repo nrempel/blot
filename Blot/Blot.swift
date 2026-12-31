@@ -87,6 +87,7 @@ struct Conversation: View {
     @State private var preview = false
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
+    @State private var showDocumentation = false
     @State private var reviewSource = false
     @State private var searchConsent: SearchConsent?
     @State private var picker: TaskChoice?
@@ -232,6 +233,9 @@ struct Conversation: View {
                     if channel.passage != nil { preview = true } else { pageReview = store.pageReview }
                 }
             }
+        }
+        .sheet(isPresented: $showDocumentation) {
+            DocumentationPicker(channel: channel.id, owner: store.state.owner)
         }
         .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
         .sheet(item: $document) { DocumentImport(choice: $0) }
@@ -398,7 +402,7 @@ struct Conversation: View {
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
             reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
-            !reviewSource, searchConsent == nil,
+            !reviewSource, !showDocumentation, searchConsent == nil,
             !importing, !store.readingFile, !login.busy, !consent, !resume, picker == nil,
             store.direction == nil,
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
@@ -680,6 +684,12 @@ struct Conversation: View {
                 Button("Earlier answer", systemImage: "text.quote") {
                     focused = false
                     choosingResult = true
+                }
+                if !store.tour && !store.sourceTour && store.canAttachPage {
+                    Button("OpenAI Docs", systemImage: "book") {
+                        focused = false
+                        showDocumentation = true
+                    }
                 }
                 if channel.parallelReview != true && !channel.includeSource {
                     Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
