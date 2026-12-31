@@ -25,7 +25,7 @@ gh run watch RUN_ID --exit-status
 gh run download RUN_ID --dir .tours/review-RUN_ID
 ```
 
-Use the matching run ID in the last two commands. Inspect all thirteen screenshots in order. The workflow also runs when its own definition changes on main. Xcode Cloud below is optional and requires initial Apple setup.
+Use the matching run ID in the last two commands. Inspect all thirteen screenshots in order. Xcode Cloud below is optional and requires initial Apple setup.
 
 ## Local
 

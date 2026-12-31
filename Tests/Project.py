@@ -37,3 +37,10 @@ for workflow in ["simulator", "tour"]:
         assert any(fnmatchcase(step + ".png", glob) for glob in patterns), (workflow, step)
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
+
+# A push to main should spend only Linux minutes, even for workflow changes.
+for workflow in ["native", "simulator", "tour"]:
+    definition = Path(f".github/workflows/{workflow}.yml").read_text()
+    events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
+print("Hosted Apple builds and tours require manual dispatch")

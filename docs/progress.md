@@ -360,3 +360,7 @@ The composer’s optional review shows the account, model, message, attachments 
 ## Main integration
 
 The README, gallery, app, tests and guides now live together on main. The clone command uses the default branch. The only integration conflict was the README, resolved with local guide links and the full screenshot gallery. The simulator tour is manual. A separate, manually requested iOS build compiles the app and UI tests without simulator startup or capture. No distribution actions are configured in either workflow.
+
+## Native build on main
+
+Continue work directly on main. GitHub [portable checks](https://github.com/nrempel/blot/actions/runs/52968935659) and the [compile-only iOS build](https://github.com/nrempel/blot/actions/runs/52968944710) passed at 8e4997c. Xcode 26.6 compiled Blot and its UI test target for the simulator in about 98 seconds without starting a simulator. Xcode logged warnings about stripping signed XCTest binaries and two exit-code-zero copy diagnostics for XCUnit and XCTestSupport. The build step returned success and there were no Swift source errors. This does not exercise UI behavior, device sign-in or live model access. The project checks now guard against automatic macOS dispatch.
