@@ -541,7 +541,7 @@ struct Assignment: View {
                             Ink()
                             Text(worker.role == nil ? "Blot" : worker.title).bold()
                         }.font(.subheadline)
-                        Text(worker.answer).lineSpacing(3).textSelection(.enabled)
+                        ResultText(worker: worker, text: worker.answer)
                         if !worker.coverage.isEmpty {
                             Text(worker.coverage).font(.caption).foregroundStyle(.secondary)
                         }

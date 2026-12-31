@@ -596,3 +596,30 @@ struct ReminderSchedule {
         return calendar.dateComponents(fields, from: date)
     }
 }
+
+extension Worker {
+    /// Only link exact, unambiguous commit references from the confirmed selection.
+    /// Model text is never parsed as Markdown or used as a destination.
+    func cited(_ text: String) -> AttributedString {
+        guard !evidence.isEmpty, let repo, (try? PublicHistory(repo)) != nil else {
+            return AttributedString(text)
+        }
+        var result = AttributedString()
+        var cursor = text.startIndex
+        for match in text.matches(of: #/\b[0-9a-fA-F]{8,40}\b/#) {
+            let prefix = match.output.lowercased()
+            let rows = evidence.filter { $0.id.lowercased().hasPrefix(prefix) }
+            guard rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
+                item.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+                item.url.absoluteString == "https://github.com/\(repo)/commit/\(item.id)"
+            else { continue }
+            result.append(AttributedString(String(text[cursor..<match.range.lowerBound])))
+            var citation = AttributedString(String(match.output))
+            citation.link = item.url
+            result.append(citation)
+            cursor = match.range.upperBound
+        }
+        result.append(AttributedString(String(text[cursor...])))
+        return result
+    }
+}

@@ -291,3 +291,16 @@ assert(weekly.year == nil && weekly.month == nil && weekly.day == nil)
 let following = weekly.calendar!.nextDate(after: regular, matching: weekly, matchingPolicy: .nextTime)
 assert(following == ISO8601DateFormatter().date(from: "2026-03-13T16:00:00Z"))
 print("Fixed instant and weekly local reminder across daylight saving passed")
+let supplied = "📦 See 01234567, then 0123456789. Skip abcdefab and x01234567. [Open](https://example.org)"
+let cited = report.cited(supplied)
+assert(String(cited.characters) == supplied)
+assert(cited.runs.compactMap { $0.link } == [evidence[0].url, evidence[0].url])
+var collision = report
+collision.evidence.append(
+    Evidence(
+        id: "01234567" + String(repeating: "f", count: 32),
+        title: "Other", url: URL(string: "https://github.com")!))
+assert(collision.cited("01234567").runs.allSatisfy { $0.link == nil })
+collision.evidence[0].url = URL(string: "https://example.org")!
+assert(collision.cited("0123456789").runs.allSatisfy { $0.link == nil })
+print("Inline citations preserve text and only link unique reviewed GitHub commits")

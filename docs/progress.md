@@ -100,3 +100,7 @@ Plan limits and temporary availability failures persist with the affected accoun
 ## Weekly reminders
 
 The [Apple calendar trigger](https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger) supports scheduled local alerts. Weekly reminders retain the chosen time zone and use a weekday and wall time. They have no authority to start model requests or read a service. Local calendar tests passed for one-time delivery components and a Friday morning across the Pacific daylight saving boundary. iOS delivery, editing and removal still require [device checks](device-checks.md).
+
+## Inline public evidence
+
+The live anonymous GitHub check returned 12 commits from the nrempel/blot default branch over the seven-day window ending 31 December 2026, with complete pagination. The test used no ChatGPT credentials. For finished text, Blot links a matching short or full commit ID only if exactly one selected commit matches and its destination agrees with the reviewed repository and full ID. Offline tests covered collisions, changed destinations, Unicode text and model-supplied Markdown. Live synthesis and native presentation are still pending.

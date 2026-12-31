@@ -34,10 +34,12 @@ struct WorkerThread: View {
                                 .id(index)
                             if index == 0 { evidence(worker) }
                             if let previous = worker.answer(beforeRevisionAt: index) {
-                                answer(previous, title: "Earlier answer")
+                                answer(previous, title: "Earlier answer", worker: worker)
                             }
                         }
-                        if !worker.answer.isEmpty { answer(worker.answer, title: worker.title) }
+                        if !worker.answer.isEmpty {
+                            answer(worker.answer, title: worker.title, worker: worker)
+                        }
                         status(worker)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 16)
@@ -72,13 +74,13 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(_ text: String, title: String) -> some View {
+    private func answer(_ text: String, title: String, worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 Ink()
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
-            Text(text).lineSpacing(3).textSelection(.enabled)
+            ResultText(worker: worker, text: text)
         }
     }
 
@@ -174,5 +176,20 @@ struct WorkerThread: View {
             }.padding(5).background(
                 Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 27))
         }.padding(.horizontal, 16).padding(.vertical, 8).background(Color(uiColor: .systemBackground))
+    }
+}
+
+struct ResultText: View {
+    let worker: Worker
+    let text: String
+
+    var body: some View {
+        Group {
+            if worker.phase == .running || worker.evidence.isEmpty {
+                Text(text)
+            } else {
+                Text(worker.cited(text))
+            }
+        }.lineSpacing(3).textSelection(.enabled)
     }
 }
