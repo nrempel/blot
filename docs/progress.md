@@ -184,3 +184,7 @@ Needs you now lists each blocked or interrupted worker and every open follow-up 
 ## Work and results
 
 Search the current channel by request, follow-up or answer, including retained revisions and interrupted attempts. The review screen previews one plain-text version and optional citations before Files or sharing. Older archives keep unknown status where metadata was missing. The separate answer picker still only offers current finished answers and now orders them by update time. Tests cover revision order, preserved dates, interrupted status, source selection, local-only versions and decoding older metadata. Native review and Files remain pending.
+
+## Local Safari callback check
+
+Added an isolated Debug UI check that opens SFSafariViewController, follows an HTTP redirect on the iPhone IPv4 loopback listener, and expects a refused grant with the draft intact. No ChatGPT connection, credentials, authorization code or token exchange. Completion now waits for Safari dismissal before presenting a result. A repeated ready signal cannot replace a pending attempt. Portable checks pass. The local transport check is separate from the required physical iPhone sign-in.

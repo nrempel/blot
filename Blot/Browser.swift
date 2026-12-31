@@ -21,6 +21,15 @@ final class Login: ObservableObject {
     private var timeout: Task<Void, Never>?
     private var exchange: Task<Void, Never>?
     private var generation = UUID()
+    private var waitingForDismissal = false
+    private var pendingResult: Result<String, Error>?
+    private var preparing = false
+    #if DEBUG
+        private var testingDenial: Bool {
+            ProcessInfo.processInfo.arguments.contains("--check-loopback-denial")
+                && ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:)) != nil
+        }
+    #endif
     private var completion: ((Result<String, Error>) -> Void)?
 
     func start(_ account: Account, completion: @escaping (Result<String, Error>) -> Void) {
@@ -38,13 +47,27 @@ final class Login: ObservableObject {
                     guard let self, self.generation == id else { return }
                     switch state {
                     case .ready:
-                        guard let port = self.listener?.port else { return }
+                        guard !self.preparing, let port = self.listener?.port else { return }
+                        self.preparing = true
                         do {
-                            let flow = try await account.begin(
-                                redirect: "http://127.0.0.1:\(port)/auth/callback")
+                            let redirect = "http://127.0.0.1:\(port)/auth/callback"
+                            #if DEBUG
+                                // The native test only exercises refusal. It never reads the Keychain,
+                                // opens the provider or exchanges an authorization code.
+                                if self.testingDenial {
+                                    let flow = Attempt(
+                                        generation: nil, registration: nil, host: "local-test",
+                                        redirect: redirect, askAgain: false, identityHint: nil)
+                                    guard let url = URL(string: "http://127.0.0.1:\(port)/local-test") else {
+                                        throw Problem.invalid
+                                    }
+                                    self.present(flow, url: url)
+                                    return
+                                }
+                            #endif
+                            let flow = try await account.begin(redirect: redirect)
                             guard self.generation == id else { return }
-                            self.attempt = flow
-                            self.browser = Browser(url: try flow.authorization())
+                            self.present(flow, url: try flow.authorization())
                         } catch { if self.generation == id { self.end(.failure(error)) } }
                     case .failed: self.end(.failure(Problem("Couldn’t open the local sign-in callback.")))
                     default: break
@@ -64,6 +87,12 @@ final class Login: ObservableObject {
                 if generation == id { end(.failure(Problem("Sign-in timed out. Your draft is saved."))) }
             }
         } catch { end(.failure(error)) }
+    }
+
+    private func present(_ flow: Attempt, url: URL) {
+        attempt = flow
+        waitingForDismissal = true
+        browser = Browser(url: url)
     }
 
     private func read(_ connection: NWConnection, _ buffer: Data, _ account: Account, _ id: UUID) {
@@ -91,9 +120,28 @@ final class Login: ObservableObject {
                     connection.cancel()
                     return
                 }
+                #if DEBUG
+                    if self.testingDenial, parts[1] == "/local-test" {
+                        let location = flow.redirect + "?error=access_denied&state=" + flow.state
+                        let response =
+                            "HTTP/1.1 302 Found\r\nLocation: " + location
+                            + "\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        connection.send(
+                            content: Data(response.utf8),
+                            completion: .contentProcessed { _ in connection.cancel() })
+                        return
+                    }
+                #endif
                 do {
                     let callback = try Callback(
                         String(parts[1]), state: flow.state, registered: flow.registration)
+                    #if DEBUG
+                        guard !self.testingDenial else {
+                            connection.cancel()
+                            self.end(.failure(Problem.invalid))
+                            return
+                        }
+                    #endif
                     self.attempt = nil
                     self.listener?.cancel()
                     let response =
@@ -119,7 +167,13 @@ final class Login: ObservableObject {
     }
 
     func dismissed() {
-        if busy && exchange == nil { end(.failure(CancellationError())) }
+        waitingForDismissal = false
+        if let result = pendingResult {
+            pendingResult = nil
+            deliver(result)
+        } else if busy && exchange == nil {
+            end(.failure(CancellationError()))
+        }
     }
 
     private func end(_ result: Result<String, Error>) {
@@ -130,9 +184,16 @@ final class Login: ObservableObject {
         listener?.cancel()
         listener = nil
         attempt = nil
+        preparing = false
         browser = nil
-        busy = false
-        completion?(result)
+        // Avoid presenting an alert or swapping workspaces underneath Safari.
+        if waitingForDismissal { pendingResult = result } else { deliver(result) }
+    }
+
+    private func deliver(_ result: Result<String, Error>) {
+        let callback = completion
         completion = nil
+        busy = false
+        callback?(result)
     }
 }
