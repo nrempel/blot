@@ -24,5 +24,6 @@ jobs:
         run: scripts/test.sh
       - name: Test local job recovery across Swift process restarts
         run: |
+          python3 Host/test_private_phone.py
           python3 Host/test_loopback.py
           python3 Host/test_simulator.py

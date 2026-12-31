@@ -250,7 +250,7 @@ final class Store: ObservableObject {
     private var checkpoint: UInt64 = 0
     private var catalogTask: Task<Void, Never>?
     private var locked = false
-    #if targetEnvironment(simulator) || !os(iOS)
+    #if DEBUG || targetEnvironment(simulator) || !os(iOS)
         private var browserSession = UUID()
     #endif
 
@@ -868,7 +868,7 @@ final class Store: ObservableObject {
     var historyAvailable: Bool { !locked }
 
     func retire() -> Bool {
-        #if targetEnvironment(simulator) || !os(iOS)
+        #if DEBUG || targetEnvironment(simulator) || !os(iOS)
             browserSession = UUID()
         #endif
         cancelFileSelection()
@@ -2025,13 +2025,13 @@ final class Store: ObservableObject {
     }
 }
 
-#if targetEnvironment(simulator) || !os(iOS)
+#if DEBUG || targetEnvironment(simulator) || !os(iOS)
     extension Store {
         func pendingBrowser(_ grant: LocalBrowserGrant) -> SnapshotJob? {
             guard !locked, !identityMismatch, !tour,
                 let channel = state.channels.first(where: { $0.snapshotJob?.id == grant.id }),
                 let job = channel.snapshotJob, job.owner == state.owner, job.channel == channel.id,
-                channel.snapshotProgress?.preview == nil, job.address == grant.url
+                channel.snapshotProgress?.preview == nil, job.address == grant.url, job.computer == grant.host
             else { return nil }
             return job
         }
@@ -2075,7 +2075,7 @@ final class Store: ObservableObject {
                 }
             }
             let session = browserSession
-            let (data, response) = try await LocalBrowserGrant.transport.data(for: request)
+            let (data, response) = try await LocalBrowserGrant.receive(request, limit: Passage.snapshotLimit)
             try Task.checkCancellation()
             guard session == browserSession else { throw CancellationError() }
             guard let http = response as? HTTPURLResponse, http.mimeType == "application/json",

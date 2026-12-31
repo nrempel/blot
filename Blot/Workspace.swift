@@ -1717,6 +1717,8 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
     let channel: UUID
     let owner: UUID?
 
+    var computer: String?
+
     enum Outcome: Equatable {
         case accepted, running, interrupted, unavailable
         case ready(Passage)

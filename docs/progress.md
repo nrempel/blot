@@ -764,3 +764,9 @@ The offline suite, formatting and project checks passed. A fresh public channel 
 ## Combined Apple verification
 
 [Xcode 26.6 at 3c31633](https://github.com/nrempel/blot/actions/runs/53018164677) built the app and UI tests for a generic simulator destination. The Mac log confirms disposable signed identity, issuer, audience, nonce, expiry and signature checks passed, along with PDFKit extraction and the calculator stream. No simulator was booted or screenshots taken. This leaves interactive ChatGPT authorization and plan use unverified. [Linux checks at 10839e4](https://github.com/nrempel/blot/actions/runs/53018652743) passed for the later title selector.
+
+## Private computer pairing in development
+
+A Debug iPhone with an explicit launch argument can request a ten-minute grant from a user-owned host. [Setup and limits](../Host/README.md#pair-a-debug-iphone-over-private-https) cover trusted HTTPS on private Tailscale, certificate transparency and release gating. Pairing alone starts nothing. Review the computer, page and destination in the channel. The saved job binds its ID to that computer, page, channel and workspace. A recovery invitation cannot start another job.
+
+The Swift suite passed grant parsing, host binding, expiry, recovery-only restrictions and local persistence checks. A localhost test with a disposable certificate exercised code exhaustion, replay, origin and host checks. The live variant started a real rootless Chromium job on IANA’s Example Domains page, closed the listener and recovered the same ID, text and viewport over a fresh TLS connection. Loopback process and simulator launcher regressions passed. No real tailnet, signed phone, ChatGPT plan or live takeover was exercised. This remains a developer experiment restricted to three public pages.

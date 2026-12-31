@@ -1,6 +1,6 @@
 # Local browser worker
 
-Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test and private iPhone simulator launcher use localhost. There is no iPhone pairing, AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
+Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test and private iPhone simulator launcher use localhost. A Debug iPhone can request one job through an experimental private HTTPS listener. There is no AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
 
 A local operator approves a single public URL by passing it to `submit`. The client fetches up to 2 MB of UTF-8 HTML over HTTPS before starting the job. It accepts only the exact pages in `jobs.PAGES`, refuses redirects and sends no account credentials. Chromium reads a snapshot in a detached container. It has no network, login, JavaScript, downloads, service workers or access to other jobs’ files through a shared volume. The result includes the page title, visible text up to 8,000 characters, truncation status, source URL and times. Chromium also captures its first 1280 × 900 viewport as a timestamped PNG. It omits images larger than 128 KiB. Older text-only results remain readable. Content loaded by scripts or additional requests is absent. The image shows the offline rendering, which can differ substantially from the live site. Treat every result as untrusted evidence.
 
@@ -37,6 +37,28 @@ To check interoperability without an iPhone, run the following command from the 
 scripts/test.sh --snapshot="$HOME/.blot-jobs/$job/evidence.json"
 ```
 
+## Pair a Debug iPhone over private HTTPS
+
+This is a developer experiment for your own computer. The public page list, read-only container and manual review are the same as above. A local HTTPS test covered pairing and job recovery. An actual phone on a private Tailscale network remains unverified. Production iPhone builds omit these controls.
+
+Use a running private tailnet, MagicDNS, rootless Docker with the image above, Python 3.11+ and a private Xcode Debug install. Restrict your tailnet policy to the testing devices on TCP 8443. Never use a public proxy, Funnel, port forwarding or a shared terminal. The listener binds only to the running node’s Tailscale IPv4 address. It uses the exact machine name from Tailscale and a trusted TLS certificate. No external Blot service is involved.
+
+1. Read [Tailscale HTTPS setup](https://tailscale.com/kb/1153/enabling-https) first. Issuing a certificate makes the full node name public in certificate transparency logs. Use a non-sensitive name. If you already have a current matching certificate and private key, install them privately at the paths below. Otherwise, after deciding to publish the name, use the [certificate command](https://tailscale.com/docs/reference/tailscale-cli) on the host. Substitute your actual node name. Keep the key private and renew the certificate before expiry.
+
+   ```sh
+   umask 077
+   mkdir -p ~/.blot-jobs
+   node=computer.example.ts.net
+   tailscale cert --cert-file "$HOME/.blot-jobs/$node.crt" --key-file "$HOME/.blot-jobs/$node.key" "$node"
+   ```
+
+2. From the project root, run `python3 Host/private_phone.py --page https://www.iana.org/help/example-domains`. Keep that terminal open. The code expires in ten minutes, after five failed attempts or on first successful use. The code and grant are secrets. Never share them in a message or screenshot.
+3. Run the Debug app with the Xcode launch argument `--verify-private-browser`. Open the intended channel. Choose **Connect private browser** and enter the exact computer name and code on your terminal. Verify both the destination and page before choosing **Read on my computer**. Blot saves the job ID before attempting submission. A connection alone starts no browser.
+4. Leave the channel or terminate Blot after acceptance. The detached container can finish without the app. For a fresh invitation, close the listener and run `python3 Host/private_phone.py --resume JOB_ID` with the same ID. Launch again with the same argument. In the original channel, choose **Reconnect private browser**. Check the job ID and enter the new code. The new invitation allows status and stop only. Verify the saved preview survives closing the host. Confirm the draft stays unchanged until attachment and no message sends automatically.
+5. End access with Control-C. Use the CLI above to check, stop or release the container. Closing the listener does not stop a running container. If the host has no record after a lost acknowledgment, inspect the original ID locally before doing anything else. Blot cannot resolve a lost reservation on another computer.
+
+Run `python3 Host/test_private_phone.py` on Linux with OpenSSL 3 for offline HTTPS checks. Add `--live` for one public IANA read and an isolated browser. Tests use an ephemeral certificate and localhost port 8443. They never issue a public certificate, configure Tailscale or connect to an iPhone.
+
 ## Delegate from a private iPhone simulator
 
 This experimental route needs a private Mac with Xcode 26+, Python 3.11+, an iPhone simulator and a **local** Docker engine with the browser image above. The Docker host must support the specified resource limits and read-only mount from your home directory. Do not use a remote Docker context or proxy localhost. The Swift transport runs in the simulator build and portable checks only. The Mac walkthrough still needs verification.
@@ -63,7 +85,7 @@ python3 Host/live_client.py --pair
 
 The test opens a temporary HTTP listener on 127.0.0.1. Each session grants access to one job ID and one exact URL. A private pipe supplies the random bearer value to the Swift process. Keep this test on a trusted single-user machine with localhost excluded from proxies. Never forward this port.
 
-The first process saves a receipt in a temporary channel before submission. After that process and listener exit, a new Swift process uses a fresh grant to check the same job. The normal run requests a late stop and checks that the finished evidence survives. The archive records the last confirmed step and its local timestamp. When the result arrives, only the validated page fields are saved for review. A different reply cannot replace the saved preview. After the second listener closes, a third process receives only the job ID and attaches the saved page to the original draft offline. The command-line test exercises acceptance programmatically. The device app has a local page review sheet. Host pairing remains disabled. The early stop run accepts either a confirmed interruption or a completed result if the browser finished first. Neither command sends a message. Successful runs release their containers. If a check fails, use the printed ID with the CLI above to inspect and clean up the job.
+The first process saves a receipt in a temporary channel before submission. After that process and listener exit, a new Swift process uses a fresh grant to check the same job. The normal run requests a late stop and checks that the finished evidence survives. The archive records the last confirmed step and its local timestamp. When the result arrives, only the validated page fields are saved for review. A different reply cannot replace the saved preview. After the second listener closes, a third process receives only the job ID and attaches the saved page to the original draft offline. The command-line test exercises acceptance programmatically. The device app has a local page review sheet. The simulator test uses only localhost. The early stop run accepts either a confirmed interruption or a completed result if the browser finished first. Neither command sends a message. Successful runs release their containers. If a check fails, use the printed ID with the CLI above to inspect and clean up the job.
 
 The paired check reserves two jobs in separate channels of the same Swift workspace and submits them concurrently. A second Swift process automatically follows both saved IDs at once with fresh grants after the first client exits. The test releases both browsers and attaches the pages in reverse order without a listener. It reports actual container overlap and how many finished after client exit. Fast completion or serialized Docker startup can prevent overlap even when both requests were sent concurrently. Check those measurements before claiming concurrent execution.
 

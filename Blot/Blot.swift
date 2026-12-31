@@ -792,9 +792,13 @@ struct Conversation: View {
                     }
                 }
             }
-            #if targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
-                    LocalBrowserControl()
+            #if DEBUG || targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                    LocalBrowserControl(privateConnection: true)
+                } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
+                    #if targetEnvironment(simulator)
+                        LocalBrowserControl(privateConnection: false)
+                    #endif
                 }
             #endif
             if channel.needsFollowUpReview && !channel.requestsStop {
@@ -1018,12 +1022,108 @@ struct PlanNotice: View {
     }
 }
 
-#if targetEnvironment(simulator)
+#if DEBUG || targetEnvironment(simulator)
+    private struct ComputerPairing: View {
+        @Environment(\.dismiss) private var dismiss
+        let expected: SnapshotJob?
+        let accept: (LocalBrowserGrant) -> Bool
+        @State private var host = ""
+        @State private var code = ""
+        @State private var issue: String?
+        @State private var contacting = false
+        @State private var task: Task<Void, Never>?
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section {
+                        if let computer = expected?.computer {
+                            Text(computer).textSelection(.enabled)
+                        } else {
+                            TextField("Computer name ending in .ts.net", text: $host)
+                                .keyboardType(.URL).textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        SecureField("Eight-digit code", text: $code).keyboardType(.numberPad)
+                    } footer: {
+                        Text(
+                            "Use only the name and code shown on your own computer. The code goes to that address over HTTPS. Your conversation stays here."
+                        )
+                    }
+                    .disabled(contacting)
+                    if let expected {
+                        Section("Resume this job on your computer") {
+                            Text(expected.id.uuidString.lowercased()).textSelection(.enabled)
+                            Text(expected.address)
+                        }
+                    }
+                    Section {
+                        if contacting {
+                            ProgressView("Connecting…")
+                        } else {
+                            Button(
+                                expected == nil ? "Connect" : "Reconnect and check status", action: connect
+                            )
+                            .disabled(code.count != 8 || (expected?.computer ?? host).isEmpty)
+                        }
+                        if let issue { Text(issue).foregroundStyle(.secondary) }
+                    } footer: {
+                        Text(
+                            "Access lasts up to ten minutes or until you close Blot. You’ll review any new page before the computer reads it."
+                        )
+                    }
+                }
+                .navigationTitle("Private browser").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            task?.cancel()
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .onDisappear { task?.cancel() }
+        }
+
+        private func connect() {
+            guard !contacting else { return }
+            let computer =
+                expected?.computer ?? host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let digits = code
+            code = ""
+            issue = nil
+            contacting = true
+            task = Task { @MainActor in
+                defer { contacting = false }
+                do {
+                    let grant = try await LocalBrowserGrant.pair(host: computer, code: digits)
+                    try Task.checkCancellation()
+                    guard accept(grant) else {
+                        issue =
+                            "This invitation doesn’t match the channel or saved job. Make a new one on your computer."
+                        return
+                    }
+                    dismiss()
+                } catch {
+                    if !Task.isCancelled {
+                        issue =
+                            (error as? Problem)?.message
+                            ?? "Check the private network and computer name, then request a fresh code."
+                    }
+                }
+            }
+        }
+    }
+
     /// The operator supplies exactly one capability to this app launch.
     /// Never attach a page or send a message on completion.
     private struct LocalBrowserControl: View {
         @EnvironmentObject private var store: Store
         @Environment(\.scenePhase) private var phase
+        let privateConnection: Bool
+        @State private var pairing = false
+        @State private var pairedChannel: UUID?
         @State private var grant: LocalBrowserGrant?
         @State private var watching: UUID?
         @State private var disconnected: UUID?
@@ -1051,6 +1151,19 @@ struct PlanNotice: View {
                         }.frame(minHeight: 44)
                     }
                 }
+                if privateConnection, !busy, !store.tour, !store.identityMismatch,
+                    store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
+                    grant.flatMap(candidate) == nil || disconnected != nil
+                        || (grant?.expires ?? 0) <= Date().timeIntervalSince1970
+                {
+                    Button(
+                        store.channel.snapshotJob == nil
+                            ? "Connect private browser" : "Reconnect private browser",
+                        systemImage: "desktopcomputer"
+                    ) {
+                        pairing = true
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
                 if let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
@@ -1059,25 +1172,55 @@ struct PlanNotice: View {
                         Label(title, systemImage: "macbook")
                             .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     }
-                } else if let job = store.channel.snapshotJob,
+                } else if !privateConnection, let job = store.channel.snapshotJob,
                     store.channel.snapshotProgress?.preview == nil
                 {
-                    Text("Reconnect the browser on your Mac · " + job.id.uuidString.lowercased())
+                    Text("Reconnect the browser on your computer · " + job.id.uuidString.lowercased())
                         .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
+            .sheet(isPresented: $pairing) {
+                ComputerPairing(expected: store.channel.snapshotJob) { invitation in
+                    guard !store.tour, !store.identityMismatch else { return false }
+                    if let current = store.channel.snapshotJob {
+                        guard !invitation.canStart, store.pendingBrowser(invitation) == current else {
+                            return false
+                        }
+                    } else {
+                        guard invitation.canStart, store.channel.importedPage == nil,
+                            !store.state.channels.contains(where: { $0.snapshotJob?.id == invitation.id })
+                        else { return false }
+                    }
+                    pairedChannel = store.channel.id
+                    submitted = !invitation.canStart
+                    disconnected = nil
+                    grant = invitation
+                    return true
+                }
+            }
             .onAppear {
-                guard grant == nil else { return }
+                guard !privateConnection, grant == nil else { return }
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("browser-grant.json")
                 guard let data = try? Data(contentsOf: file) else { return }
                 do {
                     try FileManager.default.removeItem(at: file)
                     grant = try JSONDecoder().decode(LocalBrowserGrant.self, from: data)
                 } catch {
-                    store.issue = "Reconnect the browser on your Mac."
+                    store.issue = "Reconnect the browser on your computer."
                 }
             }
-            .task(id: pending) {
+            .task(id: grant.map { $0.id.uuidString + String($0.expires) }) {
+                guard privateConnection, let current = grant else { return }
+                let remaining = current.expires - Date().timeIntervalSince1970
+                if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+                guard !Task.isCancelled, grant?.id == current.id, grant?.expires == current.expires else {
+                    return
+                }
+                reviewed = nil
+                grant = nil
+                pairedChannel = nil
+            }
+            .task(id: pending.map { $0.id.uuidString + String(grant?.expires ?? 0) }) {
                 guard let job = pending, let grant else { return }
                 submitted = true
                 watching = job.id
@@ -1089,31 +1232,38 @@ struct PlanNotice: View {
                 } catch {
                     if !Task.isCancelled, store.pendingBrowser(grant) == job {
                         disconnected = job.id
-                        failure = "Reconnect your Mac and check this job again."
+                        failure = "Reconnect your computer and check this job again."
                     }
                 }
             }
             .onChange(of: store.channel.snapshotProgress?.preview != nil) { _, ready in
                 if ready { reviewed = nil }
             }
-            .onChange(of: store.channel.id) { _, _ in reviewed = nil }
+            .onChange(of: store.channel.id) { _, _ in
+                reviewed = nil
+                pairing = false
+            }
             .sheet(item: $reviewed) { job in
                 if let grant {
                     NavigationStack {
                         List {
                             Section {
+                                if let computer = job.computer {
+                                    Text(computer).font(.headline)
+                                    Text("Uses that computer’s resources. No ChatGPT plan usage.")
+                                }
                                 Text(job.address).textSelection(.enabled)
                                 Label(store.channel.name, systemImage: "number")
                             } header: {
                                 Text("Public page")
                             } footer: {
                                 Text(
-                                    "Your Mac fetches this page once. An isolated browser reads the saved HTML without scripts or sign-in. Your draft stays here. Review the result before sharing it with ChatGPT."
+                                    "Your computer fetches this page once. An isolated browser reads the saved HTML without scripts or sign-in. Your draft stays here. Review the result before sharing it with ChatGPT."
                                 )
                             }
                             Section {
                                 if busy {
-                                    ProgressView("Contacting your Mac…")
+                                    ProgressView("Contacting your computer…")
                                 } else if store.channel.snapshotJob == job {
                                     if let progress = store.channel.snapshotProgress {
                                         LabeledContent(progress.step == .running ? "Running" : "Accepted") {
@@ -1132,7 +1282,7 @@ struct PlanNotice: View {
                                     }
                                     Button("Stop browser", role: .destructive) { perform(.stop, grant, job) }
                                 } else if !submitted && grant.canStart {
-                                    Button("Read on my Mac") { perform(.start, grant, job) }
+                                    Button("Read on my computer") { perform(.start, grant, job) }
                                 }
                                 if let notice = store.channel.snapshotFailure, notice.job == job {
                                     Text(notice.reason.message)
@@ -1156,27 +1306,29 @@ struct PlanNotice: View {
         }
 
         private var title: String {
-            if busy { return "Contacting your Mac…" }
-            if store.channel.snapshotJob == nil { return "Read a page on your Mac" }
+            if busy { return "Contacting your computer…" }
+            if store.channel.snapshotJob == nil { return "Read a page on your computer" }
             if let job = store.channel.snapshotJob {
                 if store.channel.snapshotStopPending == job.id { return "Stop unconfirmed · Check browser" }
                 if disconnected == job.id { return "Status unavailable · Check browser" }
                 if watching == job.id && pending == job {
                     return store.channel.snapshotProgress == nil
-                        ? "Checking with your Mac…" : "Reading on your Mac…"
+                        ? "Checking with your computer…" : "Reading on your computer…"
                 }
             }
             return store.channel.snapshotProgress == nil
-                ? "Check browser on Mac" : "Browser on Mac · Check status"
+                ? "Check browser on computer" : "Browser on computer · Check status"
         }
 
         private func candidate(_ grant: LocalBrowserGrant) -> SnapshotJob? {
-            guard !store.identityMismatch, !store.tour, store.channel.importedPage == nil,
+            guard !privateConnection || pairedChannel == store.channel.id,
+                !store.identityMismatch, !store.tour, store.channel.importedPage == nil,
                 store.channel.snapshotProgress?.preview == nil,
                 BrowserSource.pages.contains(grant.url)
             else { return nil }
             let job = SnapshotJob(
-                id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
+                id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner,
+                computer: grant.host)
             if let current = store.channel.snapshotJob { return current == job ? job : nil }
             guard grant.canStart, !submitted,
                 !store.state.channels.contains(where: { $0.snapshotFailure?.job.id == job.id }),
@@ -1199,7 +1351,7 @@ struct PlanNotice: View {
                     switch outcome {
                     case .ready: reviewed = nil
                     case .interrupted: failure = "The browser stopped. Your draft is saved."
-                    case .unavailable: failure = "The Mac couldn’t read this page."
+                    case .unavailable: failure = "The computer couldn’t read this page."
                     case .accepted, .running: break
                     }
                 } catch {
@@ -1208,7 +1360,7 @@ struct PlanNotice: View {
                     }
                     failure =
                         (error as? Problem)?.message
-                        ?? "Couldn’t reach your Mac. Reconnect and check the same job."
+                        ?? "Couldn’t reach your computer. Reconnect and check the same job."
                 }
             }
         }

@@ -448,7 +448,7 @@ extension Inference {
     }
 }
 
-#if targetEnvironment(simulator) || !os(iOS)
+#if DEBUG || targetEnvironment(simulator) || !os(iOS)
     /// Private, one-page capability. Never encode this into a workspace.
     struct LocalBrowserGrant: Decodable, Sendable {
         let id: UUID
@@ -457,6 +457,59 @@ extension Inference {
         private let secret: String
         let expires: Double
         let canStart: Bool
+        let host: String?
+
+        private static func validHost(_ host: String) -> Bool {
+            host.wholeMatch(of: #/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2}ts\.net/#) != nil
+        }
+
+        static func pairingRequest(host: String, code: String) throws -> URLRequest {
+            guard validHost(host), code.wholeMatch(of: #/[0-9]{8}/#) != nil,
+                let endpoint = URL(string: "https://\(host):8443/v1/pair")
+            else { throw Problem("Check the computer name and eight-digit code.") }
+            var request = URLRequest(url: endpoint, timeoutInterval: 15)
+            request.httpMethod = "POST"
+            request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(code.utf8)
+            return request
+        }
+
+        static func paired(_ data: Data, host: String, now: Date = Date()) throws -> Self {
+            guard data.count <= 2048, let grant = try? JSONDecoder().decode(Self.self, from: data),
+                validHost(host), grant.host == host, grant.port == 8443,
+                grant.expires > now.timeIntervalSince1970,
+                grant.expires <= now.timeIntervalSince1970 + 610, BrowserSource.pages.contains(grant.url),
+                grant.secret.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
+            else { throw Problem("The computer returned an invalid or expired invitation.") }
+            return grant
+        }
+
+        static func receive(_ request: URLRequest, limit: Int) async throws -> (Data, URLResponse) {
+            #if os(iOS)
+                let (bytes, response) = try await transport.bytes(for: request)
+                defer { bytes.task.cancel() }
+                guard response.expectedContentLength <= Int64(limit) else { throw Problem.invalid }
+                var data = Data()
+                for try await byte in bytes {
+                    guard data.count < limit else { throw Problem.invalid }
+                    data.append(byte)
+                }
+                return (data, response)
+            #else
+                let result = try await transport.data(for: request)
+                guard result.0.count <= limit else { throw Problem.invalid }
+                return result
+            #endif
+        }
+
+        static func pair(host: String, code: String) async throws -> Self {
+            let request = try pairingRequest(host: host, code: code)
+            let (data, response) = try await receive(request, limit: 2048)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                http.mimeType == "application/json", http.url == request.url
+            else { throw Problem("Check the code or start a new invitation on your computer.") }
+            return try paired(data, host: host)
+        }
 
         // Docker startup can outlast the normal model-request timeout.
         static let transport: URLSession = {
@@ -478,12 +531,24 @@ extension Inference {
         }
 
         func request(_ action: Action, job: SnapshotJob) throws -> URLRequest {
+            let base: String
+            if let host {
+                guard Self.validHost(host), port == 8443 else { throw Problem.invalid }
+                base = "https://" + host
+            } else {
+                #if targetEnvironment(simulator) || !os(iOS)
+                    base = "http://127.0.0.1"
+                #else
+                    throw Problem.invalid
+                #endif
+            }
             guard Date().timeIntervalSince1970 < expires, job.id == id, job.address == url,
+                job.computer == host,
                 BrowserSource.pages.contains(url), port > 1023, action != .start || canStart,
                 secret.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
                 secret.utf8.count == 43,
                 let endpoint = URL(
-                    string: "http://127.0.0.1:\(port)/v1/snapshots/" + id.uuidString.lowercased())
+                    string: "\(base):\(port)/v1/snapshots/" + id.uuidString.lowercased())
             else { throw Problem("Reconnect the browser on your Mac for this page.") }
             var request = URLRequest(url: endpoint, timeoutInterval: 125)
             request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")

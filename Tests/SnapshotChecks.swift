@@ -19,6 +19,39 @@ import Foundation
             "untrustedPage": ["text": "Evidence", "truncated": false, "title": "Source"],
         ])
     }
+    let host = "blot-box.example.ts.net"
+    let pairing = try LocalBrowserGrant.pairingRequest(host: host, code: "00000001")
+    assert(pairing.url?.absoluteString == "https://blot-box.example.ts.net:8443/v1/pair")
+    assert(pairing.httpMethod == "POST" && pairing.httpBody == Data("00000001".utf8))
+    for invalid in [
+        "localhost", "box.example.ts.net/", "a.b.ts.net@other.com", "-a.b.ts.net",
+        "a.b.ts.net:80", "a.b.ts.net\n", "https://a.b.ts.net", "x.y.z.ts.net",
+    ] {
+        rejects { _ = try LocalBrowserGrant.pairingRequest(host: invalid, code: "12345678") }
+    }
+    rejects { _ = try LocalBrowserGrant.pairingRequest(host: host, code: "1234567a") }
+    let token = String(repeating: "s", count: 43)
+    let now = Date()
+    let invitation = try JSONSerialization.data(withJSONObject: [
+        "id": job.id.uuidString, "host": host, "url": job.address, "port": 8443,
+        "secret": token, "expires": now.timeIntervalSince1970 + 500, "canStart": false,
+    ])
+    rejects { _ = try LocalBrowserGrant.paired(invitation, host: "other.example.ts.net") }
+    rejects { _ = try LocalBrowserGrant.paired(invitation, host: host, now: now.addingTimeInterval(501)) }
+    rejects { _ = try LocalBrowserGrant.paired(invitation, host: host, now: now.addingTimeInterval(-120)) }
+    let grant = try LocalBrowserGrant.paired(invitation, host: host)
+    var remote = job
+    remote.computer = host
+    rejects { _ = try grant.request(.start, job: remote) }
+    rejects { _ = try grant.request(.check, job: job) }
+    let read = try grant.request(.check, job: remote)
+    assert(read.url?.host == host && read.url?.scheme == "https" && read.url?.port == 8443)
+    assert(read.value(forHTTPHeaderField: "Authorization") == "Bearer " + token)
+    let savedJob = try JSONEncoder().encode(remote)
+    assert(!String(decoding: savedJob, as: UTF8.self).contains(token))
+    remote.computer = "other.example.ts.net"
+    rejects { _ = try grant.request(.stop, job: remote) }
+    print("Private computer pairing, expiry, host binding and recovery-only grants passed")
     try store.reserveSnapshot(job)
     let reopened = Store(localFolder: root)
     assert(reopened.channel.snapshotJob == job && reopened.channel.passage == nil)
