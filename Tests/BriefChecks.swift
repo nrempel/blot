@@ -267,6 +267,10 @@ import Foundation
     let capture = AnswerCapture(route: route, answer: worker.savedAnswers[0])!
     let parts = capture.excerpts
     assert(parts.count == 5 && parts.first == parts[3])
+    assert(AnswerCapture.matching("SAMPLES", in: parts) == [0, 3])
+    assert(AnswerCapture.matching("👩🏽‍🚀", in: parts) == [1, 2])
+    assert(AnswerCapture.matching("missing", in: parts).isEmpty)
+    assert(AnswerCapture.matching("", in: parts) == Array(parts.indices))
     assert(parts[1].count == 600 && parts[1] + parts[2] == long)
     assert(!capture.available(in: Channel(name: "Other")))
     var incomplete = worker

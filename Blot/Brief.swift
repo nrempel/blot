@@ -330,6 +330,10 @@ struct AnswerCapture: Identifiable {
         return result
     }
 
+    static func matching(_ search: String, in excerpts: [String]) -> [Int] {
+        excerpts.indices.filter { search.isEmpty || excerpts[$0].localizedStandardContains(search) }
+    }
+
     func entry(_ excerpt: String) -> BriefItem {
         BriefItem(kind: .commitment, text: excerpt, source: route.turn, answerCopy: true)
     }

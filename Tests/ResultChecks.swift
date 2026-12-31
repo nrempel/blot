@@ -40,6 +40,39 @@ func checkResults() throws {
         withLinks == "Final edition\n\nSources\nReviewed time window\nPublic change\nhttps://example.org/one")
     assert(channel.work(matching: "first edition").first?.answerID == answers[2].id)
     assert(channel.work(matching: "").first?.answerID == answers[0].id)
+    let editions = channel.work(matching: " EditION ")
+    assert(editions.map(\.answerID) == [answers[0].id, answers[2].id])
+    assert(Set(editions.map(\.id)).count == 2)
+    assert(editions[1].status == "Version 1 · Finished")
+    assert(channel.work(matching: "").count == 2)
+    assert(channel.work(matching: "adapt the structure").first?.answerID == answers[0].id)
+    var long = channel
+    long.turns[0].prompt = "Edition"
+    let emoji = String(repeating: "👩🏽‍🚀", count: 240)
+    let report = emoji + "\n\nCafé edition\n  ends here. " + emoji
+    long.turns[0].workers[0].answer = report
+    let matches = long.work(matching: "cafe")
+    assert(matches.count == 1 && matches[0].preview.contains("Café edition ends here."))
+    assert(matches[0].preview.hasPrefix("… ") && matches[0].preview.hasSuffix(" …"))
+    assert(matches[0].preview.count <= 180 && !matches[0].preview.contains("�"))
+    assert(long.work(matching: "edition").count == 2)
+    assert(long.workers[0].savedAnswers[0].export() == report)
+    assert(long.work(matching: "Unrelated").isEmpty)
+    print("Contextual previews, distinct matching versions, Unicode and unchanged exports passed")
+    var investigated = channel
+    investigated.turns[0].workers[0].coverage = "November 12–16"
+    investigated.turns[0].workers[0].evidence[0].pulls = PullReview(
+        items: [
+            .init(
+                id: 75, title: "Correct timestamps", status: "Merged",
+                url: URL(string: "https://example.org/pull/75")!)
+        ], limited: false)
+    for term in ["public CHANGE", "example.org/one", "timestamps", "pull/75", "November 12"] {
+        let rows = investigated.work(matching: term)
+        assert(rows.count == 1 && rows[0].preview.localizedStandardContains(term))
+        assert(rows[0].answerID == answers[0].id)
+    }
+    assert(investigated.workers[0].savedAnswers[0].export() == "Final edition")
     let state = Workspace(channel)
     assert(state.results(in: channel.id, matching: "").first?.date == base.addingTimeInterval(120))
     assert(state.results(in: channel.id, matching: "structure").first?.excerpt == "Final edition")
@@ -85,6 +118,7 @@ func checkSnapshots() async throws {
     let restored = try JSONDecoder().decode(Channel.self, from: archive)
     assert(restored.work(matching: "Example report").count == 1)
     assert(restored.work(matching: "python.org").count == 1)
+    assert(restored.work(matching: "private sentence").isEmpty)
     let saved = restored.workers[0]
     assert(saved.passage == snapshot)
     let answer = saved.savedAnswers.first!

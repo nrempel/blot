@@ -89,3 +89,9 @@ Repeat with permission denied, by returning to the original channel before compl
 ## Review while work continues
 
 Start a long answer with a text attachment while another question is still running. Reply to the attached task and expand **Messages in this request**. Check the visible messages, enabled brief entries, writing preference, saved file and selected model. Let both answers progress. Verify the preview remains fixed, cancel and check the draft. Open the sheet again to see the updated text. Confirm once and check that later text is retained in the previous version in Work and results. Repeat with a paused comparison and confirm each selected answer remains a separate opt-in.
+
+## Find a passage in an earlier answer
+
+Use a long answer and two revisions that repeat one phrase near the end. Search for it in **Work and results**. Check that each matching version appears once, the excerpt shows the phrase at large text sizes and VoiceOver announces the version. Open the earlier finished answer and choose **Make a follow-up**. Verify the filter, clear it to recover every passage, then choose the second of two identical lines. Cancel and check that no draft changed.
+
+Search for a saved pull request title. Expand **Review sources**. Check the destination and return to Blot. Save the answer with source inclusion off and compare its plain text with the original answer. Repeat with inclusion on and verify the links.

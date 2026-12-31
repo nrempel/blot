@@ -354,10 +354,13 @@ struct AnswerCaptureSheet: View {
     private let excerpts: [String]
     @State private var entry: BriefItem?
 
-    init(capture: AnswerCapture) {
+    @State private var query: String
+
+    init(capture: AnswerCapture, search: String = "") {
         self.capture = capture
         let excerpts = capture.excerpts
         self.excerpts = excerpts
+        _query = State(initialValue: excerpts.contains { $0.localizedStandardContains(search) } ? search : "")
         _entry = State(initialValue: excerpts.count == 1 ? capture.entry(excerpts[0]) : nil)
     }
 
@@ -366,20 +369,28 @@ struct AnswerCaptureSheet: View {
             BriefEditor(channelID: capture.route.channel, item: entry, answer: capture)
         } else {
             NavigationStack {
+                let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let matches = AnswerCapture.matching(search, in: excerpts)
                 List {
                     Section {
-                        ForEach(excerpts.indices, id: \.self) { index in
+                        ForEach(matches, id: \.self) { index in
                             Button {
                                 entry = capture.entry(excerpts[index])
                             } label: {
-                                Text(excerpts[index]).multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
+                                Text(highlighted(excerpts[index], matching: search)).multilineTextAlignment(
+                                    .leading
+                                )
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
                     } header: {
                         Text("Choose a passage to edit before saving.")
                     }
+                }
+                .searchable(text: $query, prompt: "Find a passage")
+                .overlay {
+                    if matches.isEmpty { ContentUnavailableView.search(text: search) }
                 }
                 .navigationTitle("Make a follow-up")
                 .navigationBarTitleDisplayMode(.inline)

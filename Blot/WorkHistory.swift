@@ -1,6 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Keep display emphasis separate from the exact, plain-text export.
+func highlighted(_ text: String, matching search: String) -> AttributedString {
+    var value = AttributedString(text)
+    if !search.isEmpty,
+        let range = value.range(
+            of: search, options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    {
+        value[range].inlinePresentationIntent = .stronglyEmphasized
+        value[range].foregroundColor = .primary
+    }
+    return value
+}
+
 struct WorkHistory: View {
     @EnvironmentObject private var store: Store
     @State private var query = ""
@@ -22,13 +35,13 @@ struct WorkHistory: View {
                 ForEach(matches) { row in
                     if let key = row.answerID {
                         NavigationLink {
-                            AnswerReview(route: row.id, initial: key, open: open)
+                            AnswerReview(route: row.route, initial: key, open: open, search: row.search)
                         } label: {
                             summary(row)
                         }.accessibilityIdentifier("saved-answer")
                     } else {
                         Button {
-                            open(row.id.turn)
+                            open(row.route.turn)
                         } label: {
                             summary(row)
                         }
@@ -64,7 +77,7 @@ struct WorkHistory: View {
                 Text(row.date, style: .date)
             }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
             Text(row.title).font(.headline).lineLimit(2)
-            Text(row.preview).lineLimit(2).foregroundStyle(.secondary)
+            Text(highlighted(row.preview, matching: row.search)).lineLimit(2).foregroundStyle(.secondary)
             if let source = row.source {
                 Label(source, systemImage: "point.3.connected.trianglepath.dotted")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -78,6 +91,7 @@ struct AnswerReview: View {
     let route: WorkerRoute
     let initial: SavedAnswer.Key?
     let open: ((UUID) -> Void)?
+    var search = ""
     @State private var selected: SavedAnswer.Key?
     @State private var sources = false
     @State private var exporting = false
@@ -104,7 +118,7 @@ struct AnswerReview: View {
             .inline
         )
         .deferReminderNavigation(while: capture != nil || exporting || failure)
-        .sheet(item: $capture) { AnswerCaptureSheet(capture: $0) }
+        .sheet(item: $capture) { AnswerCaptureSheet(capture: $0, search: search) }
         .fileExporter(
             isPresented: $exporting, document: document, contentType: .plainText,
             defaultFilename: "Blot answer"
@@ -165,6 +179,19 @@ struct AnswerReview: View {
                         Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                if !worker.evidence.isEmpty {
+                    DisclosureGroup("Review sources") {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(worker.evidence) { item in
+                                if store.tour || store.sourceTour {
+                                    Label(item.title, systemImage: "doc.text")
+                                } else {
+                                    CommitLinks(item: item)
+                                }
+                            }
+                        }.padding(.vertical, 8)
+                    }
+                }
                 if let file = worker.passage, file.source != nil || file.pdfPages != nil {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }
                 }
@@ -173,7 +200,7 @@ struct AnswerReview: View {
                 }
                 Divider()
                 Text("Text to save or share").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Text(output).lineSpacing(3).textSelection(.enabled)
+                Text(highlighted(output, matching: search)).lineSpacing(3).textSelection(.enabled)
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
         .safeAreaInset(edge: .bottom) {

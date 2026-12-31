@@ -73,6 +73,30 @@ extension Worker {
         return repo + " · " + detail
     }
 
+    /// Search only the reviewed source metadata. Attachment bodies and
+    /// the contents of other channels stay outside this index.
+    func matchingSource(_ query: String) -> String? {
+        guard !query.isEmpty else { return nil }
+        let page = passage?.source
+        let fields = [sourceSummary, coverage, page?.title, page?.address].compactMap { $0 }
+        if let field = fields.first(where: { $0.localizedStandardContains(query) }) { return field }
+        for item in evidence {
+            if let field = [item.title, item.url.absoluteString].first(where: {
+                $0.localizedStandardContains(query)
+            }) {
+                return field
+            }
+            for pull in item.pulls?.items ?? [] {
+                if let field = [pull.label, pull.url.absoluteString].first(where: {
+                    $0.localizedStandardContains(query)
+                }) {
+                    return field
+                }
+            }
+        }
+        return nil
+    }
+
     var savedAnswers: [SavedAnswer] {
         let positions = answerPositions ?? legacyPositions
         var answers = [(index: Int, order: Int, answer: SavedAnswer)]()
@@ -101,13 +125,33 @@ extension Worker {
 }
 
 struct WorkMatch: Identifiable {
-    let id: WorkerRoute
+    struct Key: Hashable {
+        let route: WorkerRoute
+        let version: SavedAnswer.Key?
+    }
+
+    let route: WorkerRoute
     let title: String
     let date: Date
     let status: String
     let answerID: SavedAnswer.Key?
     let preview: String
     let source: String?
+    let search: String
+    var id: Key { Key(route: route, version: answerID) }
+
+    /// Keep the match near the start of a two-line preview, including when
+    /// the answer contains many paragraphs or extended emoji sequences.
+    static func excerpt(_ text: String, matching query: String) -> String {
+        guard !query.isEmpty, let range = text.localizedStandardRange(of: query) else {
+            return String(text.prefix(180))
+        }
+        let start = text.index(range.lowerBound, offsetBy: -24, limitedBy: text.startIndex) ?? text.startIndex
+        let slice = text[start...].prefix(176)
+        let compact = slice.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return (start == text.startIndex ? "" : "… ") + compact
+            + (slice.endIndex == text.endIndex ? "" : " …")
+    }
 }
 
 extension Channel {
@@ -115,36 +159,54 @@ extension Channel {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var rows = [WorkMatch]()
         for turn in turns {
-            if Task.isCancelled { return [] }
             for worker in turn.workers {
+                if Task.isCancelled { return [] }
                 let page = worker.passage?.source
                 let source = [worker.sourceSummary, page.map { $0.summary + " · " + $0.address }]
                     .compactMap { $0 }.joined(separator: " · ")
-                let matchesPrompt =
-                    search.isEmpty || turn.prompt.localizedCaseInsensitiveContains(search)
-                    || worker.title.localizedCaseInsensitiveContains(search)
-                    || source.localizedCaseInsensitiveContains(search)
-                    || page?.title.localizedCaseInsensitiveContains(search) == true
-                let selected = worker.savedAnswers.first { answer in
-                    matchesPrompt || answer.text.localizedCaseInsensitiveContains(search)
-                        || answer.instruction?.localizedCaseInsensitiveContains(search) == true
-                }
-                guard
-                    matchesPrompt || selected != nil
-                        || worker.instructions.contains(where: { $0.localizedCaseInsensitiveContains(search) }
-                        )
-                else { continue }
+                let versions = worker.savedAnswers
                 let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
-                rows.append(
-                    WorkMatch(
-                        id: WorkerRoute(channel: id, turn: turn.id, worker: worker.id),
-                        title: String(title.prefix(160)),
-                        date: selected?.date ?? (selected == nil ? worker.updated : nil) ?? turn.date,
-                        status: selected.map {
-                            ($0.id == .generation(worker.generation) ? "" : "Earlier · ") + $0.label
-                        } ?? worker.phase.rawValue,
-                        answerID: selected?.id, preview: String((selected?.text ?? worker.note).prefix(180)),
-                        source: source.isEmpty ? nil : source))
+                func append(_ selected: SavedAnswer?, preview: String, version: Int? = nil) {
+                    let status =
+                        selected.map { answer in
+                            if let version { return "Version " + String(version) + " · " + answer.label }
+                            return (answer.id == .generation(worker.generation) ? "" : "Earlier · ")
+                                + answer.label
+                        } ?? worker.phase.rawValue
+                    rows.append(
+                        WorkMatch(
+                            route: WorkerRoute(channel: id, turn: turn.id, worker: worker.id),
+                            title: String(title.prefix(160)),
+                            date: selected?.date ?? (selected == nil ? worker.updated : nil) ?? turn.date,
+                            status: status, answerID: selected?.id, preview: preview,
+                            source: source.isEmpty ? nil : source, search: search))
+                }
+
+                // Browse one row per worker. A search can uncover several
+                // versions even when the original prompt also matches.
+                if !search.isEmpty {
+                    let before = rows.count
+                    for (index, answer) in versions.enumerated() {
+                        if Task.isCancelled { return [] }
+                        guard answer.text.localizedStandardContains(search) else { continue }
+                        append(
+                            answer, preview: WorkMatch.excerpt(answer.text, matching: search),
+                            version: versions.count > 1 ? versions.count - index : nil)
+                    }
+                    if rows.count > before { continue }
+                    if let match = worker.instructions.last(where: { $0.localizedStandardContains(search) }) {
+                        let answer = versions.first { $0.instruction == match }
+                        append(answer, preview: WorkMatch.excerpt(match, matching: search))
+                        continue
+                    }
+                    if let field = worker.matchingSource(search) {
+                        append(versions.first, preview: WorkMatch.excerpt(field, matching: search))
+                        continue
+                    }
+                    guard title.localizedStandardContains(search) || source.localizedStandardContains(search)
+                    else { continue }
+                }
+                append(versions.first, preview: String((versions.first?.text ?? worker.note).prefix(180)))
             }
         }
         return rows.sorted { $0.date > $1.date }
