@@ -40,7 +40,8 @@ final class Login: ObservableObject {
                     case .ready:
                         guard let port = self.listener?.port else { return }
                         do {
-                            let flow = try await account.begin(redirect: "http://127.0.0.1:\(port)/auth/callback")
+                            let flow = try await account.begin(
+                                redirect: "http://127.0.0.1:\(port)/auth/callback")
                             guard self.generation == id else { return }
                             self.attempt = flow
                             self.browser = Browser(url: try flow.authorization())
@@ -66,29 +67,45 @@ final class Login: ObservableObject {
     }
 
     private func read(_ connection: NWConnection, _ buffer: Data, _ account: Account, _ id: UUID) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] chunk, _, done, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) {
+            [weak self] chunk, _, done, error in
             Task { @MainActor in
                 guard let self, self.generation == id, let flow = self.attempt,
-                      let chunk, error == nil else { connection.cancel(); return }
+                    let chunk, error == nil
+                else {
+                    connection.cancel()
+                    return
+                }
                 let bytes = buffer + chunk
-                guard bytes.count <= 16384 else { connection.cancel(); return }
+                guard bytes.count <= 16384 else {
+                    connection.cancel()
+                    return
+                }
                 let request = String(decoding: bytes, as: UTF8.self)
                 guard request.contains("\r\n\r\n") else {
                     if !done { self.read(connection, bytes, account, id) }
                     return
                 }
                 let parts = request.prefix(while: { !$0.isNewline }).split(separator: " ")
-                guard parts.count == 3, parts[0] == "GET" else { connection.cancel(); return }
+                guard parts.count == 3, parts[0] == "GET" else {
+                    connection.cancel()
+                    return
+                }
                 do {
-                    let callback = try Callback(String(parts[1]), state: flow.state, registered: flow.registration)
+                    let callback = try Callback(
+                        String(parts[1]), state: flow.state, registered: flow.registration)
                     self.attempt = nil
                     self.listener?.cancel()
-                    let response = "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Blot."
-                    connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                    let response =
+                        "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Blot."
+                    connection.send(
+                        content: Data(response.utf8),
+                        completion: .contentProcessed { _ in connection.cancel() })
                     self.browser = nil
                     self.exchange = Task {
-                        do { self.end(.success(try await account.finish(flow, callback))) }
-                        catch { if self.generation == id { self.end(.failure(error)) } }
+                        do { self.end(.success(try await account.finish(flow, callback))) } catch {
+                            if self.generation == id { self.end(.failure(error)) }
+                        }
                     }
                 } catch {
                     connection.cancel()

@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 import Security
 
 extension Data {
@@ -9,7 +9,8 @@ extension Data {
     }
 
     init(urlEncoded value: String) throws {
-        let padded = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padded =
+            value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             + String(repeating: "=", count: (4 - value.count % 4) % 4)
         guard let data = Data(base64Encoded: padded) else { throw Problem.invalid }
         self = data
@@ -32,7 +33,7 @@ struct Attempt {
             "response_type": "code", "redirect_uri": redirect, "state": state, "nonce": nonce,
             "resource": "https://api.openai.com/v1", "code_challenge_method": "S256",
             "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).urlEncoded,
-            "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+            "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
         ]
         if registration == nil { fields["agent_name_hint"] = "Blot" }
         if askAgain { fields["prompt"] = "consent" }
@@ -64,19 +65,23 @@ private struct Identity: Decodable {
         guard parts.count == 3 else { throw Problem.invalid }
         let header = try JSONDecoder().decode(Header.self, from: Data(urlEncoded: parts[0]))
         guard header.alg == "RS256", !header.kid.isEmpty else { throw Problem.invalid }
-        let (data, response) = try await NoRedirect.session.data(from:
-            URL(string: "https://auth.openai.com/.well-known/jwks.json")!)
+        let (data, response) = try await NoRedirect.session.data(
+            from:
+                URL(string: "https://auth.openai.com/.well-known/jwks.json")!)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
         let keys = try JSONDecoder().decode(Keys.self, from: data).keys.filter { $0.kid == header.kid }
         guard keys.count == 1, let key = keys.first, key.kty == "RSA",
-              key.alg == nil || key.alg == "RS256", key.use == nil || key.use == "sig",
-              let modulus = key.n, let exponent = key.e else { throw Problem.invalid }
+            key.alg == nil || key.alg == "RS256", key.use == nil || key.use == "sig",
+            let modulus = key.n, let exponent = key.e
+        else { throw Problem.invalid }
 
         // SecKey imports RSA public keys as a PKCS#1 DER sequence of two positive integers.
         func field(_ tag: UInt8, _ bytes: Data) -> Data {
             let count = bytes.count
-            let length: [UInt8] = count < 128 ? [UInt8(count)] :
-                count < 256 ? [129, UInt8(count)] : [130, UInt8(count >> 8), UInt8(count & 255)]
+            let length: [UInt8] =
+                count < 128
+                ? [UInt8(count)]
+                : count < 256 ? [129, UInt8(count)] : [130, UInt8(count >> 8), UInt8(count & 255)]
             return Data([tag] + length) + bytes
         }
         func integer(_ encoded: String) throws -> Data {
@@ -86,17 +91,21 @@ private struct Identity: Decodable {
             return field(2, bytes)
         }
         let der = try field(48, integer(modulus) + integer(exponent))
-        let attributes = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary
+        let attributes =
+            [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary
         let signature = try Data(urlEncoded: parts[2])
         let signed = Data(parts.prefix(2).joined(separator: ".").utf8)
         guard let publicKey = SecKeyCreateWithData(der as CFData, attributes, nil),
-              SecKeyVerifySignature(publicKey, .rsaSignatureMessagePKCS1v15SHA256,
-                                    signed as CFData, signature as CFData, nil) else { throw Problem.invalid }
+            SecKeyVerifySignature(
+                publicKey, .rsaSignatureMessagePKCS1v15SHA256,
+                signed as CFData, signature as CFData, nil)
+        else { throw Problem.invalid }
         let identity = try JSONDecoder().decode(Self.self, from: Data(urlEncoded: parts[1]))
         let now = Date().timeIntervalSince1970
         guard identity.iss == "https://auth.openai.com", identity.aud == client,
-              identity.exp > now, identity.iat <= now + 60, identity.nonce == nonce,
-              !identity.sub.isEmpty else { throw Problem.invalid }
+            identity.exp > now, identity.iat <= now + 60, identity.nonce == nonce,
+            !identity.sub.isEmpty
+        else { throw Problem.invalid }
         return identity
     }
 }
@@ -115,31 +124,37 @@ private struct Tokens: Codable {
         case saved
     }
 
-    static func exchange(_ fields: [String:String]) async throws -> Tokens {
+    static func exchange(_ fields: [String: String]) async throws -> Tokens {
         let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
-        let (data, response) = try await post(url, fields.merging(["resource":"https://api.openai.com/v1"]) { a,_ in a })
+        let (data, response) = try await post(
+            url, fields.merging(["resource": "https://api.openai.com/v1"]) { a, _ in a })
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            let fields = try? JSONSerialization.jsonObject(with: data) as? [String:Any]
-            let nested = fields?["error"] as? [String:Any]
+            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let nested = fields?["error"] as? [String: Any]
             let code = fields?["error"] as? String ?? nested?["code"] as? String
-            if let reason = AccessFailure.classify(code: code, status: (response as? HTTPURLResponse)?.statusCode) {
+            if let reason = AccessFailure.classify(
+                code: code, status: (response as? HTTPURLResponse)?.statusCode)
+            {
                 throw reason
             }
             throw Problem("Couldn’t renew authorization. Try signing in again.")
         }
         var result = try JSONDecoder().decode(Self.self, from: data)
         result.saved = Date()
-        guard result.token_type.lowercased() == "bearer", !result.access_token.isEmpty else { throw Problem.invalid }
+        guard result.token_type.lowercased() == "bearer", !result.access_token.isEmpty else {
+            throw Problem.invalid
+        }
         return result
     }
 
-    static func post(_ url: URL, _ fields: [String:String]) async throws -> (Data, URLResponse) {
+    static func post(_ url: URL, _ fields: [String: String]) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(fields.map { key, value in
-            key + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
-        }.joined(separator: "&").utf8)
+        request.httpBody = Data(
+            fields.map { key, value in
+                key + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+            }.joined(separator: "&").utf8)
         return try await NoRedirect.session.data(for: request)
     }
 }
@@ -154,9 +169,12 @@ private struct Registration: Codable {
     var hint: String?
     var needsConsent: Bool?
 
-    static var query: [String:Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.nrempel.blot.chatgpt",
-         kSecAttrAccount as String: "primary"]
+    static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.nrempel.blot.chatgpt",
+            kSecAttrAccount as String: "primary",
+        ]
     }
 
     static func load() throws -> Registration {
@@ -169,13 +187,17 @@ private struct Registration: Codable {
             try fresh.save()
             return fresh
         }
-        guard status == errSecSuccess, let data = value as? Data else { throw Problem("Unlock Keychain and try again.") }
+        guard status == errSecSuccess, let data = value as? Data else {
+            throw Problem("Unlock Keychain and try again.")
+        }
         return try JSONDecoder().decode(Self.self, from: data)
     }
 
     func save() throws {
-        let values: [String:Any] = [kSecValueData as String: try JSONEncoder().encode(self),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        let values: [String: Any] = [
+            kSecValueData as String: try JSONEncoder().encode(self),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
         var status = SecItemUpdate(Self.query as CFDictionary, values as CFDictionary)
         if status == errSecItemNotFound {
             status = SecItemAdd(Self.query.merging(values) { _, b in b } as CFDictionary, nil)
@@ -210,19 +232,24 @@ actor Account {
 
     func begin(redirect: String) throws -> Attempt {
         let record = try Registration.load()
-        return Attempt(registration: record.client, host: record.host, redirect: redirect, askAgain: record.needsConsent == true)
+        return Attempt(
+            registration: record.client, host: record.host, redirect: redirect,
+            askAgain: record.needsConsent == true)
     }
 
     func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
         let generation = epoch
-        let result = try await Tokens.exchange(["grant_type":"authorization_code", "client_id":callback.client,
-            "code":callback.code, "code_verifier":attempt.verifier, "redirect_uri":attempt.redirect])
+        let result = try await Tokens.exchange([
+            "grant_type": "authorization_code", "client_id": callback.client,
+            "code": callback.code, "code_verifier": attempt.verifier, "redirect_uri": attempt.redirect,
+        ])
         guard let jwt = result.id_token else { throw Problem.invalid }
         let user = try await Identity.verify(jwt, client: callback.client, nonce: attempt.nonce)
         try Task.checkCancellation()
         var record = try Registration.load()
         guard generation == epoch, record.client == attempt.registration, record.host == attempt.host,
-              record.subject == nil || record.subject == user.sub else { throw Problem.invalid }
+            record.subject == nil || record.subject == user.sub
+        else { throw Problem.invalid }
         record.client = callback.client
         record.subject = user.sub
         record.label = user.email ?? "ChatGPT"
@@ -236,8 +263,11 @@ actor Account {
         if let renewal { return try await renewal.value }
         let record = try Registration.load()
         guard Grant.permitsInference(record.scope), let tokens = record.tokens, let client = record.client,
-              let refresh = tokens.refresh_token else { throw Problem.login }
-        if let saved = tokens.saved, saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30) {
+            let refresh = tokens.refresh_token
+        else { throw Problem.login }
+        if let saved = tokens.saved,
+            saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30)
+        {
             return tokens.access_token
         }
         let generation = epoch
@@ -245,8 +275,10 @@ actor Account {
             var updated = record
             let next: Tokens
             do {
-                next = try await Tokens.exchange(["grant_type":"refresh_token", "refresh_token":refresh,
-                                                  "client_id":client])
+                next = try await Tokens.exchange([
+                    "grant_type": "refresh_token", "refresh_token": refresh,
+                    "client_id": client,
+                ])
             } catch let failure as AccessFailure {
                 if failure == .revoked && generation == epoch {
                     updated.tokens = nil
@@ -274,13 +306,19 @@ actor Account {
         record.scope = ""
         try record.save()
         guard let refresh, let client = record.client else { return }
-        let (data, _) = try await NoRedirect.session.data(from:
-            URL(string: "https://auth.openai.com/.well-known/openid-configuration")!)
-        let config = try JSONSerialization.jsonObject(with: data) as? [String:Any]
+        let (data, _) = try await NoRedirect.session.data(
+            from:
+                URL(string: "https://auth.openai.com/.well-known/openid-configuration")!)
+        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
-              url.scheme == "https", url.host == "auth.openai.com" else { throw Problem.invalid }
-        let (_, response) = try await Tokens.post(url, ["client_id":client, "token":refresh,
-                                                        "token_type_hint":"refresh_token"])
+            url.scheme == "https", url.host == "auth.openai.com"
+        else { throw Problem.invalid }
+        let (_, response) = try await Tokens.post(
+            url,
+            [
+                "client_id": client, "token": refresh,
+                "token_type_hint": "refresh_token",
+            ])
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
     }
 }

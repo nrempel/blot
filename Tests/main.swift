@@ -1,7 +1,10 @@
 import Foundation
 
 func rejects(_ action: () throws -> Void) {
-    do { try action(); fatalError("Expected rejection") } catch {}
+    do {
+        try action()
+        fatalError("Expected rejection")
+    } catch {}
 }
 
 var home = Channel(name: "Studio")
@@ -21,10 +24,11 @@ travel.draft = "Train tickets"
 state.channels.append(travel)
 state.open(travel.id)
 assert(!state.update(first.id, generation: first.generation) { $0.answer = "late" })
-assert(state.update(other.id, generation: other.generation) {
-    $0.answer = "Result"
-    $0.phase = .finished
-})
+assert(
+    state.update(other.id, generation: other.generation) {
+        $0.answer = "Result"
+        $0.phase = .finished
+    })
 assert(state.channels[0].unread && travel.turns.isEmpty)
 let archive = Archive(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
 defer { try? FileManager.default.removeItem(at: archive.file) }
@@ -49,41 +53,46 @@ assert(delta == .append("Hello"))
 let done = try StreamEvent.read(#"data: {"type":"response.completed"}"#)
 assert(done == .complete)
 do {
-    _ = try StreamEvent.read(#"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#)
+    _ = try StreamEvent.read(
+        #"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#
+    )
     fatalError()
 } catch let failure as Problem { assert(failure.message == Problem.limit.message) }
 for name in ["x/..", "x/y/z", "x/y?q", "https://example.org", "x/β"] {
     rejects { _ = try PublicHistory(name) }
 }
 let source = try PublicHistory("example/project")
-let evidence = try source.decode(Data(#"[{"sha":"0123456789012345678901234567890123456789","commit":{"message":"Fix token=abc\nprivate body"}}]"#.utf8))
+let evidence = try source.decode(
+    Data(
+        #"[{"sha":"0123456789012345678901234567890123456789","commit":{"message":"Fix token=abc\nprivate body"}}]"#
+            .utf8))
 assert(evidence.first?.title == "Fix [redacted]" && evidence.first?.url.host == "github.com")
 print("Workspace, recovery, callback, stream and public evidence checks passed")
 assert(!Grant.permitsInference("openid email profile"))
 assert(!Grant.permitsInference("resource.invoke chatgpt.tokens.use.directly"))
 assert(Grant.permitsInference("openid chatgpt.tokens.use.direct resource.invoke"))
-assert(AccessFailure.classify(code:"invalid_grant") == .revoked)
-assert(AccessFailure.classify(code:nil, status:503) == .unavailable)
-assert(AccessFailure.classify(code:"subscription_sharing_usage_unavailable") == .unavailable)
-assert(AccessFailure.classify(code:"subscription_sharing_usage_limit_exceeded") == .limit)
-assert(AccessFailure.classify(code:nil, status:403) == .restricted)
+assert(AccessFailure.classify(code: "invalid_grant") == .revoked)
+assert(AccessFailure.classify(code: nil, status: 503) == .unavailable)
+assert(AccessFailure.classify(code: "subscription_sharing_usage_unavailable") == .unavailable)
+assert(AccessFailure.classify(code: "subscription_sharing_usage_limit_exceeded") == .limit)
+assert(AccessFailure.classify(code: nil, status: 403) == .restricted)
 print("Plan grant and recovery checks passed")
-let passage = try Passage(name:"notes.txt",bytes:Data("Release notes".utf8))
-rejects { _ = try Passage(name:"too-big",bytes:Data(repeating:65,count:32_769)) }
-rejects { _ = try Passage(name:"binary",bytes:Data([0,1,2])) }
-var notes = Channel(name:"Notes",draft:"Summarize",passage:passage)
+let passage = try Passage(name: "notes.txt", bytes: Data("Release notes".utf8))
+rejects { _ = try Passage(name: "too-big", bytes: Data(repeating: 65, count: 32_769)) }
+rejects { _ = try Passage(name: "binary", bytes: Data([0, 1, 2])) }
+var notes = Channel(name: "Notes", draft: "Summarize", passage: passage)
 let attached = notes.submit()!
 assert(notes.passage == nil && attached.passage == passage)
-assert(notes.context(for:attached).last?["content"]?.contains(passage.text) == true)
+assert(notes.context(for: attached).last?["content"]?.contains(passage.text) == true)
 notes.draft = "Another question"
 let unrelated = notes.submit()!
-assert(!notes.context(for:unrelated).description.contains(passage.text))
+assert(!notes.context(for: unrelated).description.contains(passage.text))
 print("Attachment and destination checks passed")
-var pair = Channel(name:"Review",draft:"Assess the plan",parallelReview:true)
+var pair = Channel(name: "Review", draft: "Assess the plan", parallelReview: true)
 let primary = pair.submit()!
 let independent = pair.workers[1]
 assert(primary.id != independent.id && pair.turns.count == 1)
-assert(pair.context(for:primary) != pair.context(for:independent))
+assert(pair.context(for: primary) != pair.context(for: independent))
 pair.target = independent.id
 pair.draft = "Focus on cost"
 let steered = pair.submit()!
@@ -93,15 +102,19 @@ pair.draft = "Define activation"
 let question = pair.submit()!
 assert(pair.turns.count == 2 && pair.workers.count == 3 && question.role == nil)
 print("Independent assignment routing passed")
-let clock = ["type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"one"]
-let time = try ClockCall(output:[clock], round:0)?.result(now:Date(timeIntervalSince1970:0))
+let clock = [
+    "type": "function_call", "namespace": "blot", "name": "utc_now", "arguments": "{}", "call_id": "one",
+]
+let time = try ClockCall(output: [clock], round: 0)?.result(now: Date(timeIntervalSince1970: 0))
 assert(time?["call_id"] == "one" && time?["output"] == "1970-01-01T00:00:00Z")
-rejects { _ = try ClockCall(output:[clock,clock], round:0) }
-rejects { _ = try ClockCall(output:[clock], round:1) }
-for (key,value) in [("namespace","foreign"),("arguments","{\"write\":true}"),("name","publish"),("call_id","")] {
+rejects { _ = try ClockCall(output: [clock, clock], round: 0) }
+rejects { _ = try ClockCall(output: [clock], round: 1) }
+for (key, value) in [
+    ("namespace", "foreign"), ("arguments", "{\"write\":true}"), ("name", "publish"), ("call_id", ""),
+] {
     var malformed = clock
     malformed[key] = value
-    rejects { _ = try ClockCall(output:[malformed], round:0) }
+    rejects { _ = try ClockCall(output: [malformed], round: 0) }
 }
 print("Clock call authorization and bounded round trip passed")
 var channels = Workspace()
@@ -115,7 +128,7 @@ channels.remove(original)
 assert(channels.channels.count == 2)
 channels.remove(pair.id)
 assert(channels.selected == original && channels.channels.count == 1)
-assert(!channels.update(primary.id,generation:primary.generation) { $0.answer = "late" })
+assert(!channels.update(primary.id, generation: primary.generation) { $0.answer = "late" })
 channels.channels.append(channels.channels[0])
 rejects { try channels.restore() }
 print("Channel archive, deletion and integrity checks passed")

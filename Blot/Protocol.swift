@@ -1,6 +1,7 @@
 import Foundation
+
 #if canImport(FoundationNetworking)
-import FoundationNetworking
+    import FoundationNetworking
 #endif
 
 struct Problem: LocalizedError {
@@ -25,9 +26,11 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         configuration.timeoutIntervalForResource = 300
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }()
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
         completionHandler(nil)
     }
 }
@@ -38,14 +41,16 @@ struct Callback {
 
     init(_ path: String, state: String, registered: String?) throws {
         guard path.hasPrefix("/auth/callback?"), let parts = URLComponents(string: path),
-              parts.fragment == nil, let items = parts.queryItems,
-              Set(items.map(\.name)).count == items.count else { throw Problem.invalid }
+            parts.fragment == nil, let items = parts.queryItems,
+            Set(items.map(\.name)).count == items.count
+        else { throw Problem.invalid }
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         guard value("state") == state else { throw Problem.invalid }
         guard !items.contains(where: { $0.name == "error" }) else { throw Problem.denied }
         guard let code = value("code"), !code.isEmpty,
-              let client = value("client_id") ?? registered, !client.isEmpty,
-              client != "dynamic_agent_client", registered == nil || registered == client else {
+            let client = value("client_id") ?? registered, !client.isEmpty,
+            client != "dynamic_agent_client", registered == nil || registered == client
+        else {
             throw Problem.invalid
         }
         self.code = code
@@ -63,7 +68,10 @@ struct StreamEvent: Decodable {
     let response: Response?
     let code: String?
 
-    enum Action: Equatable { case append(String), complete, ignore }
+    enum Action: Equatable {
+        case append(String)
+        case complete, ignore
+    }
     static func read(_ line: String) throws -> Action {
         guard line.hasPrefix("data:") else { return .ignore }
         let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
@@ -90,7 +98,8 @@ struct PublicHistory {
 
     init(_ repo: String, until: Date = Date()) throws {
         guard repo.wholeMatch(of: #/[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9_.-]{1,100}/#) != nil,
-              !repo.hasSuffix("/."), !repo.hasSuffix("/..") else {
+            !repo.hasSuffix("/."), !repo.hasSuffix("/..")
+        else {
             throw Problem("Use a public GitHub address like owner/project.")
         }
         self.repo = repo
@@ -106,7 +115,8 @@ struct PublicHistory {
     func decode(_ data: Data) throws -> [Evidence] {
         try JSONDecoder().decode([Commit].self, from: data).map { item in
             guard item.sha.count == 40, item.sha.allSatisfy({ $0.isHexDigit }),
-                  let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)") else {
+                let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)")
+            else {
                 throw Problem("Invalid commit information.")
             }
             let first = String(item.commit.message.prefix(160).prefix { !$0.isNewline })
@@ -119,7 +129,9 @@ struct PublicHistory {
 
     typealias Read = (URLRequest) async throws -> (Data, URLResponse)
 
-    func fetch(read: Read = { try await NoRedirect.session.data(for:$0) }) async throws -> ([Evidence], String) {
+    func fetch(read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> (
+        [Evidence], String
+    ) {
         var results = [Evidence]()
         for page in 1...2 {
             try Task.checkCancellation()
@@ -129,7 +141,7 @@ struct PublicHistory {
                 URLQueryItem(name: "since", value: iso.string(from: since)),
                 URLQueryItem(name: "until", value: iso.string(from: until)),
                 URLQueryItem(name: "per_page", value: "20"),
-                URLQueryItem(name: "page", value: String(page))
+                URLQueryItem(name: "page", value: String(page)),
             ]
             var request = URLRequest(url: parts.url!)
             request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
@@ -160,12 +172,15 @@ enum AccessFailure: Error, Equatable {
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
         case "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
-             "refresh_token_invalidated", "refresh_token_reused": return .revoked
+            "refresh_token_invalidated", "refresh_token_reused":
+            return .revoked
         case "subscription_sharing_usage_limit_exceeded": return .limit
-        case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable": return .unavailable
+        case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
+            return .unavailable
         case "subscription_sharing_unsupported_capability": return .unsupported
         case "subscription_sharing_user_not_eligible", "chatpass_v2_scope_not_authorized",
-             "chatpass_v2_invalid_authorization_context": return .restricted
+            "chatpass_v2_invalid_authorization_context":
+            return .restricted
         default:
             switch status {
             case 403: return .restricted
@@ -189,28 +204,28 @@ enum AccessFailure: Error, Equatable {
 
 struct Grant {
     static func permitsInference(_ scope: String) -> Bool {
-        let scopes = Set(scope.split(separator:" "))
+        let scopes = Set(scope.split(separator: " "))
         return scopes.contains("chatgpt.tokens.use.direct") && scopes.contains("resource.invoke")
     }
 }
-
 
 /// Only the device clock may be called. Every other tool, parameter or second call fails closed.
 struct ClockCall {
     let id: String
 
-    init?(output: [[String:Any]], round: Int) throws {
+    init?(output: [[String: Any]], round: Int) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
         guard round == 0, calls.count == 1, let call = calls.first,
-              call["namespace"] as? String == "blot", call["name"] as? String == "utc_now",
-              let id = call["call_id"] as? String, !id.isEmpty, let args = call["arguments"] as? String,
-              let object = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String:Any],
-              object.isEmpty else { throw Problem("Unsupported tool request. Nothing was executed.") }
+            call["namespace"] as? String == "blot", call["name"] as? String == "utc_now",
+            let id = call["call_id"] as? String, !id.isEmpty, let args = call["arguments"] as? String,
+            let object = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any],
+            object.isEmpty
+        else { throw Problem("Unsupported tool request. Nothing was executed.") }
         self.id = id
     }
 
-    func result(now: Date) -> [String:String] {
-        ["type":"function_call_output", "call_id":id, "output":ISO8601DateFormatter().string(from:now)]
+    func result(now: Date) -> [String: String] {
+        ["type": "function_call_output", "call_id": id, "output": ISO8601DateFormatter().string(from: now)]
     }
 }
