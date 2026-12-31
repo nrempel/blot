@@ -53,6 +53,52 @@ Keep one inline card per assignment. Summarize workers together. Opening the car
 
 When two tasks could match “stop that,” ask which one. If a user replies directly to a card, use its task. On relaunch, restore pending decisions and reconcile work before offering another attempt.
 
+## From a good answer to an ongoing responsibility
+
+The next question after a useful result is often “Can you keep doing that?” Let people teach Blot by correcting work they can see. Keep one assistant and the existing channels. People should never have to create a bot, name a worker or learn an automation editor to repeat a task.
+
+### Turn a correction into a preference
+
+> **You** · Only show changes customers can see. Put the screenshots first.
+>
+> **Blot** · I moved the screenshots up and removed two internal changes.
+>
+> **Keep this format in Studio** · **Just this time**
+
+Apply the correction immediately. Only offer to remember it when it looks reusable. Default to this task. On acceptance show the saved rule, scope and Undo. Let the user revise it by speaking normally. Never convert a formatting preference into permission to take an action.
+
+### Turn a result into a routine
+
+> **You** · Do this every Friday. Only bother me if something changed.
+>
+> **Blot** · Every Friday at 9 AM Pacific, I’ll check Studio for customer-facing changes since the last successful review. I’ll post here if I find any. I’ll also flag a missed check if I lose access.
+>
+> **Start** · **Change time** · **Try once**
+
+Treat the time as a proposal until confirmed. Use the reviewed result as a sample. Show the source account, scope, destination, next run and what warrants an interruption. If the person says “when a release ships,” show the event instead of a clock. Offer only triggers that can actually run. If unattended work is unavailable, offer **Remind me to run this** and say what still needs a tap.
+
+- Keep a quiet record of each check under the channel title. “Checked, no changes” and “Couldn’t check” must be distinguishable. A missed check must not leave a gap in the next report.
+- Let the person say “pause until Monday,” “run it now,” or “stop these reports.” Show the resulting state and next run. Stopping reports leaves prior answers intact.
+- A recurring read does not authorize future writes. If a result leads to a draft, keep the draft in the channel for review.
+
+### Make returning effortless
+
+On the channel list use the preview line to show the most useful outcome or the exact outstanding decision. “Approve the reply to Sam?” is more useful than “Task updated.” Put a small **Needs you** indicator on blocked channels. Keep unread results distinct from decisions. Reading a message never dismisses a decision.
+
+On returning to a busy channel, offer a short **Since you left** summary with links to the original results. Lead with the one thing that needs attention. Keep unrelated work moving. A notification opens the exact request. If it was resolved elsewhere, show who handled it and the outcome.
+
+### Let the user step in briefly
+
+If a supported browser task needs a human step, explain why and show the destination before opening it. Label a saved screenshot with its time. Only offer **Take control** for an interactive session. Pause automated interaction during control, keep sensitive inputs out of the conversation, then offer **Hand back** or **Stop**. Confirm what resumed. Where live takeover is unavailable, offer a supported reconnect flow or explain the blocker.
+
+Keep completed files and reports reachable from the channel title and their original messages. Open the latest result by default, with access to earlier versions. “Use last Friday’s format” should identify the specific report being reused.
+
+### Walkthrough to test after the first investigation
+
+Have a new user refine a report, repeat it on a schedule, leave the app, find a blocked check alongside a quiet success, resolve it and pause the routine. Verify they can explain what will happen next and which actions still need approval. Test the same path without unattended execution. Nobody should leave believing a reminder will perform a check.
+
+Interaction references include [Grok Bot onboarding](https://docs.grok.com/grok-bot/get-started), [mobile interactions](https://docs.grok.com/grok-bot/mobile) and [routine triggers](https://docs.grok.com/grok-bot/routine-triggers). These inform the interaction design only.
+
 ## Trust and memory
 
 - Remember stable preferences, channel facts, past decisions, procedures and outstanding commitments separately. Link remembered claims to their source. Give the user a way to inspect, correct, forget and restrict them. A correction supersedes stale summaries.
