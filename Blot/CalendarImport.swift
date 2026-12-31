@@ -297,16 +297,22 @@ struct CalendarEventEditor: UIViewControllerRepresentable {
             self.finish = finish
         }
 
-        func eventEditViewController(
+        nonisolated func eventEditViewController(
             _ controller: EKEventEditViewController,
             didCompleteWith action: EKEventEditViewAction
         ) {
-            let callback = finish
-            finish = nil
+            // EventKitUI's delegate requirement is nonisolated. Only the
+            // outcome crosses to the UI, never the editor or its event store.
+            let outcome: Store.CalendarOutcome?
             switch action {
-            case .saved: callback?(.added)
-            case .canceled: callback?(.canceled)
-            default: callback?(nil)
+            case .saved: outcome = .added
+            case .canceled: outcome = .canceled
+            default: outcome = nil
+            }
+            Task { @MainActor in
+                let callback = self.finish
+                self.finish = nil
+                callback?(outcome)
             }
         }
     }
