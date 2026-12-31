@@ -200,10 +200,15 @@ final class Store: ObservableObject {
                 try await account.disconnect()
                 label = nil
             } catch {
-                label = try? await account.label()
-                issue =
-                    label == nil
-                    ? "Signed out locally. Verify disconnection in ChatGPT." : "Couldn’t clear Keychain."
+                do {
+                    label = try await account.label()
+                    issue =
+                        label == nil
+                        ? "Signed out locally. Couldn’t confirm revocation. Disconnect Blot in ChatGPT Settings."
+                        : "Couldn’t clear Keychain. Try signing out again."
+                } catch {
+                    issue = "Couldn’t verify sign-out. Unlock this iPhone and try again."
+                }
             }
             loading = false
         }

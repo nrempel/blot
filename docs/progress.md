@@ -70,3 +70,7 @@ Since the hosted build, local checks cover the request loop, opt-in cross-channe
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
 
 Local tests exercised the real store with two temporary archive roots and test account objects. They verified denied switching, a mismatched owner, draft restoration and late output after switching. The native account picker, actual Safari callbacks, Keychain enumeration, refresh and live plan access have not been exercised on a device. No additional Mac run for this change.
+
+## Session reliability
+
+A shared coordinator serializes renewal across account handles. A sign-out during rotation prevents callers from using the replacement and revokes it with bounded backoff. Browser callbacks check the current sign-in attempt again after suspension. Local tests exercised twenty concurrent callers, cancellation, expired grants, loss of plan scope, temporary failures, sign-out during rotation and unsuccessful revocation. These use isolated storage and transport closures. Apple Keychain and real issuer behavior still require [device checks](device-checks.md).

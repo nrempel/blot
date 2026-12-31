@@ -1,0 +1,158 @@
+import Foundation
+
+struct Tokens: Codable, Equatable {
+    let access_token: String
+    let refresh_token: String?
+    let id_token: String?
+    let expires_in: Double
+    let token_type: String
+    let scope: String?
+    var saved: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case access_token, refresh_token, id_token, expires_in, token_type, scope
+        case saved
+    }
+
+}
+
+struct Registration: Codable {
+    var host = "urn:uuid:" + UUID().uuidString.lowercased()
+    var client: String?
+    var subject: String?
+    var label: String?
+    var tokens: Tokens?
+    var scope = ""
+    var hint: String?
+    var needsConsent: Bool?
+    var partition: UUID?
+    var owner: UUID?
+    var number: Int?
+
+    var slot: AccountSlot { AccountSlot(id: partition) }
+
+    mutating func clearSession() {
+        tokens = nil
+        hint = nil
+        scope = ""
+    }
+}
+
+/// A single coordinator across workspace switches serializes rotation per registration.
+/// The synchronous storage boundary keeps each read-modify-write in one actor turn.
+actor Sessions {
+    private let load: (AccountSlot) throws -> Registration
+    private let save: (Registration) throws -> Void
+    private let refresh: (String, String) async throws -> Tokens
+    private let revoke: (String, String) async throws -> Void
+    private let delay: (UInt64) async throws -> Void
+    private var renewals = [AccountSlot: Task<Void, Error>]()
+    private var signingOut = Set<AccountSlot>()
+    private(set) var generations = [AccountSlot: UUID]()
+
+    init(
+        load: @escaping (AccountSlot) throws -> Registration,
+        save: @escaping (Registration) throws -> Void,
+        refresh: @escaping (String, String) async throws -> Tokens,
+        revoke: @escaping (String, String) async throws -> Void,
+        delay: @escaping (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) {
+        self.load = load
+        self.save = save
+        self.refresh = refresh
+        self.revoke = revoke
+        self.delay = delay
+    }
+
+    func requireIdle(_ slot: AccountSlot) throws {
+        guard !signingOut.contains(slot), renewals[slot] == nil else {
+            throw Problem("Account update in progress. Try again in a moment.")
+        }
+    }
+
+    func install(_ next: Tokens, into registration: Registration) throws {
+        var record = registration
+        record.scope = next.scope ?? record.scope
+        let authorized = Grant.permitsInference(record.scope)
+        record.needsConsent = !authorized
+        guard authorized, next.refresh_token?.isEmpty == false else {
+            record.clearSession()
+            try save(record)
+            throw authorized ? Problem.login : Problem.denied
+        }
+        record.tokens = next
+        try save(record)
+    }
+
+    func access(_ slot: AccountSlot) async throws -> String {
+        try Task.checkCancellation()
+        guard !signingOut.contains(slot) else { throw Problem.login }
+        let generation = generations[slot]
+        let task: Task<Void, Error>
+        if let existing = renewals[slot] {
+            task = existing
+        } else {
+            let record = try load(slot)
+            guard Grant.permitsInference(record.scope), let tokens = record.tokens,
+                let client = record.client, let secret = tokens.refresh_token, !secret.isEmpty
+            else { throw Problem.login }
+            if let saved = tokens.saved,
+                saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30)
+            {
+                return tokens.access_token
+            }
+            task = Task {
+                defer { renewals[slot] = nil }
+                let next: Tokens
+                do {
+                    next = try await refresh(client, secret)
+                } catch let failure as AccessFailure {
+                    if failure == .revoked {
+                        var current = try load(slot)
+                        if current.tokens == tokens && current.client == client {
+                            current.clearSession()
+                            try save(current)
+                        }
+                    }
+                    throw failure.problem
+                }
+                let current = try load(slot)
+                guard current.tokens == tokens, current.client == client else { throw Problem.login }
+                try install(next, into: current)
+            }
+            renewals[slot] = task
+        }
+        try await task.value
+        try Task.checkCancellation()
+        guard generation == generations[slot], !signingOut.contains(slot),
+            let token = try load(slot).tokens
+        else { throw Problem.login }
+        return token.access_token
+    }
+
+    static func checkStatus(_ status: Int?) throws {
+        if let status, (500...599).contains(status) { throw URLError(.badServerResponse) }
+        guard status == 200 else { throw Problem.invalid }
+    }
+
+    func disconnect(_ slot: AccountSlot) async throws {
+        guard signingOut.insert(slot).inserted else { throw Problem.login }
+        defer { signingOut.remove(slot) }
+        generations[slot] = UUID()
+        if let task = renewals[slot] { _ = await task.result }
+        var record = try load(slot)
+        let secret = record.tokens?.refresh_token
+        record.clearSession()
+        // Persist the local sign-out before yielding. A killed app must stay signed out.
+        try save(record)
+        guard let secret, let client = record.client else { return }
+        for attempt in 0...2 {
+            do {
+                try await revoke(client, secret)
+                return
+            } catch let error as URLError where attempt < 2 && error.code != .cancelled {
+                try await delay(attempt == 0 ? 500_000_000 : 1_500_000_000)
+            }
+        }
+    }
+}

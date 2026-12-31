@@ -18,6 +18,7 @@ extension Data {
 }
 
 struct Attempt {
+    let generation: UUID?
     let registration: String?
     let host: String
     let state = UUID().uuidString
@@ -112,21 +113,8 @@ private struct Identity: Decodable {
     }
 }
 
-private struct Tokens: Codable {
-    let access_token: String
-    let refresh_token: String?
-    let id_token: String?
-    let expires_in: Double
-    let token_type: String
-    let scope: String?
-    var saved: Date?
-
-    enum CodingKeys: String, CodingKey {
-        case access_token, refresh_token, id_token, expires_in, token_type, scope
-        case saved
-    }
-
-    static func exchange(_ fields: [String: String]) async throws -> Tokens {
+extension Tokens {
+    fileprivate static func exchange(_ fields: [String: String]) async throws -> Tokens {
         let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
         let (data, response) = try await post(
             url, fields.merging(["resource": "https://api.openai.com/v1"]) { a, _ in a })
@@ -149,8 +137,10 @@ private struct Tokens: Codable {
         return result
     }
 
-    static func post(_ url: URL, _ fields: [String: String]) async throws -> (Data, URLResponse) {
-        var request = URLRequest(url: url)
+    fileprivate static func post(_ url: URL, _ fields: [String: String], timeout: TimeInterval = 60)
+        async throws -> (Data, URLResponse)
+    {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(
@@ -161,22 +151,8 @@ private struct Tokens: Codable {
     }
 }
 
-private struct Registration: Codable {
-    var host = "urn:uuid:" + UUID().uuidString.lowercased()
-    var client: String?
-    var subject: String?
-    var label: String?
-    var tokens: Tokens?
-    var scope = ""
-    var hint: String?
-    var needsConsent: Bool?
-    var partition: UUID?
-    var owner: UUID?
-    var number: Int?
-
-    var slot: AccountSlot { AccountSlot(id: partition) }
-
-    static func saved() throws -> [Registration] {
+extension Registration {
+    fileprivate static func saved() throws -> [Registration] {
         var list = query(for: .primary)
         list.removeValue(forKey: kSecAttrAccount as String)
         list[kSecReturnAttributes as String] = true
@@ -195,7 +171,7 @@ private struct Registration: Codable {
         }
     }
 
-    static func query(for slot: AccountSlot) -> [String: Any] {
+    fileprivate static func query(for slot: AccountSlot) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.nrempel.blot.chatgpt",
@@ -203,7 +179,7 @@ private struct Registration: Codable {
         ]
     }
 
-    static func load(_ slot: AccountSlot) throws -> Registration {
+    fileprivate static func load(_ slot: AccountSlot) throws -> Registration {
         var query = Self.query(for: slot)
         query[kSecReturnData as String] = true
         var value: CFTypeRef?
@@ -226,7 +202,7 @@ private struct Registration: Codable {
         return registration
     }
 
-    func save() throws {
+    fileprivate func save() throws {
         let query = Self.query(for: slot)
         let values: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(self),
@@ -239,20 +215,6 @@ private struct Registration: Codable {
         guard status == errSecSuccess else { throw Problem("Couldn’t save credentials to Keychain.") }
     }
 
-    mutating func install(_ next: Tokens) throws {
-        scope = next.scope ?? scope
-        guard Grant.permitsInference(scope) else {
-            needsConsent = true
-            hint = nil
-            tokens = nil
-            try save()
-            throw Problem.denied
-        }
-        guard next.refresh_token?.isEmpty == false else { throw Problem.login }
-        needsConsent = false
-        tokens = next
-        try save()
-    }
 }
 
 struct SavedAccount: Identifiable {
@@ -262,12 +224,34 @@ struct SavedAccount: Identifiable {
     let signedIn: Bool
 }
 
-actor Account {
-    nonisolated let slot: AccountSlot
+struct Account: Sendable {
+    private static let sessions = Sessions(
+        load: Registration.load, save: { try $0.save() },
+        refresh: { client, refresh in
+            try await Tokens.exchange([
+                "grant_type": "refresh_token", "refresh_token": refresh, "client_id": client,
+            ])
+        }, revoke: Tokens.revoke)
+
+    let slot: AccountSlot
 
     init(slot: AccountSlot = .primary) { self.slot = slot }
 
-    func profiles() throws -> [SavedAccount] {
+    func access() async throws -> String { try await Self.sessions.access(slot) }
+    func disconnect() async throws { try await Self.sessions.disconnect(slot) }
+    func profiles() async throws -> [SavedAccount] { try await Self.sessions.profiles() }
+    func owner() async throws -> UUID? { try await Self.sessions.owner(slot) }
+    func label() async throws -> String? { try await Self.sessions.label(slot) }
+    func begin(redirect: String) async throws -> Attempt {
+        try await Self.sessions.begin(slot, redirect: redirect)
+    }
+    func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
+        try await Self.sessions.finish(slot, attempt, callback)
+    }
+}
+
+extension Sessions {
+    fileprivate func profiles() throws -> [SavedAccount] {
         try Registration.saved().compactMap { registration -> SavedAccount? in
             guard registration.client != nil, let label = registration.label else { return nil }
             return SavedAccount(
@@ -277,7 +261,7 @@ actor Account {
     }
 
     /// Match Keychain and history with a local random identifier, never email or OAuth data.
-    func owner() throws -> UUID? {
+    fileprivate func owner(_ slot: AccountSlot) throws -> UUID? {
         var record = try Registration.load(slot)
         guard record.subject != nil else { return nil }
         if record.owner == nil {
@@ -287,23 +271,25 @@ actor Account {
         return record.owner
     }
 
-    private var renewal: Task<String, Error>?
-    private var epoch = UUID()
-
-    func label() throws -> String? {
+    fileprivate func label(_ slot: AccountSlot) throws -> String? {
         let record = try Registration.load(slot)
         return record.tokens == nil ? nil : record.label
     }
 
-    func begin(redirect: String) throws -> Attempt {
+    fileprivate func begin(_ slot: AccountSlot, redirect: String) throws -> Attempt {
+        try requireIdle(slot)
         let record = try Registration.load(slot)
         return Attempt(
+            generation: generations[slot],
             registration: record.client, host: record.host, redirect: redirect,
             askAgain: record.needsConsent == true, identityHint: record.hint)
     }
 
-    func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
-        let generation = epoch
+    fileprivate func finish(_ slot: AccountSlot, _ attempt: Attempt, _ callback: Callback) async throws
+        -> String
+    {
+        try requireIdle(slot)
+        guard attempt.generation == generations[slot] else { throw Problem.invalid }
         let result = try await Tokens.exchange([
             "grant_type": "authorization_code", "client_id": callback.client,
             "code": callback.code, "code_verifier": attempt.verifier, "redirect_uri": attempt.redirect,
@@ -312,7 +298,9 @@ actor Account {
         let user = try await Identity.verify(jwt, client: callback.client, nonce: attempt.nonce)
         try Task.checkCancellation()
         var record = try Registration.load(slot)
-        guard generation == epoch, record.client == attempt.registration, record.host == attempt.host,
+        try requireIdle(slot)
+        guard attempt.generation == generations[slot], record.client == attempt.registration,
+            record.host == attempt.host,
             record.subject == nil || record.subject == user.sub
         else { throw Problem.invalid }
         let registrations = try Registration.saved()
@@ -328,70 +316,27 @@ actor Account {
         record.label = user.email ?? "ChatGPT"
         record.hint = jwt
         record.scope = ""
-        try record.install(result)
+        try install(result, into: record)
         return record.label ?? "ChatGPT"
     }
+}
 
-    func access() async throws -> String {
-        if let renewal { return try await renewal.value }
-        let record = try Registration.load(slot)
-        guard Grant.permitsInference(record.scope), let tokens = record.tokens, let client = record.client,
-            let refresh = tokens.refresh_token
-        else { throw Problem.login }
-        if let saved = tokens.saved,
-            saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30)
-        {
-            return tokens.access_token
-        }
-        let generation = epoch
-        let task = Task<String, Error> {
-            var updated = record
-            let next: Tokens
-            do {
-                next = try await Tokens.exchange([
-                    "grant_type": "refresh_token", "refresh_token": refresh,
-                    "client_id": client,
-                ])
-            } catch let failure as AccessFailure {
-                if failure == .revoked && generation == epoch {
-                    updated.tokens = nil
-                    updated.hint = nil
-                    try updated.save()
-                }
-                throw failure.problem
-            }
-            guard generation == epoch else { throw Problem.login }
-            try updated.install(next)
-            return next.access_token
-        }
-        renewal = task
-        defer { renewal = nil }
-        return try await task.value
-    }
-
-    func disconnect() async throws {
-        if let renewal { _ = await renewal.result }
-        epoch = UUID()
-        var record = try Registration.load(slot)
-        let refresh = record.tokens?.refresh_token
-        record.tokens = nil
-        record.hint = nil
-        record.scope = ""
-        try record.save()
-        guard let refresh, let client = record.client else { return }
-        let (data, _) = try await NoRedirect.session.data(
-            from:
-                URL(string: "https://auth.openai.com/.well-known/openid-configuration")!)
+extension Tokens {
+    fileprivate static func revoke(client: String, refresh: String) async throws {
+        let discovery = URL(string: "https://auth.openai.com/.well-known/openid-configuration")!
+        let (data, response) = try await NoRedirect.session.data(
+            for: URLRequest(url: discovery, timeoutInterval: 8))
+        try Sessions.checkStatus((response as? HTTPURLResponse)?.statusCode)
         let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
-            url.scheme == "https", url.host == "auth.openai.com"
+            url.scheme == "https", url.host == "auth.openai.com", url.port == nil, url.user == nil,
+            url.password == nil
         else { throw Problem.invalid }
-        let (_, response) = try await Tokens.post(
+        let (_, result) = try await post(
             url,
             [
-                "client_id": client, "token": refresh,
-                "token_type_hint": "refresh_token",
-            ])
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
+                "client_id": client, "token": refresh, "token_type_hint": "refresh_token",
+            ], timeout: 8)
+        try Sessions.checkStatus((result as? HTTPURLResponse)?.statusCode)
     }
 }

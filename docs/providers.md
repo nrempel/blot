@@ -8,6 +8,8 @@ The [OpenAI discovery document](https://auth.openai.com/.well-known/openid-confi
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) requires stateless streaming requests with explicit input history. Blot uses the account-specific [catalog and Responses route](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). The [namespace function](https://developers.openai.com/api/docs/guides/function-calling) is restricted to an empty-argument UTC clock. One local tool call may lead to one more inference request. Hosted MCP, tool search, code execution, speech and background mode are absent. See [grant and availability errors](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery).
 
+Blot follows the [account session guide](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions). Concurrent workers share one renewal per registration. Sign-out blocks access, waits for any issued replacement, clears the local session and retries remote revocation twice on network or server failure. If revocation remains unconfirmed, disconnect Blot in ChatGPT Settings. History stays on this iPhone.
+
 The remaining gate is a physical-device walkthrough from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
 ## Public GitHub history

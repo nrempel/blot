@@ -45,7 +45,7 @@ final class Login: ObservableObject {
                             guard self.generation == id else { return }
                             self.attempt = flow
                             self.browser = Browser(url: try flow.authorization())
-                        } catch { self.end(.failure(error)) }
+                        } catch { if self.generation == id { self.end(.failure(error)) } }
                     case .failed: self.end(.failure(Problem("Couldn’t open the local sign-in callback.")))
                     default: break
                     }
@@ -103,7 +103,10 @@ final class Login: ObservableObject {
                         completion: .contentProcessed { _ in connection.cancel() })
                     self.browser = nil
                     self.exchange = Task {
-                        do { self.end(.success(try await account.finish(flow, callback))) } catch {
+                        do {
+                            let label = try await account.finish(flow, callback)
+                            if self.generation == id { self.end(.success(label)) }
+                        } catch {
                             if self.generation == id { self.end(.failure(error)) }
                         }
                     }
