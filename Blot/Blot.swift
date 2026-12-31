@@ -20,6 +20,11 @@ struct BlotApp: App {
                     .task(id: store.account.slot) {
                         if phase == .active { store.refreshShare() }
                         await store.loadAccount()
+                        #if DEBUG || targetEnvironment(simulator)
+                            if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                                await BrowserTickets.shared.removeExpired()
+                            }
+                        #endif
                         if !Task.isCancelled, phase == .active { store.checkOnReturn() }
                     }
                     .onChange(of: store.state.selected) { _, _ in
@@ -1190,6 +1195,17 @@ struct PlanNotice: View {
         private var visible: Bool { destination == nil || destination == store.channel.id }
         @State private var pairing = false
         @State private var pairedChannel: UUID?
+        @State private var recoverAfterClose = false
+
+        private var recoverable: SnapshotJob? {
+            guard visible, privateConnection, phase == .active, grant == nil, !pairing, !busy,
+                !store.tour, !store.identityMismatch, store.historyAvailable, !store.loading,
+                store.channel.archived != true, store.channel.snapshotProgress?.preview == nil,
+                let job = store.channel.snapshotJob, job.computer != nil, job.owner == store.state.owner,
+                job.channel == store.channel.id
+            else { return nil }
+            return job
+        }
         @State private var grant: LocalBrowserGrant?
         @State private var watching: UUID?
         @State private var disconnected: UUID?
@@ -1219,7 +1235,7 @@ struct PlanNotice: View {
                 }
                 if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
-                    grant.flatMap(candidate) == nil || disconnected != nil
+                    grant.flatMap(candidate) == nil || grant?.readOnly == true || disconnected != nil
                         || (grant?.expires ?? 0) <= Date().timeIntervalSince1970
                 {
                     Button(
@@ -1258,6 +1274,7 @@ struct PlanNotice: View {
                         else { return false }
                     }
                     pairedChannel = store.channel.id
+                    recoverAfterClose = false
                     submitted = !invitation.canStart
                     disconnected = nil
                     grant = invitation
@@ -1274,6 +1291,14 @@ struct PlanNotice: View {
                 } catch {
                     store.issue = "Reconnect the browser on your computer."
                 }
+            }
+            .task(id: recoverable?.id) {
+                guard let job = recoverable, let saved = await BrowserTickets.shared.restore(job),
+                    !Task.isCancelled, recoverable == job, store.pendingBrowser(saved) == job
+                else { return }
+                pairedChannel = job.channel
+                submitted = true
+                grant = saved
             }
             .task(id: grant.map { $0.id.uuidString + String($0.expires) }) {
                 guard privateConnection, let current = grant else { return }
@@ -1346,8 +1371,42 @@ struct PlanNotice: View {
                                     } else {
                                         Button("Check status") { perform(.check, grant, job) }
                                     }
-                                    Button("Stop browser", role: .destructive) { perform(.stop, grant, job) }
+                                    if grant.readOnly {
+                                        Text("Read-only access. Pair again to stop this browser.")
+                                            .foregroundStyle(.secondary)
+                                        Button("Forget saved access") {
+                                            Task {
+                                                let removed = await BrowserTickets.shared.forget(job)
+                                                guard self.grant?.id == job.id, self.grant?.readOnly == true
+                                                else { return }
+                                                guard removed else {
+                                                    failure =
+                                                        "Couldn’t remove saved access. Unlock your iPhone and try again."
+                                                    return
+                                                }
+                                                reviewed = nil
+                                                self.grant = nil
+                                                pairedChannel = nil
+                                            }
+                                        }
+                                    } else {
+                                        Button("Stop browser", role: .destructive) {
+                                            perform(.stop, grant, job)
+                                        }
+                                    }
                                 } else if !submitted && grant.canStart {
+                                    if grant.supportsRecovery {
+                                        Toggle("Reconnect after closing", isOn: $recoverAfterClose)
+                                        if recoverAfterClose {
+                                            Text(
+                                                "When you reopen this channel, Blot checks this job using read-only access saved in Keychain until "
+                                                    + Date(timeIntervalSince1970: grant.expires).formatted(
+                                                        date: .omitted, time: .shortened)
+                                                    + ". Keep the computer connected."
+                                            )
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                        }
+                                    }
                                     Button("Read on my computer") { perform(.start, grant, job) }
                                 }
                                 if let notice = store.channel.snapshotFailure, notice.job == job {
@@ -1412,7 +1471,8 @@ struct PlanNotice: View {
             Task {
                 defer { busy = false }
                 do {
-                    let outcome = try await store.localBrowser(grant, job: job, action: action)
+                    let outcome = try await store.localBrowser(
+                        grant, job: job, action: action, recoverAfterClose: recoverAfterClose)
                     submitted = true
                     switch outcome {
                     case .ready: reviewed = nil

@@ -31,6 +31,7 @@ import Foundation
     }
     rejects { _ = try LocalBrowserGrant.pairingRequest(host: host, code: "1234567a") }
     let token = String(repeating: "s", count: 43)
+    let recovery = String(repeating: "r", count: 43)
     let now = Date()
     let invitation = try JSONSerialization.data(withJSONObject: [
         "id": job.id.uuidString, "host": host, "url": job.address, "port": 8443,
@@ -44,7 +45,7 @@ import Foundation
     let article = wiki + "Design_thinking"
     let invitationData = try JSONSerialization.data(withJSONObject: [
         "id": job.id.uuidString, "host": host, "url": wiki, "port": 8443,
-        "secret": token, "expires": now.timeIntervalSince1970 + 500, "canStart": true,
+        "secret": token, "readSecret": recovery, "expires": now.timeIntervalSince1970 + 500, "canStart": true,
     ])
     let choice = try LocalBrowserGrant.paired(invitationData, host: host)
     assert(choice.needsArticle && !BrowserSource.supports(wiki))
@@ -65,6 +66,25 @@ import Foundation
     rejects { _ = try choice.request(.start, job: articleJob) }
     let start = try selected.request(.start, job: articleJob)
     assert(start.httpBody == Data(article.utf8))
+    let dataForKeychain = try JSONEncoder().encode(selected.ticket(for: articleJob))
+    assert(!String(decoding: dataForKeychain, as: UTF8.self).contains(token))
+    let ticket = try JSONDecoder().decode(LocalBrowserGrant.Ticket.self, from: dataForKeychain)
+    let recovered = try LocalBrowserGrant.restore(ticket, for: articleJob)
+    assert(recovered.readOnly && !recovered.canStart && !recovered.supportsRecovery)
+    let status = try recovered.request(.check, job: articleJob)
+    assert(status.httpMethod == "GET" && status.httpBody == nil)
+    assert(status.value(forHTTPHeaderField: "Authorization") == "Bearer " + recovery)
+    rejects { _ = try recovered.request(.start, job: articleJob) }
+    rejects { _ = try recovered.request(.stop, job: articleJob) }
+    rejects { _ = try grant.ticket(for: articleJob) }
+    rejects { _ = try LocalBrowserGrant.restore(ticket, for: articleJob, now: now.addingTimeInterval(501)) }
+    for (channel, owner) in [(UUID(), job.owner), (job.channel, UUID()), (job.channel, nil)] {
+        let foreign = SnapshotJob(
+            id: job.id, address: article, channel: channel, owner: owner, computer: host)
+        rejects { _ = try LocalBrowserGrant.restore(ticket, for: foreign) }
+        rejects { _ = try recovered.request(.check, job: foreign) }
+    }
+    print("Read-only browser recovery, expiry, account binding and reduced credentials passed")
     let articleFile = try Passage(snapshot: receipt("finished", address: article))
     assert(articleFile.source?.link?.absoluteString == article)
     print("Single article choice, exact destination and imported source boundaries passed")

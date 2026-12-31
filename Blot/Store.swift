@@ -1190,6 +1190,11 @@ final class Store: ObservableObject {
         draftReview = nil
         cancelFileSelection()
         state = next
+        #if os(iOS) && (DEBUG || targetEnvironment(simulator))
+            if let job = original.snapshotJob, !next.channels.contains(where: { $0.snapshotJob == job }) {
+                Task { await BrowserTickets.shared.forget(job) }
+            }
+        #endif
         if let check = original.repositoryCheck,
             !next.channels.contains(where: { $0.repositoryCheck?.id == check.id })
         {
@@ -2160,9 +2165,10 @@ final class Store: ObservableObject {
 
         /// Capture the destination at review time. Commit the receipt before
         /// opening a connection, even if the caller subsequently disappears.
-        func localBrowser(_ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action)
-            async throws -> SnapshotJob.Outcome
-        {
+        func localBrowser(
+            _ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action,
+            recoverAfterClose: Bool = false
+        ) async throws -> SnapshotJob.Outcome {
             let request = try grant.request(action, job: job)
             try Task.checkCancellation()
             guard !locked, !tour, !identityMismatch, state.owner == job.owner else { throw Problem.invalid }
@@ -2181,13 +2187,32 @@ final class Store: ObservableObject {
                 }
             }
             let session = browserSession
+            #if os(iOS)
+                if action == .start, recoverAfterClose, grant.supportsRecovery {
+                    do {
+                        try await BrowserTickets.shared.save(grant.ticket(for: job))
+                    } catch {
+                        issue = "Keep Blot open or pair again later. This iPhone couldn’t save status access."
+                    }
+                    guard session == browserSession, pendingBrowser(grant) == job, !Task.isCancelled else {
+                        await BrowserTickets.shared.forget(job)
+                        throw CancellationError()
+                    }
+                }
+            #endif
             let (data, response) = try await LocalBrowserGrant.receive(request, limit: Passage.snapshotLimit)
             try Task.checkCancellation()
             guard session == browserSession else { throw CancellationError() }
             guard let http = response as? HTTPURLResponse, http.mimeType == "application/json",
                 http.statusCode == (action == .start ? 202 : 200)
             else { throw Problem("The host couldn’t confirm this job. Check the same job again.") }
-            return try recordSnapshot(job, response: data, status: http.statusCode)
+            let result = try recordSnapshot(job, response: data, status: http.statusCode)
+            #if os(iOS)
+                if job.computer != nil, pendingBrowser(grant) == nil {
+                    await BrowserTickets.shared.forget(job)
+                }
+            #endif
+            return result
         }
     }
 #endif

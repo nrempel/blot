@@ -109,6 +109,11 @@ def sessions(root, jobs, *, private=None):
             authorization = self.headers["Authorization"].encode()
             grant = next((g for g in grants if secrets.compare_digest(
                 authorization, ("Bearer " + g["secret"]).encode())), None)
+            # The phone may retain only a GET capability for relaunch.
+            # It expires with this listener and cannot start or stop a job.
+            if grant is None and private and self.command == "GET":
+                grant = next((g for g in grants if secrets.compare_digest(
+                    authorization, ("Bearer " + g["readSecret"]).encode())), None)
             if grant is None or time.time() >= expires or (self.command == "PUT" and not grant["canStart"]):
                 return self.reply(403)
             identifier = grant["id"]
@@ -162,6 +167,7 @@ def sessions(root, jobs, *, private=None):
             grant["port"] = listener.server_port
             if private:
                 grant["host"] = host
+                grant["readSecret"] = secrets.token_urlsafe(32)
         thread = Thread(target=listener.serve_forever, daemon=True)
         thread.start()
         try:

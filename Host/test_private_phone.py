@@ -60,10 +60,16 @@ class Pairing(unittest.TestCase):
             self.assertEqual(self.request()[0], 403)
             self.assertEqual(self.request(self.path, "GET", None)[0], 403)
             auth = "Bearer " + issued["secret"]
+            self.assertNotEqual(issued["readSecret"], issued["secret"])
+            read = "Bearer " + issued["readSecret"]
+            self.assertEqual(self.request(self.path, "PUT", PAGES[0], Authorization=read)[0], 403)
+            self.assertEqual(self.request(self.path, "DELETE", None, Authorization=read)[0], 403)
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 404)
             self.assertEqual(self.request(self.path, "PUT", PAGES[1], Authorization=auth)[0], 400)
             self.assertFalse((self.root / self.job).exists())
         with session(self.root, self.job, PAGES[0], private=self.private):
             self.assertEqual(self.request(self.path, "GET", None, Authorization=auth)[0], 403)
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 403)
             for _ in range(5):
                 self.assertEqual(self.request(body="12345678")[0], 403)
             self.assertEqual(self.request()[0], 403)
@@ -111,6 +117,8 @@ class Pairing(unittest.TestCase):
                 (first, self.path, other_path, PAGES[1]), (second, other_path, self.path, PAGES[0])
             ]:
                 auth = "Bearer " + grant["secret"]
+                read = "Bearer " + grant["readSecret"]
+                self.assertEqual(self.request(foreign, "GET", None, Authorization=read)[0], 404)
                 for method in ("GET", "PUT", "DELETE"):
                     self.assertEqual(self.request(foreign, method, wrong, Authorization=auth)[0], 404)
                 self.assertEqual(self.request(path, "PUT", wrong, Authorization=auth)[0], 400)
@@ -128,7 +136,7 @@ class Pairing(unittest.TestCase):
                 for index, (key, page) in enumerate(jobs):
                     status, grant = self.request(body=["01234567", "87654321"][index])
                     self.assertEqual(status, 200)
-                    secrets.append(grant["secret"])
+                    secrets.extend([grant["secret"], grant["readSecret"]])
                     action = ["private-reserve", "private-add"][index]
                     self.assertEqual(client(action, archive, {"invitation": self.payload}), "reserved")
                     status, _ = self.request("/v1/snapshots/" + key, "PUT", page,
@@ -141,7 +149,7 @@ class Pairing(unittest.TestCase):
                     status, grant = self.request(body=["01357924", "24681357"][index])
                     self.assertEqual(status, 200)
                     self.assertFalse(grant["canStart"])
-                    secrets.append(grant["secret"])
+                    secrets.extend([grant["secret"], grant["readSecret"]])
                     invitation = self.payload
                     for _ in range(60):
                         status, result = self.request("/v1/snapshots/" + key, "GET", None,
@@ -181,9 +189,16 @@ class Pairing(unittest.TestCase):
             status, grant = self.request()
             self.assertEqual(status, 200)
             original = grant["secret"]
+            read = grant["readSecret"]
             self.assertEqual(client("private-reserve", archive, {"invitation": self.payload}), "reserved")
             auth = "Bearer " + original
             self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 202)
+            # Close the client connection, then use only the status credential.
+            self.assertEqual(self.request(self.path, "DELETE", None, Authorization="Bearer " + read)[0], 403)
+            status, saved = self.request(self.path, "GET", None, Authorization="Bearer " + read)
+            self.assertEqual(status, 200)
+            self.assertEqual(saved["id"], self.job)
+            self.assertEqual(saved["url"], page)
         try:
             with session(self.root, self.job, page, private=self.private):
                 status, grant = self.request()
@@ -211,7 +226,7 @@ class Pairing(unittest.TestCase):
             for saved in archive.rglob("*"):
                 if saved.is_file():
                     self.assertTrue(all(secret.encode() not in saved.read_bytes()
-                                        for secret in (original, grant["secret"])))
+                                        for secret in (original, read, grant["secret"], grant["readSecret"])))
             print("Swift reservation, relaunch, recovery and offline attachment passed")
         finally:
             reconcile(self.root, self.job, "stop")

@@ -822,3 +822,9 @@ Ran the portable suite, project checks, Swift parsing and strict lint on changed
 The previous d6e4ad7 [combined build](https://github.com/nrempel/blot/actions/runs/53026390104) compiled the app and UI tests for missed checks and reusable briefs. The macOS suite including PDFKit passed. [Linux checks](https://github.com/nrempel/blot/actions/runs/53026391954) passed. No tour. This build predates the private pairing changes.
 
 [Portable CI on 38553f9](https://github.com/nrempel/blot/actions/runs/53027054742) passed including invitation isolation and process recovery. Live containers ran separately on the development host.
+
+## Retrieve a private result after closing Blot
+
+Debug private pairing offers **Reconnect after closing** on the individual page review. The host creates a separate GET-only credential for the original job. The phone can keep it in a device-only Keychain item until the invitation expires. Reopening the original channel can check that job without repeating the browser start or requesting another code. The full grant remains in memory. Reconnecting for stop access still requires a new code.
+
+Portable Swift tests passed for reduced credential serialization, owner and channel binding, expiry and refusal to start or stop. Six HTTPS tests passed including two independent public reads and an English Wikipedia snapshot. A fresh TLS connection could check the Wikipedia job with just the read key and could not stop it. The live tests use Python for TLS and disposable Swift clients for workspace recovery. They do not exercise iPhone Keychain. Follow [the private host instructions](../Host/README.md#pair-a-debug-iphone-over-private-https) on device with and without recovery enabled. Also check expiry, unavailable host, removal, and switching accounts while recovering.

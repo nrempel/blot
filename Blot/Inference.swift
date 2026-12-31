@@ -455,9 +455,43 @@ extension Inference {
         private(set) var url: String
         private let port: UInt16
         private let secret: String
+        private let readSecret: String?
+        private var restoredJob: SnapshotJob? = nil
+        private enum CodingKeys: String, CodingKey {
+            case id, url, port, secret, readSecret, expires, canStart, host
+        }
         let expires: Double
         let canStart: Bool
         let host: String?
+
+        var readOnly: Bool { restoredJob != nil }
+        var supportsRecovery: Bool { readSecret != nil && host != nil }
+
+        // Only this reduced capability may enter the device Keychain.
+        struct Ticket: Codable, Sendable {
+            let job: SnapshotJob
+            let expires: Double
+            fileprivate let key: String
+        }
+
+        func ticket(for job: SnapshotJob) throws -> Ticket {
+            guard supportsRecovery, let readSecret, readSecret != secret,
+                readSecret.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
+            else { throw Problem.invalid }
+            _ = try request(.check, job: job)
+            return Ticket(job: job, expires: expires, key: readSecret)
+        }
+
+        static func restore(_ ticket: Ticket, for job: SnapshotJob, now: Date = .now) throws -> Self {
+            guard ticket.job == job, let host = job.computer, validHost(host),
+                BrowserSource.supports(job.address), ticket.expires > now.timeIntervalSince1970,
+                ticket.expires <= now.timeIntervalSince1970 + 610,
+                ticket.key.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
+            else { throw Problem.invalid }
+            return Self(
+                id: job.id, url: job.address, port: 8443, secret: ticket.key,
+                readSecret: nil, restoredJob: job, expires: ticket.expires, canStart: false, host: host)
+        }
 
         var needsArticle: Bool { host != nil && canStart && url == BrowserSource.wikipedia }
 
@@ -491,6 +525,9 @@ extension Inference {
                 grant.expires > now.timeIntervalSince1970,
                 grant.expires <= now.timeIntervalSince1970 + 610,
                 grant.needsArticle || BrowserSource.supports(grant.url),
+                grant.readSecret == nil
+                    || (grant.readSecret != grant.secret
+                        && grant.readSecret?.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil),
                 grant.secret.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem("The computer returned an invalid or expired invitation.") }
             return grant
@@ -543,6 +580,7 @@ extension Inference {
         }
 
         func request(_ action: Action, job: SnapshotJob) throws -> URLRequest {
+            if let restoredJob, action != .check || restoredJob != job { throw Problem.invalid }
             let base: String
             if let host {
                 guard Self.validHost(host), port == 8443 else { throw Problem.invalid }
@@ -567,6 +605,82 @@ extension Inference {
             request.httpMethod = action.rawValue
             if action == .start { request.httpBody = Data(url.utf8) }
             return request
+        }
+    }
+#endif
+
+#if (DEBUG || targetEnvironment(simulator) || !os(iOS)) && canImport(Security)
+    import Security
+
+    /// Short-lived status access only. The service is separate from sign-in,
+    /// and the actor serializes updates from independently finishing channels.
+    actor BrowserTickets {
+        static let shared = BrowserTickets()
+        private typealias Ticket = LocalBrowserGrant.Ticket
+        private var query: [String: Any] {
+            [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.nrempel.blot.browser.status",
+                kSecAttrAccount as String: "pending",
+            ]
+        }
+
+        private func update(_ change: (inout [Ticket]) -> Void) throws {
+            var lookup = query
+            lookup[kSecReturnData as String] = true
+            var value: CFTypeRef?
+            let status = SecItemCopyMatching(lookup as CFDictionary, &value)
+            var tickets: [Ticket] = []
+            if status == errSecSuccess, let data = value as? Data {
+                tickets = try JSONDecoder().decode([Ticket].self, from: data)
+            } else if status != errSecItemNotFound {
+                throw Problem.invalid
+            }
+            tickets.removeAll { $0.expires <= Date().timeIntervalSince1970 }
+            change(&tickets)
+            if tickets.isEmpty {
+                if status == errSecSuccess, SecItemDelete(query as CFDictionary) != errSecSuccess {
+                    throw Problem.invalid
+                }
+                return
+            }
+            let fields: [String: Any] = [
+                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                kSecValueData as String: try JSONEncoder().encode(Array(tickets.suffix(8))),
+            ]
+            let result =
+                status == errSecItemNotFound
+                ? SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil)
+                : SecItemUpdate(query as CFDictionary, fields as CFDictionary)
+            guard result == errSecSuccess else { throw Problem.invalid }
+        }
+
+        func save(_ ticket: LocalBrowserGrant.Ticket) throws {
+            try update {
+                $0.removeAll { $0.job == ticket.job }
+                $0.append(ticket)
+            }
+        }
+
+        @discardableResult
+        func forget(_ job: SnapshotJob) -> Bool {
+            do {
+                try update { $0.removeAll { $0.job == job } }
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        func removeExpired() {
+            try? update { _ in }
+        }
+
+        func restore(_ job: SnapshotJob) -> LocalBrowserGrant? {
+            var found: Ticket?
+            try? update { found = $0.first { $0.job == job } }
+            guard let found else { return nil }
+            return try? LocalBrowserGrant.restore(found, for: job)
         }
     }
 #endif
