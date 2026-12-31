@@ -98,20 +98,13 @@ struct Inference {
             }
             if !buffer.isEmpty { await deliver(buffer) }
             guard completed else { throw Problem.interrupted }
-            let calls = output.filter { $0["type"] as? String == "function_call" }
-            if calls.isEmpty {
+            guard let clockCall = try ClockCall(output:output, round:round) else {
                 guard wrote || !buffer.isEmpty else { throw Problem.interrupted }
                 return
             }
-            guard round == 0, calls.count == 1, let call = calls.first,
-                  call["namespace"] as? String == "blot", call["name"] as? String == "utc_now",
-                  let id = call["call_id"] as? String, let args = call["arguments"] as? String,
-                  let object = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String:Any],
-                  object.isEmpty else { throw Problem("Unsupported tool request. Nothing was executed.") }
             try Task.checkCancellation()
             history += output
-            history.append(["type":"function_call_output", "call_id":id,
-                            "output":ISO8601DateFormatter().string(from: Date())])
+            history.append(clockCall.result(now:Date()))
         }
     }
 }

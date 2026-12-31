@@ -5,3 +5,5 @@ mkdir -p .build
 swiftc -parse Blot/*.swift BlotUITests/*.swift
 swiftc Blot/Workspace.swift Blot/Protocol.swift Tests/main.swift -o .build/check
 .build/check
+swiftc Blot/Workspace.swift Blot/Protocol.swift Tests/History.swift -o .build/history
+.build/history "$@"

@@ -15,7 +15,16 @@ struct Problem: LocalizedError {
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 300
+        return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+    }()
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
@@ -108,7 +117,9 @@ struct PublicHistory {
         }
     }
 
-    func fetch() async throws -> ([Evidence], String) {
+    typealias Read = (URLRequest) async throws -> (Data, URLResponse)
+
+    func fetch(read: Read = { try await NoRedirect.session.data(for:$0) }) async throws -> ([Evidence], String) {
         var results = [Evidence]()
         for page in 1...2 {
             try Task.checkCancellation()
@@ -123,7 +134,8 @@ struct PublicHistory {
             var request = URLRequest(url: parts.url!)
             request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
             do {
-                let (data, response) = try await NoRedirect.session.data(for: request)
+                let (data, response) = try await read(request)
+                try Task.checkCancellation()
                 switch (response as? HTTPURLResponse)?.statusCode {
                 case 200: break
                 case 403, 429: throw Problem("GitHub limited access. Try later or paste changes.")
@@ -133,6 +145,7 @@ struct PublicHistory {
                 for row in rows where !results.contains(where: { $0.id == row.id }) { results.append(row) }
                 if rows.count < 20 { return (results, range) }
             } catch {
+                try Task.checkCancellation()
                 if results.isEmpty { throw error }
                 break
             }
@@ -178,5 +191,26 @@ struct Grant {
     static func permitsInference(_ scope: String) -> Bool {
         let scopes = Set(scope.split(separator:" "))
         return scopes.contains("chatgpt.tokens.use.direct") && scopes.contains("resource.invoke")
+    }
+}
+
+
+/// Only the device clock may be called. Every other tool, parameter or second call fails closed.
+struct ClockCall {
+    let id: String
+
+    init?(output: [[String:Any]], round: Int) throws {
+        let calls = output.filter { $0["type"] as? String == "function_call" }
+        if calls.isEmpty { return nil }
+        guard round == 0, calls.count == 1, let call = calls.first,
+              call["namespace"] as? String == "blot", call["name"] as? String == "utc_now",
+              let id = call["call_id"] as? String, !id.isEmpty, let args = call["arguments"] as? String,
+              let object = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String:Any],
+              object.isEmpty else { throw Problem("Unsupported tool request. Nothing was executed.") }
+        self.id = id
+    }
+
+    func result(now: Date) -> [String:String] {
+        ["type":"function_call_output", "call_id":id, "output":ISO8601DateFormatter().string(from:now)]
     }
 }

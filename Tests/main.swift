@@ -93,3 +93,14 @@ pair.draft = "Define activation"
 let question = pair.submit()!
 assert(pair.turns.count == 2 && pair.workers.count == 3 && question.role == nil)
 print("Independent assignment routing passed")
+let clock = ["type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"one"]
+let time = try ClockCall(output:[clock], round:0)?.result(now:Date(timeIntervalSince1970:0))
+assert(time?["call_id"] == "one" && time?["output"] == "1970-01-01T00:00:00Z")
+rejects { _ = try ClockCall(output:[clock,clock], round:0) }
+rejects { _ = try ClockCall(output:[clock], round:1) }
+for (key,value) in [("namespace","foreign"),("arguments","{\"write\":true}"),("name","publish"),("call_id","")] {
+    var malformed = clock
+    malformed[key] = value
+    rejects { _ = try ClockCall(output:[malformed], round:0) }
+}
+print("Clock call authorization and bounded round trip passed")
