@@ -13,6 +13,7 @@ struct Assignment: View {
     @State private var example = false
     @State private var copying: Worker?
     @State private var deleting = false
+    @State private var stopping: AssignmentStop?
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.needsDecision != nil }
 
@@ -71,6 +72,19 @@ struct Assignment: View {
                     store.resolve(attention, in: turn.id)
                 }.buttonStyle(.bordered)
             }
+        }
+        .confirmationDialog(
+            "Stop work on this request?",
+            isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
+            titleVisibility: .visible, presenting: stopping
+        ) { scope in
+            Button("Stop remaining tasks", role: .destructive) { store.stop(scope) }
+            Button("Cancel", role: .cancel) {}
+        } message: { scope in
+            Text(
+                "“" + scope.prompt + "”\n" + scope.names.joined(separator: " · ")
+                    + "\nThis iPhone will stop receiving these answers. Partial text stays here. Requests may still count toward usage."
+            )
         }
         .alert(
             "Edit as a new request?",
@@ -205,6 +219,10 @@ struct Assignment: View {
                             VStack(alignment: .leading) { controls(worker) }
                         }.buttonStyle(.bordered)
                     }.font(.subheadline)
+                }
+                if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
+                    Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
+                        .accessibilityHint("Review which tasks will stop")
                 }
                 if !store.tour {
                     Button("Keep in brief", systemImage: "bookmark") {

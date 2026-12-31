@@ -379,12 +379,34 @@ final class Store: ObservableObject {
     }
 
     func stop(_ worker: Worker) {
-        let current = state.update(worker.id, generation: worker.generation) {
-            $0.phase = .stopped
-            $0.note = "Stopped receiving on this iPhone. Usage may still count."
+        stopReceiving([worker])
+    }
+
+    func stop(_ scope: AssignmentStop) {
+        guard let remaining = scope.remaining(in: channel) else {
+            issue = "The active tasks changed. Check the request again. Nothing was stopped."
+            return
         }
-        guard current else { return }
-        jobs.removeValue(forKey: worker.id)?.cancel()
+        guard !remaining.isEmpty else {
+            issue = "No tasks are still running for this request."
+            return
+        }
+        stopReceiving(remaining)
+    }
+
+    private func stopReceiving(_ workers: [Worker]) {
+        var next = state
+        var cancelled = [UUID]()
+        for worker in workers {
+            let current = next.update(worker.id, generation: worker.generation) {
+                $0.phase = .stopped
+                $0.note = "Stopped receiving on this iPhone. Usage may still count."
+            }
+            if current { cancelled.append(worker.id) }
+        }
+        guard !cancelled.isEmpty else { return }
+        state = next
+        for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         save()
     }
 

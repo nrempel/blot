@@ -496,6 +496,35 @@ struct WorkerRoute: Hashable {
     }
 }
 
+/// Capture only the attempts named in a stop confirmation. Text can keep
+/// streaming and attempts can finish while the dialog is visible.
+struct AssignmentStop {
+    let channel: UUID
+    let turn: UUID
+    let prompt: String
+    let names: [String]
+    let attempts: [UUID: UUID]
+
+    init?(channel: UUID, turn: Turn) {
+        let running = turn.workers.filter { $0.phase == .running }
+        guard running.count > 1 else { return nil }
+        self.channel = channel
+        self.turn = turn.id
+        self.prompt = String(turn.prompt.prefix(120))
+        self.names = running.map(\.title)
+        self.attempts = Dictionary(uniqueKeysWithValues: running.map { ($0.id, $0.generation) })
+    }
+
+    func remaining(in current: Channel) -> [Worker]? {
+        guard current.id == channel, let assignment = current.turns.first(where: { $0.id == turn }) else {
+            return nil
+        }
+        let active = assignment.workers.filter { $0.phase == .running }
+        guard active.allSatisfy({ attempts[$0.id] == $0.generation }) else { return nil }
+        return active
+    }
+}
+
 struct StopOption: Identifiable {
     var id: UUID { generation }
     let channel: UUID

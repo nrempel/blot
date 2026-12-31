@@ -634,3 +634,63 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkAssignmentStop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.label = "Fictional"
+        let channelID = store.channel.id
+        for prompt in ["First", "Second"] {
+            store.channel.draft = prompt
+            store.channel.parallelReview = true
+            store.submit()
+        }
+        try await Responses.waitFor { Responses.calls.count == 4 }
+        let first = store.channel.turns[0]
+        let second = store.channel.turns[1]
+        let original = AssignmentStop(channel: channelID, turn: first)!
+        let independent = AssignmentStop(channel: channelID, turn: second)!
+        assert(original.remaining(in: Channel(name: "Elsewhere")) == nil)
+        assert(original.names == first.workers.map(\.title))
+        store.channel.draft = "Keep my question"
+        let primary = first.workers[0]
+        let route = WorkerRoute(channel: channelID, turn: first.id, worker: primary.id)
+        store.channel.setReply("Revision", for: primary.id)
+        store.submitReply(route, generation: primary.generation)
+        try await Responses.waitFor { Responses.calls["Revision"] != nil }
+        store.stop(original)
+        assert(store.issue != nil && store.channel.runningCount == 4)
+        store.issue = nil
+        Responses.finish("First", "Replaced")
+        let revised = AssignmentStop(channel: channelID, turn: store.channel.turns[0])!
+        store.channel.setReply("A follow-up", for: primary.id)
+        Responses.calls["Revision"]!.deliver("Half")
+        Responses.calls["First-review"]!.deliver("Also half")
+        store.stop(revised)
+        assert(store.channel.runningCount == 2)
+        assert(store.channel.turns[0].workers.allSatisfy { $0.phase == .stopped })
+        assert(store.channel.turns[0].workers.map(\.answer) == ["Half", "Also half"])
+        Responses.finish("Revision", "Late")
+        Responses.finish("First-review", "Late")
+        Responses.finish("Second", "Already done")
+        try await Responses.waitFor { store.channel.turns[1].workers[0].phase == .finished }
+        assert(AssignmentStop(channel: channelID, turn: store.channel.turns[1]) == nil)
+        store.stop(independent)
+        Responses.finish("Second-review", "Late")
+        assert(store.channel.runningCount == 0)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.turns[1].workers.map(\.phase) == [.finished, .stopped])
+        assert(restored.channel.turns[1].workers.map(\.answer) == ["Already done", ""])
+        assert(restored.channel.turns[0].workers.map(\.answer) == ["Half", "Also half"])
+        assert(
+            restored.channel.draft == "Keep my question"
+                && restored.channel.reply(to: primary.id) == "A follow-up")
+        assert(Responses.calls.isEmpty)
+        print(
+            "Scoped assignment stop, changed generation, completed sibling, late events and draft recovery passed"
+        )
+    }
+}

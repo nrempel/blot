@@ -422,6 +422,7 @@ assert(decisionRoom.turns[1].workers[0].phase == .partial && decisionRoom.turns[
 assert(decisionRoom.turns[1].ordinaryAnswer == nil)
 print("Conversation presentation, blocked priority and generation-safe resolution passed")
 try await WorkerChecks.checkRetry()
+try await WorkerChecks.checkAssignmentStop()
 try checkBrief()
 try checkAttention()
 try checkResults()

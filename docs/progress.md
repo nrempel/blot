@@ -284,3 +284,7 @@ Optional live checks now run after the Swift fixtures. Verified an offline exit 
 ## Reach active workers from Channels
 
 When workers are running, expand **Working** to find their requests together, including in archived channels. Each row carries its task status and routes to one worker. The number and time distinguish requests with identical wording. Tapping during completion still opens the finished result. A replacement generation or removed channel invalidates the route. The list is local, does not send context, and stays separate from Needs you. The portable suite passed for grouping, independent completion, stale routes, archived work, mute and relaunch. Check disclosure expansion, VoiceOver labels and Back navigation during the next combined native review.
+
+## Stop one assignment
+
+Added a group action only when multiple workers are running under the same request. Show the request and task names before stopping local reception. A finished sibling keeps its result. A new active attempt invalidates the confirmation, and unrelated work continues. Commit stopped state together, preserve partial text and fence late callbacks. Portable tests exercised four concurrent streams, a replacement, both stop paths, unrelated drafts and relaunch. Verify the dialog and the distinction between stopping one task and stopping the group on iPhone.
