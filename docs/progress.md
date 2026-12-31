@@ -188,3 +188,7 @@ Search the current channel by request, follow-up or answer, including retained r
 ## Local Safari callback check
 
 Added an isolated Debug UI check that opens SFSafariViewController, follows an HTTP redirect on the iPhone IPv4 loopback listener, and expects a refused grant with the draft intact. No ChatGPT connection, credentials, authorization code or token exchange. Completion now waits for Safari dismissal before presenting a result. A repeated ready signal cannot replace a pending attempt. Portable checks pass. The local transport check is separate from the required physical iPhone sign-in.
+
+## Fast checks without a Mac
+
+The portable suite now reads the OpenStep project via Foundation and resolves actual source and resource membership. Verified the app and UI test targets, privacy manifest, asset catalog and Calendar usage descriptions on Linux. Manual Debug type checking also passed for portable sources. The new Linux workflow uses the offline test path on pull requests and main without Apple signing, provider credentials or live calls. Workflow execution remains unverified until a matching event.

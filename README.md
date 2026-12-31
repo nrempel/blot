@@ -35,6 +35,8 @@ For a fictional walkthrough, add the Debug launch argument `--tour`. This mode u
 
 ## Contribute
 
+Portable checks run on Linux for pull requests and main. They cover request construction, streaming, local storage, recovery, channel behavior, export and Xcode project membership. Native UI and system permissions still need Xcode. No sign-in, paid requests or live provider calls are needed for the default suite.
+
 1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md) and [architecture](ARCHITECTURE.md).
 2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits and check the newest commit’s pull requests anonymously. Add `--live-association` to check a known public Swift project pull request.
 3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the ten attachments. Use synthetic data only. Keep hosted runs for major visual changes.
