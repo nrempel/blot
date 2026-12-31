@@ -117,6 +117,8 @@ enum SessionChecks {
             _ = try await active.access(.primary)
             fatalError()
         } catch is Problem {}
+        assert(race.record.status == .signedOut && race.record.pendingRevocation == "rotate-old")
+        assert(race.record.tokens == nil && race.record.hint == nil)
         await second.release()
         do {
             _ = try await pending.value
@@ -124,6 +126,7 @@ enum SessionChecks {
         } catch is Problem {}
         try await disconnect.value
         await second.verify()
+        assert(race.record.pendingRevocation == nil)
         assert(race.record.client == "issued" && race.record.tokens == nil && race.record.hint == nil)
         do {
             _ = try await active.access(.primary)
@@ -196,7 +199,34 @@ enum SessionChecks {
             try await unconfirmed.disconnect(.primary)
             fatalError()
         } catch is Problem {}
-        assert(offline.record.tokens == nil && offline.record.hint == nil)
+        assert(
+            offline.record.tokens == nil && offline.record.hint == nil
+                && offline.record.pendingRevocation == nil)
+        let interrupted = Storage()
+        interrupted.record.clearSession()
+        interrupted.record.pendingRevocation = "pending"
+        let bytes = try JSONEncoder().encode(interrupted.record)
+        interrupted.record = try JSONDecoder().decode(Registration.self, from: bytes)
+        let resumed = interrupted.make(
+            refresh: { _, _ in fatalError("pending refresh used") },
+            revoke: { client, secret in
+                assert(secret == "pending" && client == "issued")
+                assert(
+                    interrupted.record.pendingRevocation == secret && interrupted.record.status == .signedOut)
+            })
+        do {
+            _ = try await resumed.access(.primary)
+            fatalError("Recovered a pending session as active")
+        } catch is Problem {}
+        do {
+            _ = try await resumed.beginRegistration(interrupted.record)
+            fatalError("Began sign-in over pending revocation")
+        } catch is Problem {}
+        let status = try await resumed.status(.primary)
+        assert(status == .signedOut && interrupted.record.pendingRevocation == nil && interrupted.saves == 1)
+        let again = try await resumed.status(.primary)
+        assert(again == .signedOut && interrupted.saves == 1)
+        print("Interrupted sign-out resumes revocation once without restoring access")
         print("Concurrent credential rotation, cancellation, scope loss, retry and sign-out race passed")
     }
 }

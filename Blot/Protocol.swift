@@ -28,6 +28,8 @@ struct Problem: LocalizedError {
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
+    static let unconfirmedSignOut = Problem(
+        "Signed out locally. Couldn’t confirm revocation. Disconnect Blot in ChatGPT Settings.")
     static let planOff = Problem(
         "You’re signed in. ChatGPT plan usage is off. Enable it when you’re ready to send.",
         recovery: .consent)

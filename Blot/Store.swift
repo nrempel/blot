@@ -393,7 +393,7 @@ final class Store: ObservableObject {
                     accountStatus = try await account.status()
                     issue =
                         accountStatus == .signedOut
-                        ? "Signed out locally. Couldn’t confirm revocation. Disconnect Blot in ChatGPT Settings."
+                        ? Problem.unconfirmedSignOut.message
                         : "Couldn’t clear Keychain. Try signing out again."
                 } catch {
                     issue = "Couldn’t verify sign-out. Unlock this iPhone and try again."

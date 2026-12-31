@@ -249,7 +249,8 @@ struct Account: Sendable {
     func owner() async throws -> UUID? { try await Self.sessions.owner(slot) }
     func status() async throws -> AccountStatus { try await Self.sessions.status(slot) }
     func begin(redirect: String) async throws -> Attempt {
-        try await Self.sessions.begin(slot, redirect: redirect)
+        _ = try await Self.sessions.status(slot)
+        return try await Self.sessions.begin(slot, redirect: redirect)
     }
     func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
         try await Self.sessions.finish(slot, attempt, callback)
@@ -275,10 +276,6 @@ extension Sessions {
             try record.save()
         }
         return record.owner
-    }
-
-    fileprivate func status(_ slot: AccountSlot) throws -> AccountStatus {
-        try Registration.load(slot).status
     }
 
     fileprivate func begin(_ slot: AccountSlot, redirect: String) throws -> Attempt {

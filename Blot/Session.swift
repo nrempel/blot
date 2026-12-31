@@ -65,9 +65,12 @@ struct Registration: Codable {
     var needsConsent: Bool?
     // Only used to end a session when identity was verified without a plan grant.
     var revocationOnly: String?
+    // An interrupted sign-out may only resume revocation. This field can
+    // never be used for authentication, refresh or account selection.
+    var pendingRevocation: String?
 
     var status: AccountStatus {
-        guard let label, subject != nil, client != nil else { return .signedOut }
+        guard pendingRevocation == nil, let label, subject != nil, client != nil else { return .signedOut }
         if needsConsent == true, hint != nil { return .planOff(label) }
         guard needsConsent != true, tokens != nil, Grant.permitsInference(scope) else { return .signedOut }
         return .enabled(label)
@@ -83,6 +86,7 @@ struct Registration: Codable {
         tokens = nil
         hint = nil
         revocationOnly = nil
+        pendingRevocation = nil
         scope = ""
     }
 }
@@ -95,7 +99,7 @@ actor Sessions {
     private let refresh: (String, String) async throws -> Tokens
     private let revoke: (String, String) async throws -> Void
     private let delay: (UInt64) async throws -> Void
-    private var renewals = [AccountSlot: Task<Void, Error>]()
+    private var renewals = [AccountSlot: Task<String?, Error>]()
     private var signingOut = Set<AccountSlot>()
     // A rejected first code may already have allocated a public client ID.
     // Retain only that ID for one new consent attempt, never the code or verifier.
@@ -103,6 +107,7 @@ actor Sessions {
 
     func beginRegistration(_ record: Registration) throws -> String? {
         try requireIdle(record.slot)
+        guard record.pendingRevocation == nil else { throw Problem.login }
         defer { retryRegistration = nil }
         if let client = record.client { return client }
         guard let retry = retryRegistration, retry.slot == record.slot, retry.host == record.host else {
@@ -145,6 +150,7 @@ actor Sessions {
     }
 
     func install(_ next: Tokens, into registration: Registration) throws {
+        guard registration.pendingRevocation == nil else { throw Problem.login }
         var record = registration
         record.scope = next.scope ?? record.scope
         let authorized = Grant.permitsInference(record.scope)
@@ -171,7 +177,7 @@ actor Sessions {
         try Task.checkCancellation()
         guard !signingOut.contains(slot) else { throw Problem.login }
         let generation = generations[slot]
-        let task: Task<Void, Error>
+        let task: Task<String?, Error>
         if let existing = renewals[slot] {
             task = existing
         } else {
@@ -199,13 +205,17 @@ actor Sessions {
                     }
                     throw failure.problem
                 }
+                // A replacement issued after sign-out belongs only to the
+                // revocation path. Never reinstall it as an active session.
+                if signingOut.contains(slot) { return next.refreshToken }
                 let current = try load(slot)
                 guard current.tokens == tokens, current.client == client else { throw Problem.login }
                 try install(next, into: current)
+                return nil
             }
             renewals[slot] = task
         }
-        try await task.value
+        _ = try await task.value
         try Task.checkCancellation()
         guard generation == generations[slot], !signingOut.contains(slot),
             let token = try load(slot).tokens
@@ -218,18 +228,49 @@ actor Sessions {
         guard status == 200 else { throw Problem.invalid }
     }
 
+    func status(_ slot: AccountSlot) async throws -> AccountStatus {
+        guard !signingOut.contains(slot) else { return .signedOut }
+        let record = try load(slot)
+        guard record.pendingRevocation != nil else { return record.status }
+        try await disconnect(slot)
+        return .signedOut
+    }
+
     func disconnect(_ slot: AccountSlot) async throws {
         guard signingOut.insert(slot).inserted else { throw Problem.login }
         defer { signingOut.remove(slot) }
         generations[slot] = UUID()
         if retryRegistration?.slot == slot { retryRegistration = nil }
-        if let task = renewals[slot] { _ = await task.result }
         var record = try load(slot)
-        let secret = record.tokens?.refreshToken ?? record.revocationOnly
-        record.clearSession()
-        // Persist the local sign-out before yielding. A killed app must stay signed out.
+        if record.pendingRevocation == nil {
+            let secret = record.tokens?.refreshToken ?? record.revocationOnly
+            record.clearSession()
+            record.pendingRevocation = secret
+            try save(record)
+        }
+        if let task = renewals[slot], case .success(let replacement?) = await task.result,
+            !replacement.isEmpty
+        {
+            record.pendingRevocation = replacement
+            // A temporary Keychain failure must not prevent remote revocation.
+            // The final credential cleanup below still requires a successful write.
+            try? save(record)
+        }
+        guard let secret = record.pendingRevocation else { return }
+        let confirmed: Bool
+        do {
+            guard let client = record.client else { throw Problem.invalid }
+            try await endSession(client: client, secret: secret)
+            confirmed = true
+        } catch {
+            confirmed = false
+        }
+        record.pendingRevocation = nil
         try save(record)
-        guard let secret, let client = record.client else { return }
+        if !confirmed { throw Problem.unconfirmedSignOut }
+    }
+
+    private func endSession(client: String, secret: String) async throws {
         for attempt in 0...2 {
             do {
                 try await revoke(client, secret)
