@@ -468,6 +468,7 @@ extension WorkerChecks {
         let store = Store(localFolder: root)
         let first = store.channel.id
         let picker = store.beginFileSelection()!
+        store.cancelFileSelection(UUID())
         let other = Channel(name: "Travel", draft: "Unrelated")
         store.state.channels.append(other)
         let changed = await store.attachFile(picker) {
@@ -480,7 +481,9 @@ extension WorkerChecks {
         store.cancelFileSelection()
         let stale = await store.attachFile(cancelled) { fatalError("Read a cancelled import") }
         assert(!stale)
-        let accepted = await store.attachFile(store.beginFileSelection()!) { try await Passage.read(file) }
+        let newest = store.beginFileSelection()!
+        store.cancelFileSelection(cancelled)
+        let accepted = await store.attachFile(newest) { try await Passage.read(file) }
         assert(accepted && store.channel.passage?.text.utf8.count == 32_768)
         assert(!store.readingFile && store.beginFileSelection() == nil)
         print("File size boundary, cancellation, replacement and destination checks passed")

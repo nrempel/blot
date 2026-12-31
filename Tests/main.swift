@@ -505,6 +505,7 @@ try checkAttention()
 try checkAttentionActions()
 try checkResults()
 try await checkSnapshots()
+try await checkDocuments()
 try checkSnapshotReceipt()
 try checkMembership()
 

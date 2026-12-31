@@ -8,7 +8,7 @@ Run `scripts/test.sh` and check the [latest reviewed screens](../README.md). On 
 
 ## Compile without a tour
 
-To check a substantial batch against the Apple SDK without booting a simulator, run the manual [iOS build](https://github.com/nrempel/blot/actions/workflows/native.yml) on main. It compiles the app and UI tests for a generic iOS Simulator. It does not execute tests, take screenshots, sign or distribute the app. Hosted macOS jobs run only on manual dispatch. The [signed-out browser check](device-checks.md#check-the-signed-out-browser-handoff) runs separately from screenshot tours.
+To check a substantial batch against the Apple SDK without booting a simulator, run the manual [iOS build](https://github.com/nrempel/blot/actions/workflows/native.yml) on main. It compiles the app and UI tests for a generic iOS Simulator. It runs the offline Swift checks on macOS, including extraction from a generated PDF with PDFKit. It skips UI test execution, screenshots, signing and distribution. Hosted macOS jobs run only on manual dispatch. The [signed-out browser check](device-checks.md#check-the-signed-out-browser-handoff) runs separately from screenshot tours.
 
 ```sh
 gh workflow run native.yml --ref main

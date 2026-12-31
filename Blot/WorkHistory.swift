@@ -165,7 +165,7 @@ struct AnswerReview: View {
                         Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if let file = worker.passage, file.source != nil {
+                if let file = worker.passage, file.source != nil || file.pdfPages != nil {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }
                 }
                 if !worker.evidence.isEmpty || worker.passage?.source != nil {

@@ -22,6 +22,8 @@ Use **ChatGPT accounts** in the conversation menu to add a registration or retur
 
 An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
 
+PDFKit extracts text from your selected PDF pages on-device. Check the preview for hidden text, incorrect reading order and sensitive details. Blot saves only the selected text and page numbers when you attach. The original PDF, its filename and other pages stay out of the request. Removing a draft attachment leaves the original file in Files.
+
 A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. A targeted reply asks you to review the saved file before sending its text again. Dismissing the review leaves the draft in place. New questions do not automatically attach the original file, but previous answers may quote it.
 
 Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel by default. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. Blot saves the reading alongside its instruction before sending the time to OpenAI in a second inference round. The assignment and thread show whether that response completed.

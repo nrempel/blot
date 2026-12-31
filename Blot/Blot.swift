@@ -80,6 +80,7 @@ struct Conversation: View {
     @State private var resume = false
     @State private var importing = false
     @State private var selectionID: UUID?
+    @State private var document: DocumentChoice?
     @State private var preview = false
     @State private var reviewSource = false
     @State private var stopOptions = [StopOption]()
@@ -222,15 +223,20 @@ struct Conversation: View {
             _ in
             Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in
             guard let id = selectionID else { return }
             selectionID = nil
+            if case .success(let url) = result, url.pathExtension.lowercased() == "pdf" {
+                document = DocumentChoice(id: id, url: url, channel: channel.id, owner: store.state.owner)
+                return
+            }
             Task {
                 if await store.attachFile(id, read: { try await Passage.read(result.get()) }) {
                     preview = true
                 }
             }
         }
+        .sheet(item: $document) { DocumentImport(choice: $0) }
         .sheet(isPresented: $preview) {
             if let passage = channel.passage {
                 NavigationStack {
@@ -356,7 +362,7 @@ struct Conversation: View {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult,
-            !preview,
+            !preview, document == nil,
             !reviewSource,
             !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
@@ -619,7 +625,7 @@ struct Conversation: View {
             }
             if let passage = channel.passage {
                 HStack {
-                    Button(passage.name, systemImage: passage.source == nil ? "doc.text" : "globe") {
+                    Button(passage.name, systemImage: passage.symbol) {
                         preview = true
                     }.lineLimit(1)
                     Spacer()
@@ -724,7 +730,7 @@ struct Conversation: View {
                             focused = false
                             choosingResult = true
                         }.disabled(channel.target != nil)
-                        Button("Attach text or snapshot", systemImage: "doc") {
+                        Button("Attach from Files", systemImage: "paperclip") {
                             selectionID = store.beginFileSelection()
                             importing = selectionID != nil
                         }.disabled(channel.target != nil || channel.passage != nil || store.readingFile)

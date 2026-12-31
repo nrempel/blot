@@ -436,3 +436,9 @@ The channel can retain a job ID, exact public page, destination and workspace ow
 Ran the [localhost checks](../Host/README.md#test-swift-recovery-on-the-same-machine) with the real Swift store and rootless Chromium. After the submitter and first listener exited, a new process recovered the IANA result with a fresh grant. A late stop preserved the result. A separate early stop confirmed interruption and preserved the draft. Both containers were released. Strict Swift formatting, scripts/test.sh, permission and stop tests passed.
 
 Only the test executable uses this transport. It exercises one static read on the same computer. The app still uses Files for import. Remote pairing, a user-facing host grant, interactive browser control and live ChatGPT authorization remain open.
+
+## Select PDF evidence without another composer action
+
+Files accepts PDFs alongside text and browser snapshots. A one-page document opens directly to its extracted text. Longer documents start on page one with a stepper and range entry. The draft gets the exact reviewed text and PDF page numbers. No PDF bytes, file path or original filename enter the archive or request. The same review appears in the assignment and on targeted follow-ups. Images, OCR and visual table analysis are outside this flow.
+
+Offline checks cover page ordering, overlap, missing text, size limits, draft destination, cancellation, request content and archive restoration. The manual native build now also runs a PDFKit extraction check on macOS. Next device pass should check Files dismissal into preview, a long table, the numeric keyboard, VoiceOver page changes, large type and removing a selection without disturbing a draft.

@@ -29,7 +29,7 @@ Use `stop` with the same ID to request cancellation. A finished result wins if t
 
 ## Review a finished result on iPhone
 
-After `status` reports `finished`, copy `~/.blot-jobs/<id>/evidence.json` to a location you can open in Files. In Blot, choose **+ → Attach text or snapshot** and select the file. The app checks the result format, supports only the public pages listed in this host and labels the content as unverified. The transfer is manual. No pairing, network connection to the phone or automatic send occurs.
+After `status` reports `finished`, copy `~/.blot-jobs/<id>/evidence.json` to a location you can open in Files. In Blot, choose **+ → Attach from Files** and select the file. The app checks the result format, supports only the public pages listed in this host and labels the content as unverified. The transfer is manual. No pairing, network connection to the phone or automatic send occurs.
 
 To check interoperability without an iPhone, run the following command from the repository root with the job ID from the example above.
 

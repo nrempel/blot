@@ -16,3 +16,5 @@ jobs:
           xcodebuild -version
           xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+      - name: Exercise PDFKit and portable checks on macOS
+        run: scripts/test.sh

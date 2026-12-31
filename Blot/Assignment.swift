@@ -396,6 +396,11 @@ struct AttachmentContent: View {
     let file: Passage
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if file.pdfPages != nil {
+                Text("Text only. Check tables and reading order against the original PDF.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
             if let source = file.source {
                 if !source.title.isEmpty { Text(verbatim: source.title).font(.headline) }
                 if let link = source.link { Link(source.address, destination: link) }

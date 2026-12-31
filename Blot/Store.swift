@@ -429,7 +429,8 @@ final class Store: ObservableObject {
         return id
     }
 
-    func cancelFileSelection() {
+    func cancelFileSelection(_ id: UUID? = nil) {
+        guard id == nil || id == fileSelection else { return }
         fileSelection = nil
         readingFile = false
     }
