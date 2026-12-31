@@ -442,3 +442,71 @@ import Foundation
     assert(restored.channel.emptyComposer && restored.channel.preparedFollowUps == nil)
     print("Changed follow-up drafts survive reply parking and relaunch, require review and never auto-send")
 }
+
+@MainActor func checkCalendarDraft() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let channel = store.channel.id
+    let now = Date(timeIntervalSince1970: 2_000_000_000)
+    let due = now.addingTimeInterval(3600)
+    let item = BriefItem(kind: .commitment, text: "Check estimates", shared: true, due: due)
+    let draft = CalendarDraft(channel: channel, item: item, now: now)!
+    assert(draft.title == item.text && draft.start == due && draft.end == due.addingTimeInterval(1800))
+    assert(CalendarDraft(channel: channel, item: item, now: due) == nil)
+    var invalid = item
+    invalid.calendarCopy = true
+    assert(CalendarDraft(channel: channel, item: invalid, now: now) == nil)
+    invalid = item
+    invalid.done = true
+    assert(CalendarDraft(channel: channel, item: invalid, now: now) == nil)
+    assert(!store.beginCalendarDraft(draft, now: now))
+    store.channel.draft = "Keep the conversation private"
+    assert(store.reviseBrief(in: channel, replacing: nil, with: item))
+    let before = try BriefItem.encodeBackground(store.channel.sharedBrief)
+    assert(!store.beginCalendarDraft(draft, now: due))
+    var edit = item
+    edit.text = "Another title"
+    assert(store.reviseBrief(in: channel, replacing: item, with: edit))
+    assert(!store.beginCalendarDraft(draft, now: now))
+    assert(store.reviseBrief(in: channel, replacing: edit, with: item))
+    assert(store.beginCalendarDraft(draft, now: now))
+    assert(!store.beginCalendarDraft(draft, now: now))
+    assert(store.resolveCalendarDraft(draft.id, item: item.id, in: channel, as: .canceled))
+    assert(!store.resolveCalendarDraft(draft.id, item: item.id, in: channel, as: .added))
+    assert(store.channel.brief == [item])
+    let next = CalendarDraft(channel: channel, item: item, now: now)!
+    assert(store.beginCalendarDraft(next, now: now))
+    let reopened = Store(localFolder: folder)
+    let waiting = reopened.channel.brief[0]
+    assert(waiting.calendarReceipt == CalendarReceipt(id: next.id))
+    assert(CalendarDraft(channel: channel, item: waiting, now: now) == nil)
+    assert(!reopened.resolveCalendarDraft(draft.id, item: item.id, in: channel, as: .canceled))
+    assert(!reopened.resolveCalendarDraft(next.id, item: item.id, in: UUID(), as: .found))
+    assert(!reopened.reviseBrief(in: channel, replacing: waiting, with: item))
+    assert(reopened.resolveCalendarDraft(next.id, item: item.id, in: channel, as: .absent))
+    assert(reopened.channel.brief == [item] && reopened.channel.turns.isEmpty)
+    let final = CalendarDraft(channel: channel, item: item, now: now)!
+    assert(reopened.beginCalendarDraft(final, now: now))
+    assert(reopened.resolveCalendarDraft(final.id, item: item.id, in: channel, as: .added))
+    assert(!reopened.resolveCalendarDraft(final.id, item: item.id, in: channel, as: .absent))
+    let confirmed = Store(localFolder: folder)
+    let saved = confirmed.channel.brief[0]
+    assert(saved.calendarReceipt?.status == .added && saved.reminderID == item.reminderID)
+    let after = try BriefItem.encodeBackground(confirmed.channel.sharedBrief)
+    assert(before == after && confirmed.channel.draft == "Keep the conversation private")
+    assert(!confirmed.beginCalendarDraft(final, now: now))
+    var revised = saved
+    revised.due = due.addingTimeInterval(600)
+    assert(confirmed.reviseBrief(in: channel, replacing: saved, with: revised))
+    assert(CalendarDraft(channel: channel, item: confirmed.channel.brief[0], now: now) == nil)
+    let other = BriefItem(kind: .commitment, text: "Other", due: due)
+    assert(confirmed.reviseBrief(in: channel, replacing: nil, with: other))
+    let check = CalendarDraft(channel: channel, item: other, now: now)!
+    assert(confirmed.beginCalendarDraft(check, now: now))
+    assert(confirmed.resolveCalendarDraft(check.id, item: other.id, in: channel, as: .found))
+    assert(confirmed.channel.brief[0].calendarReceipt?.status == .found)
+    print(
+        "Calendar handoff, canceled and interrupted saves, duplicate callbacks and separate confirmation passed"
+    )
+}

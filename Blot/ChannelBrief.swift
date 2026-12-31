@@ -75,6 +75,10 @@ struct BriefEditor: View {
                                 : "This entry stays on this iPhone. Earlier messages have separate history settings.")
                     )
                 }
+                if item.calendarReceipt != nil {
+                    Text("Editing or forgetting this entry won’t change events in Calendar.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if original != nil {
                     Button("Forget", role: .destructive) { forgetting = true }
                 }
@@ -122,12 +126,15 @@ struct BriefEditor: View {
 }
 
 struct ChannelBrief: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Binding var destination: UUID?
     let reminderItem: UUID?
     @State private var editing: BriefItem?
     @State private var alert: BriefItem?
+    @State private var calendarDraft: CalendarDraft?
+    @State private var checking: BriefItem?
     @State private var busy = false
     @State private var failed = false
     private var channel: Channel { store.channel }
@@ -204,6 +211,29 @@ struct ChannelBrief: View {
             .sheet(item: $editing) { item in
                 BriefEditor(channelID: channel.id, item: item, editing: channel.brief.contains(item))
             }
+            .sheet(item: $calendarDraft) { draft in
+                CalendarEventEditor(draft: draft) { outcome in
+                    guard calendarDraft?.id == draft.id else { return }
+                    calendarDraft = nil
+                    if let outcome {
+                        failed = !store.resolveCalendarDraft(
+                            draft.id, item: draft.item.id, in: draft.channel, as: outcome)
+                    }
+                }.interactiveDismissDisabled()
+            }
+            .confirmationDialog(
+                "Did you find the event in Calendar?",
+                isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } }),
+                titleVisibility: .visible, presenting: checking
+            ) { item in
+                Button("I found it") { reconcile(item, as: .found) }
+                Button("I checked and it’s missing") { reconcile(item, as: .absent) }
+                Button("Later", role: .cancel) {}
+            } message: { item in
+                Text(
+                    item.description
+                        + "\nCheck Calendar first to avoid a duplicate. This only updates the brief.")
+            }
             .sheet(item: $alert) { item in
                 ReminderSheet(
                     id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
@@ -214,10 +244,19 @@ struct ChannelBrief: View {
         }
     }
 
+    private func reconcile(_ item: BriefItem, as outcome: Store.CalendarOutcome) {
+        guard let receipt = item.calendarReceipt else { return }
+        failed = !store.resolveCalendarDraft(receipt.id, item: item.id, in: channel.id, as: outcome)
+    }
+
     private func followUp(_ item: BriefItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let actions =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return VStack(alignment: .leading, spacing: 10) {
             entry(item)
-            HStack(spacing: 18) {
+            actions {
                 Button("Prepare", systemImage: "text.badge.plus") {
                     guard store.prepare(item) else {
                         if !store.channel.emptyComposer || store.readingFile {
@@ -229,16 +268,34 @@ struct ChannelBrief: View {
                     }
                     dismiss()
                 }.accessibilityIdentifier("prepare")
-                Spacer()
-                Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
-                    .iconOnly
-                ).frame(minWidth: 44, minHeight: 44)
-                Button("Complete", systemImage: "checkmark.circle") {
-                    var updated = item
-                    updated.done = true
-                    failed = !store.reviseBrief(
-                        in: channel.id, replacing: item, with: updated)
-                }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                HStack(spacing: 6) {
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    if !store.tour && !store.sourceTour, item.calendarCopy != true,
+                        item.calendarReceipt == nil, let due = item.due, due > .now
+                    {
+                        Button("Review in Calendar", systemImage: "calendar.badge.plus") {
+                            guard calendarDraft == nil,
+                                let draft = CalendarDraft(channel: channel.id, item: item),
+                                store.beginCalendarDraft(draft)
+                            else {
+                                failed = true
+                                return
+                            }
+                            calendarDraft = draft
+                        }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                            .accessibilityHint(
+                                "Review the title, time and destination before adding an event.")
+                    }
+                    Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
+                        .iconOnly
+                    ).frame(minWidth: 44, minHeight: 44)
+                    Button("Complete", systemImage: "checkmark.circle") {
+                        var updated = item
+                        updated.done = true
+                        failed = !store.reviseBrief(
+                            in: channel.id, replacing: item, with: updated)
+                    }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                }
             }.font(.subheadline.weight(.medium))
         }.padding(.vertical, 4).id(item.id)
     }
@@ -266,6 +323,15 @@ struct ChannelBrief: View {
                     Text(item.text).multilineTextAlignment(.leading).fixedSize(
                         horizontal: false, vertical: true)
                 }.padding(.vertical, 4).contentShape(Rectangle())
+            }
+            if let receipt = item.calendarReceipt {
+                if receipt.status == .unconfirmed {
+                    Button(receipt.label, systemImage: "questionmark.circle") { checking = item }
+                        .font(.subheadline).frame(minHeight: 44)
+                } else {
+                    Label(receipt.label, systemImage: "calendar.badge.checkmark")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if item.calendarCopy == true {
                 Label("Calendar copy · No sync", systemImage: "calendar").font(.caption).foregroundStyle(

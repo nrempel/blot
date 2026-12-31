@@ -694,3 +694,9 @@ Linux scripts/test.sh, strict lint and the private browser launcher test passed.
 [Run 53007652700](https://github.com/nrempel/blot/actions/runs/53007652700) at 1de32b2 on Xcode 26.6 reached the UI test more than 12 minutes into the 14-minute job. It restored the draft and presented the browser. Safari reported a successful initial load. The timeout cut off the test before it recorded prompt recognition or dismissal. This result is inconclusive. No credentials, model request or uploaded screenshots.
 
 Keep the 14-minute budget and strict prompt, draft and dismissal criteria. The next manual check uses the Release conditions with incremental Swift compilation, optimization disabled and DWARF without dSYM generation. Only the hosted signed-out test changes. The speedup and native cancellation still need verification. No immediate rerun.
+
+## Review a follow-up in Calendar
+
+Future follow-ups can open Apple’s [EventKitUI editor](https://developer.apple.com/videos/play/wwdc2023/10052/) with the item title, due time and a suggested 30-minute duration. The person chooses the calendar and reviews edits in the system UI. No new permission request, direct write tool, automatic action or model request. Calendar imports stay separate. The app keeps a local receipt before presentation, distinguishes an editor save from manual confirmation and suppresses another handoff until an uncertain outcome is checked. No event identifier or user edits are read back.
+
+Linux scripts/test.sh, project checks and strict Swift lint passed. Tests cover canceled and interrupted handoffs, stale items and callbacks, relaunch, unchanged model context, manual resolution and edits after a confirmed save. [Native editor checks](device-checks.md#review-in-calendar) remain pending with the private session observer in the next combined Xcode pass. No hosted runner or screenshot tour for this change.

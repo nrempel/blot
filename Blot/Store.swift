@@ -448,6 +448,48 @@ final class Store: ObservableObject {
         return true
     }
 
+    // Persist uncertainty before presenting the system editor. A crash cannot
+    // tell us whether Add was tapped. Never present a replacement on launch.
+    func beginCalendarDraft(_ draft: CalendarDraft, now: Date = .now) -> Bool {
+        guard !locked, !identityMismatch, !tour, !sourceTour, draft.channel == state.selected,
+            draft.start > now, let index = state.channels.firstIndex(where: { $0.id == draft.channel }),
+            let position = channel.brief.firstIndex(of: draft.item)
+        else { return false }
+        var next = state
+        next.channels[index].savedItems?[position].calendarReceipt = CalendarReceipt(id: draft.id)
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
+    enum CalendarOutcome { case added, canceled, found, absent }
+
+    @discardableResult
+    func resolveCalendarDraft(_ id: UUID, item: UUID, in channelID: UUID, as outcome: CalendarOutcome) -> Bool
+    {
+        guard !locked, !identityMismatch, !tour, !sourceTour,
+            let index = state.channels.firstIndex(where: { $0.id == channelID }),
+            let position = state.channels[index].brief.firstIndex(where: {
+                $0.id == item && $0.calendarReceipt == CalendarReceipt(id: id)
+            })
+        else { return false }
+        var next = state
+        switch outcome {
+        case .added: next.channels[index].savedItems?[position].calendarReceipt?.status = .added
+        case .found: next.channels[index].savedItems?[position].calendarReceipt?.status = .found
+        case .canceled, .absent: next.channels[index].savedItems?[position].calendarReceipt = nil
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
     func saveCalendarBatch(_ batch: CalendarBatch, current: [CalendarMoment], now: Date = .now) throws {
         guard !tour, !sourceTour, !locked, batch.channel == state.selected,
             let index = state.channels.firstIndex(where: { $0.id == batch.channel })
@@ -488,6 +530,7 @@ final class Store: ObservableObject {
             next.channels[index].draft = ""
         }
         if var value {
+            guard value.calendarReceipt == old?.calendarReceipt else { return false }
             value.inheritReminder(from: old)
             guard value.id == key, next.channels[index].keep(value) else { return false }
             if let source = value.source,

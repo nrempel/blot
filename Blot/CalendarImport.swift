@@ -1,4 +1,5 @@
 import EventKit
+import EventKitUI
 import SwiftUI
 
 private struct CalendarChoice: Identifiable, Equatable, Sendable {
@@ -122,7 +123,7 @@ struct CalendarImport: View {
                 Section {
                     Text("Choose upcoming events to prepare for in " + store.channel.name + ".")
                     Text(
-                        "Apple requires Full Access to read events. This also grants write permission. Blot never changes Calendar."
+                        "Apple requires Full Access to read events. This also grants write permission. Import only reads your selection."
                     )
                     Text(
                         "Choose one calendar to preview timed events over the next seven days. Nothing goes to OpenAI here."
@@ -260,6 +261,52 @@ struct CalendarImport: View {
                 guard revision == key else { return }
                 reset()
                 issue = (error as? Problem)?.message ?? "Check Calendar access and try again."
+            }
+        }
+    }
+}
+
+/// The system owns destination selection, editing and the Add button.
+/// Never read back the event, request calendar access or save through the store.
+struct CalendarEventEditor: UIViewControllerRepresentable {
+    let draft: CalendarDraft
+    let finish: @MainActor (Store.CalendarOutcome?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+    func makeUIViewController(context: Context) -> EKEventEditViewController {
+        let store = EKEventStore()
+        let event = EKEvent(eventStore: store)
+        event.title = draft.title
+        event.startDate = draft.start
+        event.endDate = draft.end
+        event.timeZone = .current
+        let editor = EKEventEditViewController()
+        editor.eventStore = store
+        editor.event = event
+        editor.editViewDelegate = context.coordinator
+        return editor
+    }
+
+    func updateUIViewController(_ controller: EKEventEditViewController, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, EKEventEditViewDelegate {
+        private var finish: (@MainActor (Store.CalendarOutcome?) -> Void)?
+
+        init(finish: @escaping @MainActor (Store.CalendarOutcome?) -> Void) {
+            self.finish = finish
+        }
+
+        func eventEditViewController(
+            _ controller: EKEventEditViewController,
+            didCompleteWith action: EKEventEditViewAction
+        ) {
+            let callback = finish
+            finish = nil
+            switch action {
+            case .saved: callback?(.added)
+            case .canceled: callback?(.canceled)
+            default: callback?(nil)
             }
         }
     }

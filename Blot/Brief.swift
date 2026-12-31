@@ -16,6 +16,7 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var due: Date?
     var done = false
     var calendarCopy: Bool?
+    var calendarReceipt: CalendarReceipt?
     var answerCopy: Bool?
     // Original alerts used the entry ID. Rotate only the notification target
     // when the original deadline is replaced or the item becomes active again.
@@ -432,5 +433,38 @@ struct AnswerCapture: Identifiable {
 
     func entry(_ excerpt: String) -> BriefItem {
         BriefItem(kind: .commitment, text: excerpt, source: route.turn, answerCopy: true)
+    }
+}
+
+/// Blot records only the handoff, never the event ID or the user's edits in Calendar.
+struct CalendarReceipt: Codable, Equatable {
+    enum Status: String, Codable { case unconfirmed, added, found }
+    let id: UUID
+    var status: Status = .unconfirmed
+
+    var label: String {
+        switch status {
+        case .unconfirmed: return "Check Calendar · Save unconfirmed"
+        case .added: return "Added in Calendar · No sync"
+        case .found: return "You confirmed it’s in Calendar · No sync"
+        }
+    }
+}
+
+struct CalendarDraft: Identifiable {
+    let id = UUID()
+    let channel: UUID
+    let item: BriefItem
+    let start: Date
+    var end: Date { start.addingTimeInterval(30 * 60) }
+    var title: String { item.text }
+
+    init?(channel: UUID, item: BriefItem, now: Date = .now) {
+        guard item.kind == .commitment, !item.done, item.valid, item.calendarCopy != true,
+            item.calendarReceipt == nil, let due = item.due, due > now
+        else { return nil }
+        self.channel = channel
+        self.item = item
+        start = due
     }
 }

@@ -80,6 +80,12 @@ A successful result establishes that the login screen was recognizable from that
 2. Enable it for replies. Ask for a plan that conflicts with the saved decision. Check whether Blot notices, asks before proceeding and makes no claims of background work. Repeat in another channel without sharing any context. No details from the first channel should appear.
 3. Add a due follow-up. Verify **Prepare** gives you an editable question and leaves an existing draft intact. Mark the item done and check that the prompt disappears from **Needs you**. Remove the role, start a fresh task with recent context off and verify the request excludes it.
 
+## Review in Calendar
+
+Use an isolated test calendar without other members or invitees. Start with calendar access unset and do not use **From Calendar**. Create a future follow-up. Tap the calendar-plus button and check the proposed title, start, time zone and 30-minute duration. Verify no Full Access prompt. Cancel and confirm no event exists. Repeat, choose a test calendar, change the title and duration, then tap Add. Check exactly one event, the unchanged Blot follow-up and the saved status after relaunch. Edit and complete the follow-up. Verify Calendar stays unchanged.
+
+On another item terminate Blot while the editor is open. Verify **Save unconfirmed** survives relaunch. Check Calendar before reporting the outcome. Exercise both recovery choices on separate test items. Neither should create an event. Repeat with Calendar access denied and then with full access. Check VoiceOver labels, maximum Dynamic Type, an imported event without an add button, and an unrelated unsent draft.
+
 ## Catch Up
 
 Enable **Allow result selection** in two channels. Start a request in each and switch to a third before completion. Write a draft. Verify that **Channels → Catch Up** lists the two finished answers and that **Open thread** goes to the selected source. Check a muted channel, an archived channel and a channel with result selection off. Keep a blocked task visible in **Needs you**.
