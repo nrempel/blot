@@ -107,6 +107,20 @@ struct Channel: Codable, Identifiable {
         }
     }
 
+    // Restore text for review only. A new send must be deliberate and must never silently
+    // renew source access, discard a draft or redirect another pending reply.
+    var emptyComposer: Bool {
+        draft.isEmpty && target == nil && !includeSource && passage == nil && parallelReview != true
+    }
+
+    mutating func editCopy(_ id: UUID) -> Bool {
+        guard emptyComposer, let worker = workers.first(where:{ $0.id == id }),
+              worker.phase != .running else { return false }
+        draft = worker.instructions.joined(separator:"\n")
+        passage = worker.passage
+        return true
+    }
+
     // A correction is a new generation of one worker. Old callbacks lose authority.
     mutating func submit() -> Worker? {
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

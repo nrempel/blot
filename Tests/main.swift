@@ -119,3 +119,10 @@ assert(!channels.update(primary.id,generation:primary.generation) { $0.answer = 
 channels.channels.append(channels.channels[0])
 rejects { try channels.restore() }
 print("Channel archive, deletion and integrity checks passed")
+var recovery = notes
+assert(!recovery.editCopy(attached.id))
+recovery.pauseRunning()
+assert(recovery.editCopy(attached.id) && recovery.draft == "Summarize" && recovery.passage == passage)
+assert(!recovery.editCopy(unrelated.id))
+assert(recovery.turns.count == 2 && recovery.target == nil && !recovery.includeSource)
+print("Manual recovery preserves existing drafts and never dispatches automatically")

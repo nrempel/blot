@@ -166,7 +166,14 @@ struct Conversation: View {
                         }.padding(.top, 58)
                     }
                     ForEach(channel.turns) { turn in
-                        Assignment(turn: turn, expanded: Binding(get: { expanded.contains(turn.id) }, set: { open in
+                        Assignment(turn: turn, edit: { worker in
+                            if store.channel.editCopy(worker.id) {
+                                store.save()
+                                focused = true
+                            } else {
+                                store.issue = "Finish your draft first. It hasn’t been replaced."
+                            }
+                        }, expanded: Binding(get: { expanded.contains(turn.id) }, set: { open in
                             withAnimation(reduceMotion ? nil : .snappy) {
                                 if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
                             }
@@ -298,10 +305,12 @@ struct Conversation: View {
 struct Assignment: View {
     @EnvironmentObject private var store: Store
     var turn: Turn
+    let edit: (Worker) -> Void
     @Binding var expanded: Bool
     let reply: (Worker) -> Void
     @State private var example = false
     @State private var remind = false
+    @State private var copying: Worker?
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.workers.contains { $0.phase == .blocked } }
 
@@ -379,6 +388,12 @@ struct Assignment: View {
                 }.buttonStyle(.bordered)
             }
         }
+        .alert("Edit as a new request?",isPresented:Binding(get:{ copying != nil },set:{ if !$0 { copying = nil } }),presenting:copying) { worker in
+            Button("Copy to draft") { edit(worker) }
+            Button("Cancel",role:.cancel) {}
+        } message: { _ in
+            Text("The original may have reached OpenAI. Sending again uses your plan. Instructions and any attached text will be copied. Select GitHub again if needed.")
+        }
         .sheet(isPresented:$remind) { ReminderSheet(turn:turn,channel:store.channel.name) }
         .alert("Fictional evidence",isPresented:$example) {
             Button("Done") {}
@@ -389,6 +404,9 @@ struct Assignment: View {
         Button("Reply",systemImage:"arrowshape.turn.up.left") { reply(worker) }
             .accessibilityLabel("Reply to " + worker.title)
             .accessibilityIdentifier("reply-" + worker.title)
+        if worker.phase != .running && !store.tour {
+            Button("Edit copy",systemImage:"square.and.pencil") { copying = worker }
+        }
         if worker.phase == .running {
             Button("Stop", systemImage:"stop.fill") { store.stop(worker) }
                 .accessibilityLabel("Stop " + worker.title)
