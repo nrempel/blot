@@ -24,7 +24,7 @@ jobs:
                     if ".iOS-" in runtime for d in devices if d["name"].startswith("iPhone")]
           device = next((d for d in phones if d["name"].endswith(" Pro")), phones[0])
           print("PHONE="+device["udid"])' >> "$GITHUB_ENV"
-      - name: Test and export four screenshots
+      - name: Test and export the simulator tour
         run: python3 scripts/tour.py --local "$PHONE"
       - uses: actions/upload-artifact@v4
         with:

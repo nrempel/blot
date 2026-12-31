@@ -1,6 +1,14 @@
 import XCTest
 
 final class BlotUITests: XCTestCase {
+    @MainActor private func capture(_ name: String, after element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 12))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "BlotTour-" + name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -50,6 +58,18 @@ final class BlotUITests: XCTestCase {
         XCTAssertEqual(draft.value as? String, "General question")
         XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Clear reply"].exists)
+        let thread = app.descendants(matching: .any).matching(identifier: "thread-Checkout review").firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 8))
+        if !thread.isHittable { app.swipeDown() }
+        thread.tap()
+        let replyDraft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
+        capture("01-thread", after: replyDraft)
+        replyDraft.tap()
+        replyDraft.typeText("What changed?")
+        capture("02-reply", after: app.buttons["thread-send"])
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.value as? String, "General question")
         app.buttons["channels"].tap()
         let studio = app.buttons["channel-Studio"]
         XCTAssertTrue(studio.waitForExistence(timeout: 5))
@@ -84,23 +104,15 @@ final class BlotUITests: XCTestCase {
         app.launchArguments = ["--source-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        func capture(_ name: String, after element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 12))
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            image.name = "BlotTour-" + name
-            image.lifetime = .keepAlways
-            add(image)
-        }
-
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
-        capture("01-general", after: app.buttons["signin"])
+        capture("03-general", after: app.buttons["signin"])
         draft.tap()
         draft.typeText("What changed since Friday? https://github.com/studio/ios")
         let suggestion = app.buttons["suggested-source"]
-        capture("02-suggestion", after: suggestion)
+        capture("04-suggestion", after: suggestion)
         suggestion.tap()
         let preview = app.buttons["preview-commits"]
-        capture("03-permission", after: preview)
+        capture("05-permission", after: preview)
         preview.tap()
         let item = app.buttons["include-b735aac0"]
         XCTAssertTrue(item.waitForExistence(timeout: 8))
@@ -109,7 +121,7 @@ final class BlotUITests: XCTestCase {
         let attach = app.buttons["attach-commits"]
         XCTAssertTrue(attach.waitForExistence(timeout: 5))
         XCTAssertTrue(attach.label.contains("2"))
-        capture("04-selection", after: attach)
+        capture("06-selection", after: attach)
         attach.tap()
         let selection = app.buttons["selection"]
         XCTAssertTrue(selection.waitForExistence(timeout: 5))
