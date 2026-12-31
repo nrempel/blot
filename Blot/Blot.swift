@@ -337,7 +337,10 @@ struct Conversation: View {
                 )
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Text(item.text).font(.title.bold()).fixedSize(horizontal: false, vertical: true).lineLimit(5)
-                if let remit { Text(remit).foregroundStyle(.secondary).lineSpacing(3).lineLimit(4) }
+                if let remit {
+                    Text(remit).foregroundStyle(.secondary).lineSpacing(3).lineLimit(4)
+                        .accessibilityIdentifier("channel-role")
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 24) { openingActions(item) }
                     VStack(alignment: .leading) { openingActions(item) }
@@ -376,54 +379,60 @@ struct Conversation: View {
     private var timeline: some View {
         ScrollViewReader { reader in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
-                    if channel.turns.isEmpty {
-                        TimelineView(.everyMinute) { time in
-                            opening(at: time.date)
-                        }
-                    }
-                    ForEach(channel.turns) { turn in
-                        Assignment(
-                            turn: turn,
-                            showSource: { link in
-                                guard store.state.reviewed(link, in: channel.id) != nil else { return }
-                                store.open(link.channel)
-                                destination = link.turn
-                            },
-                            edit: { worker in
-                                if store.channel.editCopy(worker.id) {
-                                    store.save()
-                                    focused = true
-                                } else {
-                                    store.issue = "Finish your draft first. It hasn’t been replaced."
-                                }
-                            },
-                            expanded: Binding(
-                                get: { expanded.contains(turn.id) },
-                                set: { open in
-                                    withAnimation(reduceMotion ? nil : .snappy) {
-                                        if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
+                if channel.turns.isEmpty {
+                    TimelineView(.everyMinute) { time in
+                        opening(at: time.date)
+                    }.padding(.vertical, 16).id(channel.id)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 26) {
+                        ForEach(channel.turns) { turn in
+                            Assignment(
+                                turn: turn,
+                                showSource: { link in
+                                    guard store.state.reviewed(link, in: channel.id) != nil else { return }
+                                    store.open(link.channel)
+                                    destination = link.turn
+                                },
+                                edit: { worker in
+                                    if store.channel.editCopy(worker.id) {
+                                        store.save()
+                                        focused = true
+                                    } else {
+                                        store.issue = "Finish your draft first. It hasn’t been replaced."
                                     }
-                                })
-                        ) { worker in
-                            guard
-                                channel.passage == nil && !channel.includeSource && channel.reference == nil
-                                    && channel.parallelReview != true
-                            else {
-                                store.issue =
-                                    "Remove the draft source before replying. Replies use the original evidence."
-                                return
+                                },
+                                expanded: Binding(
+                                    get: { expanded.contains(turn.id) },
+                                    set: { open in
+                                        withAnimation(reduceMotion ? nil : .snappy) {
+                                            if open {
+                                                expanded.insert(turn.id)
+                                            } else {
+                                                expanded.remove(turn.id)
+                                            }
+                                        }
+                                    })
+                            ) { worker in
+                                guard
+                                    channel.passage == nil && !channel.includeSource
+                                        && channel.reference == nil
+                                        && channel.parallelReview != true
+                                else {
+                                    store.issue =
+                                        "Remove the draft source before replying. Replies use the original evidence."
+                                    return
+                                }
+                                store.channel.address(worker.id)
+                                focused = true
                             }
-                            store.channel.address(worker.id)
-                            focused = true
+                            .padding(.horizontal, 20)
+                            .id(turn.id)
                         }
-                        .padding(.horizontal, 20)
-                        .id(turn.id)
-                    }
-                    Color.clear.frame(height: 1).id("end")
-                        .onAppear { atEnd = true }
-                        .onDisappear { atEnd = false }
-                }.scrollTargetLayout().padding(.vertical, 16)
+                        Color.clear.frame(height: 1).id("end")
+                            .onAppear { atEnd = true }
+                            .onDisappear { atEnd = false }
+                    }.scrollTargetLayout().padding(.vertical, 16)
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition(id: $position, anchor: .top)

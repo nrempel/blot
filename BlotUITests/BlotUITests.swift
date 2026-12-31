@@ -2,11 +2,12 @@ import XCTest
 
 final class BlotUITests: XCTestCase {
     @MainActor private func capture(_ name: String, after element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 12))
+        let found = element.waitForExistence(timeout: 12)
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "BlotTour-" + name
         image.lifetime = .keepAlways
         add(image)
+        XCTAssertTrue(found, "Missing expected content in " + name)
     }
 
     @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
@@ -172,9 +173,12 @@ final class BlotUITests: XCTestCase {
         app.buttons["channels"].tap()
         let design = app.buttons["channel-Design"]
         XCTAssertTrue(design.waitForExistence(timeout: 8))
-        if !design.isHittable { app.swipeUp() }
+        if !design.isHittable || design.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
         design.tap()
-        capture("08-design", after: app.staticTexts["Keep our visual direction consistent across the app."])
+        let role = app.staticTexts["channel-role"]
+        capture("08-design", after: role)
+        XCTAssertTrue(app.buttons["details"].label.contains("Design"))
+        XCTAssertEqual(role.label, "Keep our visual direction consistent across the app.")
         XCTAssertFalse((draft.value as? String)?.contains("studio lease") == true)
         due.tap()
         let complete = app.buttons["Complete"]
@@ -183,7 +187,7 @@ final class BlotUITests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(due.waitForNonExistence(timeout: 8))
         app.buttons["channels"].tap()
-        let filter = app.switches["needs-you"]
+        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
         XCTAssertTrue(filter.waitForExistence(timeout: 8))
         filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let followUp = app.buttons["attention-Finance"]
@@ -191,6 +195,7 @@ final class BlotUITests: XCTestCase {
         followUp.tap()
         XCTAssertTrue(prepare.waitForExistence(timeout: 8))
         app.buttons["Done"].tap()
+        XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
