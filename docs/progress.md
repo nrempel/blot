@@ -554,3 +554,9 @@ Linux scripts/test.sh and strict formatting passed, including cancellation, swit
 A duplicate local submission must find a running browser or a finished receipt before confirming acceptance. Docker timeouts leave the same ID reserved. A stop after cleanup returns the terminal receipt. A failed fetch also has a terminal receipt, even though no browser started.
 
 Six offline host tests and four loopback tests passed. Two real rootless Docker jobs read IANA. The first finished after the client exited, reconnected with a fresh grant and attached offline. The second stopped early and preserved the draft. After container and HTML cleanup, both late stops returned the same receipts as status. Local developer transport only.
+
+## Two local browsers in one workspace
+
+The developer Swift client can now submit two jobs concurrently from separate channels in the same saved workspace. Each job has its own localhost listener and temporary grant. Incoming results preserve the selected channel. The check closes the listeners, verifies that no grant was archived, releases both browsers and attaches the previews offline in reverse order. The portable workflow covers the same routing with controlled receipts.
+
+The first live pair timed out on Docker startup. Verified that one container had never started, finished it manually with the original local snapshot and released both. Increased the Docker launch budget from 30 to 90 seconds and adjusted client deadlines. The next real rootless run read IANA and Python.org. Both containers overlapped, both finished after the Swift process exited and both drafts recovered the correct evidence. Five loopback checks, scripts/test.sh and strict formatting passed. This verifies local static Chromium recovery. Hosted execution, phone pairing, interactive control and remote isolation remain unverified. No Mac run.

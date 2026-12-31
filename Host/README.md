@@ -39,18 +39,23 @@ scripts/test.sh --snapshot="$HOME/.blot-jobs/$job/evidence.json"
 
 ## Test Swift recovery on the same machine
 
-From the repository root, build the portable Swift checks and run the local transport tests. The last two commands each read the IANA example domains page once and require the browser image above.
+From the repository root, build the portable Swift checks and run the local transport tests. The live checks require the browser image above and read the IANA example domains page. The paired check also reads Python.org.
 
 ```sh
 scripts/test.sh
 python3 Host/test_loopback.py
 python3 Host/live_client.py
 python3 Host/live_client.py --stop
+python3 Host/live_client.py --pair
 ```
 
 The test opens a temporary HTTP listener on 127.0.0.1. Each session grants access to one job ID and one exact URL. A private pipe supplies the random bearer value to the Swift process. Keep this test on a trusted single-user machine with localhost excluded from proxies. Never forward this port.
 
 The first process saves a receipt in a temporary channel before submission. After that process and listener exit, a new Swift process uses a fresh grant to check the same job. The normal run requests a late stop and checks that the finished evidence survives. The archive records the last confirmed step and its local timestamp. When the result arrives, only the validated page fields are saved for review. A different reply cannot replace the saved preview. After the second listener closes, a third process receives only the job ID and attaches the saved page to the original draft offline. The command-line test exercises acceptance programmatically. No phone pairing or approval UI is enabled. The early stop run accepts either a confirmed interruption or a completed result if the browser finished first. Neither command sends a message. Successful runs release their containers. If a check fails, use the printed ID with the CLI above to inspect and clean up the job.
+
+The paired check reserves two jobs in separate channels of the same Swift workspace and submits them concurrently. It checks both results after the client exits, releases both browsers and attaches the pages in reverse order without a listener. It reports actual container overlap and how many finished after client exit. Fast completion or serialized Docker startup can prevent overlap even when both requests were sent concurrently. Check those measurements before claiming concurrent execution.
+
+The host allows 90 seconds for Docker launch. If launch times out, check status with the same ID. A container in `created` has no confirmed running browser. Blot never starts it automatically. Inspect the container locally before deciding how to recover.
 
 The loopback suite also simulates a server losing the submission acknowledgment. With the Swift executable built, the test tries to submit again, verifies that only one submission reached the listener, recovers the result with a new grant and attaches it offline. This test uses a temporary archive and a synthetic page without Docker or outside network access.
 

@@ -39,7 +39,7 @@ def fetch(url):
 
 def docker(*args):
     return subprocess.run(
-        ["docker", *args], capture_output=True, check=True, timeout=30, text=True
+        ["docker", *args], capture_output=True, check=True, timeout=90 if args[0] == "run" else 30, text=True
     ).stdout.strip()
 
 

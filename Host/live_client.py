@@ -1,4 +1,5 @@
 """Exercise Blot's Swift store across process exits with one real local job."""
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 import os
@@ -19,7 +20,7 @@ CHECK = Path(__file__).resolve().parents[1] / ".build/check"
 def client(action, archive, grant):
     process = subprocess.run(
         [str(CHECK), "--loopback-check", action, archive],
-        input=json.dumps(grant), capture_output=True, text=True, timeout=70,
+        input=json.dumps(grant), capture_output=True, text=True, timeout=140,
         env={**os.environ, "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"},
     )
     if process.returncode:
@@ -34,6 +35,10 @@ def run(stop=False):
     key, url = str(uuid4()), PAGES[0]
     print("Job", key, url, flush=True)
     check(key, url, stop)
+    release(key, url)
+
+
+def release(key, url):
     cli = [sys.executable, str(Path(__file__).with_name("jobs.py"))]
     subprocess.run([*cli, "release", key], check=True)
     for action in ("status", "stop"):
@@ -91,7 +96,50 @@ def check(key, url, stop):
         print("Offline attachment persisted with draft, no message sent", flush=True)
 
 
+def pair():
+    """Two concurrent browser submissions, one Swift archive, separate channels."""
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    jobs = [(str(uuid4()), url) for url in PAGES[:2]]
+    for key, url in jobs:
+        print("Job", key, url, flush=True)
+    with tempfile.TemporaryDirectory() as archive:
+        with ExitStack() as stack:
+            grants = [stack.enter_context(session(ROOT, key, url)) for key, url in jobs]
+            assert client("pair", archive, grants) == "accepted both"
+            exited = datetime.now(timezone.utc)
+        print("Both submitted, Swift process and listeners closed", flush=True)
+        containers = set()
+        starts, finishes = [], []
+        for key, url in jobs:
+            with session(ROOT, key, url) as fresh:
+                grants.append(fresh)
+                deadline = time.monotonic() + 65
+                while True:
+                    result = client("status", archive, fresh)
+                    if result == "ready " + url:
+                        break
+                    assert result == "running" and time.monotonic() < deadline
+                    time.sleep(1)
+            owner, state = inspect(ROOT / key)
+            containers.add(owner)
+            starts.append(datetime.fromisoformat(state["StartedAt"].replace("Z", "+00:00")))
+            finishes.append(datetime.fromisoformat(state["FinishedAt"].replace("Z", "+00:00")))
+        assert len(containers) == 2
+        assert all(grant["secret"].encode() not in f.read_bytes()
+                   for f in Path(archive).rglob("*") if f.is_file() for grant in grants)
+        for key, url in jobs:
+            release(key, url)
+        for key, url in reversed(jobs):
+            assert client("attach", archive, key) == "attached " + url
+        print("Two separate channel drafts restored and attached offline in reverse order")
+        print("Containers overlapped:", max(starts) < min(finishes))
+        print("Finished after Swift exit:", sum(t > exited for t in finishes), "of 2")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without Python optimization to enable checks.")
-    run("--stop" in sys.argv)
+    if "--pair" in sys.argv:
+        pair()
+    else:
+        run("--stop" in sys.argv)

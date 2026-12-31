@@ -30,7 +30,7 @@ def run():
         for key, url, _ in cases
     ]
     for proc, (key, _, _) in zip(processes, cases):
-        output, _ = proc.communicate(timeout=75)
+        output, _ = proc.communicate(timeout=125)
         assert proc.returncode == 0 and output.strip() == key
     clients_exited = datetime.now(timezone.utc)
     owners = set()

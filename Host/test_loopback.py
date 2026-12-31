@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import http.client
 from pathlib import Path
 import tempfile
@@ -22,6 +23,30 @@ def send(grant, method, *, key=None, url=None, origin=None):
 
 
 class Transport(unittest.TestCase):
+    @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
+    @patch("loopback.reconcile")
+    @patch("loopback.submit")
+    def test_two_channels(self, submit, reconcile):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
+            root = Path(folder)
+            jobs = [(str(uuid4()), url) for url in PAGES[:2]]
+            submit.side_effect = lambda directory, key, url: (directory / key).mkdir()
+            with ExitStack() as stack:
+                grants = [stack.enter_context(session(root, key, url)) for key, url in jobs]
+                self.assertEqual(client("pair", archive, grants), "accepted both")
+            for key, url in jobs:
+                reconcile.return_value = {
+                    "id": key, "url": url, "status": "finished",
+                    "fetched": "2026-12-01T01:02:03.000Z", "finished": "2026-12-01T01:02:04.000Z",
+                    "untrustedPage": {"title": "Example", "text": url, "truncated": False},
+                }
+                with session(root, key, url) as fresh:
+                    self.assertEqual(client("status", archive, fresh), "ready " + url)
+            for key, url in reversed(jobs):
+                self.assertEqual(client("attach", archive, key), "attached " + url)
+            self.assertEqual(submit.call_count, 2)
+            self.assertEqual(reconcile.call_count, 2)
+
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("loopback.reconcile")
     @patch("loopback.submit")

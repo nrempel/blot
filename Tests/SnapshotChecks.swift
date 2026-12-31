@@ -103,33 +103,87 @@ import Foundation
     }
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
+    func request(_ grant: Grant) -> URLRequest {
+        let endpoint = URL(
+            string: "http://127.0.0.1:\(grant.port)/v1/snapshots/" + grant.id.uuidString.lowercased())!
+        var request = URLRequest(url: endpoint, timeoutInterval: 125)
+        request.setValue("Bearer " + grant.secret, forHTTPHeaderField: "Authorization")
+        return request
+    }
+    if action == "pair" {
+        let grants = try JSONDecoder().decode([Grant].self, from: input)
+        guard grants.count == 2, grants[0].id != grants[1].id, store.state.channels.count == 1 else {
+            throw Problem.invalid
+        }
+        var requests = [(SnapshotJob, URLRequest)]()
+        for grant in grants {
+            if !requests.isEmpty && !store.createChannel(named: "Second") { throw Problem.invalid }
+            store.channel.draft = "Review " + grant.url
+            let job = SnapshotJob(
+                id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
+            try store.reserveSnapshot(job)
+            var put = request(grant)
+            put.httpMethod = "PUT"
+            put.httpBody = Data(job.address.utf8)
+            requests.append((job, put))
+        }
+        let selected = store.channel.id
+        try await withThrowingTaskGroup(of: (SnapshotJob, Data, Int).self) { group in
+            for (job, put) in requests {
+                group.addTask {
+                    let (data, response) = try await NoRedirect.session.data(for: put)
+                    guard let http = response as? HTTPURLResponse, http.mimeType == "application/json" else {
+                        throw Problem.invalid
+                    }
+                    return (job, data, http.statusCode)
+                }
+            }
+            for try await (job, data, status) in group {
+                guard try store.recordSnapshot(job, response: data, status: status) == .accepted else {
+                    throw Problem.invalid
+                }
+                assert(store.channel.id == selected)
+            }
+        }
+        print("accepted both")
+        return
+    }
     if action == "attach" {
         let id = try JSONDecoder().decode(UUID.self, from: input)
+        guard let origin = store.state.channels.first(where: { $0.snapshotJob?.id == id }) else {
+            throw Problem.invalid
+        }
+        store.open(origin.id)
         guard let job = store.channel.snapshotJob, job.id == id,
             let file = store.channel.snapshotProgress?.preview
         else { throw Problem.invalid }
         try store.finishSnapshot(job, reviewed: file, choice: .attach)
         let restored = Store(localFolder: folder)
-        assert(restored.channel.passage == file && restored.channel.draft == "Review before sending")
+        let draft = restored.state.channels.count == 1 ? "Review before sending" : "Review " + job.address
+        assert(restored.channel.passage == file && restored.channel.draft == draft)
+        for other in restored.state.channels where other.id != origin.id {
+            let url = other.snapshotJob?.address ?? other.passage?.source?.address
+            assert(url != nil && url != job.address && other.draft == "Review " + url!)
+        }
         assert(restored.channel.turns.isEmpty && restored.channel.snapshotJob == nil)
         assert(restored.channel.snapshotProgress == nil)
         print("attached", file.source!.address)
         return
     }
     let grant = try JSONDecoder().decode(Grant.self, from: input)
+    let selected = store.channel.id
+    let original = store.state.channels.first { $0.snapshotJob?.id == grant.id }
     let job = SnapshotJob(
-        id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
-    let endpoint = URL(
-        string: "http://127.0.0.1:\(grant.port)/v1/snapshots/" + job.id.uuidString.lowercased())!
-    var request = URLRequest(url: endpoint, timeoutInterval: 60)
-    request.setValue("Bearer " + grant.secret, forHTTPHeaderField: "Authorization")
+        id: grant.id, address: grant.url, channel: original?.id ?? selected, owner: store.state.owner)
+    var request = request(grant)
+    defer { assert(store.channel.id == selected) }
     if action == "submit" {
         store.channel.draft = "Review before sending"
         try store.reserveSnapshot(job)
         request.httpMethod = "PUT"
         request.httpBody = Data(job.address.utf8)
     } else {
-        guard store.channel.snapshotJob == job, ["status", "stop"].contains(action) else {
+        guard original?.snapshotJob == job, ["status", "stop"].contains(action) else {
             throw Problem.invalid
         }
     }
