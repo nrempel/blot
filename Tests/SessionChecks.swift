@@ -44,6 +44,9 @@ enum SessionChecks {
             await withCheckedContinuation { suspended = $0 }
             return tokens("new")
         }
+        func pause() async {
+            await withCheckedContinuation { suspended = $0 }
+        }
         func wait() async {
             while suspended == nil { await Task.yield() }
         }
@@ -204,7 +207,90 @@ enum SessionChecks {
         } catch is Problem {}
     }
 
+    private static func checkAuthorizationLifetime() async throws {
+        let redirect = "http://127.0.0.1:5467/auth/callback"
+        let storage = Storage()
+        storage.record = Registration()
+        let sessions = storage.make(refresh: { _, _ in fatalError() }, revoke: { _, _ in })
+        func callback(_ attempt: Attempt) throws -> Callback {
+            try Callback(
+                "/auth/callback?state=\(attempt.state)&code=fixture&client_id=issued",
+                state: attempt.state, registered: attempt.registration)
+        }
+        let grant = Tokens(
+            accessToken: "fixture", refreshToken: "rotate", idToken: "identity",
+            expiresIn: 3600, tokenType: "Bearer", scope: scope, saved: Date())
+        func finish(
+            _ attempt: Attempt, pausing gate: Gate? = nil, subject: String = "original",
+            saved: [Registration] = []
+        ) async throws -> String {
+            try await sessions.finish(
+                .primary, attempt, callback(attempt),
+                exchange: { _ in grant },
+                verify: { jwt, client, nonce in
+                    assert(jwt == "identity" && client == "issued" && nonce == attempt.nonce)
+                    if let gate { await gate.pause() }
+                    return (subject, "same@example.org")
+                }, saved: { saved })
+        }
+        func rejectBeforeExchange(_ attempt: Attempt, slot: AccountSlot = .primary) async throws {
+            do {
+                _ = try await sessions.finish(
+                    slot, attempt, callback(attempt),
+                    exchange: { _ in fatalError() }, verify: { _, _, _ in fatalError() },
+                    saved: { fatalError() })
+                fatalError()
+            } catch is Problem {}
+        }
+        let first = try await sessions.begin(.primary, redirect: redirect)
+        try await rejectBeforeExchange(first, slot: AccountSlot(id: UUID()))
+        let gate = Gate()
+        let earlier = Task { try await finish(first, pausing: gate) }
+        await gate.wait()
+        try await rejectBeforeExchange(first)
+        let second = try await sessions.begin(.primary, redirect: redirect)
+        await gate.release()
+        do {
+            _ = try await earlier.value
+            fatalError()
+        } catch is Problem {}
+        assert(storage.saves == 0)
+        let name = try await finish(second)
+        assert(name == "same@example.org" && storage.record.status == .enabled(name))
+        try await rejectBeforeExchange(second)
+        let owner = storage.record.owner
+        assert(owner != nil && storage.record.number == 1)
+        let switched = try await sessions.begin(.primary, redirect: redirect)
+        assert(switched.registration == "issued" && switched.identityHint == "identity")
+        do {
+            _ = try await finish(switched, subject: "another")
+            fatalError()
+        } catch is Problem {}
+        let duplicate = try await sessions.begin(.primary, redirect: redirect)
+        do {
+            _ = try await finish(duplicate, saved: [Registration(client: "issued", partition: UUID())])
+            fatalError()
+        } catch is Problem {}
+        assert(storage.saves == 1 && storage.record.subject == "original" && storage.record.owner == owner)
+        let pending = try await sessions.begin(.primary, redirect: redirect)
+        let late = Task { try await finish(pending, pausing: gate) }
+        await gate.wait()
+        try await sessions.disconnect(.primary)
+        await gate.release()
+        do {
+            _ = try await late.value
+            fatalError()
+        } catch is Problem {}
+        assert(storage.record.status == .signedOut && storage.record.hint == nil)
+        let fresh = try await sessions.begin(.primary, redirect: redirect)
+        assert(fresh.registration == "issued" && fresh.identityHint == nil)
+        _ = try await finish(fresh)
+        assert(storage.record.owner == owner && storage.record.status == .enabled(name))
+        print("Sign-in rejects duplicate, superseded, cross-account and post-sign-out results")
+    }
+
     static func run() async throws {
+        try await checkAuthorizationLifetime()
         try await checkOAuthRequests()
         let encoded = Data(
             #"{"access_token":"old","refresh_token":"rotate-old","id_token":"sample","expires_in":5,"token_type":"bearer","scope":"openid","saved":0}"#

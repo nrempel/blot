@@ -185,7 +185,13 @@ struct Account: Sendable {
         return try await Self.sessions.begin(slot, redirect: redirect)
     }
     func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
-        try await Self.sessions.finish(slot, attempt, callback)
+        try await Self.sessions.finish(
+            slot, attempt, callback,
+            exchange: { try await $0.perform() },
+            verify: { jwt, client, nonce in
+                let identity = try await Identity.verify(jwt, client: client, nonce: nonce)
+                return (identity.sub, identity.email)
+            }, saved: Registration.saved)
     }
 }
 
@@ -203,58 +209,5 @@ extension Sessions {
             try record.save()
         }
         return record.owner
-    }
-
-    fileprivate func begin(_ slot: AccountSlot, redirect: String) throws -> Attempt {
-        try requireIdle(slot)
-        let record = try Registration.load(slot)
-        return Attempt(
-            generation: generations[slot],
-            registration: try beginRegistration(record), savedClient: record.client, host: record.host,
-            redirect: redirect,
-            askAgain: record.needsConsent == true, identityHint: record.hint)
-    }
-
-    fileprivate func finish(_ slot: AccountSlot, _ attempt: Attempt, _ callback: Callback) async throws
-        -> String
-    {
-        try requireIdle(slot)
-        guard attempt.generation == generations[slot] else { throw Problem.invalid }
-        let result: Tokens
-        do {
-            result = try await TokenExchange.authorization(attempt, callback).perform()
-        } catch is ExpiredCode {
-            try Task.checkCancellation()
-            try codeRejected(
-                slot: slot, host: attempt.host, client: callback.client, generation: attempt.generation)
-            throw Problem(
-                "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved.")
-        } catch let failure as AccessFailure {
-            throw failure.problem
-        }
-        guard let jwt = result.idToken else { throw Problem.invalid }
-        let user = try await Identity.verify(jwt, client: callback.client, nonce: attempt.nonce)
-        try Task.checkCancellation()
-        var record = try Registration.load(slot)
-        try requireIdle(slot)
-        guard attempt.generation == generations[slot], record.client == attempt.savedClient,
-            record.host == attempt.host,
-            record.subject == nil || record.subject == user.sub
-        else { throw Problem.invalid }
-        let registrations = try Registration.saved()
-        guard !registrations.contains(where: { $0.client == callback.client && $0.slot != slot }) else {
-            throw Problem("This workspace is already saved. Choose its existing account.")
-        }
-        if record.number == nil {
-            record.number = slot == .primary ? 1 : 1 + (registrations.compactMap(\.number).max() ?? 1)
-        }
-        if record.owner == nil { record.owner = UUID() }
-        record.client = callback.client
-        record.subject = user.sub
-        record.label = user.email ?? "ChatGPT"
-        record.hint = jwt
-        record.scope = ""
-        try install(result, into: record)
-        return record.label ?? "ChatGPT"
     }
 }

@@ -312,3 +312,7 @@ The account list offers a separate sign-out action for inactive saved sessions. 
 ## Browser and token requests
 
 The portable checks now exercise the app’s authorization URL, token grants and revocation requests with local responses. They check initial and returning registration, prompt and hint selection, a fresh state, nonce and verifier, exact loopback URI reuse, callback binding, form escaping, expiry, grant errors and the destination of the revocation secret. The full portable suite and Swift formatting passed. CryptoKit challenge generation, signature verification, browser handoff, Keychain and live provider behavior still need the [device checks](device-checks.md). No hosted tour was started.
+
+## Superseded sign-in
+
+The conversation and account picker share a single pending browser attempt through Sessions. Only its intended account can claim it, once. Starting a new attempt or signing out during verification prevents an older result from installing credentials. Local tests paused verification and exercised competing attempts, duplicate delivery, wrong slot, a different verified subject with the same email, an existing registration, sign-out and successful return to the original history. The full portable suite and formatting passed. These tests use controlled identity results. Safari and Apple signature verification remain device checks.

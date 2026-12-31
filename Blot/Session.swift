@@ -125,6 +125,83 @@ actor Sessions {
     // Retain only that ID for one new consent attempt, never the code or verifier.
     private var retryRegistration: (slot: AccountSlot, host: String, client: String)?
 
+    // Blot presents one browser at a time. A newer presentation supersedes even
+    // an exchange that is already waiting for a signature check.
+    private var authorization: (slot: AccountSlot, state: String, exchanging: Bool)?
+
+    func begin(_ slot: AccountSlot, redirect: String) throws -> Attempt {
+        try requireIdle(slot)
+        let record = try load(slot)
+        let attempt = Attempt(
+            generation: generations[slot],
+            registration: try beginRegistration(record), savedClient: record.client, host: record.host,
+            redirect: redirect,
+            askAgain: record.needsConsent == true, identityHint: record.hint)
+        try attempt.validate()
+        authorization = (slot, attempt.state, false)
+        return attempt
+    }
+
+    func finish(
+        _ slot: AccountSlot, _ attempt: Attempt, _ callback: Callback,
+        exchange: (TokenExchange) async throws -> Tokens,
+        verify: (String, String, String) async throws -> (subject: String, email: String?),
+        saved: () throws -> [Registration]
+    ) async throws
+        -> String
+    {
+        try Task.checkCancellation()
+        try requireIdle(slot)
+        guard authorization?.slot == slot, authorization?.state == attempt.state,
+            authorization?.exchanging == false, attempt.generation == generations[slot]
+        else { throw Problem.invalid }
+        authorization?.exchanging = true
+        defer {
+            if authorization?.state == attempt.state { authorization = nil }
+        }
+        let result: Tokens
+        do {
+            result = try await exchange(.authorization(attempt, callback))
+        } catch is ExpiredCode {
+            try Task.checkCancellation()
+            guard authorization?.state == attempt.state else { throw Problem.invalid }
+            try codeRejected(
+                slot: slot, host: attempt.host, client: callback.client, generation: attempt.generation)
+            throw Problem(
+                "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved.")
+        } catch let failure as AccessFailure {
+            throw failure.problem
+        }
+        try Task.checkCancellation()
+        guard authorization?.state == attempt.state, let jwt = result.idToken, !jwt.isEmpty else {
+            throw Problem.invalid
+        }
+        let user = try await verify(jwt, callback.client, attempt.nonce)
+        try Task.checkCancellation()
+        var record = try load(slot)
+        try requireIdle(slot)
+        guard authorization?.state == attempt.state, attempt.generation == generations[slot],
+            record.client == attempt.savedClient,
+            record.host == attempt.host,
+            record.subject == nil || record.subject == user.subject
+        else { throw Problem.invalid }
+        let registrations = try saved()
+        guard !registrations.contains(where: { $0.client == callback.client && $0.slot != slot }) else {
+            throw Problem("This workspace is already saved. Choose its existing account.")
+        }
+        if record.number == nil {
+            record.number = slot == .primary ? 1 : 1 + (registrations.compactMap(\.number).max() ?? 1)
+        }
+        if record.owner == nil { record.owner = UUID() }
+        record.client = callback.client
+        record.subject = user.subject
+        record.label = user.email ?? "ChatGPT"
+        record.hint = jwt
+        record.scope = ""
+        try install(result, into: record)
+        return record.label ?? "ChatGPT"
+    }
+
     func beginRegistration(_ record: Registration) throws -> String? {
         try requireIdle(record.slot)
         guard record.pendingRevocation == nil else { throw Problem.login }
@@ -269,6 +346,7 @@ actor Sessions {
         guard signingOut.insert(slot).inserted else { throw Problem.login }
         defer { signingOut.remove(slot) }
         generations[slot] = UUID()
+        if authorization?.slot == slot { authorization = nil }
         if retryRegistration?.slot == slot { retryRegistration = nil }
         var record = try load(slot)
         if record.pendingRevocation == nil {
