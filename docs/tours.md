@@ -1,0 +1,17 @@
+# Screenshot tours
+
+Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. A tour is complete only when all four named screenshots exist.
+
+## Local
+
+Use Xcode 16+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
+
+## Maintainer setup
+
+1. In Xcode select the correct team and verify the proposed com.nrempel.blot bundle identifier is available. Configure the [first Xcode Cloud workflow](https://developer.apple.com/documentation/xcode/configuring-your-first-xcode-cloud-workflow), grant GitHub access to this repository and associate the app record. Use a manual workflow named Blot Tour with the shared Blot scheme, a Test action, one iPhone simulator, Debug, no retries and no distribution. Confirm the initial run returns a test result bundle.
+2. Use a dedicated App Store Connect API team key with the minimum role permitted for builds and artifacts. Team keys can reach other apps. Keep the one-time private download in secure storage. Do not reuse distribution credentials. See [Apple API keys](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api).
+3. In GitHub create a protected environment named xcode-cloud, limited to main, with required maintainer review. Protect main and review changes to workflows, dependencies and scripts before approving. Add environment secrets ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY (raw multiline PEM). Add environment variables XC_WORKFLOW_ID and XC_REF_ID. Use Apple's ciWorkflow resource ID and the scmGitReference ID for main from the connected repository, not its Git SHA. No App Store Connect keys belong in Xcode Cloud build steps.
+4. Run `gh workflow run tour.yml --ref main`. Find the matching SHA with `gh run list --workflow tour.yml`, then `gh run watch RUN_ID --exit-status` and `gh run download RUN_ID --dir .tours/review-RUN_ID`. Only synthetic screenshots may be uploaded. Public repository artifacts are visible to signed-in readers. To resume after timeout use `-f run_id=APPLE_RUN_UUID` for the same Git revision. The Apple run ID and GitHub run ID differ.
+5. On a trusted Mac you can skip GitHub Actions. Install cryptography in a venv, set the two IDs for Apple authentication and the two workflow variables above, and set ASC_KEY_PATH to the private file outside the repo. Run `python3 scripts/tour.py --sha "$(git rev-parse HEAD)"` on the pushed revision. Add `--run APPLE_RUN_UUID` to recover a run.
+
+Apple bills Xcode Cloud compute against the team's allowance. Avoid duplicate runs. If the expected SHA differs, a result bundle is unavailable or images are missing, inspect the Apple run before retrying. Never publish raw logs, download links, secrets or result bundles.

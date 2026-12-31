@@ -1,0 +1,51 @@
+name: Blot screenshot tour
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Existing Xcode Cloud run UUID (leave blank to start)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  tour:
+    if: github.ref == 'refs/heads/main'
+    environment: xcode-cloud
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Run Xcode Cloud tests and export screenshots
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          XC_WORKFLOW_ID: ${{ vars.XC_WORKFLOW_ID }}
+          XC_REF_ID: ${{ vars.XC_REF_ID }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -eu
+          umask 077
+          export ASC_KEY_PATH="$RUNNER_TEMP/asc.p8"
+          trap 'rm -f "$ASC_KEY_PATH"' EXIT
+          printf '%s' "${ASC_PRIVATE_KEY:?Set up the xcode-cloud environment}" > "$ASC_KEY_PATH"
+          unset ASC_PRIVATE_KEY
+          python scripts/tour.py --sha "$GITHUB_SHA" --run "$RUN_ID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blot-tour-${{ github.sha }}
+          path: |
+            .tours/*/*/0*.png
+            .tours/*/*/0*.jpg
+            .tours/*/*/0*.jpeg
+            .tours/*/*/0*.heic
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
