@@ -44,6 +44,19 @@ struct Assignment: View {
             } else {
                 taskCard
             }
+            if let date = turn.suggestedDate, date > .now, !blocked, !running, turn.omitFromContext != true {
+                HStack {
+                    Button(
+                        "Track for " + date.formatted(date: .abbreviated, time: .shortened) + "?",
+                        systemImage: "calendar.badge.plus"
+                    ) {
+                        keeping = BriefItem(kind: .commitment, text: turn.prompt, source: turn.id, due: date)
+                    }.multilineTextAlignment(.leading)
+                    Spacer()
+                    Button("Dismiss suggestion", systemImage: "xmark") { store.dismissFollowUp(turn.id) }
+                        .labelStyle(.iconOnly).frame(width: 44, height: 44).foregroundStyle(.secondary)
+                }.font(.subheadline.weight(.medium))
+            }
             if let attention = turn.needsDecision {
                 if !expanded { Text(attention.note).font(.subheadline).foregroundStyle(.secondary) }
                 Button(

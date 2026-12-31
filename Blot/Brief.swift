@@ -72,3 +72,51 @@ extension Channel {
         return true
     }
 }
+
+extension BriefItem {
+    #if os(iOS)
+        static func dates(in text: String) -> [Date] {
+            guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+            else { return [] }
+            let matches = detector.matches(
+                in: text, options: [], range: NSRange(text.startIndex..., in: text))
+            guard matches.count == 1, let match = matches.first, match.duration == 0, let date = match.date
+            else { return [] }
+            return [date]
+        }
+    #endif
+
+    var background: String {
+        guard let due else { return kind.rawValue + " · " + text }
+        return kind.rawValue + " · " + text + " · " + ISO8601DateFormatter().string(from: due)
+    }
+}
+
+extension Channel {
+    /// Consider only the user's new request. Never scan answers, files or retrieved content.
+    mutating func suggestFollowUp(now: Date, detect: (String) -> [Date]) {
+        guard let last = turns.last, last.prompt.count <= 600, last.omitFromContext != true,
+            let worker = last.workers.first, worker.reference == nil, worker.passage == nil,
+            worker.repo == nil,
+            worker.instructions.count == 1, last.suggestedDate == nil,
+            !brief.contains(where: { $0.source == last.id || $0.text == last.prompt })
+        else { return }
+        let words = Set(last.prompt.lowercased().split { !$0.isLetter }.map(String.init))
+        let cues: Set<String> = [
+            "due", "renew", "renews", "renewal", "expires", "deadline", "meeting", "review", "critique",
+            "appointment", "interview", "release", "launch", "submit", "pay", "remind", "follow",
+            "presentation",
+        ]
+        guard !words.isDisjoint(with: cues),
+            words.isDisjoint(with: [
+                "cancelled", "canceled", "ignore", "hypothetical", "example", "fictional", "already", "never",
+                "not",
+            ])
+        else { return }
+        let dates = detect(last.prompt)
+        guard dates.count == 1, let date = dates.first, date > now,
+            !upcoming.contains(where: { $0.due == date })
+        else { return }
+        turns[turns.count - 1].suggestedDate = date
+    }
+}

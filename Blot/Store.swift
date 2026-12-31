@@ -130,6 +130,12 @@ final class Store: ObservableObject {
         }
     }
 
+    func dismissFollowUp(_ source: UUID) {
+        guard let index = channel.turns.firstIndex(where: { $0.id == source }) else { return }
+        channel.turns[index].suggestedDate = nil
+        save()
+    }
+
     func reviseBrief(
         in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil
     ) -> Bool {
@@ -143,6 +149,11 @@ final class Store: ObservableObject {
         }
         if let value {
             guard value.id == key, next.channels[index].keep(value) else { return false }
+            if let source = value.source,
+                let turn = next.channels[index].turns.firstIndex(where: { $0.id == source })
+            {
+                next.channels[index].turns[turn].suggestedDate = nil
+            }
         } else {
             next.channels[index].savedItems?.removeAll { $0.id == key }
         }
@@ -559,6 +570,9 @@ final class Store: ObservableObject {
         }
         var next = channel
         guard next.submit() != nil, let assignment = next.turns.last else { return }
+        #if os(iOS)
+            if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
+        #endif
         dispatch(assignment.workers, in: next)
     }
 

@@ -16,10 +16,7 @@ struct BriefEditor: View {
         original = editing ? item : nil
         self.draft = draft
         _item = State(initialValue: item)
-        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
-        let dates =
-            detector?.matches(in: item.text, range: NSRange(item.text.startIndex..., in: item.text))
-            .compactMap(\.date) ?? []
+        let dates = BriefItem.dates(in: item.text)
         let detected = dates.count == 1 ? dates.first : nil
         _date = State(initialValue: item.due ?? detected ?? Date.now.addingTimeInterval(86400))
     }

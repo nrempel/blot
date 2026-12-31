@@ -150,3 +150,7 @@ Interrupted local attempts can be reviewed and retried as a new request for one 
 Added a per-account, per-channel brief for responsibilities, decisions, notes, procedures and dated commitments. A draft starting with “Remember”, “We decided”, “Look after”, “Remind me to” or “Keep track of” offers local capture before sending. Review detected dates. Saved requests link to their original. The earliest open item within 24 hours surfaces in conversation and Needs you. Prepare creates an editable draft and protects existing work. Optional iOS alerts open the owning channel brief. No provider monitoring, automatic inference or account access.
 
 Local Swift tests cover draft preservation, timing, opt-in scope, context withdrawal during work, stale edits, completion, restart, reopening and erasure. The extended simulator tour exercises fictional Finance and Design channels. Native results pending.
+
+## Local suggestions from conversation
+
+After an ordinary request, Blot can suggest a follow-up for a single future date alongside an English commitment cue. Recognition uses the original prompt at submission time. Excluded inputs include attachments, selected answers and repository reviews. No alert, saved entry or new request follows without a user action. Portable tests inject dates to check ambiguity, past dates, negative cues, source deletion and adoption. Apple date detection and layout of the suggestion await native verification. Shared dates now use UTC without broadcasting the device time zone in unrelated requests.

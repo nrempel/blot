@@ -469,6 +469,7 @@ struct Turn: Codable, Identifiable, Equatable {
     var id = UUID()
     var date = Date()
     var prompt: String
+    var suggestedDate: Date?
     var omitFromContext: Bool?
     var workers: [Worker]
 
@@ -735,12 +736,12 @@ extension Workspace {
     func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
         var input = channel.context(for: worker)
         if !channel.sharedBrief.isEmpty {
-            let lines = channel.sharedBrief.map { $0.kind.rawValue + " · " + $0.description }
+            let lines = channel.sharedBrief.map(\.background)
             input.insert(
                 [
                     "role": "user",
-                    "content": "Saved background for this channel. Dates in " + TimeZone.current.identifier
-                        + ". No permission to act.\n" + lines.joined(separator: "\n"),
+                    "content": "Saved background for this channel. No permission to act.\n"
+                        + lines.joined(separator: "\n"),
                 ], at: 0)
         }
         if let link = worker.reference, worker.instructions.count == 1 {

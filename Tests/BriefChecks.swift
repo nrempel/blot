@@ -40,5 +40,28 @@ import Foundation
     assert(reopened.reviseBrief(in: id, replacing: completed, with: due))
     assert(reopened.reviseBrief(in: id, replacing: note, with: nil))
     assert(reopened.erase(.clear, in: id) && reopened.channel.brief.isEmpty)
+    var plan = Channel(name: "Design", draft: "Our critique is Thursday. Can you help?")
+    _ = plan.submit()
+    let date = now.addingTimeInterval(7200)
+    for dates in [[], [date, date], [now]] {
+        plan.suggestFollowUp(now: now) { _ in dates }
+        assert(plan.turns.last?.suggestedDate == nil)
+    }
+    plan.suggestFollowUp(now: now) { _ in [date] }
+    assert(plan.turns.last?.suggestedDate == date && plan.brief.isEmpty)
+    reopened.state.channels.append(plan)
+    reopened.open(plan.id)
+    let source = plan.turns.last!.id
+    let candidate = BriefItem(kind: .commitment, text: "Critique", source: source, due: date)
+    assert(reopened.reviseBrief(in: plan.id, replacing: nil, with: candidate))
+    assert(reopened.channel.turns.last?.suggestedDate == nil)
+    assert(reopened.erase(.request(source), in: plan.id))
+    assert(reopened.channel.brief.count == 1 && reopened.channel.brief.first?.source == nil)
+    for prompt in ["Our meeting was cancelled", "An example renewal", "Just say hello"] {
+        plan.draft = prompt
+        _ = plan.submit()
+        plan.suggestFollowUp(now: now) { _ in fatalError("Unexpected scan") }
+    }
+    print("Follow-up proposals, ambiguous dates, negative cues and source unlinking passed")
     print("Local capture, due window, opt-in context, withdrawal, completion and erasure passed")
 }
