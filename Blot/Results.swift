@@ -256,3 +256,39 @@ extension Workspace {
         }
     }
 }
+
+/// Keep one entry per distinct attachment in an assignment. Parallel workers
+/// often share the same input. No additional archive or search index is kept.
+struct ChannelFile: Identifiable {
+    let id: WorkerRoute
+    let date: Date
+    let request: String
+    let file: Passage
+
+    var title: String {
+        guard let source = file.source else { return file.name }
+        return source.title.isEmpty ? source.address : source.title
+    }
+
+    func matches(_ query: String) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty
+            || [title, file.name, file.source?.address ?? "", request].contains {
+                $0.localizedStandardContains(term)
+            }
+    }
+}
+
+extension Channel {
+    var files: [ChannelFile] {
+        turns.reversed().flatMap { turn -> [ChannelFile] in
+            var rows = [ChannelFile]()
+            for worker in turn.workers {
+                guard let file = worker.passage, !rows.contains(where: { $0.file == file }) else { continue }
+                let route = WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
+                rows.append(ChannelFile(id: route, date: turn.date, request: turn.prompt, file: file))
+            }
+            return rows
+        }
+    }
+}

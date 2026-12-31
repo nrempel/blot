@@ -557,6 +557,15 @@ final class Store: ObservableObject {
         }
     }
 
+    func reuse(_ row: ChannelFile) -> Bool {
+        guard !tour, canAttachPage, row.id.resolve(in: channel)?.passage == row.file else {
+            return false
+        }
+        guard setAttachment(row.file) else { return false }
+        cancelFileSelection()
+        return true
+    }
+
     func removeAttachment(_ file: Passage, from origin: UUID) -> Bool {
         guard channel.id == origin, channel.passage == file else { return false }
         return setAttachment(nil)

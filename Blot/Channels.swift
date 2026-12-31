@@ -378,6 +378,13 @@ struct Details: View {
                             dismiss()
                         }
                     }.accessibilityIdentifier("work-history")
+                    if store.channel.turns.contains(where: { turn in
+                        turn.workers.contains { $0.passage != nil }
+                    }) {
+                        NavigationLink("Channel files") {
+                            ChannelFiles { dismiss() }
+                        }.accessibilityIdentifier("channel-files")
+                    }
                 }
                 if !store.tour && !store.sourceTour {
                     NavigationLink("Reminders") { ChannelReminders() }

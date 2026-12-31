@@ -126,6 +126,23 @@ import Foundation
     try local.finishSnapshot(local.pageReview!, choice: .attach)
     let sent = Store(localFolder: root)
     assert(sent.channel.passage == file && sent.pageReview == nil && sent.channel.turns.isEmpty)
+    sent.channel.parallelReview = true
+    _ = sent.channel.submit()!
+    let rows = sent.channel.files
+    assert(rows.count == 1 && rows[0].matches("SOURCE") && rows[0].matches("Original"))
+    assert(rows[0].matches(job.address) && !rows[0].matches("Evidence"))
+    sent.channel.draft = "New question"
+    assert(sent.reuse(rows[0]) && !sent.reuse(rows[0]))
+    let reused = Store(localFolder: root)
+    assert(reused.channel.draft == "New question" && reused.channel.passage == file)
+    assert(reused.channel.turns.count == 1)
+    assert(reused.removeAttachment(file, from: job.channel))
+    assert(reused.createChannel(named: "Separate"))
+    assert(reused.channel.files.isEmpty && !reused.reuse(rows[0]))
+    reused.open(job.channel)
+    reused.channel.turns.removeAll()
+    assert(!reused.reuse(rows[0]) && reused.channel.passage == nil)
+    print("Channel files group parallel inputs and reject removed or foreign attachments")
     print("Manual page review survives reopening, protects drafts and requires explicit attachment")
     print("Receipt recovery, account and channel checks, duplicate delivery and occupied attachment passed")
 }

@@ -50,6 +50,8 @@ If a task stops because your sign-in expired or plan access is off, restore acce
 
 Tap **Remove** to discard the attachment and keep the message.
 
+**Reuse a file.** Tap the channel title and choose **Channel files**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
+
 **Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. Select titles to attach. Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
 For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Reviewed before** marks a commit that also appeared in a complete review in this channel. A commit without a label may still be familiar. **Preview earlier half** narrows a partial result.

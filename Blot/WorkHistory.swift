@@ -239,3 +239,83 @@ private struct AnswerFile: FileDocument {
         FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }
+
+struct ChannelFiles: View {
+    @EnvironmentObject private var store: Store
+    @State private var query = ""
+    let close: () -> Void
+
+    var body: some View {
+        let rows = store.channel.files.filter { $0.matches(query) }
+        List {
+            if rows.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+            ForEach(rows) { row in
+                NavigationLink {
+                    FileReview(row: row, close: close)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Image(systemName: row.file.symbol)
+                            Text(row.date, style: .date)
+                        }.font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: row.title).font(.headline).lineLimit(2)
+                        if let source = row.file.source {
+                            Text(source.address).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(verbatim: row.request).lineLimit(2).foregroundStyle(.secondary)
+                    }.padding(.vertical, 4)
+                }
+            }
+        }
+        .navigationTitle("Channel files")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Find a file, page or request")
+    }
+}
+
+private struct FileReview: View {
+    @EnvironmentObject private var store: Store
+    @State private var failed = false
+    let row: ChannelFile
+    let close: () -> Void
+
+    var body: some View {
+        Group {
+            if row.id.resolve(in: store.channel)?.passage == row.file {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(verbatim: row.request).font(.headline)
+                        Text("This copy is from the original request. The source may have changed.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Divider()
+                        AttachmentContent(file: row.file)
+                    }.padding()
+                }
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 10) {
+                        if store.canAttachPage {
+                            Text("OpenAI receives this copy when you send your draft.")
+                            Button("Attach to draft", systemImage: "paperclip") {
+                                if store.reuse(row) { close() } else { failed = true }
+                            }.buttonStyle(.borderedProminent).controlSize(.large)
+                        } else {
+                            Text("Finish your reply or remove the current attachment to reuse this file.")
+                        }
+                    }
+                    .font(.footnote).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding().background(.bar)
+                }
+            } else {
+                ContentUnavailableView("File unavailable", systemImage: "doc")
+            }
+        }
+        .navigationTitle(row.file.name).navigationBarTitleDisplayMode(.inline)
+        .alert("Couldn’t attach this file", isPresented: $failed) {
+            Button("OK") {}
+        } message: {
+            Text("Check the original request and available storage. Your draft is unchanged.")
+        }
+    }
+}

@@ -569,4 +569,10 @@ Revisited the saved simulator captures 04, 06 and 07. Keep the shortcut out of t
 
 ## Return to a page from Channels
 
-A globe beside a channel opens its pending review. Channel search continues to match names only. The destination rechecks the exact preview, owner and channel after the sheet closes. Switching to the page never attaches or sends it. Check the globe alongside unread and blocked states with VoiceOver and large text during the next combined native review. The Linux workspace went offline during development. Use the main branch portable workflow for the routing regression.
+A globe beside a channel opens its pending review. Channel search continues to match names only. The destination rechecks the exact preview, owner and channel after the sheet closes. Switching to the page never attaches or sends it. Check the globe alongside unread and blocked states with VoiceOver and large text during the next combined native review. The [portable workflow](https://github.com/nrempel/blot/actions/runs/52993538586) passed while the Linux workspace was offline.
+
+## Channel files
+
+Browse previous attachments under the channel title. Group matching inputs from parallel workers in one assignment. Search labels, source addresses, page titles and requests locally. Preview the saved text and attach it explicitly to a new draft without rereading the original file. Reject missing source turns, changed content, occupied drafts and other channels.
+
+The portable workflow covers reuse, restoration and stale selections. Check native navigation, large text, VoiceOver and draft preservation with a PDF, a text attachment and a browser page during the combined visual review. After reconnection, local scripts/test.sh and strict Swift formatting passed.
