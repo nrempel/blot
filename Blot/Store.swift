@@ -467,7 +467,9 @@ final class Store: ObservableObject {
 
     enum SnapshotChoice { case attach, discard }
 
-    var pageReview: PageReview? {
+    var pageReview: PageReview? { pageReview(in: channel) }
+
+    func pageReview(in channel: Channel) -> PageReview? {
         guard !locked, !tour, !identityMismatch else { return nil }
         let job = channel.snapshotJob
         let candidate: Passage?

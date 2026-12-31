@@ -69,6 +69,9 @@ import Foundation
     assert(reopened.channel.snapshotProgress == nil && reopened.channel.name == "Other")
     rejects { try reopened.finishSnapshot(review(file), choice: .attach) }
     rejects { try reopened.finishSnapshot(review(file), choice: .discard) }
+    let origin = reopened.state.channels.first { $0.id == job.channel }!
+    assert(reopened.pageReview == nil && reopened.pageReview(in: origin) == review(file))
+    assert(reopened.channel.name == "Other")
     reopened.open(job.channel)
     let cached = reopened.channel.snapshotProgress
     assert(cached?.preview == file && reopened.channel.passage?.text == "Private")

@@ -566,3 +566,7 @@ The first live pair timed out on Docker startup. Verified that one container had
 A finished JSON snapshot from Files now opens in a separate review sheet. Later keeps one local preview per channel. It stays out of unrelated sends and independent reviews. A pending page cannot displace another attachment or a reserved job. The same review handles validated results from the local developer transport with exact account, channel, job and content checks. The app has no active remote transport.
 
 Revisited the saved simulator captures 04, 06 and 07. Keep the shortcut out of the composer during typing and make it available through the existing + menu. Linux scripts/test.sh, strict formatting and five loopback tests passed. The Swift importer read both real Chromium results from the paired run, 776 characters from IANA and 6,495 from Python.org. Native sheet layout and VoiceOver remain on the [combined checklist](device-checks.md#review-a-saved-page). No hosted Mac run.
+
+## Return to a page from Channels
+
+A globe beside a channel opens its pending review. Channel search continues to match names only. The destination rechecks the exact preview, owner and channel after the sheet closes. Switching to the page never attaches or sends it. Check the globe alongside unread and blocked states with VoiceOver and large text during the next combined native review. The Linux workspace went offline during development. Use the main branch portable workflow for the routing regression.

@@ -11,6 +11,7 @@ struct Channels: View {
     @State private var completing: AttentionItem?
     @State private var actionError: String?
     @Binding var selection: AttentionItem.Target?
+    @Binding var pageDestination: PageReview?
 
     var body: some View {
         NavigationStack {
@@ -220,38 +221,51 @@ struct Channels: View {
         if !channels.isEmpty {
             Section(title) {
                 ForEach(channels) { channel in
-                    Button {
-                        store.open(channel.id)
-                        if case .task(let route, _)? = first[channel.id]?.id {
-                            store.channel.anchor = route.turn
+                    HStack(spacing: 8) {
+                        Button {
+                            store.open(channel.id)
+                            if case .task(let route, _)? = first[channel.id]?.id {
+                                store.channel.anchor = route.turn
+                            }
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 14) {
+                                if channel.id == store.state.channels.first?.id {
+                                    Ink().scaleEffect(1.45).frame(width: 36, height: 36)
+                                } else {
+                                    ChannelSeal(id: channel.id, name: channel.name)
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(channel.name).font(.headline)
+                                    Text(preview(channel, first[channel.id])).font(
+                                        .subheadline
+                                    ).foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer()
+                                if first[channel.id] != nil {
+                                    Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
+                                        "Needs you")
+                                } else if channel.unread {
+                                    Circle().frame(width: 9, height: 9).accessibilityLabel("Unread")
+                                } else if channel.id == store.state.selected {
+                                    Image(systemName: "checkmark")
+                                }
+                            }.padding(.vertical, 6).multilineTextAlignment(.leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("channel-" + channel.name)
+                            .accessibilityAddTraits(channel.id == store.state.selected ? .isSelected : [])
+                        if let page = store.pageReview(in: channel) {
+                            Button {
+                                pageDestination = page
+                                dismiss()
+                            } label: {
+                                Image(systemName: "globe").frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.borderless)
+                                .accessibilityLabel("Review saved page in " + channel.name)
+                                .accessibilityIdentifier("saved-page-" + channel.name)
                         }
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 14) {
-                            if channel.id == store.state.channels.first?.id {
-                                Ink().scaleEffect(1.45).frame(width: 36, height: 36)
-                            } else {
-                                ChannelSeal(id: channel.id, name: channel.name)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(channel.name).font(.headline)
-                                Text(preview(channel, first[channel.id])).font(
-                                    .subheadline
-                                ).foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                            Spacer()
-                            if first[channel.id] != nil {
-                                Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
-                                    "Needs you")
-                            } else if channel.unread {
-                                Circle().frame(width: 9, height: 9).accessibilityLabel("Unread")
-                            } else if channel.id == store.state.selected {
-                                Image(systemName: "checkmark")
-                            }
-                        }.padding(.vertical, 6).multilineTextAlignment(.leading)
-                    }.accessibilityIdentifier("channel-" + channel.name)
-                        .accessibilityAddTraits(channel.id == store.state.selected ? .isSelected : [])
+                    }
                 }
             }
         }

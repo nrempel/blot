@@ -84,6 +84,7 @@ struct Conversation: View {
     @State private var document: DocumentChoice?
     @State private var preview = false
     @State private var pageReview: PageReview?
+    @State private var pageDestination: PageReview?
     @State private var reviewSource = false
     @State private var stopOptions = [RunningTask]()
     @State private var choosingResult = false
@@ -293,7 +294,9 @@ struct Conversation: View {
         }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }
-        .sheet(isPresented: $channels, onDismiss: openAttention) { Channels(selection: $attentionTarget) }
+        .sheet(isPresented: $channels, onDismiss: openAttention) {
+            Channels(selection: $attentionTarget, pageDestination: $pageDestination)
+        }
         .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
             ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
         }
@@ -369,7 +372,7 @@ struct Conversation: View {
     // sign-in or dismiss an approval. Keep the ID until navigation is free.
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
-            !channels, attentionTarget == nil, !accounts, !details, !brief,
+            !channels, attentionTarget == nil, pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
             reminderRequest == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
@@ -410,6 +413,18 @@ struct Conversation: View {
     }
 
     private func openAttention() {
+        if let page = pageDestination {
+            pageDestination = nil
+            guard let channel = store.state.channels.first(where: { $0.id == page.id }),
+                store.pageReview(in: channel) == page
+            else {
+                store.issue = "That saved page changed. Check the channel again."
+                return
+            }
+            store.open(page.id)
+            pageReview = page
+            return
+        }
         guard let target = attentionTarget else { return }
         attentionTarget = nil
         guard target.available(in: store.state, now: .now) else {
