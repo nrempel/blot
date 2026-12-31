@@ -13,20 +13,38 @@ from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supp
 
 @contextmanager
 def session(root, identifier, url, *, private=None):
-    choose_article = private is not None and url == WIKIPEDIA
-    if (not choose_article and not supported(url)) or identifier != str(UUID(identifier)):
-        raise ValueError("Expected a reviewed page and job")
-    token = secrets.token_urlsafe(32)
-    expires = int(time.time()) + 600
-    can_start = not (root / identifier).exists()
-    if choose_article and not can_start:
-        raise ValueError("Resume the exact article instead")
-    selected = None if choose_article else url
-    path = "/v1/snapshots/" + identifier
+    with sessions(root, [(identifier, url)], private=private) as grants:
+        yield grants[0]
 
-    attempts = 5
+
+@contextmanager
+def sessions(root, jobs, *, private=None):
+    """Share a listener, never an authorization, between two private jobs."""
+    if len(jobs) not in (1, 2) or len({key for key, _ in jobs}) != len(jobs):
+        raise ValueError("Expected one or two distinct jobs")
+    codes = []
     if private:
-        host, address, context, code = private
+        host, address, context, *codes = private
+        if (len(set(codes)) != len(jobs) or len(codes) != len(jobs)
+                or any(len(code) != 8 or not code.isascii() or not code.isdigit() for code in codes)):
+            raise ValueError("Each private job needs a separate invitation")
+    elif len(jobs) != 1:
+        raise ValueError("Use separate loopback sessions")
+    expires = int(time.time()) + 600
+    grants = []
+    selections = {}
+    for identifier, url in jobs:
+        choose_article = private is not None and url == WIKIPEDIA
+        if (not choose_article and not supported(url)) or identifier != str(UUID(identifier)):
+            raise ValueError("Expected a reviewed page and job")
+        can_start = not (root / identifier).exists()
+        if choose_article and not can_start:
+            raise ValueError("Resume the exact article instead")
+        selections[identifier] = None if choose_article else url
+        grants.append({"id": identifier, "url": url, "secret": secrets.token_urlsafe(32),
+                       "expires": expires, "canStart": can_start})
+    attempts = 5
+    claimed = set()
 
     class Listener(HTTPServer):
         # Handshake timeout applies to the accepted socket, never the listener.
@@ -76,22 +94,27 @@ def session(root, identifier, url, *, private=None):
                     or self.headers.get_all("Content-Length") != ["8"]
                     or time.time() >= expires or attempts <= 0):
                 return self.reply(403)
-            attempts -= 1
-            if not secrets.compare_digest(self.rfile.read(8), code.encode()) or time.time() >= expires:
+            provided = self.rfile.read(8)
+            match = next((i for i, code in enumerate(codes)
+                          if secrets.compare_digest(provided, code.encode())), None)
+            if match is None or match in claimed or time.time() >= expires:
+                attempts -= 1
                 return self.reply(403)
-            attempts = 0
-            self.reply(200, grant)
+            claimed.add(match)
+            self.reply(200, grants[match])
 
         def request_job(self):
-            nonlocal selected
-            if (not self.direct() or len(self.headers.get_all("Authorization", [])) != 1
-                    or not secrets.compare_digest(self.headers["Authorization"].encode(),
-                                                  ("Bearer " + token).encode())):
+            if not self.direct() or len(self.headers.get_all("Authorization", [])) != 1:
                 return self.reply(403)
-            if time.time() >= expires or (self.command == "PUT" and not can_start):
+            authorization = self.headers["Authorization"].encode()
+            grant = next((g for g in grants if secrets.compare_digest(
+                authorization, ("Bearer " + g["secret"]).encode())), None)
+            if grant is None or time.time() >= expires or (self.command == "PUT" and not grant["canStart"]):
                 return self.reply(403)
-            if self.path != path:
+            identifier = grant["id"]
+            if self.path != "/v1/snapshots/" + identifier:
                 return self.reply(404)
+            selected = selections[identifier]
             try:
                 if self.command == "PUT":
                     lengths = self.headers.get_all("Content-Length", [])
@@ -108,7 +131,7 @@ def session(root, identifier, url, *, private=None):
                         return self.reply(403)
                     # HTTPServer is serial. Bind before the first external read,
                     # including when the client never sees our acknowledgement.
-                    selected = requested
+                    selections[identifier] = selected = requested
                     submit(root, identifier, selected)
                     return self.reply(202, {"id": identifier, "url": selected, "status": "accepted"})
                 if selected is None or not (root / identifier).is_dir():
@@ -135,14 +158,14 @@ def session(root, identifier, url, *, private=None):
         do_GET = do_PUT = do_DELETE = request_job
 
     with Listener((address, 8443) if private else ("127.0.0.1", 0), Handler) as listener:
-        grant = {"id": identifier, "url": url, "port": listener.server_port, "secret": token,
-                 "expires": expires, "canStart": can_start}
-        if private:
-            grant["host"] = host
+        for grant in grants:
+            grant["port"] = listener.server_port
+            if private:
+                grant["host"] = host
         thread = Thread(target=listener.serve_forever, daemon=True)
         thread.start()
         try:
-            yield grant
+            yield grants
         finally:
             listener.shutdown()
             thread.join()

@@ -217,7 +217,7 @@ import Foundation
     typealias Grant = LocalBrowserGrant
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
-    if action == "private-reserve" || action == "private-recover" {
+    if ["private-reserve", "private-add", "private-recover"].contains(action) {
         // TLS terminates in the Python test client using its disposable CA.
         // Process the exact response bytes here, without trusting test keys in Blot.
         struct Exchange: Decodable {
@@ -227,10 +227,16 @@ import Foundation
         let exchange = try JSONDecoder().decode(Exchange.self, from: input)
         let invitation = try Grant.paired(exchange.invitation, host: "test-node.example.ts.net")
         let grant = invitation.needsArticle ? try invitation.selectingArticle("Design thinking") : invitation
+        let start = action != "private-recover"
+        if action == "private-add" {
+            guard store.channel.snapshotJob != nil, store.createChannel(named: "Second") else {
+                throw Problem.invalid
+            }
+        }
+        let selected = store.channel.id
         let job = SnapshotJob(
-            id: grant.id, address: grant.url, channel: store.channel.id,
+            id: grant.id, address: grant.url, channel: store.pendingBrowser(grant)?.channel ?? selected,
             owner: store.state.owner, computer: grant.host)
-        let start = action == "private-reserve"
         let request = try grant.request(start ? .start : .check, job: job)
         guard grant.canStart == start,
             request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"
@@ -240,13 +246,14 @@ import Foundation
         else { throw Problem.invalid }
         if start {
             guard exchange.result == nil else { throw Problem.invalid }
-            store.channel.draft = "Review before sending"
+            store.channel.draft = invitation.needsArticle ? "Review before sending" : "Review " + job.address
             try store.reserveSnapshot(job)
             print("reserved")
         } else {
             guard store.pendingBrowser(grant) == job, let result = exchange.result,
                 case .ready = try store.recordSnapshot(job, response: result, status: 200),
-                store.channel.passage == nil, store.channel.turns.isEmpty
+                store.channel.id == selected,
+                store.state.channels.allSatisfy({ $0.passage == nil && $0.turns.isEmpty })
             else { throw Problem.invalid }
             print("recovered")
         }

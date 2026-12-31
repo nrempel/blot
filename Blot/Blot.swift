@@ -808,7 +808,15 @@ struct Conversation: View {
             }
             #if DEBUG || targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
-                    LocalBrowserControl(privateConnection: true)
+                    // Preserve the in-memory grant and status task for each pending job.
+                    // Only the selected channel can present controls or start a read.
+                    ForEach(
+                        store.state.channels.filter { item in
+                            item.id == channel.id || item.snapshotJob != nil
+                        }
+                    ) { item in
+                        LocalBrowserControl(privateConnection: true, destination: item.id)
+                    }
                 } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
                     #if targetEnvironment(simulator)
                         LocalBrowserControl(privateConnection: false)
@@ -1178,6 +1186,8 @@ struct PlanNotice: View {
         @EnvironmentObject private var store: Store
         @Environment(\.scenePhase) private var phase
         let privateConnection: Bool
+        var destination: UUID? = nil
+        private var visible: Bool { destination == nil || destination == store.channel.id }
         @State private var pairing = false
         @State private var pairedChannel: UUID?
         @State private var grant: LocalBrowserGrant?
@@ -1196,7 +1206,7 @@ struct PlanNotice: View {
 
         var body: some View {
             VStack(spacing: 0) {
-                if let notice = store.channel.snapshotFailure, notice.job.owner == store.state.owner,
+                if visible, let notice = store.channel.snapshotFailure, notice.job.owner == store.state.owner,
                     !store.identityMismatch
                 {
                     HStack {
@@ -1207,7 +1217,7 @@ struct PlanNotice: View {
                         }.frame(minHeight: 44)
                     }
                 }
-                if privateConnection, !busy, !store.tour, !store.identityMismatch,
+                if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
                     grant.flatMap(candidate) == nil || disconnected != nil
                         || (grant?.expires ?? 0) <= Date().timeIntervalSince1970
@@ -1220,7 +1230,7 @@ struct PlanNotice: View {
                         pairing = true
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }
-                if let grant, let job = candidate(grant) {
+                if visible, let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
                         reviewed = job
@@ -1237,7 +1247,7 @@ struct PlanNotice: View {
             }
             .sheet(isPresented: $pairing) {
                 ComputerPairing(expected: store.channel.snapshotJob) { invitation in
-                    guard !store.tour, !store.identityMismatch else { return false }
+                    guard visible, !store.tour, !store.identityMismatch else { return false }
                     if let current = store.channel.snapshotJob {
                         guard !invitation.canStart, store.pendingBrowser(invitation) == current else {
                             return false
@@ -1377,7 +1387,7 @@ struct PlanNotice: View {
         }
 
         private func candidate(_ grant: LocalBrowserGrant) -> SnapshotJob? {
-            guard !privateConnection || pairedChannel == store.channel.id,
+            guard visible, !privateConnection || pairedChannel == store.channel.id,
                 !store.identityMismatch, !store.tour, store.channel.importedPage == nil,
                 store.channel.snapshotProgress?.preview == nil,
                 BrowserSource.supports(grant.url)

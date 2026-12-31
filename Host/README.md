@@ -57,13 +57,25 @@ Use a running private tailnet, MagicDNS, rootless Docker with the image above, P
 4. Leave the channel or terminate Blot after acceptance. The detached container can finish without the app. For a fresh invitation, close the listener and run `python3 Host/private_phone.py --resume JOB_ID` with the same ID. Launch again with the same argument. In the original channel, choose **Reconnect private browser**. Check the job ID and enter the new code. The new invitation allows status and stop only. Verify the saved preview survives closing the host. Confirm the draft stays unchanged until attachment and no message sends automatically.
 5. End access with Control-C. Use the CLI above to check, stop or release the container. Closing the listener does not stop a running container. If the host has no record after a lost acknowledgment, inspect the original ID locally before doing anything else. Blot cannot resolve a lost reservation on another computer.
 
+### Review two pages in separate channels
+
+On the same private host, invite two channels at once.
+
+```sh
+python3 Host/private_phone.py --page https://www.iana.org/help/example-domains --page https://www.python.org/
+```
+
+The terminal prints a different job ID and one-time code per page. Use the first code in one channel, review the address and start the read. Switch channels and repeat with the second code. Each job has a separate grant, container and draft. The listener processes requests in order, so the second connection may have to wait while the computer fetches the first page. Each detached browser can finish after the app closes. A code does not authorize access to the other page. Five failed pairings across the listener close pairing for both jobs.
+
+To reconnect after closing the listener, pass `--resume FIRST_ID --resume SECOND_ID` with both saved IDs. Use the matching fresh codes in their original channels. You can also resume one ID on its own. Check both source addresses before attaching the pages in either order. No attachment sends a message.
+
 ### Choose one article on the phone
 
 Use `python3 Host/private_phone.py --wikipedia` instead of specifying a page. This grants the paired phone a choice of one English Wikipedia article. Enter a title like **Design thinking** or a direct link like `https://en.wikipedia.org/wiki/Design_thinking`. Review the resulting address. **Choose article** stays local. **Read on my computer** sends the URL. The host binds the job to that address before fetching. A fresh invitation is required to choose another article. Use `--resume` with the same job ID for recovery.
 
 For an exact approval on the computer, pass the full article address to `--page` or the CLI's `submit` command. Both sides accept a single title of up to 160 ASCII characters starting with a letter or digit. Spaces in typed titles become underscores. Supported punctuation includes periods, commas, parentheses, apostrophes, hyphens and underscores. No namespaces, query strings, fragments, percent escapes or path separators. A missing, oversized or redirected page may fail. The timestamp and text refer to a snapshot and the article can change.
 
-Run `python3 Host/test_private_phone.py` on Linux with OpenSSL 3 for offline HTTPS checks. Build the Swift checks with `scripts/test.sh` and add `--live` to the Python command for one English Wikipedia article and an isolated browser. Python handles HTTPS with a temporary test certificate. Three Swift processes use the real response bytes to reserve the job, recover its result and attach the saved page offline. Tests use an ephemeral certificate and localhost port 8443. They never issue a public certificate, configure Tailscale or connect to an iPhone.
+Run `python3 Host/test_private_phone.py` on Linux with OpenSSL 3 for offline HTTPS checks. Build the Swift checks with `scripts/test.sh` and add `--live` to the Python command for a two-channel recovery check and a separate English Wikipedia article. Python handles HTTPS with a temporary test certificate. Separate Swift processes use the real response bytes to reserve the job, recover its result and attach the saved page offline. Tests use an ephemeral certificate and localhost port 8443. They never issue a public certificate, configure Tailscale or connect to an iPhone.
 
 ## Delegate from a private iPhone simulator
 

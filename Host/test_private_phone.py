@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile
 from live_client import CHECK, client
-from loopback import session
+from loopback import session, sessions
 from private_phone import device, tls
 
 HOST = "test-node.example.ts.net"
@@ -90,6 +90,86 @@ class Pairing(unittest.TestCase):
             node["TailscaleIPs"] = [wrong]
             with self.assertRaises(ValueError):
                 device(status)
+
+    @patch("loopback.submit")
+    def test_independent_invitations(self, submit):
+        other = str(uuid4())
+        other_path = "/v1/snapshots/" + other
+        jobs = [(self.job, PAGES[0]), (other, PAGES[1])]
+        with self.assertRaises(ValueError):
+            with sessions(self.root, jobs, private=(*self.private, self.private[-1])):
+                self.fail("Duplicate codes")
+        with sessions(self.root, jobs, private=(*self.private, "87654321")):
+            status, second = self.request(body="87654321")
+            self.assertEqual(status, 200)
+            self.assertEqual(second["id"], other)
+            self.assertEqual(self.request(body="87654321")[0], 403)
+            status, first = self.request()
+            self.assertEqual(status, 200)
+            self.assertEqual(first["id"], self.job)
+            for grant, path, foreign, wrong in [
+                (first, self.path, other_path, PAGES[1]), (second, other_path, self.path, PAGES[0])
+            ]:
+                auth = "Bearer " + grant["secret"]
+                for method in ("GET", "PUT", "DELETE"):
+                    self.assertEqual(self.request(foreign, method, wrong, Authorization=auth)[0], 404)
+                self.assertEqual(self.request(path, "PUT", wrong, Authorization=auth)[0], 400)
+                self.assertEqual(self.request(path, "PUT", grant["url"], Authorization=auth)[0], 202)
+            self.assertEqual(submit.call_count, 2)
+
+    @unittest.skipUnless(LIVE, "Pass --live for two private jobs with rootless Docker")
+    def test_pair_relaunch(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        jobs = [(self.job, PAGES[0]), (str(uuid4()), PAGES[1])]
+        secrets = []
+        try:
+            with sessions(self.root, jobs, private=(*self.private, "87654321")):
+                for index, (key, page) in enumerate(jobs):
+                    status, grant = self.request(body=["01234567", "87654321"][index])
+                    self.assertEqual(status, 200)
+                    secrets.append(grant["secret"])
+                    action = ["private-reserve", "private-add"][index]
+                    self.assertEqual(client(action, archive, {"invitation": self.payload}), "reserved")
+                    status, _ = self.request("/v1/snapshots/" + key, "PUT", page,
+                                             Authorization="Bearer " + grant["secret"])
+                    self.assertEqual(status, 202)
+            containers = {inspect(self.root / key)[0] for key, _ in jobs}
+            self.assertEqual(len(containers), 2)
+            with sessions(self.root, jobs, private=(*self.private[:3], "01357924", "24681357")):
+                for index, (key, page) in enumerate(jobs):
+                    status, grant = self.request(body=["01357924", "24681357"][index])
+                    self.assertEqual(status, 200)
+                    self.assertFalse(grant["canStart"])
+                    secrets.append(grant["secret"])
+                    invitation = self.payload
+                    for _ in range(60):
+                        status, result = self.request("/v1/snapshots/" + key, "GET", None,
+                                                      Authorization="Bearer " + grant["secret"])
+                        self.assertEqual(status, 200)
+                        if result["status"] != "running":
+                            break
+                        time.sleep(1)
+                    self.assertEqual(result["status"], "finished")
+                    self.assertEqual(result["url"], page)
+                    self.assertEqual(result["id"], key)
+                    self.assertIn("viewport", result["untrustedPage"])
+                    self.assertEqual(client("private-recover", archive, {
+                        "invitation": invitation, "result": self.payload,
+                    }), "recovered")
+            for key, page in reversed(jobs):
+                self.assertEqual(client("attach", archive, key), "attached " + page)
+            for saved in archive.rglob("*"):
+                if saved.is_file():
+                    self.assertTrue(all(secret.encode() not in saved.read_bytes() for secret in secrets))
+            print("Two private jobs recovered into separate Swift channels and attached in reverse order")
+        finally:
+            for key, _ in jobs:
+                if (self.root / key / "source.json").exists():
+                    reconcile(self.root, key, "stop")
+                    container, state = inspect(self.root / key)
+                    if state["Status"] == "exited":
+                        subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
     @unittest.skipUnless(LIVE, "Pass --live for one Wikipedia read with rootless Docker")
     def test_read_and_resume(self):

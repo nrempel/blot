@@ -812,3 +812,11 @@ The local suite, formatting and project checks passed. Tests cover stale and arc
 ## Reuse a channel brief
 
 Select individual responsibilities, decisions, procedures or notes and start a private channel or save a small JSON file. [Sample brief](examples/second-look.json) exercises the import review. Local Swift suite passed for selected fields, excluded entries, invalid input, fresh IDs, private defaults and reopening. Swift parsing, strict formatting and project checks passed. Check Files cancellation, export and selection at accessibility sizes in the next combined device review. Transfers are manual and plaintext.
+
+## Two private browser jobs on one computer
+
+The [pairing experiment](../Host/README.md#review-two-pages-in-separate-channels) can issue two private invitations on one HTTPS listener. Each code authorizes a separate job, page and container. Debug controls keep the active status checks keyed to their respective channels. Requests on the listener are serialized, so a slow fetch can delay another request.
+
+Ran the portable suite, project checks, Swift parsing and strict lint on changed files. All six private HTTPS tests including live Chromium passed. The test closed the original listener and used new codes to recover IANA and Python.org into a saved two-channel workspace, with separate viewports. Two further Swift processes attached them offline in reverse order and confirmed the original drafts. No grant persisted. A third job returned the Design thinking article. Seven loopback tests and the launcher check also passed. TLS used a temporary local certificate in Python. Check Debug controls, switching during a read, expiry and reconnection on an actual iPhone with Tailscale. Interactive control and a hosted VM remain unavailable.
+
+The previous d6e4ad7 [combined build](https://github.com/nrempel/blot/actions/runs/53026390104) compiled the app and UI tests for missed checks and reusable briefs. [Linux checks](https://github.com/nrempel/blot/actions/runs/53026391954) passed. No tour. This build predates the private pairing changes.
