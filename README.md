@@ -73,7 +73,21 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
 | **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
-| **Your time** | Work runs in the foreground. Reminders open the relevant request when tapped. They never start a worker automatically. |
+| **Your time** | Work runs while Blot is open. Opt into [checks on return](docs/guide.md#check-for-changes-when-you-return) for a public repository. Reminders open a request and wait for you. |
+
+<details>
+<summary><strong>What can I try today?</strong></summary>
+
+| Access | What you can try |
+| --- | --- |
+| **No account** | Draft across channels, keep a private brief, preview public commits and pull requests, browse OpenAI documentation, or select pages from a PDF. |
+| **iPhone permissions** | Preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
+| **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
+| **Developer experiments** | [Pair a private browser](Host/README.md#pair-a-debug-iphone-over-private-https) for one approved page on your own computer. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
+
+Blot doesn’t provision a hosted computer, run scheduled investigations while closed or control a signed-in browser. See the [product direction](PRODUCT.md) for the longer-term experience.
+
+</details>
 
 [Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md)
 
@@ -99,6 +113,6 @@ For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own revers
 
 Start with the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
-Run `scripts/test.sh` with Swift 6, Python 3.10+ and the system `/usr/bin/openssl` on Linux or macOS. Tests use a disposable local signing key to exercise ID-token validation. The iPhone app uses Apple’s Security framework. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-channel` for a public read across a channel switch and local relaunch. Use `--live-docs` to search and read one public page through OpenAI’s documentation MCP server without an account.
+Run `scripts/test.sh` with Swift 6, Python 3.10+ and the system `/usr/bin/openssl` on Linux or macOS. Tests use a disposable local signing key to exercise ID-token validation. The iPhone app uses Apple’s Security framework. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-channel` for a public read across a channel switch and local relaunch, followed by a return check against a local test checkpoint. Use `--live-docs` to search and read one public page through OpenAI’s documentation MCP server without an account.
 
 Run affected native tests in Xcode. For visual changes, see the [simulator review guide](docs/tours.md). Include reproduction steps, checks and remaining gaps in pull requests. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.
