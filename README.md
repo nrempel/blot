@@ -14,7 +14,7 @@ Ask a new question while an answer streams, or expand an assignment and choose *
 
 ## Development status
 
-Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md), [provider compatibility](docs/providers.md) and [device checks](docs/device-checks.md).
+Early native SwiftUI build for iOS 26+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md), [provider compatibility](docs/providers.md) and [device checks](docs/device-checks.md).
 
 - Choose **+ → Add independent review** for two concurrent requests under one assignment. The second worker checks assumptions and risks independently. Expand the row to stop or steer one worker. Both requests use your plan.
 - No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
@@ -29,7 +29,7 @@ Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targe
 
 ## Run locally
 
-Open [Blot.xcodeproj](Blot.xcodeproj) with Xcode 16 or newer. Select the shared **Blot** scheme and an iPhone simulator. Press **Command-R** for the ordinary app. No third-party packages are required. To run on a physical iPhone, select your development team and a unique bundle identifier.
+Open [Blot.xcodeproj](Blot.xcodeproj) with Xcode 26 or newer. Select the shared **Blot** scheme and an iPhone simulator. Press **Command-R** for the ordinary app. No third-party packages are required. To run on a physical iPhone, select your development team and a unique bundle identifier.
 
 For a fictional walkthrough, add the Debug launch argument `--tour`. This mode uses memory-only data and skips ChatGPT and GitHub. Remove the argument to return to the ordinary app.
 
@@ -37,7 +37,7 @@ For a fictional walkthrough, add the Debug launch argument `--tour`. This mode u
 
 Portable checks run on Linux for pull requests and main. They cover request construction, streaming, local storage, recovery, channel behavior, export and Xcode project membership. Native UI and system permissions still need Xcode. No sign-in, paid requests or live provider calls are needed for the default suite.
 
-1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md) and [architecture](ARCHITECTURE.md).
+1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [ink design notes](Design/README.md).
 2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits and check the newest commit’s pull requests anonymously. Add `--live-association` to check a known public Swift project pull request.
 3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the twelve attachments. Use synthetic data only. Keep hosted runs for major visual changes.
 4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.

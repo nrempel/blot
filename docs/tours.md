@@ -17,7 +17,7 @@ Use the matching run ID in the last two commands. Inspect all twelve screenshots
 
 ## Local
 
-Use Xcode 16+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
+Use Xcode 26+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
 
 ## Maintainer setup
 

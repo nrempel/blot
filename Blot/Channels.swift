@@ -86,8 +86,11 @@ struct Channels: View {
                 dismiss()
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        ChannelSeal(id: item.id.channelID, name: item.channel, size: 26)
+                        Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    }
                     Text(item.title).font(.body.weight(.medium)).lineLimit(2)
                     Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
@@ -128,7 +131,11 @@ struct Channels: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: channel.pinned ? "pin" : "number").frame(width: 22)
+                            if channel.id == store.state.channels.first?.id {
+                                Ink().scaleEffect(1.45).frame(width: 36, height: 36)
+                            } else {
+                                ChannelSeal(id: channel.id, name: channel.name)
+                            }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(channel.name).font(.headline)
                                 Text(preview(channel, first[channel.id])).font(
@@ -147,6 +154,7 @@ struct Channels: View {
                             }
                         }.padding(.vertical, 6).multilineTextAlignment(.leading)
                     }.accessibilityIdentifier("channel-" + channel.name)
+                        .accessibilityAddTraits(channel.id == store.state.selected ? .isSelected : [])
                 }
             }
         }

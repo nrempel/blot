@@ -105,7 +105,7 @@ struct WorkerThread: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer(worker) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { composer(worker) }
         } else {
             ContentUnavailableView("Task unavailable", systemImage: "text.bubble")
         }
@@ -114,7 +114,7 @@ struct WorkerThread: View {
     private func answer(_ text: String, title: String, worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
-                Ink()
+                Ink(finished: worker.phase == .finished)
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
             ResultText(worker: worker, text: text)
@@ -229,9 +229,8 @@ struct WorkerThread: View {
                 }.buttonStyle(.plain).disabled(!enabled)
                     .accessibilityLabel((stop ? "Stop " : "Send to ") + worker.title)
                     .accessibilityIdentifier("thread-send")
-            }.padding(5).background(
-                Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 27))
-        }.padding(.horizontal, 16).padding(.vertical, 8).background(Color(uiColor: .systemBackground))
+            }.padding(5).modifier(WritingSurface())
+        }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 }
 

@@ -238,3 +238,7 @@ Added a management list for pending one-time and weekly local alerts, scoped to 
 ## Verify streamed answers before completion
 
 Checked OpenAI’s [streaming guide](https://developers.openai.com/api/docs/guides/streaming-responses), [event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events) and plan preview restrictions. A finished text part alone never completes a request. Compare visible deltas with the completed assistant message or refusal, append only an exact missing suffix and reject inconsistent output before executing a function. Keep partial text on failure. Portable tests passed for a normal clock exchange, missing final deltas, joined emoji, refusals, missing fields, divergent text and incomplete output. Live plan responses still need device validation.
+
+## Ink and deployment
+
+Apple lists [iOS 27](https://support.apple.com/en-us/100100) as current. Set the floor to iOS 26 in both configurations for the requested one-version lookback. Xcode 26 is the minimum, and [Apple's support table](https://developer.apple.com/xcode/system-requirements/) lists Xcode 27 for the newer SDK. The [design notes](../Design/README.md) cover the responsive ink character, channel stamps, state transitions and accessible alternatives. The portable suite checks target membership and deployment. Apple compilation, motion, glass contrast and device feedback remain separate checks.

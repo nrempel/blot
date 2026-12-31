@@ -20,6 +20,11 @@ func checkMembership() throws {
         }.sorted()
     }
     let root = objects[project["rootObject"] as! String]!
+    let projectConfigs = objects[root["buildConfigurationList"] as! String]!
+    for config in references(projectConfigs, "buildConfigurations") {
+        let settings = config["buildSettings"] as! Record
+        assert(settings["IPHONEOS_DEPLOYMENT_TARGET"] as? String == "26.0")
+    }
     for name in ["Blot", "BlotUITests"] {
         let targets = references(root, "targets").filter { $0["name"] as? String == name }
         assert(targets.count == 1, "Missing or duplicate target \(name)")

@@ -99,7 +99,7 @@ struct Assignment: View {
     private func answer(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
-                Ink()
+                Ink(finished: worker.phase == .finished)
                 Text(worker.role == nil ? "Blot" : worker.title).bold()
             }.font(.subheadline).accessibilityAddTraits(.isHeader)
             ResultText(worker: worker, text: worker.answer)
@@ -131,7 +131,7 @@ struct Assignment: View {
             } label: {
                 HStack(spacing: 10) {
                     if running {
-                        ProgressView().controlSize(.small)
+                        WorkingInk()
                     } else {
                         Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft")
                     }

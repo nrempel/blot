@@ -55,17 +55,6 @@ private struct HistoryRecovery: View {
     }
 }
 
-struct Ink: View {
-    @ScaledMetric private var height: CGFloat = 16
-    let large: Bool
-    init(large: Bool = false) { self.large = large }
-
-    var body: some View {
-        Image("Ink").resizable().scaledToFit().frame(height: large ? 3 * height : height)
-            .accessibilityHidden(true)
-    }
-}
-
 struct Conversation: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var reminders: ReminderDelegate
@@ -135,6 +124,9 @@ struct Conversation: View {
                             details = true
                         } label: {
                             HStack(spacing: 5) {
+                                if channel.id != store.state.channels.first?.id {
+                                    ChannelSeal(id: channel.id, name: channel.name, size: 25)
+                                }
                                 Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
                                     .headline
                                 ).lineLimit(
@@ -202,7 +194,7 @@ struct Conversation: View {
                         }
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+                .safeAreaBar(edge: .bottom, spacing: 0) { composer }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 30).onEnded { drag in
                         if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
@@ -365,14 +357,18 @@ struct Conversation: View {
         let next = channel.attention(at: now)
         let remit = channel.sharedBrief.first(where: { $0.kind == .remit })?.text
         return VStack(alignment: .leading, spacing: 12) {
-            Ink(large: true).padding(.bottom, 6)
+            InkCompanion(writing: focused, upcoming: next != nil)
+                .scaleEffect(focused ? 0.76 : 1, anchor: .bottomLeading)
+                .padding(.leading, -6).padding(.bottom, 8)
             if !focused, let item = next, let due = item.due {
                 Text(
                     (due < now ? "Overdue" : "Coming up") + " · "
                         + due.formatted(.relative(presentation: .named))
                 )
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Text(item.text).font(.title.bold()).fixedSize(horizontal: false, vertical: true).lineLimit(5)
+                Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(
+                    horizontal: false, vertical: true
+                ).lineLimit(5)
                 if let remit {
                     Text(remit).foregroundStyle(.secondary).lineSpacing(3).lineLimit(4)
                         .accessibilityIdentifier("channel-role")
@@ -382,11 +378,13 @@ struct Conversation: View {
                     VStack(alignment: .leading) { openingActions(item) }
                 }
             } else {
-                Text("What’s on your mind?").font(.largeTitle.bold()).fixedSize(
-                    horizontal: false, vertical: true)
+                Text("What’s on your *mind?*").font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .fixedSize(
+                        horizontal: false, vertical: true)
                 if !focused {
-                    Text(remit ?? "Ask a question, plan something together or tell me what to keep track of.")
-                        .foregroundStyle(.secondary).lineSpacing(3).lineLimit(5)
+                    Text(remit ?? "Bring me a question, a loose end or the beginning of a plan.")
+                        .font(.body).foregroundStyle(.secondary).lineSpacing(3).lineLimit(5).fixedSize(
+                            horizontal: false, vertical: true)
                     Button(channel.brief.isEmpty ? "Give Blot a role" : "Open brief", systemImage: "bookmark")
                     {
                         if channel.brief.isEmpty {
@@ -395,21 +393,22 @@ struct Conversation: View {
                         } else {
                             brief = true
                         }
-                    }.frame(minHeight: 44)
+                    }.buttonStyle(.glass).padding(.top, 6)
                 }
             }
         }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24).padding(.top, focused ? 12 : 70)
+            .padding(.horizontal, 26).padding(.top, focused ? 0 : 54)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: focused)
     }
 
     @ViewBuilder private func openingActions(_ item: BriefItem) -> some View {
         if channel.emptyComposer && !store.readingFile {
             Button("Prepare", systemImage: "text.badge.plus") {
                 if store.prepare(item) { focused = true }
-            }.frame(minHeight: 44).accessibilityHint("Draft a question for review")
+            }.buttonStyle(.glassProminent).tint(.primary).accessibilityHint("Draft a question for review")
         }
         Button("Open brief", systemImage: "bookmark") { brief = true }
-            .frame(minHeight: 44).accessibilityIdentifier("due")
+            .buttonStyle(.glass).accessibilityIdentifier("due")
     }
 
     private var timeline: some View {
@@ -694,9 +693,8 @@ struct Conversation: View {
                 ).accessibilityIdentifier("send")
                     .disabled(!canSend)
             }
-            .padding(5).background(
-                Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 27))
-        }.padding(.horizontal, 16).padding(.vertical, 8).background(Color(uiColor: .systemBackground))
+            .padding(5).modifier(WritingSurface())
+        }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 }
 

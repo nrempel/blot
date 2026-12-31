@@ -1,4 +1,4 @@
-"""Run from repository root. Python 3.10+, Xcode 16+ for image export."""
+"""Run from repository root. Python 3.10+, Xcode 26+ for image export."""
 import argparse
 import base64
 import json
