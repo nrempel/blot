@@ -1,0 +1,48 @@
+# Using Blot
+
+[Run the app](../README.md#run-locally) · [Check current limitations](../README.md#development-status) · [Privacy and recovery](privacy.md)
+
+## Start with one channel
+
+Write in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
+
+Open **… → Channel brief**. Enable **Use in replies** for the role and any decisions you want included with future requests. Leave private notes switched off. These choices apply only to this channel.
+
+## Send and steer
+
+Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from the conversation menu.
+
+| When you want to… | Try this |
+| --- | --- |
+| Ask something else | Write in the channel while a response streams. |
+| Change one task | Expand the assignment and tap **Reply**. Blot keeps a separate draft for each worker. Sending starts a new request with earlier instructions and available partial text. |
+| Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
+| See what’s running | Expand **Working** in the sidebar. Tap a task to see its thread, earlier answers and evidence. |
+| Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
+
+When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
+
+## Bring context
+
+**Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. For an interrupted comparison, open **Review retry** and reselect each answer.
+
+**Files.** Attach a UTF-8 text file up to 32 KB. Check the text before sending.
+
+**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. Select titles to attach. Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
+
+For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Preview earlier half** narrows a partial result.
+
+## Return to a decision
+
+**Needs you** collects blocked requests, interrupted work and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
+
+- Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
+- In **Channel brief → From Calendar**, select titles and start times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
+- Tap **Prepare** to draft a question about one follow-up. With several open, choose **Plan together** and select the ones to prioritize. Review the draft before sending.
+- Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
+
+## Review or share a result
+
+Open **Work and results** under the channel title. Search by request, answer, repository or coverage note. Select a version, review the text, and save it to Files or share it. Source links and titles are optional.
+
+To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.

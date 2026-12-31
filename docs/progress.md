@@ -332,3 +332,7 @@ Work and results shows a searchable summary for attached public GitHub reads. In
 ## Follow up on an answer
 
 Expand a request and use Keep in brief, or open a completed version in Work and results. Select a passage, review the text and date, and save a local follow-up. Saving rechecks the channel, request, worker, version and text. The copy cannot become a standing role. It stays private by default and remains marked as quoted material after editing or deleting its original request. Local checks passed for incomplete and changed answers, long Unicode passages, draft preservation, opt-in context, source removal and relaunch. Include the passage picker and editor in the next combined Dynamic Type and VoiceOver review.
+
+## README and user guide
+
+Inspected the six existing simulator composites from acac454. The README opens with the ink character, targeted reply and Needs you, then illustrates the channel brief and links to an expandable gallery. Moved detailed controls and recovery steps to the [user guide](guide.md). Rendered both documents locally as GitHub-flavored Markdown and checked image paths, alt text and section anchors. The project checks now cover HTML image and link paths as well as Markdown. No new hosted run.

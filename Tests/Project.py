@@ -20,7 +20,10 @@ steps = runpy.run_path("scripts/tour.py")["STEPS"]
 tour = Path("BlotUITests/BlotUITests.swift").read_text()
 assert tuple(sorted(re.findall(r'capture\("([^"]+)"', tour))) == steps, "Tour and exporter disagree"
 for document in [*Path().glob("*.md"), *Path("docs").glob("*.md"), *Path("Design").glob("*.md")]:
-    for relative in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", document.read_text()):
+    content = document.read_text()
+    links = re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", content)
+    links += re.findall(r'<(?:a|img)\s+[^>]*?(?:href|src)="([^#":]+)(?:#[^"]*)?"', content)
+    for relative in links:
         assert (document.parent / relative).exists(), f"Broken link {relative} in {document}"
 print("Asset catalog, tour steps and local links passed")
 

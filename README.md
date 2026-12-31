@@ -1,46 +1,102 @@
-# Blot
+<p align="center">
+  <img src="Design/Blot.svg" width="80" height="80" alt="">
+</p>
 
-**Give it a task. Keep talking.**
+<h1 align="center">Blot</h1>
 
-Blot is an open-source personal assistant for iPhone. Give each channel any role in your own words. Tell Blot what to look after, what success means and when to ask you. Start in General and create channels as you go.
+<p align="center">
+  <strong>A personal AI assistant for iPhone, organized by channel.</strong><br>
+  Give each channel a role. Delegate a task. Keep talking.
+</p>
 
-Already typing? Choose **+ → New channel from draft** to move your unsent text into its own channel. Keep it as a draft or make it the role. For the current channel, choose **+ → Use draft as channel role**. Enable **Use in replies** to apply it when you send a request here. Open **… → Channel brief** to review responsibilities, decisions and follow-ups. Follow-ups surface a day ahead. **Prepare** puts an editable question in the composer. When several follow-ups are open, choose **Plan together** and select the ones you want Blot to prioritize.
+<p align="center">
+  <a href="#run-locally">Try the demo</a> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="#development-status">Project status</a> ·
+  <a href="#contribute">Contribute</a>
+</p>
 
-Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Tap the task name to open its full thread, evidence and earlier answers. Blot keeps your channel draft and each worker’s unsent reply separately.
+![Blot on iPhone. Start a conversation, narrow a checkout investigation to iOS, and find a blocked task and an upcoming decision in Needs you.](docs/screenshots/ink.jpg)
 
-![Blot welcomes a question, takes a targeted reply and highlights two decisions](docs/screenshots/ink.jpg)
+<p align="center">
+  <em>Native SwiftUI · iOS 26+ · Open source under the <a href="LICENSE">MIT License</a></em>
+</p>
 
-*Fictional iPhone simulator screens at [acac454](https://github.com/nrempel/blot/tree/acac4548eb8aae9dbf2a8cd3a34d71b9a58d9411).* [Channels and comparison](docs/screenshots/channels.jpg) · [Worker thread](docs/screenshots/thread.jpg) · [GitHub review](docs/screenshots/review.jpg) · [Channel brief](docs/screenshots/brief.jpg) · [Needs you and answer review](docs/screenshots/results.jpg) · [Test evidence](docs/progress.md)
+## Give a channel a job in your own words
+
+> Keep me ahead of renewals and flag avoidable costs. We need three months of expenses in reserve.
+
+Put the responsibility and the decision in the channel brief. Choose which entries Blot should use in replies. When the lease renewal comes up, tap **Prepare** to start a draft, or **Plan together** to weigh it against other commitments.
+
+<p align="center">
+  <a href="docs/screenshots/brief.jpg"><img src="docs/screenshots/brief.jpg" width="520" alt="A channel brief with a lease decision, a private note and a reserve rule. Another channel opens on a review due in one hour."></a>
+</p>
+
+## Keep talking while work is underway
+
+- **Get a second opinion.** Add an independent review to run two requests side by side. Reply to one worker without losing your draft for the channel.
+- **Bring the evidence.** Preview public GitHub changes, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
+- **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a private follow-up, or set a reminder to revisit the request.
+
+<details>
+<summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>
+
+### From a draft to a channel
+
+![The channel list, a new channel created from a draft, and two earlier answers selected for comparison.](docs/screenshots/channels.jpg)
+
+### A reply to one worker
+
+<p align="center">
+  <a href="docs/screenshots/thread.jpg"><img src="docs/screenshots/thread.jpg" width="520" alt="A dark mode checkout review before and after starting a reply to that worker."></a>
+</p>
+
+### From a GitHub link to selected commits
+
+![Blot recognizes a public GitHub link in a draft. The user previews a date range and selects two of three commits.](docs/screenshots/review.jpg)
+
+### A decision and a draft to review
+
+<p align="center">
+  <a href="docs/screenshots/results.jpg"><img src="docs/screenshots/results.jpg" width="520" alt="Needs you lists a lease renewal. A saved answer drafts a question about the monthly rate and notice period."></a>
+</p>
+
+</details>
+
+*All screenshots use fictional data from the [iPhone simulator tour](https://github.com/nrempel/blot/tree/acac4548eb8aae9dbf2a8cd3a34d71b9a58d9411). The current build includes changes since that capture.*
 
 ## Development status
 
-Early native SwiftUI build for iOS 26+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md), [provider compatibility](docs/providers.md) and [device checks](docs/device-checks.md).
+**Blot is in early development.** You can try the interface without an account. The ChatGPT integration uses OpenAI’s open-source preview. Sign-in on a physical iPhone and live inference still need end-to-end verification.
 
-- Choose **+ → Add independent review** for two concurrent requests under one assignment. The second worker checks assumptions and risks independently. Expand the row to steer or stop one worker. **Stop all on this request** lets you review the group before stopping the remaining workers. Other requests keep going. Both requests use your plan.
-- No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. If you signed in without granting it, choose **Enable ChatGPT plan** from the composer or channel details. The account’s first listed model is the default. Choose a different one in the conversation menu.
-- If plan usage is limited, Blot pauses new requests across that account’s channels. Check [ChatGPT usage](https://chatgpt.com/settings/usage), then choose **Resume requests** when ready. Resume leaves drafts and interrupted tasks untouched.
-- Paste a public GitHub link or tap **+ → Public GitHub**. Review the suggested start date, preview default-branch commits and choose which titles to include. Use **Check linked pull requests** to include the reviewed titles and statuses for a selected commit. Use **Since last complete review** to pick up where you stopped. If two complete reviews leave a gap, **Review missed period** offers the earliest gap first. **Preview earlier half** can narrow a partial read. You can read public changes before signing in. Blot also accepts UTF-8 text files up to 32 KB.
-- In the sidebar, expand **Working** to jump straight to a running worker in any channel. **Needs you** brings together interrupted tasks, blocked requests and follow-ups due within a day. Select an item to open it. Mute routine result updates under the channel title.
-- Open **Work and results** under a channel title to search earlier versions, repository names and coverage notes, or save a reviewed answer to Files. You can include source titles and links.
-- Open **Channel brief → From Calendar** to preview the next seven days in one calendar. Review selected titles and start times before saving local follow-ups. Blot never changes Calendar.
-- Expand a completed answer for a one-time or weekly reminder. Under the channel title, **Reminders** shows the next alert and time zone for each scheduled item. Tap an entry to change or remove it. Only a tap on a notification returns you to the task. No agent runs on a timer.
-- Choose **+ → Earlier answer** to compare up to four results. Cross-channel selection is off by default. Enable it under each source channel title. Tap the attached answers above your draft to review the numbered excerpts, add another or remove one. To retry an interrupted comparison, open **Review retry** and reselect each answer.
-- Work runs in the foreground. Type **stop that** to stop the current task or choose one if several are running. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.
-- History stays on this device. Open the channel title to review connections, review recent context, change writing preferences, share text or clear the channel. You can omit individual requests from future context or turn automatic history off for that channel. [Data handling and recovery](docs/privacy.md)
+| | How it works |
+| --- | --- |
+| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
+| **Your time** | Work runs in the foreground. Reminders open the relevant request when tapped. They never start a worker automatically. |
+
+[Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md)
 
 ## Run locally
 
-Open [Blot.xcodeproj](Blot.xcodeproj) with Xcode 26 or newer. Select the shared **Blot** scheme and an iPhone simulator. Press **Command-R** for the ordinary app. No third-party packages are required. To run on a physical iPhone, select your development team and a unique bundle identifier.
+Use a Mac with **Xcode 26 or newer**. Blot has no third-party package dependencies.
 
-For a fictional walkthrough, add the Debug launch argument `--tour`. This mode uses memory-only data and skips ChatGPT and GitHub. Remove the argument to return to the ordinary app.
+```sh
+git clone --branch blot-conversation https://github.com/nrempel/blot.git
+cd blot
+open Blot.xcodeproj
+```
+
+1. Select the **Blot** scheme and an iPhone simulator.
+2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
+3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
+
+For a physical iPhone, choose your development team and a unique bundle identifier in **Signing & Capabilities**.
 
 ## Contribute
 
-Portable checks run on Linux for pull requests and main. They cover request construction, streaming, local storage, recovery, channel behavior, export and Xcode project membership. Native UI and system permissions still need Xcode. No sign-in, paid requests or live provider calls are needed for the default suite.
+Start with the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
-1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [ink design notes](Design/README.md).
-2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits and check the newest commit’s pull requests anonymously. Add `--live-association` to check a known public Swift project pull request.
-3. Build locally in Xcode and run affected tests from the Test navigator. For a full [simulator tour](docs/tours.md), press **Command-U** and inspect the thirteen attachments. Use synthetic data only.
-4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.
+Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request.
 
-[MIT License](LICENSE)
+Run affected native tests in Xcode. For visual changes, see the [simulator review guide](docs/tours.md). Include reproduction steps, checks and remaining gaps in pull requests. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.
