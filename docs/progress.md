@@ -154,3 +154,7 @@ Local Swift tests cover draft preservation, timing, opt-in scope, context withdr
 ## Local suggestions from conversation
 
 After an ordinary request, Blot can suggest a follow-up for a single future date alongside an English commitment cue. Recognition uses the original prompt at submission time. Excluded inputs include attachments, selected answers and repository reviews. No alert, saved entry or new request follows without a user action. Portable tests inject dates to check ambiguity, past dates, negative cues, source deletion and adoption. Apple date detection and layout of the suggestion await native verification. Shared dates now use UTC without broadcasting the device time zone in unrelated requests.
+
+## Calendar into a channel
+
+Implemented a one-time EventKit import for an upcoming timed event. Choose a calendar and confirm one title and time before copying. Calendar access is separate from plan authorization. The copy is local by default, labeled and treated as untrusted if shared. Portable tests pass for time bounds, canceled and all-day exclusions, title handling and default privacy. EventKit permission and live reads remain unverified. The earlier simulator batch predates this change.

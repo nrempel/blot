@@ -2,7 +2,11 @@
 
 **Give it a task. Keep talking.**
 
-Blot is an open-source iPhone workspace for an AI assistant. Start in General, write a draft and create channels as you need them. Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Tap the task name to open its full thread, evidence and earlier answers. Blot keeps your channel draft and each worker’s unsent reply separately.
+Blot is an open-source personal assistant for iPhone. Each channel looks after a part of your life. Use Finance to keep ahead of renewals, Design to carry decisions into the next critique or Engineering to investigate a release. Start in General and create channels as you go.
+
+Open **… → Channel brief** to give a channel a responsibility. Type “We decided to keep three months in reserve” and tap **Keep in brief** to save it locally. Enable **Use in replies** to give Blot that context when you send a request here. Follow-ups surface a day ahead. **Prepare** puts an editable question in the composer.
+
+Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Tap the task name to open its full thread, evidence and earlier answers. Blot keeps your channel draft and each worker’s unsent reply separately.
 
 ![Dark-mode iPhone tour showing the composer, two workers, channels and a partial result](docs/screenshots/dark.jpg)
 
@@ -31,7 +35,7 @@ For a fictional walkthrough, add the Debug launch argument `--tour`. This mode u
 
 1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md) and [architecture](ARCHITECTURE.md).
 2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits and check the newest commit’s pull requests anonymously. Add `--live-association` to check a known public Swift project pull request.
-3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the four attachments. Use synthetic data only. Keep hosted runs for major visual changes.
+3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the eight attachments. Use synthetic data only. Keep hosted runs for major visual changes.
 4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.
 
 [MIT License](LICENSE)

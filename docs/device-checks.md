@@ -21,3 +21,9 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 ## Local behavior
 
 Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and VoiceOver. Check that titles wrap, the keyboard leaves the last action reachable, reply targets are announced and streaming does not interrupt reading. Schedule one reminder, deny permission once, then allow it in Settings. Check generic notification content while locked and exact navigation after relaunch. Change to a weekly reminder. Verify the weekday, time zone, next delivery and removal after relaunch. Switch accounts before tapping a reminder and check that no content crosses workspaces. Verify clearing its channel and opening a stale notification. No reminder should dispatch a request.
+
+## Domain briefs
+
+- In Finance, type “Remind me to check my renewal tomorrow at noon” and use **Keep in brief**. Inspect the suggested time, cancel, then save. Set a generic alert. Change the due time and check that the old alert is gone. Prepare while a draft already exists and confirm it remains unchanged.
+- In Design, send a fictional request mentioning an upcoming critique. Check the proposed date and dismiss the suggestion. Verify that Finance details are absent. Save a design decision, enable it in replies, then disable it. Inspect outgoing context with a local breakpoint.
+- In the Design brief choose **From Calendar**. Test denial and recovery. Use two isolated test calendars with distinct events. Check only timed upcoming events on the selected calendar appear. Cancel review. Repeat and save. Verify exactly one title and start time survive relaunch, with sharing off. Background the picker, change an event and revoke permission. Verify stale selections cannot be saved and that no Calendar events changed.

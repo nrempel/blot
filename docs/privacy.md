@@ -1,5 +1,13 @@
 # What leaves the phone
 
+## Briefs and Calendar
+
+Saved responsibilities, decisions, procedures, notes and follow-ups belong to one channel on this iPhone. Up to 12 active entries can have **Use in replies** enabled. These entries go to OpenAI on each request in that channel, including worker replies, separately from the recent history setting. Completion, forgetting or disabling that option stops future automatic inclusion. A request or response can separately contain the same text. Removing a request unlinks its saved entries. Clear the channel to remove both.
+
+Selecting **Prepare** copies the follow-up into a draft even if automatic inclusion is off. Review it before sending. Choosing **Keep in brief** instead of Send saves text locally. Suggestions about a date in a sent request use on-device recognition. A suggestion creates no alert and doesn’t invoke another model.
+
+**From Calendar** asks for iOS Full Access when you choose to browse. The system permission includes writes and covers all calendars. Blot lists available calendars and reads events for just the one selected, over seven days. It has no Calendar write path. Import saves the reviewed title and start time as a local follow-up. Calendar names, accounts, notes, guests, links and locations are excluded from the copy. Check the title for sensitive text. Saved copies don’t stay in sync. Revoke the app permission in Settings under Privacy & Security → Calendars. Forget the item separately to erase the copy.
+
 ## ChatGPT
 
 An explicit sign-in opens OpenAI in Safari over the app. Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It validates the attempt, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A separate device-only Keychain item holds each registration and its session. Registrations share an installation host identifier. Concurrent workers share a single rotation. Only OpenAI receives these credentials.

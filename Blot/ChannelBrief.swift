@@ -163,6 +163,13 @@ struct ChannelBrief: View {
                     }
                 }
                 Section {
+                    if !store.tour && !store.sourceTour {
+                        NavigationLink {
+                            CalendarImport(channelID: channel.id)
+                        } label: {
+                            Label("From Calendar", systemImage: "calendar")
+                        }
+                    }
                     Button("Add to brief", systemImage: "plus") { editing = BriefItem(kind: .fact, text: "") }
                 } footer: {
                     Text(
@@ -211,6 +218,10 @@ struct ChannelBrief: View {
                     Text(item.text).multilineTextAlignment(.leading).fixedSize(
                         horizontal: false, vertical: true)
                 }.padding(.vertical, 4).contentShape(Rectangle())
+            }
+            if item.calendarCopy == true {
+                Label("Calendar copy · No sync", systemImage: "calendar").font(.caption).foregroundStyle(
+                    .secondary)
             }
             if let id = item.source {
                 Button("Original request", systemImage: "arrow.up.left") {
