@@ -249,6 +249,9 @@ final class Store: ObservableObject {
     private var checkpoint: UInt64 = 0
     private var catalogTask: Task<Void, Never>?
     private var locked = false
+    #if targetEnvironment(simulator) || !os(iOS)
+        private var browserSession = UUID()
+    #endif
 
     init(localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false) {
         self.account = account
@@ -568,6 +571,8 @@ final class Store: ObservableObject {
             let index = state.channels.firstIndex(where: { $0.id == job.channel })
         else { throw Problem("Review this page and its destination again.") }
         var next = state
+        next.channels[index].snapshotStopPending = nil
+        next.channels[index].snapshotFailure = nil
         next.channels[index].snapshotJob = job
         next.channels[index].snapshotProgress = nil
         guard checkpointState(next) else {
@@ -599,8 +604,13 @@ final class Store: ObservableObject {
             if previous?.step == .running { return .running }
             step = .accepted
         case .running: step = .running
-        case .ready(let file): step = .ready(file)
+        case .ready(let file):
+            next.channels[index].snapshotStopPending = nil
+            step = .ready(file)
         case .interrupted, .unavailable:
+            next.channels[index].snapshotStopPending = nil
+            next.channels[index].snapshotFailure = SnapshotFailure(
+                job: job, reason: outcome == .interrupted ? .interrupted : .unavailable)
             // Only a confirmed terminal failure can free the reservation.
             next.channels[index].snapshotJob = nil
             next.channels[index].snapshotProgress = nil
@@ -857,6 +867,9 @@ final class Store: ObservableObject {
     var historyAvailable: Bool { !locked }
 
     func retire() -> Bool {
+        #if targetEnvironment(simulator) || !os(iOS)
+            browserSession = UUID()
+        #endif
         cancelFileSelection()
         catalogTask?.cancel()
         return interrupt()
@@ -1891,6 +1904,31 @@ final class Store: ObservableObject {
 
 #if targetEnvironment(simulator) || !os(iOS)
     extension Store {
+        func pendingBrowser(_ grant: LocalBrowserGrant) -> SnapshotJob? {
+            guard !locked, !identityMismatch, !tour,
+                let channel = state.channels.first(where: { $0.snapshotJob?.id == grant.id }),
+                let job = channel.snapshotJob, job.owner == state.owner, job.channel == channel.id,
+                channel.snapshotProgress?.preview == nil, job.address == grant.url
+            else { return nil }
+            return job
+        }
+
+        /// Read the reserved job only. A missing acknowledgement never permits
+        /// another start. After a failure, wait for explicit recovery or re-entry.
+        func followBrowser(_ grant: LocalBrowserGrant, job: SnapshotJob) async throws -> SnapshotJob.Outcome {
+            let session = browserSession
+            for delay in [0, 1, 2, 4, 8, 8, 8, 8, 8] {
+                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+                try Task.checkCancellation()
+                guard session == browserSession, pendingBrowser(grant) == job else {
+                    throw CancellationError()
+                }
+                let result = try await localBrowser(grant, job: job, action: .check)
+                if result != .running { return result }
+            }
+            return .running
+        }
+
         /// Capture the destination at review time. Commit the receipt before
         /// opening a connection, even if the caller subsequently disappears.
         func localBrowser(_ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action)
@@ -1902,11 +1940,21 @@ final class Store: ObservableObject {
             if action == .start {
                 try reserveSnapshot(job)
             } else {
-                guard let origin = state.channels.first(where: { $0.id == job.channel }),
-                    origin.snapshotJob == job
+                guard let index = state.channels.firstIndex(where: { $0.id == job.channel }),
+                    state.channels[index].snapshotJob == job
                 else { throw Problem("Check this page in the original channel.") }
+                if action == .stop, state.channels[index].snapshotProgress?.preview == nil {
+                    // A failed or lost DELETE response must survive relaunch.
+                    // Recovery only checks status, never repeats the stop.
+                    var next = state
+                    next.channels[index].snapshotStopPending = job.id
+                    try saveSnapshot(next)
+                }
             }
+            let session = browserSession
             let (data, response) = try await LocalBrowserGrant.transport.data(for: request)
+            try Task.checkCancellation()
+            guard session == browserSession else { throw CancellationError() }
             guard let http = response as? HTTPURLResponse, http.mimeType == "application/json",
                 http.statusCode == (action == .start ? 202 : 200)
             else { throw Problem("The host couldn’t confirm this job. Check the same job again.") }

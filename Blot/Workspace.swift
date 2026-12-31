@@ -108,6 +108,8 @@ struct Channel: Codable, Identifiable {
     }
     var snapshotJob: SnapshotJob?
     var snapshotProgress: SnapshotProgress?
+    var snapshotFailure: SnapshotFailure?
+    var snapshotStopPending: UUID?
     var importedPage: Passage?
     var sharingGrant: UUID?
     var recentMessages: Bool?
@@ -1621,6 +1623,21 @@ struct PageReview: Identifiable, Equatable {
     let owner: UUID?
     let job: SnapshotJob?
     let file: Passage
+}
+
+struct SnapshotFailure: Codable, Equatable {
+    enum Reason: String, Codable {
+        case interrupted, unavailable
+
+        var message: String {
+            switch self {
+            case .interrupted: "The browser stopped before finishing."
+            case .unavailable: "Your Mac couldn’t read the page."
+            }
+        }
+    }
+    let job: SnapshotJob
+    let reason: Reason
 }
 
 /// Only validated fields survive a reconnect. A ready result remains local

@@ -61,8 +61,11 @@ import Foundation
         let saved = Store(localFolder: root)
         assert(saved.channel.snapshotJob == nil && saved.channel.passage?.text == "Private")
         assert(saved.channel.snapshotProgress == nil && saved.channel.draft == "Original")
+        assert(saved.channel.snapshotFailure?.job == job)
+        assert(saved.channel.snapshotFailure?.reason == (terminal == stopped ? .interrupted : .unavailable))
         rejects { try reopened.recordSnapshot(job, response: terminal, status: 200) }
         try reopened.reserveSnapshot(job)
+        assert(reopened.channel.snapshotFailure == nil)
     }
     assert(reopened.createChannel(named: "Other"))
     try reopened.recordSnapshot(job, response: data, status: 200)
@@ -153,6 +156,22 @@ import Foundation
     typealias Grant = LocalBrowserGrant
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
+    if action == "follow-pair" {
+        let grants = try JSONDecoder().decode([Grant].self, from: input)
+        let selected = store.channel.id
+        guard grants.count == 2, let first = store.pendingBrowser(grants[0]),
+            let second = store.pendingBrowser(grants[1]), first.channel != second.channel
+        else { throw Problem.invalid }
+        let left = Task { try await store.followBrowser(grants[0], job: first) }
+        let right = Task { try await store.followBrowser(grants[1], job: second) }
+        guard case .ready(let a) = try await left.value, case .ready(let b) = try await right.value,
+            a.source?.address == first.address, b.source?.address == second.address,
+            store.channel.id == selected, grants.allSatisfy({ store.pendingBrowser($0) == nil }),
+            store.state.channels.allSatisfy({ $0.passage == nil && $0.turns.isEmpty })
+        else { throw Problem.invalid }
+        print("both ready")
+        return
+    }
     if action == "pair" {
         let grants = try JSONDecoder().decode([Grant].self, from: input)
         guard grants.count == 2, grants[0].id != grants[1].id, store.state.channels.count == 1 else {
@@ -222,6 +241,21 @@ import Foundation
     let job = SnapshotJob(
         id: grant.id, address: grant.url, channel: original?.id ?? selected, owner: store.state.owner)
     defer { assert(store.channel.id == selected) }
+    if action == "pending-stop" {
+        guard store.pendingBrowser(grant) == job, store.channel.snapshotStopPending == job.id else {
+            throw Problem.invalid
+        }
+        print("stop unconfirmed")
+        return
+    }
+    if action == "follow" {
+        guard store.pendingBrowser(grant) == job,
+            case .ready(let page) = try await store.followBrowser(grant, job: job)
+        else { throw Problem.invalid }
+        assert(store.channel.passage == nil && Store(localFolder: folder).channel.snapshotStopPending == nil)
+        print("ready", page.source!.address)
+        return
+    }
     if action == "submit" { store.channel.draft = "Review before sending" }
     guard ["submit", "status", "stop"].contains(action) else { throw Problem.invalid }
     let operation: Grant.Action = action == "submit" ? .start : (action == "stop" ? .stop : .check)
@@ -231,6 +265,7 @@ import Foundation
     case .interrupted, .unavailable:
         let restored = Store(localFolder: folder)
         assert(restored.channel.snapshotJob == nil && restored.channel.passage == nil)
+        assert(restored.channel.snapshotStopPending == nil)
         assert(restored.channel.turns.isEmpty && restored.channel.draft == "Review before sending")
         print("ended")
     case .ready(let file) where action == "status" || action == "stop":

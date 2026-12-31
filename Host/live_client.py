@@ -115,16 +115,12 @@ def pair():
         print("Swift process and listeners closed", flush=True)
         containers = set()
         starts, finishes = [], []
+        with ExitStack() as stack:
+            fresh = [stack.enter_context(session(ROOT, key, url)) for key, url in jobs]
+            grants.extend(fresh)
+            assert client("follow-pair", archive, fresh) == "both ready"
+            print("Swift automatically recovered both jobs with fresh grants", flush=True)
         for key, url in jobs:
-            with session(ROOT, key, url) as fresh:
-                grants.append(fresh)
-                deadline = time.monotonic() + 65
-                while True:
-                    result = client("status", archive, fresh)
-                    if result == "ready " + url:
-                        break
-                    assert result == "running" and time.monotonic() < deadline
-                    time.sleep(1)
             receipt = json.loads((ROOT / key / "evidence.json").read_text())
             image = receipt["untrustedPage"]["viewport"]["png"]
             workspace = next(Path(archive).rglob("workspace.json"))

@@ -1001,7 +1001,16 @@ struct PlanNotice: View {
     /// Never attach a page or send a message on completion.
     private struct LocalBrowserControl: View {
         @EnvironmentObject private var store: Store
+        @Environment(\.scenePhase) private var phase
         @State private var grant: LocalBrowserGrant?
+        @State private var watching: UUID?
+        @State private var disconnected: UUID?
+
+        private var pending: SnapshotJob? {
+            guard phase == .active, !busy, let grant else { return nil }
+            return store.pendingBrowser(grant)
+        }
+
         @State private var reviewed: SnapshotJob?
         @State private var submitted = false
         @State private var busy = false
@@ -1009,6 +1018,17 @@ struct PlanNotice: View {
 
         var body: some View {
             VStack(spacing: 0) {
+                if let notice = store.channel.snapshotFailure, notice.job.owner == store.state.owner,
+                    !store.identityMismatch
+                {
+                    HStack {
+                        Text(notice.reason.message).font(.subheadline)
+                        Button("Dismiss") {
+                            store.channel.snapshotFailure = nil
+                            store.save()
+                        }.frame(minHeight: 44)
+                    }
+                }
                 if let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
@@ -1035,6 +1055,26 @@ struct PlanNotice: View {
                     store.issue = "Reconnect the browser on your Mac."
                 }
             }
+            .task(id: pending) {
+                guard let job = pending, let grant else { return }
+                submitted = true
+                watching = job.id
+                disconnected = nil
+                failure = nil
+                defer { if !Task.isCancelled { watching = nil } }
+                do {
+                    _ = try await store.followBrowser(grant, job: job)
+                } catch {
+                    if !Task.isCancelled, store.pendingBrowser(grant) == job {
+                        disconnected = job.id
+                        failure = "Reconnect your Mac and check this job again."
+                    }
+                }
+            }
+            .onChange(of: store.channel.snapshotProgress?.preview != nil) { _, ready in
+                if ready { reviewed = nil }
+            }
+            .onChange(of: store.channel.id) { _, _ in reviewed = nil }
             .sheet(item: $reviewed) { job in
                 if let grant {
                     NavigationStack {
@@ -1060,12 +1100,23 @@ struct PlanNotice: View {
                                     } else {
                                         Text("Start unconfirmed")
                                     }
-                                    Button("Check status") { perform(.check, grant, job) }
+                                    if store.channel.snapshotStopPending == job.id {
+                                        Text("Stop unconfirmed. The browser may still be running.")
+                                    }
+                                    if watching == job.id && pending == job {
+                                        ProgressView("Checking for updates…")
+                                    } else {
+                                        Button("Check status") { perform(.check, grant, job) }
+                                    }
                                     Button("Stop browser", role: .destructive) { perform(.stop, grant, job) }
                                 } else if !submitted && grant.canStart {
                                     Button("Read on my Mac") { perform(.start, grant, job) }
                                 }
-                                if let failure { Text(failure).foregroundStyle(.secondary) }
+                                if let notice = store.channel.snapshotFailure, notice.job == job {
+                                    Text(notice.reason.message)
+                                } else if let failure {
+                                    Text(failure).foregroundStyle(.secondary)
+                                }
                             } footer: {
                                 Text(job.id.uuidString.lowercased()).textSelection(.enabled)
                             }
@@ -1085,6 +1136,14 @@ struct PlanNotice: View {
         private var title: String {
             if busy { return "Contacting your Mac…" }
             if store.channel.snapshotJob == nil { return "Read a page on your Mac" }
+            if let job = store.channel.snapshotJob {
+                if store.channel.snapshotStopPending == job.id { return "Stop unconfirmed · Check browser" }
+                if disconnected == job.id { return "Status unavailable · Check browser" }
+                if watching == job.id && pending == job {
+                    return store.channel.snapshotProgress == nil
+                        ? "Checking with your Mac…" : "Reading on your Mac…"
+                }
+            }
             return store.channel.snapshotProgress == nil
                 ? "Check browser on Mac" : "Browser on Mac · Check status"
         }
@@ -1098,6 +1157,7 @@ struct PlanNotice: View {
                 id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
             if let current = store.channel.snapshotJob { return current == job ? job : nil }
             guard grant.canStart, !submitted,
+                !store.state.channels.contains(where: { $0.snapshotFailure?.job.id == job.id }),
                 !store.state.channels.contains(where: { $0.snapshotJob?.id == job.id })
             else { return nil }
             return job

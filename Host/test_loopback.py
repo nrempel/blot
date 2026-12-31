@@ -34,18 +34,31 @@ class Transport(unittest.TestCase):
             with ExitStack() as stack:
                 grants = [stack.enter_context(session(root, key, url)) for key, url in jobs]
                 self.assertEqual(client("pair", archive, grants), "accepted both")
-            for key, url in jobs:
-                reconcile.return_value = {
+            calls = {key: 0 for key, url in jobs}
+
+            def check(directory, key, operation):
+                self.assertEqual(operation, "status")
+                url = dict(jobs)[key]
+                calls[key] += 1
+                if calls[key] == 1 and url == PAGES[0]:
+                    return {"id": key, "url": url, "status": "running"}
+                return {
                     "id": key, "url": url, "status": "finished",
                     "fetched": "2026-12-01T01:02:03.000Z", "finished": "2026-12-01T01:02:04.000Z",
                     "untrustedPage": {"title": "Example", "text": url, "truncated": False},
                 }
-                with session(root, key, url) as fresh:
-                    self.assertEqual(client("status", archive, fresh), "ready " + url)
+
+            reconcile.side_effect = check
+            with ExitStack() as stack:
+                fresh = [stack.enter_context(session(root, key, url)) for key, url in jobs]
+                self.assertEqual(client("follow-pair", archive, fresh), "both ready")
+                with self.assertRaises(RuntimeError):
+                    client("follow-pair", archive, fresh)
+            self.assertEqual(calls, {jobs[0][0]: 2, jobs[1][0]: 1})
             for key, url in reversed(jobs):
                 self.assertEqual(client("attach", archive, key), "attached " + url)
             self.assertEqual(submit.call_count, 2)
-            self.assertEqual(reconcile.call_count, 2)
+            self.assertEqual(reconcile.call_count, 3)
 
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("loopback.reconcile")
@@ -71,10 +84,46 @@ class Transport(unittest.TestCase):
             with session(root, key, PAGES[0]) as fresh:
                 with self.assertRaises(RuntimeError):
                     client("submit", archive, fresh)
-                self.assertEqual(client("status", archive, fresh), "ready " + PAGES[0])
+                with self.assertRaises(RuntimeError):
+                    client("follow", archive, dict(fresh, url=PAGES[1]))
+                reconcile.assert_not_called()
+                reconcile.side_effect = OSError("Disconnected")
+                with self.assertRaises(RuntimeError):
+                    client("follow", archive, fresh)
+                reconcile.assert_called_once_with(root, key, "status")
+                reconcile.reset_mock(side_effect=True)
+                self.assertEqual(client("follow", archive, fresh), "ready " + PAGES[0])
             self.assertEqual(client("attach", archive, key), "attached " + PAGES[0])
             submit.assert_called_once_with(root, key, PAGES[0])
             reconcile.assert_called_once_with(root, key, "status")
+
+    @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
+    @patch("loopback.reconcile")
+    @patch("loopback.read_source")
+    @patch("loopback.submit")
+    def test_lost_stop(self, submit, source, reconcile):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
+            root = Path(folder)
+            key, url = str(uuid4()), PAGES[0]
+            submit.side_effect = lambda directory, key, url: (directory / key).mkdir()
+            source.return_value = {"id": key, "url": url}
+            with session(root, key, url) as grant:
+                self.assertEqual(client("submit", archive, grant), "accepted")
+                reconcile.side_effect = OSError("Lost stop response")
+                with self.assertRaises(RuntimeError):
+                    client("stop", archive, grant)
+            reconcile.assert_called_once_with(root, key, "stop")
+            reconcile.reset_mock(side_effect=True)
+            reconcile.return_value = {
+                "id": key, "url": url, "status": "finished",
+                "fetched": "2026-12-01T01:02:03.000Z", "finished": "2026-12-01T01:02:04.000Z",
+                "untrustedPage": {"title": "Example", "text": "Completed first", "truncated": False},
+            }
+            with session(root, key, url) as fresh:
+                self.assertEqual(client("pending-stop", archive, fresh), "stop unconfirmed")
+                self.assertEqual(client("follow", archive, fresh), "ready " + url)
+            reconcile.assert_called_once_with(root, key, "status")
+            submit.assert_called_once_with(root, key, url)
 
     @patch("loopback.reconcile")
     @patch("loopback.read_source")
