@@ -24,7 +24,7 @@ For a fictional walkthrough, add the Debug launch argument `--tour`. This mode u
 ## Contribute
 
 1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md) and [architecture](ARCHITECTURE.md).
-2. Run `scripts/test.sh` with Swift 6 on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits anonymously.
+2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits anonymously.
 3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the four attachments. Use synthetic data only. Keep hosted runs for major visual changes.
 4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.
 
