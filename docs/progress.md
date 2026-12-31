@@ -760,3 +760,7 @@ The local suite passed all six operations, malformed arguments, tiny and repeati
 **Select by title** matches a literal phrase against sanitized commit titles and loaded pull request titles. It previews how many commits match. Applying it keeps all rows visible for manual corrections and marks any subset partial on attachment. Attach is hidden while choosing a phrase. No search term is sent to a service.
 
 The offline suite, formatting and project checks passed. A fresh public channel check recovered 20 commits and five successful association reads after switching channels and reopening local state. The new UI test exercises attachment and reopening of a one-commit subset. Its simulator run and a large-type review are pending. The combined native build already underway predates this change.
+
+## Combined Apple verification
+
+[Xcode 26.6 at 3c31633](https://github.com/nrempel/blot/actions/runs/53018164677) built the app and UI tests for a generic simulator destination. The Mac log confirms disposable signed identity, issuer, audience, nonce, expiry and signature checks passed, along with PDFKit extraction and the calculator stream. No simulator was booted or screenshots taken. This leaves interactive ChatGPT authorization and plan use unverified. [Linux checks at 10839e4](https://github.com/nrempel/blot/actions/runs/53018652743) passed for the later title selector.
