@@ -254,3 +254,76 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
 }
+
+#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
+    extension BlotUITests {
+        /// Only on a fresh unattended simulator. Do not type into the provider page.
+        @MainActor func testSignedOutHandoff() throws {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            defer { app.terminate() }
+            let signIn = app.buttons["signin"]
+            XCTAssertTrue(signIn.waitForExistence(timeout: 30))
+            let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+            XCTAssertTrue(draft.waitForExistence(timeout: 10))
+            draft.tap()
+            draft.typeText("Save this draft")
+            signIn.tap()
+            let cancel = app.alerts.buttons["Cancel"]
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+            cancel.tap()
+            XCTAssertEqual(draft.value as? String, "Save this draft")
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(signIn.waitForExistence(timeout: 20))
+            XCTAssertEqual(draft.value as? String, "Save this draft")
+            print("BlotCheck draft-restored")
+            signIn.tap()
+            let proceed = app.alerts.buttons["Continue"]
+            XCTAssertTrue(proceed.waitForExistence(timeout: 10))
+            proceed.tap()
+            let page = app.webViews.firstMatch
+            guard page.waitForExistence(timeout: 35) else {
+                XCTFail("No accessible Safari page")
+                return
+            }
+            print("BlotCheck browser-presented")
+            let field = page.textFields.firstMatch
+            let login = page.descendants(matching: .any).matching(
+                NSPredicate(
+                    format:
+                        "label CONTAINS[c] 'log in' OR label CONTAINS[c] 'sign in' OR label CONTAINS[c] 'email address' OR label CONTAINS[c] 'continue with Google'"
+                )
+            ).firstMatch
+            let visible =
+                login.waitForExistence(timeout: 25) || field.exists && page.buttons["Continue"].exists
+            if visible {
+                print("BlotCheck login-page")
+            } else {
+                for (phrase, category) in [
+                    ("Verify you are human", "challenge"), ("Something went wrong", "provider-error"),
+                    ("Invalid request", "invalid-request"), ("Access denied", "access-denied"),
+                    ("cf_route_error", "routing-error"),
+                ] {
+                    if page.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", phrase))
+                        .firstMatch.exists
+                    {
+                        print("BlotCheck " + category)
+                        break
+                    }
+                }
+            }
+            let done = app.buttons["Done"]
+            if done.exists {
+                done.tap()
+                XCTAssertTrue(page.waitForNonExistence(timeout: 12))
+                XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+                XCTAssertEqual(draft.value as? String, "Save this draft")
+                print("BlotCheck browser-dismissed")
+            }
+            XCTAssertTrue(visible, "No recognizable sign-in prompt")
+        }
+    }
+#endif

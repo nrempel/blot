@@ -1,0 +1,49 @@
+name: Signed-out ChatGPT handoff
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Create a fresh iPhone without accounts
+        run: |
+          xcodebuild -version
+          python3 - <<'PY'
+          import json, os, runpy, subprocess
+          from uuid import UUID
+          sim = ["xcrun", "simctl"]
+          inventory = json.loads(subprocess.check_output(sim + ["list", "devices", "available", "-j"]))
+          existing, create = runpy.run_path("scripts/sign-in.py")["target"](inventory["devices"])
+          if existing or not create:
+              raise SystemExit("Only a new simulator can run this check")
+          phone = str(UUID(subprocess.check_output(sim + ["create", *create], text=True).strip())).upper()
+          subprocess.run(sim + ["boot", phone], check=True)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("PHONE=" + phone, file=env)
+          PY
+      - name: Check Release consent, draft restoration and the OpenAI login page
+        run: |
+          set -eu
+          umask 077
+          log="$RUNNER_TEMP/handoff.log"
+          trap 'rm -f "$log"' EXIT
+          status=0
+          xcodebuild test -project Blot.xcodeproj -scheme Blot -configuration Release \
+            -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO \
+            -only-testing:BlotUITests/BlotUITests/testSignedOutHandoff \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK \
+            CODE_SIGNING_ALLOWED=NO >"$log" 2>&1 || status=$?
+          # XCTest diagnostics can contain the authorization URL. Emit only known milestones.
+          grep -E '^BlotCheck [a-z-]+$|^Test Case .*testSignedOutHandoff.* (passed|failed|started) |^.*\.swift:[0-9]+:[0-9]+: error: (cannot|type|value|missing|extra|expected|use of)' "$log" || true
+          if [ "$status" -ne 0 ]; then
+            grep -Eo 'BlotUITests\.swift:[0-9]+:|\*\* (BUILD|TEST) FAILED \*\*' "$log" | sort -u || true
+            exit "$status"
+          fi
+          grep -Eq '^BlotCheck login-page$|testSignedOutHandoff.* passed |Executed 1 test, with 0 failures' "$log"

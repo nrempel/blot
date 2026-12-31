@@ -39,7 +39,7 @@ for workflow in ["simulator", "tour"]:
 print("Named screenshots covered by both artifact filters")
 
 # A push to main should spend only Linux minutes, even for workflow changes.
-for workflow in ["native", "simulator", "tour"]:
+for workflow in ["native", "simulator", "tour", "sign-in"]:
     definition = Path(f".github/workflows/{workflow}.yml").read_text()
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
