@@ -39,7 +39,7 @@ struct Assignment: View {
             }
             if let primary = turn.workers.first {
                 if let file = primary.passage {
-                    DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
+                    DisclosureGroup(file.name) { AttachmentContent(file: file) }.font(.subheadline)
                 }
                 if !primary.answer.isEmpty {
                     answer(primary)
@@ -389,5 +389,26 @@ private struct KeepPreference: View {
                     )
                 }
         }
+    }
+}
+
+struct AttachmentContent: View {
+    let file: Passage
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let source = file.source {
+                if !source.title.isEmpty { Text(verbatim: source.title).font(.headline) }
+                if let link = source.link { Link(source.address, destination: link) }
+                Text(source.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())
+                Text(
+                    source.truncated
+                        ? "Imported, unverified excerpt. The text was cut short. Scripts and linked resources were excluded."
+                        : "Imported, unverified snapshot. Scripts and linked resources were excluded."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
+            Text(verbatim: file.text).textSelection(.enabled)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

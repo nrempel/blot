@@ -222,7 +222,7 @@ struct Conversation: View {
             _ in
             Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json]) { result in
             guard let id = selectionID else { return }
             selectionID = nil
             Task {
@@ -241,7 +241,7 @@ struct Conversation: View {
                             )
                             .font(.subheadline).foregroundStyle(.secondary)
                             Divider()
-                            Text(passage.text).textSelection(.enabled)
+                            AttachmentContent(file: passage)
                         }.padding()
                     }
                     .navigationTitle(passage.name).navigationBarTitleDisplayMode(.inline)
@@ -619,7 +619,9 @@ struct Conversation: View {
             }
             if let passage = channel.passage {
                 HStack {
-                    Button(passage.name, systemImage: "doc.text") { preview = true }.lineLimit(1)
+                    Button(passage.name, systemImage: passage.source == nil ? "doc.text" : "globe") {
+                        preview = true
+                    }.lineLimit(1)
                     Spacer()
                     Button {
                         store.channel.passage = nil
@@ -722,7 +724,7 @@ struct Conversation: View {
                             focused = false
                             choosingResult = true
                         }.disabled(channel.target != nil)
-                        Button("Attach text file", systemImage: "doc") {
+                        Button("Attach text or snapshot", systemImage: "doc") {
                             selectionID = store.beginFileSelection()
                             importing = selectionID != nil
                         }.disabled(channel.target != nil || channel.passage != nil || store.readingFile)

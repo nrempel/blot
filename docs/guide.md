@@ -36,7 +36,7 @@ If a task stops because your sign-in expired or plan access is off, restore acce
 
 **Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. For an interrupted comparison, open **Review retry** and reselect each answer.
 
-**Files.** Attach a UTF-8 text file up to 32 KB. Check the text before sending.
+**Files.** Choose **+ → Attach text or snapshot** for a UTF-8 text file up to 32 KB or a finished [Blot browser snapshot](../Host/README.md) in JSON up to 64 KB. Check the page title, reported source, capture time and text before sending. A snapshot is a static copy. Blot cannot verify who made it or whether the original page has changed. Tap the URL to visit the source yourself. Tap **Remove** to discard the attachment and keep the message.
 
 **Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. Select titles to attach. Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
@@ -55,6 +55,6 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 ## Review or share a result
 
-Open **Work and results** under the channel title. Search by request, answer, repository or coverage note. Select a version, review the text, and save it to Files or share it. Source links and titles are optional.
+Open **Work and results** under the channel title. Search by request, answer, repository, coverage note, snapshot title or URL. Select a version, review the text, and save it to Files or share it. Source links and titles are optional.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.

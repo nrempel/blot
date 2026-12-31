@@ -89,3 +89,7 @@ After a targeted correction, expand the assignment to review the latest instruct
 ## Request details
 
 For a failed model request, the worker thread can show the latest failure’s HTTP status, response category, recognized error code, supported parameter name and a validated request ID when available. These details stay in memory and clear on interruption or erasure. A catalog error can show similar details in an alert. Blot does not append arbitrary server messages, request IDs or diagnostic bodies to chat history. Keep support information out of public issues.
+
+## Imported browser snapshots
+
+Opening a supported JSON snapshot copies its reported source URL, capture time, page title, visible text and truncation flag into the local attachment. A file can be edited, so treat those claims as unverified. Importing does not fetch the URL. Opening the source link contacts that site. Sending includes the copied fields in the request to OpenAI. The host job ID, original filename and unrelated JSON fields stay out of that request. As with other attachments, answers may quote the content. Including source links and titles in an exported answer adds the snapshot citation without appending the page body. Deleting the attachment or request does not delete the file in Files or the host’s copy.

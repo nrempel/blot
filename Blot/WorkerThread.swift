@@ -124,7 +124,7 @@ struct WorkerThread: View {
 
     @ViewBuilder private func evidence(_ worker: Worker) -> some View {
         if let file = worker.passage {
-            DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
+            DisclosureGroup(file.name) { AttachmentContent(file: file) }.font(.subheadline)
         }
         ForEach(Array(worker.references.enumerated()), id: \.element.id) { index, link in
             if let origin = store.state.reviewed(link, in: route.channel) {
@@ -342,7 +342,7 @@ struct ReplyReviewSheet: View {
                 if !review.excerpts.isEmpty { answerReview }
                 if let file = review.original.passage {
                     Section("Saved attachment") {
-                        DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
+                        DisclosureGroup(file.name) { AttachmentContent(file: file) }
                     }
                 }
                 if let repo = review.original.repo {
@@ -521,7 +521,7 @@ struct DraftReviewSheet: View {
         if channel.passage != nil || channel.selection != nil || !review.excerpts.isEmpty {
             Section("Attachments") {
                 if let file = channel.passage {
-                    DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
+                    DisclosureGroup(file.name) { AttachmentContent(file: file) }
                 }
                 if let source = channel.selection {
                     DisclosureGroup(source.repo) {

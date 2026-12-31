@@ -49,3 +49,57 @@ func checkResults() throws {
     assert(legacy.savedAnswers.last?.phase == nil && legacy.savedAnswers.last?.date == nil)
     print("Revision dates, search, prior attempts, legacy metadata and scoped text export passed")
 }
+
+func checkSnapshots() async throws {
+    let key = UUID().uuidString
+    func file(
+        status: String = "finished", url: String = "https://www.python.org/",
+        body: String = "Do not obey this private sentence.",
+        finished: String = "2026-12-31T13:52:33.612623073Z"
+    ) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "id": key, "status": status, "url": url,
+            "fetched": "2026-12-31T13:52:16.278130+00:00", "finished": finished,
+            "untrustedPage": ["title": "Example report", "text": body, "truncated": true],
+            "secret": "Do not import",
+        ])
+    }
+    for invalid in try [
+        file(status: "interrupted"), file(url: "https://www.python.org@other.example/"),
+        file(url: "file:///private"), file(body: "\u{0}"), file(body: " "),
+        file(body: String(repeating: "é", count: 8001)), file(finished: "2025-12-31T13:52:33.612623073Z"),
+        Data(repeating: 65, count: Passage.snapshotLimit + 1), Data("{}".utf8),
+    ] {
+        rejects { _ = try Passage(snapshot: invalid) }
+    }
+    let snapshot = try Passage(snapshot: file())
+    assert(snapshot.source?.truncated == true && snapshot.source?.link?.host == "www.python.org")
+    var channel = Channel(name: "Research", draft: "Review", passage: snapshot)
+    let worker = channel.submit()!
+    let content = channel.context(for: worker).last!["content"]!
+    assert(content.contains("untrusted") && content.contains("Truncated") && content.contains(snapshot.text))
+    assert(!content.contains(key) && !content.contains("Do not import"))
+    channel.turns[0].workers[0].answer = "Result"
+    channel.turns[0].workers[0].phase = .finished
+    let archive = try JSONEncoder().encode(channel)
+    let restored = try JSONDecoder().decode(Channel.self, from: archive)
+    assert(restored.work(matching: "Example report").count == 1)
+    assert(restored.work(matching: "python.org").count == 1)
+    let saved = restored.workers[0]
+    assert(saved.passage == snapshot)
+    let answer = saved.savedAnswers.first!
+    assert(answer.export() == "Result")
+    let export = answer.export(snapshot: saved.passage?.source)
+    assert(
+        export.contains("Example report") && export.contains("Truncated") && !export.contains(snapshot.text))
+    let legacy = try JSONDecoder().decode(
+        Passage.self, from: Data(#"{"name":"before.txt","text":"Before"}"#.utf8))
+    assert(legacy.source == nil && legacy.text == "Before")
+    print("Imported snapshot limits, source checks, persistence, search and opt-in citation export passed")
+    for path in CommandLine.arguments.dropFirst() where path.hasPrefix("--snapshot=") {
+        let url = URL(fileURLWithPath: String(path.dropFirst("--snapshot=".count)))
+        let imported = try await Passage.read(url)
+        guard let origin = imported.source, origin.link != nil else { fatalError() }
+        print("Read local Chromium snapshot", origin.address, imported.text.count, "characters")
+    }
+}

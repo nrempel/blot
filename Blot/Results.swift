@@ -30,10 +30,13 @@ struct SavedAnswer: Identifiable {
 
     /// Only the visible output and explicitly selected citations. Never append the
     /// original instruction, account, file, channel brief or another worker's text.
-    func export(including evidence: [Evidence] = [], coverage: String = "") -> String {
+    func export(including evidence: [Evidence] = [], coverage: String = "", snapshot: BrowserSource? = nil)
+        -> String
+    {
         var lines = [String]()
         if phase != .finished { lines.append(label + "\n") }
         lines.append(text)
+        if let snapshot { lines.append("\n" + snapshot.citation) }
         if !evidence.isEmpty {
             lines.append("\nSources")
             if !coverage.isEmpty { lines.append(coverage) }
@@ -114,11 +117,14 @@ extension Channel {
         for turn in turns {
             if Task.isCancelled { return [] }
             for worker in turn.workers {
-                let source = worker.sourceSummary
+                let page = worker.passage?.source
+                let source = [worker.sourceSummary, page.map { $0.summary + " · " + $0.address }]
+                    .compactMap { $0 }.joined(separator: " · ")
                 let matchesPrompt =
                     search.isEmpty || turn.prompt.localizedCaseInsensitiveContains(search)
                     || worker.title.localizedCaseInsensitiveContains(search)
-                    || source?.localizedCaseInsensitiveContains(search) == true
+                    || source.localizedCaseInsensitiveContains(search)
+                    || page?.title.localizedCaseInsensitiveContains(search) == true
                 let selected = worker.savedAnswers.first { answer in
                     matchesPrompt || answer.text.localizedCaseInsensitiveContains(search)
                         || answer.instruction?.localizedCaseInsensitiveContains(search) == true
@@ -138,7 +144,7 @@ extension Channel {
                             ($0.id == .generation(worker.generation) ? "" : "Earlier · ") + $0.label
                         } ?? worker.phase.rawValue,
                         answerID: selected?.id, preview: String((selected?.text ?? worker.note).prefix(180)),
-                        source: source))
+                        source: source.isEmpty ? nil : source))
             }
         }
         return rows.sorted { $0.date > $1.date }

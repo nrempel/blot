@@ -422,3 +422,9 @@ Built the [developer browser host](../Host/README.md) on Linux with rootless Doc
 The builder could not validate the package index TLS chain inside Docker. Downloaded Python wheels with the host’s verified connection and installed them offline in the test image. The first run exposed an unreadable script for the non-root user, fixed by copying it read-only for all users in the image. The repository’s default online pip installation still needs a normal-network build check.
 
 This is a narrow execution test. Containers share a host kernel. The phone is not paired. There is no autonomous agent, interactive browsing, private login, takeover, VM, or hosted service here. Keep the feature out of the app until the execution and permission boundaries have been verified.
+
+## Browser evidence in a channel
+
+Files can now attach a finished browser snapshot. The preview, worker thread and request reviews show the reported URL, time and limitations. Snapshot contents are unverified data. Work and results can find the page by title or URL. A saved answer can optionally include the citation. Import deliberately drops the job ID and unrelated fields.
+
+The portable Swift reader opened both real local Chromium artifacts from the previous check, with 776 characters from IANA and 6,719 from Python.org. Strict formatting, scripts/test.sh and offline host tests passed, including stale or malformed results, unsupported destinations, old text attachments, local restoration and export privacy. Check Files selection, removal, link presentation, accessibility and review on the next native pass. This is a manual transfer. Phone pairing, remote dispatch and live plan inference remain unverified.

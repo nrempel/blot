@@ -27,6 +27,16 @@ python3 Host/jobs.py status "$job"
 
 Use `stop` with the same ID to request cancellation. A finished result wins if the job already exited. Use `release` with the ID once the job exits to remove its container and source snapshot. The file `~/.blot-jobs/<id>/evidence.json` retains the local result. Deleting that directory also removes the reservation that prevents ID reuse. If the daemon is unreachable, inspect the same ID after reconnecting. A missing status is never a reason to start a replacement automatically.
 
+## Review a finished result on iPhone
+
+After `status` reports `finished`, copy `~/.blot-jobs/<id>/evidence.json` to a location you can open in Files. In Blot, choose **+ → Attach text or snapshot** and select the file. The app checks the result format, supports only the public pages listed in this host and labels the content as unverified. The transfer is manual. No pairing, network connection to the phone or automatic send occurs.
+
+To check interoperability without an iPhone, run the following command from the repository root with the job ID from the example above.
+
+```sh
+scripts/test.sh --snapshot="$HOME/.blot-jobs/$job/evidence.json"
+```
+
 ## Limits
 
 Use only on a single-owner development machine. This is process and container isolation with a shared host kernel. Playwright uses its default Chromium launch configuration. A production execution service needs a hardened sandbox, authenticated pairing, scoped grants, recovery after host loss, expiry, automatic cleanup and independent security review. Keep Docker control confined to the local operator. Never expose the Docker socket or this CLI to a model or public endpoint.
