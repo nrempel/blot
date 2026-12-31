@@ -48,6 +48,7 @@ private struct Identity: Decodable {
         let (data, response) = try await NoRedirect.session.data(
             from:
                 URL(string: "https://auth.openai.com/.well-known/jwks.json")!)
+        try AuthorizationUnavailable.check(response)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
         let keys = try JSONDecoder().decode(Keys.self, from: data).keys.filter { $0.kid == header.kid }
         guard keys.count == 1, let key = keys.first, key.kty == "RSA",

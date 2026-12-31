@@ -161,6 +161,12 @@ enum SessionChecks {
         let initial = TokenExchange.authorization(first, callback)
         let renewal = TokenExchange.refresh(client: "issued", secret: "x+y&z=")
         for exchange in [initial, renewal] {
+            for status in [500, 502, 503, 504] {
+                do {
+                    _ = try await exchange.perform { response($0, status, #"{"detail":"temporary"}"#) }
+                    fatalError("Accepted an unavailable authorization service")
+                } catch is AuthorizationUnavailable {}
+            }
             let tokens = try await exchange.perform { request in
                 assert(request.url?.absoluteString == "https://auth.openai.com/api/accounts/oauth/token")
                 assert(request.httpMethod == "POST")
@@ -290,7 +296,9 @@ enum SessionChecks {
     }
 
     private static func checkInterruptedConsent() async throws {
-        enum Failure: CaseIterable { case exchange, verification, cancelled, invalidIdentity, superseded }
+        enum Failure: CaseIterable {
+            case exchange, verification, exchangeOutage, keyOutage, cancelled, invalidIdentity, superseded
+        }
         for failure in Failure.allCases {
             let storage = Storage()
             storage.record = Registration()
@@ -306,6 +314,7 @@ enum SessionChecks {
                     exchange: { _ in
                         switch failure {
                         case .exchange: throw URLError(.networkConnectionLost)
+                        case .exchangeOutage: throw AuthorizationUnavailable()
                         case .cancelled: throw URLError(.cancelled)
                         case .superseded:
                             _ = try await sessions.begin(.primary, redirect: redirect)
@@ -318,10 +327,14 @@ enum SessionChecks {
                     },
                     verify: { _, _, _ in
                         if failure == .verification { throw URLError(.timedOut) }
+                        if failure == .keyOutage { throw AuthorizationUnavailable() }
                         throw Problem.invalid
                     }, saved: { fatalError() })
                 fatalError()
             } catch let problem as Problem {
+                assert(
+                    problem.message.contains("temporarily unavailable")
+                        == (failure == .exchangeOutage || failure == .keyOutage))
                 assert(
                     problem.message.contains("connection")
                         == (failure == .exchange || failure == .verification))
@@ -337,7 +350,7 @@ enum SessionChecks {
                 fatalError()
             } catch is Problem {}
             let retry = try await sessions.begin(.primary, redirect: redirect)
-            let recoverable = failure == .exchange || failure == .verification
+            let recoverable = [.exchange, .verification, .keyOutage, .exchangeOutage].contains(failure)
             assert(retry.registration == (recoverable ? "issued" : nil))
             assert(
                 retry.state != first.state && retry.nonce != first.nonce && retry.verifier != first.verifier)
@@ -439,6 +452,23 @@ enum SessionChecks {
             assert((test.record.tokens == nil) == (failure == .revoked))
             assert(test.record.client == "issued")
         }
+
+        let outage = Storage()
+        let before = outage.record.tokens
+        let waiting = outage.make(refresh: { _, _ in throw AuthorizationUnavailable() })
+        do {
+            _ = try await waiting.access(.primary)
+            fatalError("Unexpected session renewal")
+        } catch let problem as Problem {
+            assert(problem.recovery == .interrupted && problem.message.contains("later"))
+        }
+        assert(
+            outage.saves == 0 && outage.record.tokens == before && outage.record.status == .enabled("Example")
+        )
+        let recovered = outage.make(refresh: { _, _ in tokens("renewed") })
+        let resumedToken = try await recovered.access(.primary)
+        assert(resumedToken == "renewed" && outage.saves == 1)
+        print("Authorization outage preserves the registered session until successful renewal")
 
         let identityOnly = Storage()
         identityOnly.record.tokens = nil

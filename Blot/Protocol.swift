@@ -138,6 +138,16 @@ struct Attempt {
 
 struct ExpiredCode: Error {}
 
+/// An unavailable authentication service does not establish revocation or
+/// tell us anything about the subscriber's plan allowance.
+struct AuthorizationUnavailable: Error {
+    static func check(_ response: URLResponse) throws {
+        if let http = response as? HTTPURLResponse, (500...599).contains(http.statusCode) {
+            throw AuthorizationUnavailable()
+        }
+    }
+}
+
 enum TokenExchange {
     case authorization(Attempt, Callback)
     case refresh(client: String, secret: String)
@@ -169,6 +179,7 @@ enum TokenExchange {
         }
         let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
         let (data, response) = try await read(Self.form(url, fields))
+        try AuthorizationUnavailable.check(response)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let nested = envelope?["error"] as? [String: Any]
