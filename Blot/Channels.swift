@@ -245,17 +245,11 @@ struct Details: View {
                     )
                 }
                 if !store.channel.turns.isEmpty {
-                    Section("Work and results") {
-                        ForEach(store.channel.turns.reversed()) { turn in
-                            Button {
-                                destination = turn.id
+                    Section {
+                        NavigationLink("Work and results") {
+                            WorkHistory { id in
+                                destination = id
                                 dismiss()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(turn.prompt).lineLimit(2)
-                                    Text(turn.workers.map { $0.phase.rawValue }.joined(separator: " · "))
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                }.multilineTextAlignment(.leading)
                             }
                         }
                     }
@@ -287,7 +281,7 @@ struct Details: View {
                     }
                 }
                 Section("On this iPhone") {
-                    if !store.channel.turns.isEmpty {
+                    if !store.channel.turns.isEmpty && !store.tour && !store.sourceTour {
                         ShareLink(
                             "Share transcript",
                             item: store.channel.turns.map { turn in

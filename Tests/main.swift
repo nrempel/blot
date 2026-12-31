@@ -370,3 +370,4 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 try await WorkerChecks.checkRetry()
 try checkBrief()
 try checkAttention()
+try checkResults()

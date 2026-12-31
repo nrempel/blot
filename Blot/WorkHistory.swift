@@ -1,0 +1,186 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct WorkHistory: View {
+    @EnvironmentObject private var store: Store
+    @State private var query = ""
+    @State private var matches: [WorkMatch]?
+    let open: (UUID) -> Void
+
+    private struct Search: Equatable {
+        let query: String
+        let channel: UUID
+        let running: [UUID]
+    }
+
+    var body: some View {
+        List {
+            if let matches {
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+                ForEach(matches) { row in
+                    if let key = row.answerID {
+                        NavigationLink {
+                            AnswerReview(route: row.id, initial: key, open: open)
+                        } label: {
+                            summary(row)
+                        }
+                    } else {
+                        Button {
+                            open(row.id.turn)
+                        } label: {
+                            summary(row)
+                        }
+                    }
+                }
+            } else {
+                ProgressView("Finding work…")
+            }
+        }
+        .navigationTitle("Work and results").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Search requests and versions")
+        .task(
+            id: Search(
+                query: query, channel: store.channel.id,
+                running: store.channel.workers.filter { $0.phase == .running }.map(\.generation))
+        ) {
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+            guard !Task.isCancelled else { return }
+            let channel = store.channel
+            let search = query
+            let task = Task.detached(priority: .userInitiated) { channel.work(matching: search) }
+            let found = await withTaskCancellationHandler(
+                operation: { await task.value }, onCancel: { task.cancel() })
+            if !Task.isCancelled && channel.id == store.channel.id { matches = found }
+        }
+    }
+
+    private func summary(_ row: WorkMatch) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(row.status)
+                Spacer()
+                Text(row.date, style: .date)
+            }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Text(row.title).font(.headline).lineLimit(2)
+            Text(row.preview).lineLimit(2).foregroundStyle(.secondary)
+        }.padding(.vertical, 4).multilineTextAlignment(.leading)
+    }
+}
+
+struct AnswerReview: View {
+    @EnvironmentObject private var store: Store
+    let route: WorkerRoute
+    let initial: SavedAnswer.Key?
+    let open: ((UUID) -> Void)?
+    @State private var selected: SavedAnswer.Key?
+    @State private var sources = false
+    @State private var exporting = false
+    @State private var failure = false
+    @State private var document: AnswerFile?
+
+    var body: some View {
+        Group {
+            if let worker = route.resolve(in: store.channel) {
+                let versions = worker.savedAnswers
+                if let key = selected ?? initial ?? versions.first?.id,
+                    let answer = versions.first(where: { $0.id == key })
+                {
+                    review(worker, versions, answer)
+                } else {
+                    unavailable
+                }
+            } else {
+                unavailable
+            }
+        }
+        .navigationTitle("Review answer").navigationBarTitleDisplayMode(.inline)
+        .fileExporter(
+            isPresented: $exporting, document: document, contentType: .plainText,
+            defaultFilename: "Blot answer"
+        ) { result in
+            document = nil
+            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                failure = true
+            }
+        }
+        .alert("Couldn’t save this file", isPresented: $failure) { Button("OK") {} }
+    }
+
+    private var unavailable: some View {
+        ContentUnavailableView(
+            "Answer unavailable", systemImage: "doc",
+            description: Text("Reopen work and results to check the latest version."))
+    }
+
+    private func review(_ worker: Worker, _ versions: [SavedAnswer], _ answer: SavedAnswer) -> some View {
+        let output = answer.export(including: sources ? worker.evidence : [], coverage: worker.coverage)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if versions.count > 1 {
+                    Picker(
+                        "Version",
+                        selection: Binding(
+                            get: { answer.id },
+                            set: {
+                                selected = $0
+                                sources = false
+                            })
+                    ) {
+                        ForEach(Array(versions.enumerated()), id: \.element.id) { index, value in
+                            Text(versionLabel(value, number: versions.count - index)).tag(value.id)
+                        }
+                    }.pickerStyle(.menu)
+                }
+                if versions.count == 1 {
+                    Text(versionLabel(answer, number: 1)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let instruction = answer.instruction {
+                    DisclosureGroup("Request for this version") {
+                        Text(instruction).padding(.vertical, 6).textSelection(.enabled)
+                    }
+                }
+                if let open {
+                    Button("Show in conversation", systemImage: "arrow.up.left") { open(route.turn) }
+                }
+                if !worker.evidence.isEmpty {
+                    Toggle("Include source links and titles", isOn: $sources)
+                }
+                Divider()
+                Text("Text to save or share").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text(output).lineSpacing(3).textSelection(.enabled)
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Button("Save to Files", systemImage: "folder") {
+                    document = AnswerFile(text: output)
+                    exporting = true
+                }
+                Spacer()
+                ShareLink(item: output)
+            }.font(.headline).padding().background(.bar).disabled(store.tour || store.sourceTour)
+        }
+    }
+
+    private func versionLabel(_ answer: SavedAnswer, number: Int) -> String {
+        let date = answer.date.map { " · " + $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
+        return "Version " + String(number) + " · " + answer.label + date
+    }
+}
+
+private struct AnswerFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.plainText]
+    let text: String
+    init(text: String) { self.text = text }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents,
+            let value = String(data: data, encoding: .utf8)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        text = value
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}

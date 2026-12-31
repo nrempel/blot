@@ -301,6 +301,12 @@ struct Channel: Codable, Identifiable {
         updates?.removeAll { $0 == target }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
+        if !revised.answer.isEmpty {
+            let stamp = RevisionStamp(
+                offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
+                phase: revised.phase)
+            revised.revisions = (revised.revisions ?? []) + [stamp]
+        }
         revised.instructions.append(draft)
         revised.generation = UUID()
         revised.updated = Date()
@@ -586,6 +592,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var contextRequest: String { instructions.joined(separator: "\n") }
     var contextAnswer: String { String(answer.prefix(6000)) }
     // Older archives omitted empty runs. Keep unknown positions unassigned.
+    var revisions: [RevisionStamp]?
     var answerPositions: [Int]?
     var legacyPositions: [Int] {
         previous.count == instructions.count - 1
@@ -710,7 +717,7 @@ struct ResultSummary: Identifiable {
             channel: origin.id, turn: turn.id, worker: worker.id, generation: worker.generation,
             grant: local ? nil : origin.sharingGrant)
         channelName = origin.name
-        date = turn.date
+        date = worker.updated ?? turn.date
         title = worker.role == nil ? turn.prompt : worker.title + " · " + turn.prompt
         let prefix = worker.answer.prefix(6000)
         excerpt = String(prefix)
@@ -780,12 +787,17 @@ extension Workspace {
                         search.isEmpty || channel.name.localizedCaseInsensitiveContains(search)
                             || turn.prompt.localizedCaseInsensitiveContains(search)
                             || worker.answer.localizedCaseInsensitiveContains(search)
+                            || worker.instructions.contains(where: {
+                                $0.localizedCaseInsensitiveContains(search)
+                            })
                     else { continue }
                     matches.append((channel, turn, worker))
                 }
             }
         }
-        return matches.sorted { $0.1.date > $1.1.date }.prefix(max(0, limit)).map { origin, turn, worker in
+        return matches.sorted { ($0.2.updated ?? $0.1.date) > ($1.2.updated ?? $1.1.date) }.prefix(
+            max(0, limit)
+        ).map { origin, turn, worker in
             ResultSummary(origin: origin, turn: turn, worker: worker, local: origin.id == destination)
         }
     }

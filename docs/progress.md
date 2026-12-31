@@ -180,3 +180,7 @@ Later commits including free-form draft roles, date suggestions, EventKit import
 ## Finding the next decision
 
 Needs you now lists each blocked or interrupted worker and every open follow-up through the next 24 hours. Includes archived channels and resolves IDs against the current workspace before navigation. The thread can close an empty request or keep partial work. Mute result updates suppresses future routine badges and summaries while preserving work, pending decisions and explicit reminders. Portable tests cover priority, archived work, multiple items, restoration, muting and changes between selection and opening. No new hosted tour for this change.
+
+## Work and results
+
+Search the current channel by request, follow-up or answer, including retained revisions and interrupted attempts. The review screen previews one plain-text version and optional citations before Files or sharing. Older archives keep unknown status where metadata was missing. The separate answer picker still only offers current finished answers and now orders them by update time. Tests cover revision order, preserved dates, interrupted status, source selection, local-only versions and decoding older metadata. Native review and Files remain pending.

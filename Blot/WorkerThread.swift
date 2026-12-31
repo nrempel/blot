@@ -95,6 +95,14 @@ struct WorkerThread: View {
                         Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
                             .accessibilityLabel("Stop " + worker.title)
                     }
+                } else if !store.tour && !worker.savedAnswers.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            AnswerReview(route: route, initial: worker.savedAnswers.first?.id, open: nil)
+                        } label: {
+                            Label("Review and export", systemImage: "doc.text")
+                        }
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer(worker) }

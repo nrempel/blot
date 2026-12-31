@@ -61,3 +61,7 @@ Revision, removal or withdrawal of permission invalidates a pending selection. R
 ## Writing preferences
 
 After a targeted correction, expand the assignment to review the latest instruction as a possible writing preference. It is only saved when you choose **Save**. This replaces the prior preference for that channel and links to the original assignment. Use **Undo** there or edit or forget the preference under the channel title. The preference is passed as user context. Forgetting it does not delete the correction or earlier answers from history.
+
+## Reviewing results
+
+**Work and results** searches the current channel on this device. Select a version to see the exact text for Files or the system share sheet. Unfinished output carries a status label. Instructions, attachments, the channel brief and other answers are excluded from this export, though an answer may quote them. Turning on sources adds the evidence window, titles, links and pull request statuses. Review for sensitive content. Any saved or shared copies are outside Blot’s control. **Share transcript** is a separate action that includes channel prompts and current answers.
