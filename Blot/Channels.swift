@@ -170,135 +170,163 @@ struct Details: View {
     @State private var remove = false
     private var home: Bool { store.channel.id == store.state.channels.first?.id }
 
+    @ViewBuilder private var channelSettings: some View {
+        if !home {
+            Button("Rename channel") {
+                newName = store.channel.name
+                rename = true
+            }
+            if store.channel.archived == true {
+                Button("Restore to recent") {
+                    store.channel.archived = false
+                    store.save()
+                }
+            } else {
+                Toggle("Pin channel", isOn: $store.channel.pinned)
+                Button("Archive channel") { archive = true }
+            }
+        }
+    }
+
+    @ViewBuilder private var notifications: some View {
+        Toggle(
+            "Mute result updates",
+            isOn: Binding<Bool>(
+                get: { store.channel.muteResults == true },
+                set: { store.channel.muteResults = $0 })
+        )
+        .accessibilityHint(
+            "Quiet results stay in the conversation. Decisions and scheduled reminders still appear."
+        )
+        if store.channel.muteResults == true {
+            Text(
+                "Results stay in this channel without a new badge or summary. Decisions and scheduled reminders still appear."
+            ).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var preferenceSettings: some View {
+        TextField(
+            "Writing preference for this channel",
+            text: Binding(
+                get: { store.channel.preference }, set: { store.channel.setPreference($0) }),
+            axis: .vertical)
+        if let source = store.channel.preferenceSource {
+            Button("View original correction", systemImage: "arrow.turn.up.left") {
+                destination = source
+                dismiss()
+            }
+        }
+        if !store.channel.preference.isEmpty {
+            Button("Forget preference") {
+                store.channel.setPreference("")
+                store.save()
+            }
+        }
+    }
+
+    @ViewBuilder private var contextSettings: some View {
+        Section {
+            Toggle(
+                "Include recent messages",
+                isOn: Binding(
+                    get: { store.channel.usesRecentMessages }, set: { store.setContext($0) }))
+            if store.channel.usesRecentMessages && !store.channel.turns.isEmpty {
+                NavigationLink("Review recent context") { ContextReview() }
+            }
+        } footer: {
+            Text(
+                "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences, enabled brief entries and attachments still apply."
+            )
+        }
+        Section {
+            Toggle(
+                "Allow result selection",
+                isOn: Binding(
+                    get: { store.channel.sharingGrant != nil }, set: store.setSharing))
+        } footer: {
+            Text(
+                "When enabled, you can find finished answers here from another channel. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
+            )
+        }
+    }
+
+    @ViewBuilder private var history: some View {
+        if !store.channel.turns.isEmpty {
+            Section {
+                NavigationLink("Work and results") {
+                    WorkHistory { id in
+                        destination = id
+                        dismiss()
+                    }
+                }.accessibilityIdentifier("work-history")
+            }
+        }
+    }
+
+    @ViewBuilder private var connections: some View {
+        if !store.tour {
+            Section {
+                Button(
+                    store.channel.repo ?? "Review public commits",
+                    systemImage: "point.3.connected.trianglepath.dotted"
+                ) {
+                    source = true
+                }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
+                if store.channel.repo != nil {
+                    Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
+                }
+            } header: {
+                Text("Connections · Public GitHub")
+            } footer: {
+                Text(
+                    "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
+                )
+            }
+            if let label = store.label {
+                Section("ChatGPT") {
+                    Text(label)
+                    Link("ChatGPT usage", destination: PlanPause.usage)
+                    Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var localStorage: some View {
+        Section("On this iPhone") {
+            if !store.channel.turns.isEmpty && !store.tour && !store.sourceTour {
+                ShareLink(
+                    "Share transcript",
+                    item: store.channel.turns.map { turn in
+                        turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
+                    }.joined(separator: "\n\n"))
+            }
+            Button("Clear channel", role: .destructive) {
+                erasureChannel = store.channel.id
+                clear = true
+            }
+            if !home {
+                Button("Delete channel", role: .destructive) {
+                    erasureChannel = store.channel.id
+                    remove = true
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section("Channel") {
-                    if !home {
-                        Button("Rename channel") {
-                            newName = store.channel.name
-                            rename = true
-                        }
-                        if store.channel.archived == true {
-                            Button("Restore to recent") {
-                                store.channel.archived = false
-                                store.save()
-                            }
-                        } else {
-                            Toggle("Pin channel", isOn: $store.channel.pinned)
-                            Button("Archive channel") { archive = true }
-                        }
-                    }
-                    Toggle(
-                        "Mute result updates",
-                        isOn: Binding(
-                            get: { store.channel.muteResults == true },
-                            set: { store.channel.muteResults = $0 })
-                    )
-                    .accessibilityHint(
-                        "Quiet results stay in the conversation. Decisions and scheduled reminders still appear."
-                    )
-                    if store.channel.muteResults == true {
-                        Text(
-                            "Results stay in this channel without a new badge or summary. Decisions and scheduled reminders still appear."
-                        ).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    TextField(
-                        "Writing preference for this channel",
-                        text: Binding(
-                            get: { store.channel.preference }, set: { store.channel.setPreference($0) }),
-                        axis: .vertical)
-                    if let source = store.channel.preferenceSource {
-                        Button("View original correction", systemImage: "arrow.turn.up.left") {
-                            destination = source
-                            dismiss()
-                        }
-                    }
-                    if !store.channel.preference.isEmpty {
-                        Button("Forget preference") {
-                            store.channel.setPreference("")
-                            store.save()
-                        }
-                    }
+                    channelSettings
+                    notifications
+                    preferenceSettings
                 }
-                Section {
-                    Toggle(
-                        "Include recent messages",
-                        isOn: Binding(
-                            get: { store.channel.usesRecentMessages }, set: { store.setContext($0) }))
-                    if store.channel.usesRecentMessages && !store.channel.turns.isEmpty {
-                        NavigationLink("Review recent context") { ContextReview() }
-                    }
-                } footer: {
-                    Text(
-                        "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences, enabled brief entries and attachments still apply."
-                    )
-                }
-                Section {
-                    Toggle(
-                        "Allow result selection",
-                        isOn: Binding(
-                            get: { store.channel.sharingGrant != nil }, set: store.setSharing))
-                } footer: {
-                    Text(
-                        "When enabled, you can find finished answers here from another channel. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
-                    )
-                }
-                if !store.channel.turns.isEmpty {
-                    Section {
-                        NavigationLink("Work and results") {
-                            WorkHistory { id in
-                                destination = id
-                                dismiss()
-                            }
-                        }.accessibilityIdentifier("work-history")
-                    }
-                }
-                if !store.tour {
-                    Section {
-                        Button(
-                            store.channel.repo ?? "Review public commits",
-                            systemImage: "point.3.connected.trianglepath.dotted"
-                        ) {
-                            source = true
-                        }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
-                        if store.channel.repo != nil {
-                            Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
-                        }
-                    } header: {
-                        Text("Connections · Public GitHub")
-                    } footer: {
-                        Text(
-                            "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
-                        )
-                    }
-                    if let label = store.label {
-                        Section("ChatGPT") {
-                            Text(label)
-                            Link("ChatGPT usage", destination: PlanPause.usage)
-                            Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
-                        }
-                    }
-                }
-                Section("On this iPhone") {
-                    if !store.channel.turns.isEmpty && !store.tour && !store.sourceTour {
-                        ShareLink(
-                            "Share transcript",
-                            item: store.channel.turns.map { turn in
-                                turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
-                            }.joined(separator: "\n\n"))
-                    }
-                    Button("Clear channel", role: .destructive) {
-                        erasureChannel = store.channel.id
-                        clear = true
-                    }
-                    if !home {
-                        Button("Delete channel", role: .destructive) {
-                            erasureChannel = store.channel.id
-                            remove = true
-                        }
-                    }
-                }
+                history
+                contextSettings
+                connections
+                localStorage
             }
             .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
