@@ -518,3 +518,9 @@ Linux scripts/test.sh and strict formatting passed. The portable presentation te
 Rechecked OpenAI’s [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and [session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) contracts. The portable suite now connects callback validation, token decoding, registration storage, plan checks, model discovery and streaming in one test. Identity alone stops before catalog access. Reauthorization keeps the owner, a restored registration completes the UTC tool round trip and sign-out prevents further catalog access.
 
 Linux scripts/test.sh and strict Swift formatting passed. The new test supplies fictional transport responses, identity verification and revocation. It serializes the registration in memory. It does not verify OpenAI credentials, signatures or the iOS Keychain.
+
+## Signed-out Release observation on e344e76
+
+[Run 52987055035](https://github.com/nrempel/blot/actions/runs/52987055035) used Xcode 26.6. The Release app compiled and the real draft survived relaunch. The signed-out test failed at BlotUITests.swift line 309 because no accessible Safari web view appeared during its initial wait. Only the controller creation marker was recorded. There was no confirmed initial load, failure, redirect, login prompt or dismissal. No credentials were supplied and no screenshot tour ran.
+
+The test previously stopped looking in Blot after 20 seconds and checked the Safari service state only once before deciding whether to wait there. It now checks both trees during a shared one-minute window, distinguishes an inaccessible page from an initial load error and still requires a recognizable prompt and successful dismissal. Local parsing, lint and redacted log tests passed. This test change has not been run on a Mac. Budget the next native check with other changes. An interactive device remains necessary to prove authorization.

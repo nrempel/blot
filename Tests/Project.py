@@ -84,9 +84,13 @@ from io import StringIO
 milestones = runpy.run_path("scripts/sign-in-log.py")["milestones"]
 output = StringIO()
 with redirect_stdout(output):
+    assert not milestones(["BlotCheck page-inaccessible", "BlotCheck load-failed", "BlotCheck unknown"])
     assert not milestones(["BlotCheck login-page", "BlotCheck private", "https://example.org/private"])
     assert not milestones(["/project/BlotUITests.swift:17: error: private", "Executed 1 test, with 0 failures"])
-assert output.getvalue().splitlines() == ["BlotCheck login-page", "Error in BlotUITests.swift at line 17"]
+assert output.getvalue().splitlines() == [
+    "BlotCheck page-inaccessible", "BlotCheck load-failed", "BlotCheck login-page",
+    "Error in BlotUITests.swift at line 17",
+]
 with redirect_stdout(StringIO()):
     assert milestones(["BlotCheck draft-restored", "BlotCheck login-page", "BlotCheck browser-dismissed",
                        "Executed 1 test, with 0 failures"])

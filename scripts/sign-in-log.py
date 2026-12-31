@@ -12,6 +12,7 @@ def milestones(lines):
             "draft-restored", "browser-presented", "login-page", "browser-dismissed",
             "challenge", "provider-error", "invalid-request", "access-denied", "routing-error",
             "app-alert", "keychain", "callback", "verification", "browser-controls",
+            "page-inaccessible", "load-failed",
         }:
             seen.add(match[1])
             print("BlotCheck", match[1], flush=True)

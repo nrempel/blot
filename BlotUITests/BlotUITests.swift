@@ -285,31 +285,12 @@ final class BlotUITests: XCTestCase {
             let proceed = app.alerts.buttons["Continue"]
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
+            XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))
             let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
             // The sheet and its controls may appear in different accessibility
             // trees. A page can also be replaced during the authorization redirect.
             let first = app.webViews.firstMatch
             let remote = safari.webViews.firstMatch
-            if !first.waitForExistence(timeout: 20)
-                && !(safari.state == .runningForeground && remote.waitForExistence(timeout: 15))
-            {
-                if app.alerts.firstMatch.exists {
-                    print("BlotCheck app-alert")
-                    for (phrase, category) in [
-                        ("Keychain", "keychain"), ("callback", "callback"), ("verify", "verification"),
-                    ] {
-                        if app.alerts.staticTexts.matching(
-                            NSPredicate(format: "label CONTAINS[c] %@", phrase)
-                        ).firstMatch.exists {
-                            print("BlotCheck " + category)
-                        }
-                    }
-                }
-                if app.buttons["Done"].exists { print("BlotCheck browser-controls") }
-                XCTFail("No accessible Safari page")
-                return
-            }
-            print("BlotCheck browser-presented")
             let login = NSPredicate(
                 format:
                     "label CONTAINS[c] 'log in' OR label CONTAINS[c] 'sign in' OR label CONTAINS[c] 'email address' OR label CONTAINS[c] 'continue with Google'"
@@ -319,15 +300,43 @@ final class BlotUITests: XCTestCase {
                 return page.descendants(matching: .any).matching(login).firstMatch.exists
                     || (page.textFields.firstMatch.exists && page.buttons["Continue"].exists)
             }
-            let deadline = Date().addingTimeInterval(25)
+            // Share one wait across presentation, redirects and recognition.
+            // A cold Safari service may join the app tree well after launch.
+            let deadline = Date().addingTimeInterval(60)
             var visible = false
+            var sawPage = false
             repeat {
-                visible =
-                    recognizesLogin(first)
-                    || (safari.state == .runningForeground && recognizesLogin(remote))
-                if visible { break }
+                let inApp = first.exists
+                let inSafari = safari.state == .runningForeground && remote.exists
+                if !sawPage && (inApp || inSafari) {
+                    sawPage = true
+                    print("BlotCheck browser-presented")
+                }
+                visible = (inApp && recognizesLogin(first)) || (inSafari && recognizesLogin(remote))
+                if visible || app.alerts.firstMatch.exists { break }
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             } while Date() < deadline
+            if app.alerts.firstMatch.exists {
+                print("BlotCheck app-alert")
+                for (phrase, category) in [
+                    ("Keychain", "keychain"), ("callback", "callback"), ("verify", "verification"),
+                    ("Safari couldn’t open", "load-failed"),
+                ] {
+                    if app.alerts.staticTexts.matching(
+                        NSPredicate(format: "label CONTAINS[c] %@", phrase)
+                    ).firstMatch.exists {
+                        print("BlotCheck " + category)
+                    }
+                }
+                XCTFail("Sign-in returned an app alert")
+                return
+            }
+            guard sawPage else {
+                print("BlotCheck page-inaccessible")
+                if app.buttons["Done"].exists { print("BlotCheck browser-controls") }
+                XCTFail("No accessible Safari page")
+                return
+            }
             if visible {
                 print("BlotCheck login-page")
             } else {
