@@ -28,9 +28,9 @@ The versioned workspace lives under Application Support with complete file prote
 
 Signing out stops local jobs and clears local tokens. Blot retains the verified registration to support reauthorization of the same account. If upstream revocation cannot be confirmed, disconnect the application in ChatGPT settings. Sign-out leaves the transcript on the phone. To erase local conversation content, open each channel title and choose **Clear channel**.
 
-## One-time reminders
+## Local reminders
 
-After work stops, expand the result and choose **Remind me to revisit**. Confirm the time to request iOS notification permission. One local notification per assignment can be changed or removed there. It contains a random assignment ID and generic text. Tapping opens that assignment. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. It contains a random assignment ID and generic text. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
 
 ## Earlier answers
 

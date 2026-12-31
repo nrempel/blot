@@ -577,3 +577,22 @@ extension Worker {
         }
     }
 }
+
+/// Persisted by iOS in the notification request, independent of ChatGPT grants.
+struct ReminderSchedule {
+    let date: Date
+    let weekly: Bool
+    let zone: TimeZone
+
+    var components: DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        // One-time reminders use a fixed instant. Weekly reminders keep wall time
+        // in the confirmed zone across daylight saving transitions.
+        calendar.timeZone = weekly ? zone : TimeZone(secondsFromGMT: 0)!
+        let fields: Set<Calendar.Component> =
+            weekly
+            ? [.weekday, .hour, .minute, .calendar, .timeZone]
+            : [.year, .month, .day, .hour, .minute, .calendar, .timeZone]
+        return calendar.dateComponents(fields, from: date)
+    }
+}

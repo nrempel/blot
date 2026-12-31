@@ -96,3 +96,7 @@ Local checks cover persisted references to results completed in another channel,
 ## Plan usage recovery
 
 Plan limits and temporary availability failures persist with the affected account. Model catalog loading cannot lift a pause. Only an explicit resume permits future sends. Blot never infers a reset time. Local tests forced a limit during a worker request, reopened the same workspace, verified draft retention and resumed without resending. A separate stream test paused between the clock request and result and confirmed no second model request. The [official recovery guide](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) links to [ChatGPT usage](https://chatgpt.com/settings/usage). Native presentation and a real account limit remain unverified.
+
+## Weekly reminders
+
+The [Apple calendar trigger](https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger) supports scheduled local alerts. Weekly reminders retain the chosen time zone and use a weekday and wall time. They have no authority to start model requests or read a service. Local calendar tests passed for one-time delivery components and a Friday morning across the Pacific daylight saving boundary. iOS delivery, editing and removal still require [device checks](device-checks.md).

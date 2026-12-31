@@ -143,7 +143,7 @@ struct Conversation: View {
             reviewSource = false
             focused = false
             guard let origin = store.state.channels.first(where: { $0.turns.contains { $0.id == id } }) else {
-                store.issue = "That request is no longer on this iPhone."
+                store.issue = "That request isn’t in this workspace. Check the selected ChatGPT account."
                 return
             }
             store.open(origin.id)

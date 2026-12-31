@@ -47,9 +47,26 @@ struct ReminderSheet: View {
     let previewOnly: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date().addingTimeInterval(3600)
+    @State private var weekly = false
+    @State private var zone = TimeZone.current
+    @State private var day: Int?
     @State private var existing: Date?
     @State private var issue: String?
     @State private var saving = false
+    @State private var loading = true
+
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.locale = .current
+        value.timeZone = zone
+        return value
+    }
+
+    private var trigger: UNCalendarNotificationTrigger {
+        var parts = ReminderSchedule(date: date, weekly: weekly, zone: zone).components
+        if weekly, let day { parts.weekday = day }
+        return UNCalendarNotificationTrigger(dateMatching: parts, repeats: weekly)
+    }
 
     var body: some View {
         NavigationStack {
@@ -62,11 +79,40 @@ struct ReminderSheet: View {
                     .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Section {
-                    DatePicker("Remind me", selection: $date, in: Date.now...)
-                    Text(TimeZone.current.identifier).foregroundStyle(.secondary)
+                    Picker("Repeat", selection: $weekly) {
+                        Text("Once").tag(false)
+                        Text("Weekly").tag(true)
+                    }.pickerStyle(.segmented)
+                    if weekly {
+                        Picker(
+                            "Every",
+                            selection: Binding(
+                                get: { day ?? calendar.component(.weekday, from: date) },
+                                set: { day = $0 }
+                            )
+                        ) {
+                            ForEach(0..<7, id: \.self) { offset in
+                                let index = (calendar.firstWeekday - 1 + offset) % 7
+                                Text(calendar.weekdaySymbols[index]).tag(index + 1)
+                            }
+                        }
+                        DatePicker("At", selection: $date, displayedComponents: .hourAndMinute)
+                            .environment(\.timeZone, zone)
+                        if let next = trigger.nextTriggerDate() {
+                            LabeledContent("Next reminder") {
+                                Text(next, format: .dateTime.weekday().month().day().hour().minute())
+                                    .environment(\.timeZone, zone)
+                            }
+                        }
+                    } else {
+                        DatePicker("Remind me", selection: $date, in: Date.now...)
+                            .environment(\.timeZone, zone)
+                    }
+                    Text(zone.identifier).foregroundStyle(.secondary)
                 } footer: {
                     Text("On this iPhone, the notification says “Open Blot to revisit a request.”")
                 }
+                .disabled(loading || saving)
                 Section {
                     if previewOnly {
                         Text("Tour preview. Reminders are off.").accessibilityIdentifier("preview-only")
@@ -74,10 +120,10 @@ struct ReminderSheet: View {
                         Button(existing == nil ? "Set reminder" : "Update reminder") {
                             saving = true
                             Task { await schedule() }
-                        }.disabled(saving || date <= Date())
+                        }.disabled(loading || saving || trigger.nextTriggerDate() == nil)
                     }
                     if let existing {
-                        Text("Scheduled for " + existing.formatted())
+                        Text("Currently scheduled for " + existing.formatted())
                         Button("Remove reminder", role: .destructive) {
                             ReminderDelegate.clear([turn.id])
                             dismiss()
@@ -90,6 +136,7 @@ struct ReminderSheet: View {
             .toolbar { Button("Close") { dismiss() }.disabled(saving) }
             .interactiveDismissDisabled(saving)
             .task {
+                defer { loading = false }
                 guard !previewOnly else { return }
                 let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
                 if let request = requests.first(where: { $0.identifier == turn.id.uuidString }),
@@ -97,6 +144,11 @@ struct ReminderSheet: View {
                     let scheduled = trigger.nextTriggerDate()
                 {
                     date = scheduled
+                    weekly = trigger.repeats
+                    if weekly {
+                        day = trigger.dateComponents.weekday
+                        zone = trigger.dateComponents.timeZone ?? .current
+                    }
                     existing = scheduled
                 }
             }
@@ -113,17 +165,14 @@ struct ReminderSheet: View {
             }
             let content = UNMutableNotificationContent()
             content.body = "Open Blot to revisit a request."
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-            let parts = calendar.dateComponents(
-                [.year, .month, .day, .hour, .minute, .timeZone, .calendar], from: date)
-            let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-            guard trigger.nextTriggerDate() != nil else {
+            let requestTrigger = trigger
+            guard requestTrigger.nextTriggerDate() != nil else {
                 issue = "Choose a future minute."
                 return
             }
             try await center.add(
-                UNNotificationRequest(identifier: turn.id.uuidString, content: content, trigger: trigger))
+                UNNotificationRequest(
+                    identifier: turn.id.uuidString, content: content, trigger: requestTrigger))
             dismiss()
         } catch { issue = "Couldn’t schedule this reminder. Check notification settings." }
     }

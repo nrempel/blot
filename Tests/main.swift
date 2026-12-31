@@ -280,3 +280,14 @@ assert(attention.needsAttention && attention.summary == "Check access")
 returning.channels[0].updates = nil
 assert(returning.channels[0].changes.isEmpty && returning.channels[0].blocked?.id == resumed.id)
 print("Channel return summaries, revision cleanup, paused tasks and independent decisions passed")
+
+let pacific = TimeZone(identifier: "America/Los_Angeles")!
+let regular = ISO8601DateFormatter().date(from: "2026-03-06T17:00:00Z")!
+let once = ReminderSchedule(date: regular, weekly: false, zone: pacific).components
+assert(once.date == regular && once.weekday == nil)
+let weekly = ReminderSchedule(date: regular, weekly: true, zone: pacific).components
+assert(weekly.weekday == 6 && weekly.hour == 9 && weekly.minute == 0)
+assert(weekly.year == nil && weekly.month == nil && weekly.day == nil)
+let following = weekly.calendar!.nextDate(after: regular, matching: weekly, matchingPolicy: .nextTime)
+assert(following == ISO8601DateFormatter().date(from: "2026-03-13T16:00:00Z"))
+print("Fixed instant and weekly local reminder across daylight saving passed")
