@@ -468,3 +468,84 @@ struct CalendarDraft: Identifiable {
         start = due
     }
 }
+
+/// Transient selection for a deliberate, one-time copy. Channel names, source
+/// links and reminder identifiers stay out of the attachment.
+struct DayPlan: Identifiable {
+    struct Entry: Identifiable, Equatable {
+        let channel: UUID
+        let name: String
+        let item: BriefItem
+        let date: Date
+        var id: UUID { item.id }
+    }
+
+    /// Compare absolute minutes so repeated local times at the fall clock
+    /// change remain distinct. The source has no duration information.
+    static func simultaneous(_ entries: [Entry]) -> Set<UUID> {
+        let minutes = Dictionary(grouping: entries) {
+            Int(floor($0.date.timeIntervalSinceReferenceDate / 60))
+        }
+        return Set(minutes.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
+    }
+
+    static let limit = 8
+    static let question =
+        "Plan my next 24 hours from these follow-ups. What needs attention first? Flag timing conflicts, what can wait and one next step for each. Don’t take any actions."
+    let id = UUID()
+    let owner: UUID?
+    let destination: UUID
+    let name: String
+    let entries: [Entry]
+    let file: Passage
+
+    static func available(in workspace: Workspace, at now: Date) -> [Entry] {
+        let horizon = FollowUpWindow.horizon(from: now)
+        var entries = [Entry]()
+        for channel in workspace.channels where channel.archived != true && channel.muteResults != true {
+            for item in channel.brief where !item.done && item.kind == .commitment {
+                guard let date = item.due, date <= horizon else { continue }
+                entries.append(Entry(channel: channel.id, name: channel.name, item: item, date: date))
+            }
+        }
+        return entries.sorted {
+            $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date < $1.date
+        }
+    }
+
+    init(_ choices: [Entry], in workspace: Workspace, now: Date, zone: TimeZone = .current) throws {
+        guard let home = workspace.channels.first, (2...Self.limit).contains(choices.count),
+            Set(choices.map(\.id)).count == choices.count
+        else { throw Problem("Choose two to eight different follow-ups.") }
+        let current = Self.available(in: workspace, at: now).filter(choices.contains)
+        guard current.count == choices.count else {
+            throw Problem("The follow-ups changed. Check your selection again.")
+        }
+        owner = workspace.owner
+        destination = home.id
+        name = home.name
+        entries = current
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "EEE, MMM d, yyyy HH:mm (XXXXX)"
+        var lines = ["Snapshot · " + formatter.string(from: now) + " · " + zone.identifier]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        for (index, entry) in current.enumerated() {
+            let origin =
+                entry.item.calendarCopy == true
+                ? "Calendar start" : (entry.item.answerCopy == true ? "From an answer" : "Follow-up")
+            let title = String(decoding: try encoder.encode(entry.item.text), as: UTF8.self)
+            lines.append(
+                "\(index + 1). " + formatter.string(from: entry.date) + " · " + origin + "\n" + title)
+        }
+        let data = Data(lines.joined(separator: "\n\n").utf8)
+        guard data.count <= Passage.limit else {
+            throw Problem("Choose fewer follow-ups to fit in the draft.")
+        }
+        var passage = try Passage(name: "Day plan · " + String(current.count) + " follow-ups", bytes: data)
+        passage.dayPlan = true
+        file = passage
+    }
+}

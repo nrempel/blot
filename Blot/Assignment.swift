@@ -484,6 +484,13 @@ struct AttachmentContent: View {
     let file: Passage
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if file.dayPlan == true {
+                Text(
+                    "Saved copy. Check the dates before sending. Changes to the originals won’t appear here."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
             if let docs = file.documentation {
                 if let link = docs.link { Link(docs.address, destination: link) }
                 Text(docs.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())

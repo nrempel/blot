@@ -62,7 +62,7 @@ Tap **Remove** to discard the attachment and keep the message.
 
 **Reuse a file.** Tap the channel title and choose **Channel files**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
 
-**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. Select titles to attach. Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
+**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. Keep Blot open during the check. Return to the original channel to review and select titles to attach. Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
 For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Reviewed before** marks a commit that also appeared in a complete review in this channel. A commit without a label may still be familiar. **Preview earlier half** narrows a partial result.
 
@@ -74,6 +74,8 @@ Opening a thread clears just its update. Other results stay marked when you swit
 
 **Needs you** collects blocked requests, interrupted work and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
 
+Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. Blot flags follow-ups due in the same minute on this device. Choose up to eight across channels. Review the exact attachment, then copy it to the first channel’s empty draft. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
+
 For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
 
 - Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
@@ -83,11 +85,13 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
 
-If you edit, reschedule, complete or delete a follow-up after preparing a draft, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
+If you edit, reschedule, complete or delete a follow-up after using **Prepare** or **Plan together** in its channel, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
 
 ## Bring a selection into a channel
 
-Open your workspace once. From another app, share one HTTPS address or a plain-text selection to **Blot**. Check the preview for private details, then tap **Save**. Return to Blot and tap **Review shared link** or **Review shared text** above the composer. Pick a channel with an empty draft and tap **Attach**. Add your question before sending. An address alone gives Blot no page contents.
+Open your workspace once. From another app, share one HTTPS address or a plain-text selection to **Blot**. Check the preview for private details, then tap **Save**. Return to Blot and tap **Review shared link** or **Review shared text** above the composer. Pick an empty channel draft or one with a question in progress and tap **Attach**. Check the question before sending. An address alone gives Blot no page contents.
+
+In Safari on a page with one article, Blot may offer **Include article excerpt**. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
 
 **Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
 

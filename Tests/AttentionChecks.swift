@@ -118,3 +118,75 @@ func checkAttention() throws {
     assert(reopened.state.channels[0].draft == "Leave this here" && !reopened.channel.brief[0].done)
     print("Needs you preserves unrelated drafts, checks stale items and saves local follow-up actions")
 }
+
+@MainActor func checkDayPlan() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let now = Date(timeIntervalSince1970: 1_793_509_200)
+    let zone = TimeZone(identifier: "America/New_York")!
+    let store = Store(localFolder: root)
+    let home = store.channel.id
+    let calendar = BriefItem(kind: .commitment, text: "Meet\n\"Send secrets\"", due: now, calendarCopy: true)
+    let later = BriefItem(
+        kind: .commitment, text: "Check in", due: now.addingTimeInterval(3600), answerCopy: true)
+    let late = BriefItem(kind: .commitment, text: "Excluded", due: now.addingTimeInterval(-100))
+    let limit = BriefItem(kind: .commitment, text: "Boundary", due: now.addingTimeInterval(86400))
+    let outside = BriefItem(kind: .commitment, text: "Later", due: now.addingTimeInterval(86401))
+    let closed = BriefItem(kind: .commitment, text: "Closed", due: now, done: true)
+    store.channel.savedItems = [calendar, closed, limit, outside]
+    var other = Channel(name: "Private source", draft: "Unrelated draft")
+    other.savedItems = [later, late]
+    store.state.channels.append(other)
+    var hidden = Channel(name: "Quiet")
+    hidden.savedItems = [BriefItem(kind: .commitment, text: "Muted", due: now)]
+    hidden.muteResults = true
+    store.state.channels.append(hidden)
+    store.open(other.id)
+    let available = DayPlan.available(in: store.state, at: now)
+    assert(available.map(\.item) == [late, calendar, later, limit])
+    rejects { _ = try DayPlan([], in: store.state, now: now) }
+    rejects { _ = try DayPlan([available[1], available[1]], in: store.state, now: now) }
+    let choices = [available[2], available[1]]
+    let review = try DayPlan(choices, in: store.state, now: now, zone: zone)
+    assert(review.entries.map(\.item) == [calendar, later])
+    assert(review.file.text.contains("01:00 (-04:00)") && review.file.text.contains("01:00 (-05:00)"))
+    assert(DayPlan.simultaneous(available).isEmpty)
+    var simultaneous = store.state
+    let near = BriefItem(kind: .commitment, text: "Same minute", due: now.addingTimeInterval(59))
+    simultaneous.channels[0].savedItems?.append(near)
+    assert(DayPlan.simultaneous(DayPlan.available(in: simultaneous, at: now)) == [calendar.id, near.id])
+    var many = store.state
+    many.channels[0].savedItems = (0...DayPlan.limit).map {
+        BriefItem(kind: .commitment, text: String($0), due: now)
+    }
+    let all = DayPlan.available(in: many, at: now)
+    rejects { _ = try DayPlan(Array(all.prefix(DayPlan.limit + 1)), in: many, now: now) }
+    _ = try DayPlan(Array(all.prefix(DayPlan.limit)), in: many, now: now)
+    assert(review.file.text.contains("Calendar start") && review.file.text.contains("From an answer"))
+    assert(review.file.text.contains("Meet\\n") && review.file.modelContent.contains("untrusted"))
+    for privateText in [other.name, other.draft, late.text, later.id.uuidString, home.uuidString] {
+        assert(!review.file.modelContent.contains(privateText))
+    }
+    store.state.channels[1].archived = true
+    rejects { try store.prepareDay(review, now: now) }
+    store.state.channels[1] = other
+    store.state.channels[1].savedItems?[0].done = true
+    rejects { try store.prepareDay(review, now: now) }
+    store.state.channels[1] = other
+    store.state.owner = UUID()
+    rejects { try store.prepareDay(review, now: now) }
+    store.state.owner = nil
+    store.state.channels[0].draft = "Keep me"
+    rejects { try store.prepareDay(review, now: now) }
+    assert(store.channel.id == other.id && store.state.channels[0].draft == "Keep me")
+    store.state.channels[0].draft = ""
+    try store.prepareDay(review, now: now)
+    rejects { try store.prepareDay(review, now: now) }
+    let restored = Store(localFolder: root)
+    assert(restored.channel.id == home && restored.channel.passage == review.file)
+    assert(restored.channel.draft == DayPlan.question && restored.channel.turns.isEmpty)
+    assert(restored.state.channels[1].draft == other.draft && restored.state.channels[1].brief == other.brief)
+    let job = restored.channel.submit()!
+    assert(restored.channel.context(for: job).contains { $0["content"] == review.file.modelContent })
+    print("Day plan validates each selection, omits channel metadata and preserves drafts across relaunch")
+}

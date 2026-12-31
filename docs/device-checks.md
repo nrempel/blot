@@ -208,3 +208,7 @@ Use a normal build with no tour arguments. A public read requires no account.
 2. Refine the question and switch channels while the read runs. Start another draft. Open Channels and check the original channel’s status. Verify that the result never opens itself over the second draft.
 3. Return to the original channel and review the check. Check the exact dates, commit count and number of linked pull request lookups. Deselect a commit, remove a lookup and attach. Inspect **Review before sending** with a connected test account. Verify the reviewed subset and the revised question. Cancel the send.
 4. Repeat while taking Blot out of the foreground during the read. Verify the interrupted status after relaunch, no automatic retry and access to any completed lookups. While offline, confirm a failed read is distinguishable from a successful empty window.
+
+## Plan my day
+
+With two or more overdue or upcoming follow-ups across active, unmuted channels, open **Channels → Needs you → Plan my day**. Check VoiceOver labels, the selected trait, largest text sizes and the review button with long titles. Try two items in the same minute. Include one Calendar copy and one private title. Nothing starts selected. Verify that the review leaves out channel names, shows the zone and includes only the chosen items. Change selection, cancel, then try again with a draft in General. Verify no replacement occurs. With General empty, copy the plan, relaunch, edit the question and remove the attachment. Verify no message, Calendar edit or reminder change occurred.

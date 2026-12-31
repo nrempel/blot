@@ -1315,6 +1315,28 @@ final class Store: ObservableObject {
         state = updated
     }
 
+    func prepareDay(_ review: DayPlan, now: Date = .now) throws {
+        guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
+            pendingReview == nil, draftReview == nil, direction == nil, state.owner == review.owner,
+            let home = state.channels.first, home.id == review.destination, home.name == review.name,
+            home.archived != true, home.emptyComposer, home.preparedFollowUps == nil
+        else { throw Problem("Check the destination and finish any existing draft first.") }
+        let available = DayPlan.available(in: state, at: now)
+        guard review.entries.allSatisfy(available.contains) else {
+            throw Problem("A follow-up changed. Review the selection again.")
+        }
+        var next = state
+        next.open(home.id)
+        next.channels[0].draft = DayPlan.question
+        next.channels[0].passage = review.file
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the day plan. Check available storage.")
+        }
+        reading = nil
+        state = next
+    }
+
     func prepareCatchUp(_ answers: [ResultSummary], in destination: UUID) throws {
         guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil,

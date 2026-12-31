@@ -38,6 +38,15 @@ struct Channels: View {
                             "needs-you")
                     }
                     if needs {
+                        if query.isEmpty, !store.tour, !store.sourceTour,
+                            DayPlan.available(in: store.state, at: time.date).count >= 2
+                        {
+                            NavigationLink {
+                                PlanDay { dismiss() }
+                            } label: {
+                                Label("Plan my day", systemImage: "sun.max")
+                            }.accessibilityIdentifier("plan-day")
+                        }
                         attentionRows(items)
                     } else {
                         if query.isEmpty && !sidebar.active.isEmpty {
@@ -1042,5 +1051,145 @@ private struct CatchUpReview: View {
             Button("Open thread", systemImage: "arrow.up.right") { finish(result.link) }
                 .buttonStyle(.borderless).frame(minHeight: 44)
         }.multilineTextAlignment(.leading).padding(.top, 6)
+    }
+}
+
+private struct PlanDay: View {
+    @EnvironmentObject private var store: Store
+    @State private var chosen = [DayPlan.Entry]()
+    @State private var review: DayPlan?
+    @State private var problem: String?
+    let finish: () -> Void
+
+    var body: some View {
+        TimelineView(.everyMinute) { clock in
+            let available = DayPlan.available(in: store.state, at: clock.date)
+            let stale = !chosen.allSatisfy(available.contains)
+            let simultaneous = DayPlan.simultaneous(available)
+            List {
+                if let review {
+                    Section("Question in " + review.name) {
+                        Text(DayPlan.question)
+                    }
+                    Section {
+                        AttachmentContent(file: review.file).privacySensitive()
+                    } header: {
+                        Text("Copy to " + review.name)
+                    } footer: {
+                        Text(
+                            "Only this copy goes into the draft. Sending shares it with OpenAI alongside the usual context in "
+                                + review.name + ". The original follow-ups and alerts stay as they are.")
+                    }
+                    Button("Change selection") { self.review = nil }
+                } else {
+                    Section {
+                        HStack(spacing: 14) {
+                            Ink(finished: chosen.count >= 2)
+                            Text(
+                                "Choose two to eight follow-ups to plan together. You’ll review the copy first."
+                            )
+                            .font(.subheadline)
+                        }
+                        if stale {
+                            Button("Remove changed selections") {
+                                chosen.removeAll { !available.contains($0) }
+                            }
+                        }
+                    }
+                    rows(
+                        "Overdue", entries: available.filter { $0.date < clock.date },
+                        simultaneous: simultaneous)
+                    rows(
+                        "Next 24 hours", entries: available.filter { $0.date >= clock.date },
+                        simultaneous: simultaneous)
+                    Section {
+                        Text(
+                            "Muted and archived channels stay out. Selecting a title lets you copy it even when Use in replies is off."
+                        )
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .safeAreaBar(edge: .bottom) {
+                if let home = store.state.channels.first {
+                    if !home.emptyComposer {
+                        Text("Finish the draft in " + home.name + " first.")
+                            .font(.subheadline).padding()
+                    } else {
+                        Button {
+                            do {
+                                if let review {
+                                    try store.prepareDay(review)
+                                    finish()
+                                } else {
+                                    review = try DayPlan(chosen, in: store.state, now: .now)
+                                }
+                            } catch { problem = error.localizedDescription }
+                        } label: {
+                            Text(
+                                review.map { "Copy to draft in " + $0.name } ?? "Review selection · "
+                                    + String(chosen.count)
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+                        .disabled(stale || chosen.count < 2)
+                        .padding(.horizontal).padding(.vertical, 8)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Plan my day").navigationBarTitleDisplayMode(.inline)
+        .alert(
+            "Draft unchanged",
+            isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+        ) {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    @ViewBuilder private func rows(_ title: String, entries: [DayPlan.Entry], simultaneous: Set<UUID>)
+        -> some View
+    {
+        if !entries.isEmpty {
+            Section(title) {
+                ForEach(entries) { entry in
+                    let selected = chosen.contains(entry)
+                    Button {
+                        if selected {
+                            chosen.removeAll { $0 == entry }
+                        } else if chosen.count < DayPlan.limit {
+                            chosen.append(entry)
+                        }
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .font(.title2).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: entry.name).font(.subheadline.weight(.semibold))
+                                Text(verbatim: entry.item.text)
+                                Text(
+                                    entry.date,
+                                    format: .dateTime.weekday().month().day().hour().minute().timeZone()
+                                )
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                if simultaneous.contains(entry.id) {
+                                    Label(
+                                        "Another follow-up at this time",
+                                        systemImage: "clock.badge.exclamationmark"
+                                    )
+                                    .font(.footnote.weight(.medium))
+                                }
+                            }.privacySensitive()
+                            Spacer(minLength: 0)
+                        }.multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .disabled(!selected && chosen.count >= DayPlan.limit)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
     }
 }
