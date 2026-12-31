@@ -6,11 +6,12 @@ Blot is an open-source iPhone workspace for an AI assistant. Start in General, w
 
 ## Development status
 
-Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md) for evidence and release gates.
+Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md), [provider compatibility](docs/providers.md) and [device checks](docs/device-checks.md).
 
 - Choose **+ → Add independent review** for two concurrent requests under one assignment. The second worker checks assumptions and risks independently. Expand the row to stop or steer one worker. Both requests use your plan.
 - No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
 - Tap **+** to preview a UTF-8 text file or include one week of public GitHub commit titles with your next request. This anonymous, read-only source uses the default branch. It cannot inspect private repositories, edit code or publish changes.
+- Expand a completed answer for a one-time reminder. Only a tap returns you to the task. No agent runs on a timer.
 - Work runs in the foreground. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.
 - History stays on this device. Open the channel title to review connections, change writing preferences, share text or clear the channel. [Data handling and recovery](docs/privacy.md)
 
