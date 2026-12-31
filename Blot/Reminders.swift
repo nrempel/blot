@@ -5,7 +5,7 @@ import UserNotifications
 final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate,
     ObservableObject
 {
-    @Published var destination: UUID?
+    @Published var navigation = ReminderNavigation()
 
     func application(
         _ application: UIApplication,
@@ -25,7 +25,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         }
         let identifier = response.notification.request.identifier
         DispatchQueue.main.async {
-            self.destination = UUID(uuidString: identifier)
+            if let id = UUID(uuidString: identifier) { self.navigation.receive(id) }
             completionHandler()
         }
     }
@@ -42,6 +42,33 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+}
+
+/// Dialogs owned by a row or a pushed screen are invisible to the root
+/// navigation stack. Hold a separate token for each visible presentation.
+private struct ReminderDeferral: ViewModifier {
+    @EnvironmentObject private var reminders: ReminderDelegate
+    @State private var id = UUID()
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if active { reminders.navigation.setPresented(true, for: id) }
+            }
+            .onChange(of: active) { _, value in
+                reminders.navigation.setPresented(value, for: id)
+            }
+            .onDisappear {
+                if active { reminders.navigation.setPresented(false, for: id) }
+            }
+    }
+}
+
+extension View {
+    func deferReminderNavigation(while active: Bool) -> some View {
+        modifier(ReminderDeferral(active: active))
     }
 }
 

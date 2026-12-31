@@ -340,3 +340,7 @@ Inspected the six existing simulator composites from acac454. The README opens w
 ## Follow-up alert identity
 
 An edited deadline or reopened follow-up gets a fresh alert target. Its original brief link stays stable. Existing alerts keep working until that change. Completion can still explain that a task is done. A delayed tap cannot open the replacement schedule, even after the original date is restored. Recheck after iOS accepts a notification so deletion during scheduling cannot leave a repeating alert. The portable suite and Swift formatting passed for revision changes, archive restoration, reminder lists, opaque ID isolation and stale taps. Actual system delivery and removal still need iPhone testing.
+
+## Nested reminder navigation
+
+Assignment confirmation dialogs, preference edits and saved-answer follow-up and export screens defer notification navigation. The latest explicit tap is consumed once, after every presentation releases its own token. Local tests exercised multiple taps, duplicate dismissal and out-of-order release. Swift formatting and the portable suite passed. Verify the actual sheet lifecycle by tapping a reminder during a worker thread’s Make a follow-up flow on iPhone.

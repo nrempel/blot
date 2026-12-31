@@ -345,7 +345,7 @@ struct Conversation: View {
     // A notification tap must not discard a half-written brief, interrupt
     // sign-in or dismiss an approval. Keep the ID until navigation is free.
     private var readyReminder: UUID? {
-        guard let id = reminders.destination, !store.tour, !store.sourceTour,
+        guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult,
             !preview,
@@ -357,7 +357,7 @@ struct Conversation: View {
     }
 
     private func openReminder(_ id: UUID) {
-        reminders.destination = nil
+        guard reminders.navigation.consume(id) else { return }
         switch store.state.reminderDestination(id) {
         case .completed:
             store.issue = "That follow-up is already complete."

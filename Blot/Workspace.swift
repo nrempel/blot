@@ -1103,6 +1103,27 @@ extension Workspace {
     }
 }
 
+/// Remember the most recent explicit tap. Never queue up a series of jumps
+/// when the user finishes editing. Nested presentations release independently.
+struct ReminderNavigation {
+    private var pending: UUID?
+    private var presentations = Set<UUID>()
+
+    var ready: UUID? { presentations.isEmpty ? pending : nil }
+
+    mutating func receive(_ id: UUID) { pending = id }
+
+    mutating func setPresented(_ presented: Bool, for id: UUID) {
+        if presented { presentations.insert(id) } else { presentations.remove(id) }
+    }
+
+    mutating func consume(_ id: UUID) -> Bool {
+        guard ready == id else { return false }
+        pending = nil
+        return true
+    }
+}
+
 enum ReminderDestination: Equatable {
     case request(channel: UUID)
     case followUp(channel: UUID, item: UUID)

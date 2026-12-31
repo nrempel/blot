@@ -74,6 +74,7 @@ struct Assignment: View {
                 }.buttonStyle(.bordered)
             }
         }
+        .deferReminderNavigation(while: stopping != nil || deleting || copying != nil)
         .confirmationDialog(
             "Stop work on this request?",
             isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
@@ -368,21 +369,22 @@ private struct KeepPreference: View {
             Button("Keep as writing preference", systemImage: "bookmark") {
                 proposed = correction
                 reviewing = true
-            }.alert("Remember in " + store.channel.name + "?", isPresented: $reviewing) {
-                TextField("Writing preference", text: $proposed)
-                Button("Save") {
-                    undo = Restore(
-                        text: store.channel.preference, source: store.channel.preferenceSource,
-                        applied: proposed)
-                    store.channel.setPreference(proposed, from: turn)
-                    store.save()
-                }.disabled(proposed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Just this time", role: .cancel) {}
-            } message: {
-                Text(
-                    "This replaces the channel’s writing preference and goes to OpenAI with future messages here. It grants no access. You can change or forget it under the channel title."
-                )
-            }
+            }.deferReminderNavigation(while: reviewing)
+                .alert("Remember in " + store.channel.name + "?", isPresented: $reviewing) {
+                    TextField("Writing preference", text: $proposed)
+                    Button("Save") {
+                        undo = Restore(
+                            text: store.channel.preference, source: store.channel.preferenceSource,
+                            applied: proposed)
+                        store.channel.setPreference(proposed, from: turn)
+                        store.save()
+                    }.disabled(proposed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Just this time", role: .cancel) {}
+                } message: {
+                    Text(
+                        "This replaces the channel’s writing preference and goes to OpenAI with future messages here. It grants no access. You can change or forget it under the channel title."
+                    )
+                }
         }
     }
 }

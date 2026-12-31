@@ -103,6 +103,7 @@ struct AnswerReview: View {
         .navigationTitle(store.tour ? "Review answer · Tour" : "Review answer").navigationBarTitleDisplayMode(
             .inline
         )
+        .deferReminderNavigation(while: capture != nil || exporting || failure)
         .sheet(item: $capture) { AnswerCaptureSheet(capture: $0) }
         .fileExporter(
             isPresented: $exporting, document: document, contentType: .plainText,
