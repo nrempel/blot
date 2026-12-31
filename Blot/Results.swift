@@ -361,3 +361,23 @@ extension Workspace {
             : "Catch me up on these results. Lead with what needs my attention, flag anything uncertain, and refer to each answer by number."
     }
 }
+
+/// A playback session stays local to one finished revision.
+struct SpokenAnswer: Identifiable, Equatable {
+    let id: UUID
+    let route: WorkerRoute
+    let text: String
+
+    init?(_ route: WorkerRoute, in channel: Channel) {
+        guard let worker = route.resolve(in: channel), worker.phase == .finished,
+            !worker.answer.isEmpty
+        else { return nil }
+        id = worker.generation
+        self.route = route
+        text = worker.answer
+    }
+
+    func isCurrent(in channel: Channel) -> Bool {
+        Self(route, in: channel) == self
+    }
+}

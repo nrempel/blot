@@ -110,6 +110,9 @@ struct WorkerThread: View {
                             .accessibilityLabel("Stop " + worker.title)
                     }
                 } else if !store.tour && !worker.savedAnswers.isEmpty {
+                    if worker.phase == .finished {
+                        ToolbarItem(placement: .topBarTrailing) { ReadAnswerButton(route: route) }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         NavigationLink {
                             AnswerReview(route: route, initial: worker.savedAnswers.first?.id, open: nil)

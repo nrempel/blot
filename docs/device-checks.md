@@ -219,3 +219,7 @@ With two or more overdue or upcoming follow-ups across active, unmuted channels,
 1. Finish a complete public GitHub review. Choose **Check when I return** under the channel title and confirm it starts off. Turn it on, leave an unsent draft and switch channels.
 2. Return and change channels again while the check runs. Confirm an unchanged result goes to **Saved checks** quietly. A new result stays in the original channel until reviewed. Neither case should attach data, notify the lock screen or send a message.
 3. Reopen Blot within 24 hours and verify the attempt time stays the same. Check Dynamic Type and VoiceOver for the dates and permission. On separate runs try disabling during a read, disconnecting, archiving and returning offline. Confirm queued work stops and the next complete review still includes any missed dates.
+
+## Read aloud
+
+Check a short answer and a long multilingual reply, including a second worker. Verify only the selected finished answer plays. Check pause, resume, progress, replay, Stop, swipe dismissal, an unavailable voice, VoiceOver, large text, dark mode and Reduce Motion. Confirm audio stops on device lock, app switching, interruptions and headphone removal. It should stay silent until tapped again. Check that no microphone request, network request to OpenAI or saved audio file appears.

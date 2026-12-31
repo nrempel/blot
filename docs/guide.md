@@ -38,6 +38,10 @@ If a connection drops, Blot keeps the text that arrived. Choose **Keep partial w
 
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
 
+## Listen to an answer
+
+Tap the speaker under a finished answer or choose **Read aloud** in its thread. Playback starts immediately. Check your audio output before listening to private information. Use **Pause**, **Resume** or **Replay** while the sheet is open. **Stop** closes it. Blot stops when you leave the app. No microphone or extra ChatGPT request is needed.
+
 ## Check the math
 
 Try “Use the calculator to check the change from 80 to 60.” If the model calls the tool, expand the assignment to see **Calculated on this iPhone** and the equation. Check the inputs against your source. The model chooses the numbers. An ≈ marks a rounded result.

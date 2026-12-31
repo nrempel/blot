@@ -134,6 +134,10 @@ Only a Debug iPhone launched for [private pairing](../Host/README.md#pair-a-debu
 
 Opening a supported JSON snapshot copies its reported source URL, capture time, page title, visible text and truncation flag into a local preview in the selected channel. **Later** keeps that copy for review. Unattached previews stay out of messages, including independent reviews. Tap **Attach** to add the preview to the draft, or use the trash button to delete the local preview. A file can be edited, so treat those claims as unverified. Importing does not fetch the URL. Opening the source link contacts that site. Sending includes those text fields in the request to OpenAI. If the snapshot also includes a timestamped browser image, Blot keeps it locally for inspection and omits it from model requests and exported answers. The host job ID, original filename and unrelated JSON fields stay out of that request. As with other attachments, answers may quote the content. Including source links and titles in an exported answer adds the snapshot citation without appending the page body. Deleting the attachment or request does not delete the file in Files or the host’s copy.
 
+## Read aloud
+
+Choosing **Read aloud** passes the finished answer text to Apple’s [speech synthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/). Blot uses the answer language to request an available voice. It does not request Personal Voice access, record audio, use the microphone or send another model request. Spoken text may include private material quoted in the answer. Check the selected audio output before starting.
+
 ## Interrupted responses
 
 When OpenAI starts a response, Blot can save the time this iPhone observed it. The retry review distinguishes confirmed starts from uncertain delivery. The observation stores no provider response ID and cannot establish usage, completion or whether a remote request stopped. Retrying starts a new request and can count against your plan again.

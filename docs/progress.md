@@ -788,3 +788,9 @@ The full offline suite, strict formatting, project checks, seven loopback tests,
 After a complete public repository review, the channel can check again on the next foreground visit. The permission is scoped to the workspace and source. Blot saves the attempt before the request, caps checks to once per 24 hours while enabled, requests commits only and leaves the composer alone. Complete reads with no unseen commit IDs quietly advance the existing review interval. Failed and partial reads leave that interval open. Disabling cancels an active automatic check. Disconnect or archive removes the permission.
 
 The portable suite covered opting in, ignoring a foreign owner, archive and background suppression, restart, known boundary commits, failure and missed coverage, disabling and disconnect. A live public GitHub read from a test checkpoint returned 11 commits in the original channel after switching away, without automatic attachment, pull request lookup or send. The manual path recovered 21 commits and five associations. Strict formatting and project checks passed. Foreground transitions and permission layout still need native interaction checks. No unattended execution is implied.
+
+## Read a finished answer aloud
+
+A speaker beside a finished answer opens a foreground player. It uses Apple's [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) with a language hint from the answer. No microphone, personal voice permission or extra model call. The sheet offers pause, resume, word progress and replay. Playback is tied to one channel, worker and generation. Leaving the app, dismissing, an interruption or losing an output device asks the synthesizer to stop.
+
+The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.

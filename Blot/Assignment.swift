@@ -1,3 +1,5 @@
+import AVFAudio
+import NaturalLanguage
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -172,6 +174,8 @@ struct Assignment: View {
         HStack(spacing: 10) {
             replyButton(worker).frame(minHeight: 44)
             Spacer(minLength: 0)
+            ReadAnswerButton(route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
+                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             CopyAnswer(text: worker.answer)
             Button {
                 expanded = true
@@ -345,6 +349,7 @@ struct Assignment: View {
 
     @ViewBuilder private func controls(_ worker: Worker) -> some View {
         replyButton(worker)
+        ReadAnswerButton(route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
         if worker.canRetry && store.canRequest && !store.tour {
             Button("Review retry", systemImage: "arrow.clockwise") { store.reviewRetry(worker, in: turn.id) }
         }
@@ -596,5 +601,195 @@ struct PageReviewSheet: View {
             try store.finishSnapshot(review, choice: choice)
             dismiss()
         } catch { problem = error.localizedDescription }
+    }
+}
+
+/// Capture the actual answer at the tap. Never substitute a newer reply.
+struct ReadAnswerButton: View {
+    @EnvironmentObject private var store: Store
+    let route: WorkerRoute
+    @State private var answer: SpokenAnswer?
+
+    var body: some View {
+        if !store.tour, !store.identityMismatch, let current = SpokenAnswer(route, in: store.channel) {
+            Button {
+                answer = current
+            } label: {
+                Label("Read aloud", systemImage: "speaker.wave.2")
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityHint("Plays this answer using iPhone speech")
+            .sheet(item: $answer) { ReadingSheet(answer: $0) }
+            .deferReminderNavigation(while: answer != nil)
+        }
+    }
+}
+
+private struct ReadingSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var player = AnswerSpeech()
+    let answer: SpokenAnswer
+
+    private var current: Bool {
+        !store.identityMismatch && answer.isCurrent(in: store.channel)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(verbatim: answer.text)
+                    .font(.body).lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(22)
+            }
+            .safeAreaBar(edge: .bottom) {
+                VStack(spacing: 10) {
+                    if player.unavailable {
+                        Text("No suitable voice is available. Check your voice settings in Accessibility.")
+                            .font(.subheadline)
+                    } else {
+                        ProgressView(value: player.position)
+                            .accessibilityLabel("Reading progress").tint(.primary)
+                        HStack(spacing: 20) {
+                            Image(systemName: "waveform")
+                                .symbolEffect(
+                                    .variableColor.iterative, isActive: player.playing && !reduceMotion
+                                )
+                                .accessibilityHidden(true)
+                            Button(player.action, systemImage: player.playing ? "pause.fill" : "play.fill") {
+                                if current && phase == .active { player.toggle(answer.text) }
+                            }
+                            .buttonStyle(.glassProminent).controlSize(.large)
+                            Spacer(minLength: 0)
+                            Button("Stop", systemImage: "stop.fill") {
+                                player.stop()
+                                dismiss()
+                            }.buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
+                        }
+                    }
+                }
+                .padding(.horizontal, 22).padding(.vertical, 12)
+            }
+            .navigationTitle("Read aloud").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        player.stop()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task {
+            guard current, phase == .active else {
+                dismiss()
+                return
+            }
+            player.toggle(answer.text)
+        }
+        .onDisappear { player.stop() }
+        .onChange(of: current) { _, valid in
+            if !valid {
+                player.stop()
+                dismiss()
+            }
+        }
+        .onChange(of: phase) { _, value in
+            if value != .active { player.stop() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            player.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) {
+            note in
+            guard let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            else { return }
+            player.stop()
+        }
+    }
+}
+
+@MainActor
+private final class AnswerSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    @Published private(set) var playing = false
+    @Published private(set) var position = 0.0
+    @Published private(set) var unavailable = false
+    private let synthesizer = AVSpeechSynthesizer()
+    private var reading: AVSpeechUtterance?
+    private var length = 1
+    var action: String {
+        if playing { return "Pause" }
+        if reading != nil { return "Resume" }
+        return position == 1 ? "Replay" : "Play"
+    }
+
+    func toggle(_ text: String) {
+        if playing {
+            if synthesizer.pauseSpeaking(at: .immediate) { playing = false } else { stop() }
+        } else if reading != nil {
+            if synthesizer.continueSpeaking() { playing = true } else { stop() }
+        } else {
+            let language = NLLanguageRecognizer.dominantLanguage(for: String(text.prefix(1000)))?.rawValue
+            guard
+                let voice = AVSpeechSynthesisVoice(language: language)
+                    ?? AVSpeechSynthesisVoice(language: nil),
+                !voice.voiceTraits.contains(.isPersonalVoice)
+            else {
+                unavailable = true
+                return
+            }
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = voice
+            synthesizer.delegate = self
+            length = max(1, text.utf16.count)
+            reading = utterance
+            position = 0
+            playing = true
+            synthesizer.speak(utterance)
+        }
+    }
+
+    func stop() {
+        reading = nil
+        playing = false
+        position = 0
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer,
+        willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance
+    ) {
+        let key = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            guard let reading, ObjectIdentifier(reading) == key else { return }
+            position = min(1, Double(range.location) / Double(length))
+        }
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance
+    ) {
+        finish(ObjectIdentifier(utterance), completed: true)
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance
+    ) {
+        finish(ObjectIdentifier(utterance), completed: false)
+    }
+
+    private nonisolated func finish(_ key: ObjectIdentifier, completed: Bool) {
+        Task { @MainActor in
+            guard let reading, ObjectIdentifier(reading) == key else { return }
+            self.reading = nil
+            position = completed ? 1 : 0
+            playing = false
+        }
     }
 }

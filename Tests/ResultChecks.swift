@@ -16,8 +16,27 @@ func checkResults() throws {
         Turn(date: base, prompt: "Prompt", workers: [original]),
         Turn(date: base.addingTimeInterval(60), prompt: "Question", workers: [newer]),
     ]
+    let route = WorkerRoute(channel: book.id, turn: book.turns[0].id, worker: original.id)
+    let spoken = SpokenAnswer(route, in: book)!
+    assert(spoken.text == "First edition" && spoken.isCurrent(in: book))
+    var edited = book
+    edited.turns[0].workers[0].answer = "Edited"
+    assert(!spoken.isCurrent(in: edited))
+    edited = book
+    edited.turns[0].workers[0].generation = UUID()
+    assert(!spoken.isCurrent(in: edited))
+    edited = book
+    edited.id = UUID()
+    assert(!spoken.isCurrent(in: edited))
+    for phase in [Worker.Phase.paused, .blocked, .running, .partial, .stopped, .closed] {
+        edited = book
+        edited.turns[0].workers[0].phase = phase
+        assert(SpokenAnswer(route, in: edited) == nil)
+    }
     book.setReply("Adapt the structure", for: original.id)
     let revision = book.revise(original.id)!
+    assert(!spoken.isCurrent(in: book))
+    print("Read aloud scopes playback to a single finished worker revision")
     assert(
         revision.savedAnswers.count == 1
             && revision.savedAnswers.first?.id == .generation(original.generation))
