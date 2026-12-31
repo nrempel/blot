@@ -286,14 +286,13 @@ final class BlotUITests: XCTestCase {
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-            let page: XCUIElement
-            if app.webViews.firstMatch.waitForExistence(timeout: 20) {
-                page = app.webViews.firstMatch
-            } else if safari.state == .runningForeground
-                && safari.webViews.firstMatch.waitForExistence(timeout: 15)
+            // The sheet and its controls may appear in different accessibility
+            // trees. A page can also be replaced during the authorization redirect.
+            let first = app.webViews.firstMatch
+            let remote = safari.webViews.firstMatch
+            if !first.waitForExistence(timeout: 20)
+                && !(safari.state == .runningForeground && remote.waitForExistence(timeout: 15))
             {
-                page = safari.webViews.firstMatch
-            } else {
                 if app.alerts.firstMatch.exists {
                     print("BlotCheck app-alert")
                     for (phrase, category) in [
@@ -311,18 +310,28 @@ final class BlotUITests: XCTestCase {
                 return
             }
             print("BlotCheck browser-presented")
-            let field = page.textFields.firstMatch
-            let login = page.descendants(matching: .any).matching(
-                NSPredicate(
-                    format:
-                        "label CONTAINS[c] 'log in' OR label CONTAINS[c] 'sign in' OR label CONTAINS[c] 'email address' OR label CONTAINS[c] 'continue with Google'"
-                )
-            ).firstMatch
-            let visible =
-                login.waitForExistence(timeout: 25) || field.exists && page.buttons["Continue"].exists
+            let login = NSPredicate(
+                format:
+                    "label CONTAINS[c] 'log in' OR label CONTAINS[c] 'sign in' OR label CONTAINS[c] 'email address' OR label CONTAINS[c] 'continue with Google'"
+            )
+            func recognizesLogin(_ page: XCUIElement) -> Bool {
+                guard page.exists else { return false }
+                return page.descendants(matching: .any).matching(login).firstMatch.exists
+                    || (page.textFields.firstMatch.exists && page.buttons["Continue"].exists)
+            }
+            let deadline = Date().addingTimeInterval(25)
+            var visible = false
+            repeat {
+                visible =
+                    recognizesLogin(first)
+                    || (safari.state == .runningForeground && recognizesLogin(remote))
+                if visible { break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            } while Date() < deadline
             if visible {
                 print("BlotCheck login-page")
             } else {
+                let page = !first.exists && safari.state == .runningForeground ? remote : first
                 for (phrase, category) in [
                     ("Verify you are human", "challenge"), ("Something went wrong", "provider-error"),
                     ("Invalid request", "invalid-request"), ("Access denied", "access-denied"),
@@ -336,8 +345,30 @@ final class BlotUITests: XCTestCase {
                     }
                 }
             }
-            let done = app.buttons["Done"]
-            XCTAssertTrue(done.waitForExistence(timeout: 10))
+            // Only native controls may dismiss Safari. Never tap a similarly
+            // named provider action or fall back to an estimated screen position.
+            func closeControl() -> XCUIElement? {
+                let roots = safari.state == .runningForeground ? [app, safari] : [app]
+                for name in ["Done", "Close", "Cancel"] {
+                    let label = NSPredicate(format: "label == %@ OR identifier == %@", name, name)
+                    guard
+                        !roots.contains(where: {
+                            $0.webViews.buttons.matching(label).firstMatch.exists
+                                || $0.alerts.buttons.matching(label).firstMatch.exists
+                        })
+                    else { continue }
+                    for root in roots {
+                        let button = root.buttons.matching(label).firstMatch
+                        if button.exists && button.isHittable { return button }
+                    }
+                }
+                return nil
+            }
+            guard let done = closeControl() else {
+                XCTFail("No accessible native Safari dismissal control")
+                return
+            }
+            print("BlotCheck browser-controls")
             done.tap()
             // A remote Safari service can retain a web view after dismissal.
             // Verify the user can actually reopen consent and cancel again.

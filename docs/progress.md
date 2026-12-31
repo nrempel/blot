@@ -476,3 +476,9 @@ Strict formatting and scripts/test.sh passed. Throwing streams exercised truncat
 Rechecked the [authorization](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and [returning session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) contracts. If the token or signing key endpoint returns HTTP 5xx, keep only the newly issued public client ID in memory for one fresh attempt. Never replay the code. A renewal outage preserves the previously saved session. A confirmed unusable refresh token still clears that session.
 
 The offline suite passed token endpoint errors 500, 502, 503 and 504, interruption during identity verification, one-use registration retention, rejection of duplicate completion and renewal on the next account access. Endpoint failures were injected. The signed-out Safari check never performs a token exchange.
+
+## Signed-out handoff follow-up
+
+[Release handoff 52981763715](https://github.com/nrempel/blot/actions/runs/52981763715) at 55eacf4 compiled the app and restored the draft on a fresh simulator. Safari presented and reported an initial load. No redirect or recognizable login prompt was recorded this time. XCTest failed at line 340 looking for Done in Blot before it could tap. This does not verify or disprove the dismissal fix. No credentials were entered, no model ran and no screenshot tour was dispatched.
+
+The next check will look for the prompt and native dismissal control in Blot and the foreground Safari service, excluding web and alert buttons. The log checker now requires all three milestones plus a passing test. Local Swift parsing, formatting and offline log checks passed. Reserve the native rerun for a combined sign-in change. Real grant verification still requires an interactive account.

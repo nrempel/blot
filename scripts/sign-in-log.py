@@ -5,6 +5,7 @@ import sys
 
 def milestones(lines):
     passed = False
+    seen = set()
     for line in lines:
         match = re.fullmatch(r"BlotCheck ([a-z-]+)", line.strip())
         if match and match[1] in {
@@ -12,6 +13,7 @@ def milestones(lines):
             "challenge", "provider-error", "invalid-request", "access-denied", "routing-error",
             "app-alert", "keychain", "callback", "verification", "browser-controls",
         }:
+            seen.add(match[1])
             print("BlotCheck", match[1], flush=True)
         if line.startswith("Test Case ") and "testSignedOutHandoff" in line:
             if " started" in line:
@@ -25,7 +27,7 @@ def milestones(lines):
             print("Error in", location[1], "at line", location[2], flush=True)
         if line.strip() in {"** BUILD FAILED **", "** TEST FAILED **"}:
             print(line.strip(), flush=True)
-    return passed
+    return passed and {"draft-restored", "login-page", "browser-dismissed"} <= seen
 
 
 if __name__ == "__main__":
