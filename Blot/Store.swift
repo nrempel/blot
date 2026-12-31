@@ -267,6 +267,31 @@ final class Store: ObservableObject {
         stop(worker)
     }
 
+    var canRequest: Bool {
+        tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil)
+    }
+
+    func submitReply(_ route: WorkerRoute, generation: UUID) {
+        guard let current = route.resolve(in: channel), current.generation == generation else {
+            issue = "This task changed. Review the latest answer before replying."
+            return
+        }
+        if Channel.isStop(channel.reply(to: current.id)) {
+            guard current.phase == .running else {
+                issue = "That task is no longer running."
+                return
+            }
+            channel.setReply("", for: current.id)
+            if channel.target == current.id { channel.address(nil) }
+            stop(current)
+            return
+        }
+        guard canRequest else { return }
+        var next = channel
+        guard let revised = next.revise(current.id) else { return }
+        dispatch([revised], in: next)
+    }
+
     func submit() {
         if channel.requestsStop {
             let options = channel.stopOptions
@@ -281,26 +306,28 @@ final class Store: ObservableObject {
             }
             return
         }
-        guard tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil) else {
-            return
-        }
+        guard canRequest else { return }
         if let link = channel.reference, state.reviewed(link, in: channel.id) == nil {
             issue = "The selected answer changed or is no longer shared. Review it again or remove it."
             return
         }
         var next = channel
         guard let worker = next.submit() else { return }
+        if channel.target == nil, let assignment = next.turns.last {
+            dispatch(assignment.workers, in: next)
+        } else {
+            dispatch([worker], in: next)
+        }
+    }
+
+    private func dispatch(_ workers: [Worker], in next: Channel) {
         let before = channel
         channel = next
         guard save() else {
             channel = before
             return
         }
-        if before.target == nil, let assignment = next.turns.last {
-            for member in assignment.workers { run(member, in: next) }
-        } else {
-            run(worker, in: next)
-        }
+        for worker in workers { run(worker, in: next) }
     }
 
     private func run(_ worker: Worker, in next: Channel) {

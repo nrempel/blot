@@ -51,10 +51,12 @@ extension Inference {
     ) async throws {
         let key =
             input.last!["content"]!
-            + (input.first?["role"] == "developer"
-                && input.first?["content"]?.hasPrefix("Independently") == true ? "-review" : "")
+            + (input.contains {
+                $0["role"] == "developer" && $0["content"]?.hasPrefix("Independently") == true
+            } ? "-review" : "")
         // Deliberately allow late delivery after a cancel to exercise generation fencing.
         try await withCheckedThrowingContinuation { continuation in
+            precondition(Responses.calls[key] == nil)
             Responses.calls[key] = .init(deliver: deliver, continuation: continuation)
         }
         try Task.checkCancellation()
@@ -62,6 +64,50 @@ extension Inference {
 }
 
 @MainActor struct WorkerChecks {
+    private static func checkThread(_ store: Store) async throws {
+        store.channel.draft = "Inspect"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let turn = store.channel.turns.last!
+        let primary = turn.workers[0]
+        let other = turn.workers[1]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: primary.id)
+        store.channel.draft = "Unrelated draft"
+        store.channel.passage = try Passage(name: "Private", bytes: Data("Other work".utf8))
+        store.channel.setReply("Review text", for: other.id)
+        Responses.calls["Inspect"]!.deliver("Partial response")
+        store.channel.setReply("Narrow scope", for: primary.id)
+        store.submitReply(route, generation: primary.generation)
+        try await Responses.waitFor { Responses.calls["Narrow scope"] != nil }
+        Responses.finish("Inspect", "Stale text")
+        let current = route.resolve(in: store.channel)!
+        assert(current.previous == ["Partial response"] && current.updated != nil)
+        assert(current.instructions == ["Inspect", "Narrow scope"] && current.passage == nil)
+        assert(store.channel.reply(to: primary.id).isEmpty)
+        assert(store.channel.draft == "Unrelated draft" && store.channel.passage?.text == "Other work")
+        assert(store.channel.reply(to: other.id) == "Review text")
+        store.channel.setReply("Stop that", for: primary.id)
+        store.submitReply(route, generation: primary.generation)
+        assert(route.resolve(in: store.channel)?.phase == .running)
+        store.issue = nil
+        store.submitReply(route, generation: current.generation)
+        Responses.finish("Narrow scope", "Late")
+        Responses.finish("Inspect-review", "Independent")
+        try await Responses.waitFor { store.channel.workers.last?.phase == .finished }
+        assert(route.resolve(in: store.channel)?.phase == .stopped)
+        assert(route.resolve(in: store.channel)?.answer.isEmpty == true)
+        assert(store.channel.workers.last?.answer == "Independent")
+        assert(store.channel.reply(to: other.id) == "Review text")
+        assert(store.channel.passage?.text == "Other work")
+        store.open(store.state.channels[1].id)
+        assert(route.resolve(in: store.channel) == nil)
+        store.submitReply(route, generation: current.generation)
+        assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
+        assert(Responses.calls.isEmpty)
+        print("Thread revisions, sibling continuity, attachment isolation and stale route checks passed")
+    }
+
     static func run() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -128,6 +174,7 @@ extension Inference {
         assert(next.channel.workers[2].answer == "Independent answer")
         assert(next.state.channels[1].draft == "Tickets")
         assert(Responses.calls.isEmpty)
+        try await checkThread(store)
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

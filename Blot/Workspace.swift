@@ -62,6 +62,7 @@ struct Workspace: Codable {
                     })
                 else { continue }
                 change(&channels[i].turns[j].workers[k])
+                channels[i].turns[j].workers[k].updated = Date()
                 if selected != channels[i].id && channels[i].turns[j].workers[k].phase != .running {
                     channels[i].unread = true
                 }
@@ -126,7 +127,8 @@ struct Channel: Codable, Identifiable {
     var workers: [Worker] { turns.flatMap(\.workers) }
     // Recognize only standalone controls. A sentence such as “stop using jargon”
     // is still an instruction, as is a question about the word “stop”.
-    var requestsStop: Bool {
+    var requestsStop: Bool { Self.isStop(draft) }
+    static func isStop(_ draft: String) -> Bool {
         let command = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
         return ["stop", "stop that", "stop this", "stop it", "please stop", "cancel that"].contains(command)
@@ -168,6 +170,7 @@ struct Channel: Codable, Identifiable {
         for i in turns.indices {
             for j in turns[i].workers.indices where turns[i].workers[j].phase == .running {
                 turns[i].workers[j].phase = .paused
+                turns[i].workers[j].updated = Date()
                 turns[i].workers[j].note = "Interrupted on this iPhone. No automatic retry."
             }
         }
@@ -189,29 +192,56 @@ struct Channel: Codable, Identifiable {
         return true
     }
 
+    func reply(to worker: UUID) -> String {
+        target == worker ? draft : parkedDrafts?[worker] ?? ""
+    }
+
+    mutating func setReply(_ text: String, for worker: UUID) {
+        guard turns.contains(where: { $0.workers.contains { $0.id == worker } }) else { return }
+        if target == worker {
+            draft = text
+        } else {
+            var pending = parkedDrafts ?? [:]
+            pending[worker] = text.isEmpty ? nil : text
+            parkedDrafts = pending.isEmpty ? nil : pending
+        }
+    }
+
+    // A thread may be open while the parent composer holds an unrelated file,
+    // source selection or reply. Never borrow or clear that context.
+    mutating func revise(_ target: UUID) -> Worker? {
+        let draft = reply(to: target)
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let i = turns.firstIndex(where: { $0.workers.contains { $0.id == target } }),
+            let j = turns[i].workers.firstIndex(where: { $0.id == target })
+        else { return nil }
+        var revised = turns[i].workers[j]
+
+        let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
+        revised.instructions.append(draft)
+        revised.generation = UUID()
+        revised.updated = Date()
+        revised.phase = .running
+        revised.note = "Revising with your instruction"
+        revised.answerPositions = positionsBeforeReply
+        if !revised.answer.isEmpty {
+            revised.answerPositions = positionsBeforeReply + [revised.instructions.count - 2]
+            revised.previous.append(revised.answer)
+        }
+        revised.answer = ""
+        turns[i].workers[j] = revised
+        setReply("", for: target)
+        if self.target == target { address(nil) }
+        return revised
+    }
+
     // A correction is a new generation of one worker. Old callbacks lose authority.
     mutating func submit() -> Worker? {
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         var worker: Worker
         if let target {
-            guard let i = turns.firstIndex(where: { $0.workers.contains { $0.id == target } }),
-                let j = turns[i].workers.firstIndex(where: { $0.id == target })
-            else { return nil }
-            var revised = turns[i].workers[j]
-            guard passage == nil && reference == nil else { return nil }
-            let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
-            revised.instructions.append(draft)
-            revised.generation = UUID()
-            revised.phase = .running
-            revised.note = "Revising with your instruction"
-            revised.answerPositions = positionsBeforeReply
-            if !revised.answer.isEmpty {
-                revised.answerPositions = positionsBeforeReply + [revised.instructions.count - 2]
-                revised.previous.append(revised.answer)
-            }
-            revised.answer = ""
-            turns[i].workers[j] = revised
-            worker = revised
+            guard passage == nil, reference == nil, !includeSource, parallelReview != true else { return nil }
+            return revise(target)
         } else {
             let source = selection?.repo
             guard source == nil || source == repo else { return nil }
@@ -285,6 +315,17 @@ struct Channel: Codable, Identifiable {
     }
 }
 
+struct WorkerRoute: Hashable {
+    let channel: UUID
+    let turn: UUID
+    let worker: UUID
+
+    func resolve(in current: Channel) -> Worker? {
+        guard current.id == channel else { return nil }
+        return current.turns.first(where: { $0.id == turn })?.workers.first(where: { $0.id == worker })
+    }
+}
+
 struct StopOption: Identifiable {
     var id: UUID { generation }
     let channel: UUID
@@ -317,6 +358,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var reference: ResultLink?
     var passage: Passage?
     var repo: String?
+    var updated: Date?
     var phase = Phase.running
     var note = "Preparing request"
     var answer = ""
