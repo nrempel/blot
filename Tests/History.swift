@@ -179,6 +179,16 @@ extension HistoryChecks {
         channel.turns[0].workers[0].answer = "No commits."
         channel.turns[0].workers[0].phase = .finished
         channel = try decoder.decode(Channel.self, from: encoder.encode(channel))
+        let rows = channel.work(matching: project.uppercased())
+        assert(rows.count == 1 && rows[0].source == project + " · No commits returned")
+        assert(channel.work(matching: "no commits returned").count == 1)
+        var unknown = channel.turns[0].workers[0]
+        unknown.sourceWindow = nil
+        assert(unknown.sourceSummary == project + " · Coverage unknown")
+        unknown.limitedCoverage = true
+        assert(unknown.sourceSummary == project + " · Partial coverage")
+        unknown.repo = nil
+        assert(unknown.sourceSummary == nil)
         assert(channel.nextReview(for: project.uppercased(), now: now)?.through == end)
         assert(channel.nextReview(for: "other/project", now: now) == nil)
         assert(channel.nextReview(for: project, now: end.addingTimeInterval(-1)) == nil)

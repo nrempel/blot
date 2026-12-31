@@ -53,6 +53,23 @@ struct SavedAnswer: Identifiable {
 }
 
 extension Worker {
+    /// Describe the attached GitHub response independently of the generated answer.
+    /// An absent selection or legacy record cannot establish an empty result.
+    var sourceSummary: String? {
+        guard let repo, !coverage.isEmpty else { return nil }
+        let detail: String
+        if limitedCoverage == true {
+            detail = "Partial coverage"
+        } else if limitedCoverage == nil || (sourceWindow?.duration ?? 0) <= 0 {
+            detail = "Coverage unknown"
+        } else if evidence.isEmpty {
+            detail = "No commits returned"
+        } else {
+            detail = evidence.count == 1 ? "1 commit" : String(evidence.count) + " commits"
+        }
+        return repo + " · " + detail
+    }
+
     var savedAnswers: [SavedAnswer] {
         let positions = answerPositions ?? legacyPositions
         var answers = [(index: Int, order: Int, answer: SavedAnswer)]()
@@ -87,6 +104,7 @@ struct WorkMatch: Identifiable {
     let status: String
     let answerID: SavedAnswer.Key?
     let preview: String
+    let source: String?
 }
 
 extension Channel {
@@ -96,9 +114,11 @@ extension Channel {
         for turn in turns {
             if Task.isCancelled { return [] }
             for worker in turn.workers {
+                let source = worker.sourceSummary
                 let matchesPrompt =
                     search.isEmpty || turn.prompt.localizedCaseInsensitiveContains(search)
                     || worker.title.localizedCaseInsensitiveContains(search)
+                    || source?.localizedCaseInsensitiveContains(search) == true
                 let selected = worker.savedAnswers.first { answer in
                     matchesPrompt || answer.text.localizedCaseInsensitiveContains(search)
                         || answer.instruction?.localizedCaseInsensitiveContains(search) == true
@@ -117,7 +137,8 @@ extension Channel {
                         status: selected.map {
                             ($0.id == .generation(worker.generation) ? "" : "Earlier · ") + $0.label
                         } ?? worker.phase.rawValue,
-                        answerID: selected?.id, preview: String((selected?.text ?? worker.note).prefix(180))))
+                        answerID: selected?.id, preview: String((selected?.text ?? worker.note).prefix(180)),
+                        source: source))
             }
         }
         return rows.sorted { $0.date > $1.date }

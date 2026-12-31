@@ -324,3 +324,7 @@ When an exchange succeeds but local history cannot open, refresh the picker and 
 ## Catch up on missed public reviews
 
 Join complete windows in time order for the same channel and repository. Offer the earliest gap before continuing to now, with one second of overlap at reviewed boundaries. Partial reads can be narrowed to the earlier half with another explicit tap. The full portable suite and formatting passed, including gap repair after relaunch, incomplete coverage, out-of-order reviews and the minimum split interval. No background access was added. Check the new labels, selection and cancellation on iPhone using the review continuity walkthrough.
+
+## Source coverage in work history
+
+Work and results shows a searchable summary for attached public GitHub reads. Inspect the review period above the text to share. A complete empty read, partial coverage and unknown legacy coverage have separate labels, independent of the answer status. Cancelled or failed previews stay transient. The full local suite and formatting passed. Anonymous live checks returned 12 commits from nrempel/blot and verified the merged swiftlang/swift pull request #95757. No model request or hosted tour ran. Check wrapping for long repository names at accessibility sizes in the next combined review.

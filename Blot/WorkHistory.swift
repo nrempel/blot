@@ -65,6 +65,10 @@ struct WorkHistory: View {
             }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
             Text(row.title).font(.headline).lineLimit(2)
             Text(row.preview).lineLimit(2).foregroundStyle(.secondary)
+            if let source = row.source {
+                Label(source, systemImage: "point.3.connected.trianglepath.dotted")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }.padding(.vertical, 4).multilineTextAlignment(.leading)
     }
 }
@@ -145,6 +149,12 @@ struct AnswerReview: View {
                 }
                 if let open {
                     Button("Show in conversation", systemImage: "arrow.up.left") { open(route.turn) }
+                }
+                if let source = worker.sourceSummary {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(source).font(.subheadline.weight(.medium))
+                        Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 if !worker.evidence.isEmpty {
                     Toggle("Include source links and titles", isOn: $sources)
