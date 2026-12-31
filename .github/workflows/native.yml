@@ -1,6 +1,11 @@
 name: iOS build
 on:
   workflow_dispatch:
+    inputs:
+      checks_only:
+        description: Run macOS checks without compiling the iOS targets
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -12,6 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile the app and UI tests without launching a simulator
+        if: inputs.checks_only != true
         run: |
           xcodebuild -version
           xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot \

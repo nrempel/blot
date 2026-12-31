@@ -450,3 +450,9 @@ The plus menu previously opened with every option unavailable during a targeted 
 ## Apple build follow-up
 
 The [first PDF build](https://github.com/nrempel/blot/actions/runs/52978954735) compiled the app and UI tests. The macOS executable stopped on a previous test assuming a fixed Vancouver winter offset before reaching PDFKit. Compare the exact date against local Friday midnight with the selected calendar. Run the document check first. The SDK also flagged Safari’s nonisolated delegate callback. Move only dismissal to the main actor and keep the simulator diagnostics independent of UI state. The signed-in callback still requires a real account.
+
+## Verify real PDF extraction and edited files
+
+The [second native check](https://github.com/nrempel/blot/actions/runs/52979600365) compiled the updated composer and UI tests without the Safari warning. The generated four-page PDFKit check and local Friday check ran before the next failure at the 32 KB file boundary on macOS. Reusing a URL after a file shrank could leave stale size metadata. The reader now enforces the limit using bounded chunks and one extra byte. The test primes the metadata cache and checks both shrinking and growing. Use the optional checks-only input to verify macOS behavior without another Xcode build.
+
+Reinspected the existing ink tour at phone size. With the keyboard open, sign-in and a suggested source already occupy much of the lower screen. Keep PDF page controls in the preview and avoid adding another toolbar. The existing captures predate the PDF and menu changes.

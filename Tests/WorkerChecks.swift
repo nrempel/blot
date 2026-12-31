@@ -463,7 +463,17 @@ extension WorkerChecks {
             _ = try await Passage.read(file)
             fatalError("Truncated oversized file")
         } catch is Problem {}
+        // Exercise the same URL with metadata cached before the edit.
+        _ = try file.resourceValues(forKeys: [.fileSizeKey])
         data.removeLast()
+        try data.write(to: file)
+        let exact = try await Passage.read(file)
+        assert(exact.text.utf8.count == Passage.limit)
+        try (data + Data([65])).write(to: file)
+        do {
+            _ = try await Passage.read(file)
+            fatalError("Accepted a file that grew beyond the limit")
+        } catch is Problem {}
         try data.write(to: file)
         let store = Store(localFolder: root)
         let first = store.channel.id

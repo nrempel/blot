@@ -833,9 +833,10 @@ struct Passage: Codable, Equatable {
             let granted = url.startAccessingSecurityScopedResource()
             defer { if granted { url.stopAccessingSecurityScopedResource() } }
         #endif
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true, (values.fileSize ?? 0) <= limit else {
-            throw Problem(tooLarge)
+        // Files may reuse a URL after a document changes. Enforce the limit
+        // against the open file below, even if a cached size was larger.
+        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw Problem("Choose a regular file in Files.")
         }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
@@ -844,7 +845,8 @@ struct Passage: Codable, Equatable {
         // a document provider reports an outdated size.
         while data.count <= limit {
             try Task.checkCancellation()
-            guard let chunk = try file.read(upToCount: limit + 1 - data.count), !chunk.isEmpty else { break }
+            guard let chunk = try file.read(upToCount: min(65_536, limit + 1 - data.count)), !chunk.isEmpty
+            else { break }
             data.append(chunk)
         }
         guard data.count <= limit else { throw Problem(tooLarge) }
