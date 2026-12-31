@@ -83,6 +83,7 @@ struct AnswerReview: View {
     @State private var exporting = false
     @State private var failure = false
     @State private var document: AnswerFile?
+    @State private var capture: AnswerCapture?
 
     var body: some View {
         Group {
@@ -102,6 +103,7 @@ struct AnswerReview: View {
         .navigationTitle(store.tour ? "Review answer · Tour" : "Review answer").navigationBarTitleDisplayMode(
             .inline
         )
+        .sheet(item: $capture) { AnswerCaptureSheet(capture: $0) }
         .fileExporter(
             isPresented: $exporting, document: document, contentType: .plainText,
             defaultFilename: "Blot answer"
@@ -149,6 +151,10 @@ struct AnswerReview: View {
                 }
                 if let open {
                     Button("Show in conversation", systemImage: "arrow.up.left") { open(route.turn) }
+                }
+                if !store.tour, !store.sourceTour, let selection = AnswerCapture(route: route, answer: answer)
+                {
+                    Button("Make a follow-up", systemImage: "calendar.badge.plus") { capture = selection }
                 }
                 if let source = worker.sourceSummary {
                     VStack(alignment: .leading, spacing: 4) {

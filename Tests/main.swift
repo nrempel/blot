@@ -424,6 +424,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 try await WorkerChecks.checkRetry()
 try await WorkerChecks.checkAssignmentStop()
 try checkBrief()
+try checkAnswerCapture()
 try checkPlanning()
 try checkCalendarBatch()
 try checkAttention()

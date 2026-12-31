@@ -176,11 +176,19 @@ final class Store: ObservableObject {
     }
 
     func reviseBrief(
-        in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil
+        in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil,
+        answer: AnswerCapture? = nil
     ) -> Bool {
         guard state.selected == id, let index = state.channels.firstIndex(where: { $0.id == id }),
             let key = old?.id ?? value?.id, channel.brief.first(where: { $0.id == key }) == old
         else { return false }
+        if let answer {
+            guard old == nil, draft == nil, value?.answerCopy == true, value?.source == answer.route.turn,
+                answer.available(in: channel)
+            else { return false }
+        } else if let value, value.answerCopy != old?.answerCopy {
+            return false
+        }
         var next = state
         if let draft {
             guard channel.draft == draft, channel.draftRole != nil, value != nil else { return false }

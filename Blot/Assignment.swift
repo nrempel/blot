@@ -5,6 +5,7 @@ struct Assignment: View {
     @EnvironmentObject private var store: Store
     var turn: Turn
     let keep: (BriefItem) -> Void
+    let followUp: (AnswerCapture) -> Void
     let remind: () -> Void
     let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
@@ -225,8 +226,24 @@ struct Assignment: View {
                         .accessibilityHint("Review which tasks will stop")
                 }
                 if !store.tour {
-                    Button("Keep in brief", systemImage: "bookmark") {
-                        keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
+                    Menu("Keep in brief", systemImage: "bookmark") {
+                        Button("Save my request", systemImage: "text.bubble") {
+                            keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
+                        }
+                        ForEach(turn.workers) { worker in
+                            if worker.phase == .finished, let answer = worker.savedAnswers.first,
+                                let selection = AnswerCapture(
+                                    route: WorkerRoute(
+                                        channel: store.channel.id, turn: turn.id, worker: worker.id),
+                                    answer: answer)
+                            {
+                                Button(
+                                    turn.workers.count == 1
+                                        ? "Make a follow-up" : "Follow up on " + worker.title,
+                                    systemImage: "calendar.badge.plus"
+                                ) { followUp(selection) }
+                            }
+                        }
                     }
                 }
                 if !running && !blocked || !store.tour {

@@ -6,17 +6,22 @@ struct BriefEditor: View {
     let channelID: UUID
     let original: BriefItem?
     let draft: String?
+    let answer: AnswerCapture?
     @State private var item: BriefItem
     @State private var date: Date
     @State private var failed = false
     @State private var forgetting = false
 
-    init(channelID: UUID, item: BriefItem, editing: Bool = false, draft: String? = nil) {
+    init(
+        channelID: UUID, item: BriefItem, editing: Bool = false, draft: String? = nil,
+        answer: AnswerCapture? = nil
+    ) {
         self.channelID = channelID
         original = editing ? item : nil
         self.draft = draft
+        self.answer = answer
         _item = State(initialValue: item)
-        let dates = BriefItem.dates(in: item.text)
+        let dates = item.answerCopy == true ? [] : BriefItem.dates(in: item.text)
         let detected = dates.count == 1 ? dates.first : nil
         _date = State(initialValue: item.due ?? detected ?? Date.now.addingTimeInterval(86400))
     }
@@ -26,7 +31,10 @@ struct BriefEditor: View {
             Form {
                 Section {
                     Picker("Keep as", selection: $item.kind) {
-                        ForEach(BriefItem.Kind.allCases, id: \.self) { kind in Text(kind.rawValue).tag(kind) }
+                        ForEach(
+                            BriefItem.Kind.allCases.filter { item.answerCopy != true || $0 != .remit },
+                            id: \.self
+                        ) { kind in Text(kind.rawValue).tag(kind) }
                     }
                     TextField(
                         item.kind == .remit ? "What should Blot look after?" : "What matters?",
@@ -48,6 +56,13 @@ struct BriefEditor: View {
                             "Check the date and time. Blot highlights this a day ahead. Set an optional alert in the brief. Changing the date or completing this removes its alert."
                         )
                     }
+                }
+                if item.answerCopy == true {
+                    Label(
+                        "From an answer · Check the wording and any dates before saving.",
+                        systemImage: "text.quote"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     Toggle("Use in replies", isOn: $item.shared)
@@ -96,7 +111,9 @@ struct BriefEditor: View {
     }
 
     private func commit(_ value: BriefItem?) {
-        if store.reviseBrief(in: channelID, replacing: original, with: value, consuming: draft) {
+        if store.reviseBrief(
+            in: channelID, replacing: original, with: value, consuming: draft, answer: answer)
+        {
             dismiss()
         } else {
             failed = true
@@ -246,6 +263,9 @@ struct ChannelBrief: View {
                 Label("Calendar copy · No sync", systemImage: "calendar").font(.caption).foregroundStyle(
                     .secondary)
             }
+            if item.answerCopy == true {
+                Label("From an answer", systemImage: "text.quote").font(.caption).foregroundStyle(.secondary)
+            }
             if let id = item.source {
                 Button("Original request", systemImage: "arrow.up.left") {
                     destination = id
@@ -324,6 +344,49 @@ private struct PlanFollowUps: View {
             Button("OK") { choices = [:] }
         } message: {
             Text("Check the follow-ups and your drafts, then choose again.")
+        }
+    }
+}
+
+struct AnswerCaptureSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let capture: AnswerCapture
+    private let excerpts: [String]
+    @State private var entry: BriefItem?
+
+    init(capture: AnswerCapture) {
+        self.capture = capture
+        let excerpts = capture.excerpts
+        self.excerpts = excerpts
+        _entry = State(initialValue: excerpts.count == 1 ? capture.entry(excerpts[0]) : nil)
+    }
+
+    var body: some View {
+        if let entry {
+            BriefEditor(channelID: capture.route.channel, item: entry, answer: capture)
+        } else {
+            NavigationStack {
+                List {
+                    Section {
+                        ForEach(excerpts.indices, id: \.self) { index in
+                            Button {
+                                entry = capture.entry(excerpts[index])
+                            } label: {
+                                Text(excerpts[index]).multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    } header: {
+                        Text("Choose a passage to edit before saving.")
+                    }
+                }
+                .navigationTitle("Make a follow-up")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                }
+            }
         }
     }
 }

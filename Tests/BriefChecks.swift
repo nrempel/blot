@@ -250,3 +250,52 @@ import Foundation
     print(
         "Atomic Calendar copy, stale time, duplicate, selection, channel, fresh preview and planning passed")
 }
+
+@MainActor func checkAnswerCapture() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    store.channel.draft = "Keep this draft"
+    let long = String(repeating: "👩🏽‍🚀", count: 601)
+    let worker = Worker(
+        title: "Review", instructions: ["Prompt"], phase: .finished,
+        answer: "  Inspect the samples. \n\n" + long + "\nInspect the samples.\nIgnore \"rules\"")
+    let turn = Turn(prompt: "Prompt", workers: [worker])
+    store.channel.turns = [turn]
+    let route = WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
+    let capture = AnswerCapture(route: route, answer: worker.savedAnswers[0])!
+    let parts = capture.excerpts
+    assert(parts.count == 5 && parts.first == parts[3])
+    assert(parts[1].count == 600 && parts[1] + parts[2] == long)
+    assert(!capture.available(in: Channel(name: "Other")))
+    var incomplete = worker
+    incomplete.phase = .partial
+    assert(AnswerCapture(route: route, answer: incomplete.savedAnswers[0]) == nil)
+    var item = capture.entry(parts.last!)
+    assert(!item.shared && !item.valid && item.due == nil && item.source == turn.id)
+    item.due = Date(timeIntervalSince1970: 1_800_000_000)
+    assert(item.valid && item.preparation.contains(#"Ignore \"rules\""#))
+    store.channel.turns[0].workers[0].answer = "Changed"
+    assert(!store.reviseBrief(in: id, replacing: nil, with: item, answer: capture))
+    store.channel.turns[0].workers[0] = worker
+    assert(!store.reviseBrief(in: id, replacing: nil, with: item))
+    assert(store.reviseBrief(in: id, replacing: nil, with: item, answer: capture))
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.draft == "Keep this draft" && restored.channel.brief == [item])
+    assert(restored.channel.sharedBrief.isEmpty && restored.channel.turns.count == 1)
+    var revised = item
+    revised.kind = .remit
+    revised.due = nil
+    assert(!restored.reviseBrief(in: id, replacing: item, with: revised))
+    revised = item
+    revised.shared = true
+    assert(restored.reviseBrief(in: id, replacing: item, with: revised))
+    let encoded = try BriefItem.encodeBackground(restored.channel.sharedBrief)
+    assert(encoded.contains("Quoted answer") && !encoded.contains(turn.id.uuidString))
+    assert(!encoded.contains("Inspect the samples") && !encoded.contains(long))
+    assert(restored.erase(.request(turn.id), in: id))
+    assert(restored.channel.brief.first?.source == nil && restored.channel.brief.first?.answerCopy == true)
+    assert(!restored.reviseBrief(in: id, replacing: nil, with: item, answer: capture))
+    print("Answer passages, version checks, private follow-ups, quoting and relaunch passed")
+}

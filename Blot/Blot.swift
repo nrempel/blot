@@ -72,6 +72,7 @@ struct Conversation: View {
         var id: UUID { item.id }
     }
     @State private var capture: Capture?
+    @State private var answerCapture: AnswerCapture?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var consent = false
@@ -279,6 +280,7 @@ struct Conversation: View {
         .sheet(item: $capture) { selection in
             BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
         }
+        .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
         .sheet(item: $reminderRequest) { request in
             ReminderSheet(
                 id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
@@ -345,7 +347,8 @@ struct Conversation: View {
     private var readyReminder: UUID? {
         guard let id = reminders.destination, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, !accounts, !details, !brief,
-            capture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult, !preview,
+            capture == nil, answerCapture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult,
+            !preview,
             !reviewSource,
             !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
             store.pendingReview == nil, store.issue == nil
@@ -468,6 +471,10 @@ struct Conversation: View {
                                 keep: { item in
                                     focused = false
                                     capture = Capture(channel: channel.id, draft: nil, item: item)
+                                },
+                                followUp: { selection in
+                                    focused = false
+                                    answerCapture = selection
                                 },
                                 remind: {
                                     focused = false

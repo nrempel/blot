@@ -328,3 +328,7 @@ Join complete windows in time order for the same channel and repository. Offer t
 ## Source coverage in work history
 
 Work and results shows a searchable summary for attached public GitHub reads. Inspect the review period above the text to share. A complete empty read, partial coverage and unknown legacy coverage have separate labels, independent of the answer status. Cancelled or failed previews stay transient. The full local suite and formatting passed. Anonymous live checks returned 12 commits from nrempel/blot and verified the merged swiftlang/swift pull request #95757. No model request or hosted tour ran. Check wrapping for long repository names at accessibility sizes in the next combined review.
+
+## Follow up on an answer
+
+Expand a request and use Keep in brief, or open a completed version in Work and results. Select a passage, review the text and date, and save a local follow-up. Saving rechecks the channel, request, worker, version and text. The copy cannot become a standing role. It stays private by default and remains marked as quoted material after editing or deleting its original request. Local checks passed for incomplete and changed answers, long Unicode passages, draft preservation, opt-in context, source removal and relaunch. Include the passage picker and editor in the next combined Dynamic Type and VoiceOver review.
