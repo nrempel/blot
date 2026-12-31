@@ -83,6 +83,7 @@ struct Conversation: View {
     @State private var selectionID: UUID?
     @State private var document: DocumentChoice?
     @State private var preview = false
+    @State private var pageReview: PageReview?
     @State private var reviewSource = false
     @State private var stopOptions = [RunningTask]()
     @State private var choosingResult = false
@@ -239,10 +240,11 @@ struct Conversation: View {
             }
             Task {
                 if await store.attachFile(id, read: { try await Passage.read(result.get()) }) {
-                    preview = true
+                    if channel.passage != nil { preview = true } else { pageReview = store.pageReview }
                 }
             }
         }
+        .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
         .sheet(item: $document) { DocumentImport(choice: $0) }
         .sheet(isPresented: $preview) {
             if let passage = channel.passage {
@@ -370,7 +372,7 @@ struct Conversation: View {
             !channels, attentionTarget == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
             reminderRequest == nil, !choosingResult,
-            !preview, document == nil,
+            !preview, document == nil, pageReview == nil,
             !reviewSource,
             !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
             store.direction == nil,
@@ -606,6 +608,12 @@ struct Conversation: View {
     private var contextActions: some View {
         Menu {
             Section {
+                if let page = store.pageReview {
+                    Button("Review saved page", systemImage: "globe") {
+                        focused = false
+                        pageReview = page
+                    }
+                }
                 if channel.passage == nil && !store.readingFile {
                     Button("Attach from Files", systemImage: "paperclip") {
                         focused = false
@@ -698,6 +706,18 @@ struct Conversation: View {
                     focused = false
                     capture = Capture(channel: channel.id, draft: channel.draft, item: item)
                 }.font(.subheadline.weight(.medium)).accessibilityIdentifier("keep-draft")
+            }
+            if !focused, channel.passage == nil, channel.target == nil, let page = store.pageReview,
+                let host = page.file.source?.link?.host
+            {
+                Button {
+                    focused = false
+                    pageReview = page
+                } label: {
+                    Label("Review page · " + host, systemImage: "globe")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.accessibilityHint("Saved for review. Not attached.")
+                    .accessibilityIdentifier("review-page")
             }
             if store.readingFile {
                 HStack {

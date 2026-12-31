@@ -556,7 +556,7 @@ try checkAttention()
 try checkAttentionActions()
 try checkResults()
 try await checkSnapshots()
-try checkSnapshotReceipt()
+try await checkSnapshotReceipt()
 try checkMembership()
 
 // Optional remote checks run last so a network outage cannot mask local failures.

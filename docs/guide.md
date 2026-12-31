@@ -46,7 +46,7 @@ If a task stops because your sign-in expired or plan access is off, restore acce
 
 - For a PDF, check the extracted text and tap **Attach**. The preview starts on the first page. Step through pages or enter a selection like `1, 3–5`. Numbers count from the start of the file. You can choose up to 20 pages and 32 KB of text from an unlocked PDF up to 20 MB. Copying must be allowed. Images and scanned text are omitted. Double-check tables and reading order before sending.
 - For plain text, choose a UTF-8 file up to 32 KB.
-- For a finished [Blot browser snapshot](../Host/README.md) in JSON up to 64 KB, check the page title, reported source, capture time and text before sending. A snapshot is a static copy. Blot cannot verify who made it or whether the original page has changed. Tap the URL to visit the source yourself.
+- For a finished [Blot browser snapshot](../Host/README.md) in JSON up to 64 KB, check the page title, reported source, capture time and text. Tap **Attach** to include the page in the draft or **Later** to keep it in this channel without sending it. Reopen it with **+ → Review saved page**. You can keep one pending page per channel. Use the trash button to discard it. A snapshot is a static copy. Blot cannot verify who made it or whether the original page has changed. Tap the URL to visit the source yourself.
 
 Tap **Remove** to discard the attachment and keep the message.
 

@@ -408,6 +408,7 @@ final class Store: ObservableObject {
     func reserveSnapshot(_ job: SnapshotJob) throws {
         guard !locked, !tour, !identityMismatch, job.owner == state.owner, job.channel == state.selected,
             BrowserSource.pages.contains(job.address), channel.snapshotJob == nil,
+            channel.importedPage == nil,
             !state.channels.contains(where: { $0.snapshotJob?.id == job.id }),
             let index = state.channels.firstIndex(where: { $0.id == job.channel })
         else { throw Problem("Review this page and its destination again.") }
@@ -459,28 +460,46 @@ final class Store: ObservableObject {
     private func saveSnapshot(_ next: Workspace) throws {
         guard checkpointState(next) else {
             scheduleSave()
-            throw Problem("Couldn’t save the job status. Check the original job again.")
+            throw Problem("Couldn’t save the page update. Check available storage.")
         }
         state = next
     }
 
     enum SnapshotChoice { case attach, discard }
 
+    var pageReview: PageReview? {
+        guard !locked, !tour, !identityMismatch else { return nil }
+        let job = channel.snapshotJob
+        let candidate: Passage?
+        if let job {
+            guard job.channel == channel.id, job.owner == state.owner else { return nil }
+            candidate = channel.snapshotProgress?.preview
+        } else {
+            candidate = channel.importedPage
+        }
+        guard let file = candidate, let source = file.source, source.link != nil,
+            job == nil || job?.address == source.address
+        else { return nil }
+        return PageReview(id: channel.id, owner: state.owner, job: job, file: file)
+    }
+
+    var canAttachPage: Bool {
+        channel.passage == nil && channel.target == nil && !readingFile && pendingReview == nil
+            && draftReview == nil
+    }
+
     /// Use only the locally reviewed result. No new host request or automatic send.
-    func finishSnapshot(_ job: SnapshotJob, reviewed: Passage, choice: SnapshotChoice) throws {
-        guard !locked, !tour, !identityMismatch, job.owner == state.owner,
-            state.selected == job.channel, channel.snapshotJob == job,
-            let file = channel.snapshotProgress?.preview, file == reviewed,
-            file.source?.address == job.address,
-            let index = state.channels.firstIndex(where: { $0.id == job.channel })
+    func finishSnapshot(_ review: PageReview, choice: SnapshotChoice) throws {
+        guard pageReview == review,
+            let index = state.channels.firstIndex(where: { $0.id == review.id })
         else { throw Problem("Review the page in its original channel again.") }
         var next = state
         if choice == .attach {
-            guard channel.passage == nil, channel.target == nil, !readingFile,
-                pendingReview == nil, draftReview == nil
+            guard canAttachPage
             else { throw Problem("Finish the current draft before adding this page.") }
-            next.channels[index].passage = file
+            next.channels[index].passage = review.file
         }
+        next.channels[index].importedPage = nil
         next.channels[index].snapshotJob = nil
         next.channels[index].snapshotProgress = nil
         try saveSnapshot(next)
@@ -516,6 +535,15 @@ final class Store: ObservableObject {
             guard !Task.isCancelled, current(),
                 channel.target == nil, channel.passage == nil
             else { return false }
+            if file.source != nil {
+                guard !tour, channel.importedPage == nil, channel.snapshotJob == nil,
+                    let index = state.channels.firstIndex(where: { $0.id == state.selected })
+                else { throw Problem("Review the existing page before importing another.") }
+                var next = state
+                next.channels[index].importedPage = file
+                try saveSnapshot(next)
+                return true
+            }
             return setAttachment(file)
         } catch {
             if current() && !Task.isCancelled && !(error is CancellationError)

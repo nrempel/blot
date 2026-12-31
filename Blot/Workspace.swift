@@ -103,6 +103,7 @@ struct Channel: Codable, Identifiable {
     }
     var snapshotJob: SnapshotJob?
     var snapshotProgress: SnapshotProgress?
+    var importedPage: Passage?
     var sharingGrant: UUID?
     var recentMessages: Bool?
     var usesRecentMessages: Bool { recentMessages ?? true }
@@ -1468,6 +1469,14 @@ struct ResultAlert: Identifiable, Equatable {
         else { return .quiet }
         return .deliver(Notice(turn: id, attempt: lead.generation, needsReview: lead.phase != .finished))
     }
+}
+
+/// An exact local preview. A manual import has no authority over a host job.
+struct PageReview: Identifiable, Equatable {
+    let id: UUID
+    let owner: UUID?
+    let job: SnapshotJob?
+    let file: Passage
 }
 
 /// Only validated fields survive a reconnect. A ready result remains local

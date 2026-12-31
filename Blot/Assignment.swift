@@ -464,3 +464,74 @@ struct AttachmentContent: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+struct PageReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let review: PageReview
+    @State private var problem: String?
+    @State private var discarding = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(
+                        "Saved in " + store.channel.name
+                            + ". Attach this page to include it when you send your message to OpenAI."
+                    )
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    AttachmentContent(file: review.file)
+
+                }.padding()
+            }
+            .navigationTitle("Review page")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Later") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Discard saved page", systemImage: "trash", role: .destructive) {
+                        discarding = true
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Attach") { finish(.attach) }
+                        .disabled(!store.canAttachPage || store.pageReview != review)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if !store.canAttachPage {
+                    Text("Finish the current reply or remove its attachment to add this page.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding().background(.bar)
+                }
+            }
+            .confirmationDialog(
+                "Discard this copy? The original stays in Files or on the host.", isPresented: $discarding,
+                titleVisibility: .visible
+            ) {
+                Button("Discard page", role: .destructive) { finish(.discard) }
+            }
+            .alert(
+                "Page review",
+                isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+            ) {
+                Button("OK") { problem = nil }
+            } message: {
+                Text(problem ?? "")
+            }
+            .onChange(of: store.pageReview) { _, current in
+                if current != review { dismiss() }
+            }
+        }
+    }
+
+    private func finish(_ choice: Store.SnapshotChoice) {
+        do {
+            try store.finishSnapshot(review, choice: choice)
+            dismiss()
+        } catch { problem = error.localizedDescription }
+    }
+}

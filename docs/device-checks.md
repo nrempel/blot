@@ -103,3 +103,10 @@ Give a channel an overdue item, two items due within 24 hours and one later item
 ## Update a prepared draft
 
 Prepare a plan for two follow-ups, edit the text and switch to a worker reply. Reschedule one selected item in the brief and complete the other from Needs you. Reopen Blot and check that the worker reply is unchanged. Return to the channel draft. Expect a review action in place of Send. Compare both versions with VoiceOver, cancel, and verify that your wording remains. Replace the draft and verify only the open item appears, with its new date. Delete that item and keep your wording. The next send should still require a deliberate tap.
+
+## Review a saved page
+
+1. In a channel with a draft, choose **+ → Attach from Files** and open a finished public [browser snapshot](../Host/README.md). Check the unverified source, timestamp, truncation label and selectable text with VoiceOver and large text.
+2. Tap **Later** and verify the draft is unchanged. Start typing. The review shortcut should leave the composer and remain available under **+**. Switch channels and relaunch. Verify the page appears only in the original channel.
+3. Attach a plain text file. In **+ → Review saved page**, verify that Attach is unavailable and explains why. Cancel a discard. Confirm both copies remain.
+4. Remove the text file. Attach the saved page and check its contents from the composer. No message should have been sent. Reopen the app and remove the attachment. Import it again and discard the preview. Verify the original file still exists.

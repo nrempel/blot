@@ -4,7 +4,7 @@ import Foundation
     import FoundationNetworking
 #endif
 
-@MainActor func checkSnapshotReceipt() throws {
+@MainActor func checkSnapshotReceipt() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = Store(localFolder: root)
@@ -32,6 +32,9 @@ import Foundation
     }
     let data = try receipt("finished")
     let file = try Passage(snapshot: data)
+    func review(_ file: Passage) -> PageReview {
+        PageReview(id: job.channel, owner: job.owner, job: job, file: file)
+    }
     let stopped = try receipt("interrupted")
     let running = try receipt("running")
     let accepted = try receipt("accepted")
@@ -64,32 +67,63 @@ import Foundation
     assert(reopened.createChannel(named: "Other"))
     try reopened.recordSnapshot(job, response: data, status: 200)
     assert(reopened.channel.snapshotProgress == nil && reopened.channel.name == "Other")
-    rejects { try reopened.finishSnapshot(job, reviewed: file, choice: .attach) }
-    rejects { try reopened.finishSnapshot(job, reviewed: file, choice: .discard) }
+    rejects { try reopened.finishSnapshot(review(file), choice: .attach) }
+    rejects { try reopened.finishSnapshot(review(file), choice: .discard) }
     reopened.open(job.channel)
     let cached = reopened.channel.snapshotProgress
     assert(cached?.preview == file && reopened.channel.passage?.text == "Private")
-    rejects { try reopened.finishSnapshot(job, reviewed: file, choice: .attach) }
+    rejects { try reopened.finishSnapshot(review(file), choice: .attach) }
     let replacement = Data(
         String(decoding: data, as: UTF8.self).replacingOccurrences(of: "Evidence", with: "Changed").utf8)
     rejects { try reopened.recordSnapshot(job, response: replacement, status: 200) }
     rejects { try reopened.recordSnapshot(job, response: stopped, status: 200) }
-    rejects { try reopened.finishSnapshot(job, reviewed: Passage(snapshot: replacement), choice: .discard) }
+    rejects { try reopened.finishSnapshot(review(Passage(snapshot: replacement)), choice: .discard) }
     try reopened.recordSnapshot(job, response: data, status: 200)
     assert(reopened.channel.snapshotProgress == cached)
-    try reopened.finishSnapshot(job, reviewed: file, choice: .discard)
+    try reopened.finishSnapshot(review(file), choice: .discard)
     assert(reopened.channel.snapshotProgress == nil && reopened.channel.passage?.text == "Private")
     reopened.channel.passage = nil
     try reopened.reserveSnapshot(job)
     try reopened.recordSnapshot(job, response: data, status: 200)
     let offline = Store(localFolder: root)
     assert(offline.channel.snapshotProgress?.preview == file && offline.channel.passage == nil)
-    rejects { try offline.finishSnapshot(job, reviewed: Passage(snapshot: replacement), choice: .attach) }
-    try offline.finishSnapshot(job, reviewed: file, choice: .attach)
-    rejects { try offline.finishSnapshot(job, reviewed: file, choice: .attach) }
+    rejects { try offline.finishSnapshot(review(Passage(snapshot: replacement)), choice: .attach) }
+    try offline.finishSnapshot(review(file), choice: .attach)
+    rejects { try offline.finishSnapshot(review(file), choice: .attach) }
     let restored = Store(localFolder: root)
     assert(restored.channel.draft == "Original" && restored.channel.turns.isEmpty)
     assert(restored.channel.passage?.text == "Evidence" && restored.channel.snapshotJob == nil)
+    assert(restored.removeAttachment(file, from: job.channel))
+    let staged = await restored.attachFile(restored.beginFileSelection()!) { file }
+    assert(staged && restored.channel.passage == nil && restored.pageReview?.job == nil)
+    let local = Store(localFolder: root)
+    let page = local.pageReview!
+    assert(page.file == file && local.channel.draft == "Original")
+    var unrelated = local.channel
+    unrelated.parallelReview = true
+    let ordinary = unrelated.submit()!
+    assert(ordinary.passage == nil && unrelated.importedPage == file)
+    assert(unrelated.turns.last!.workers.allSatisfy { $0.passage == nil })
+    assert(!unrelated.context(for: ordinary).description.contains(job.address))
+    let second = await local.attachFile(local.beginFileSelection()!) { try Passage(snapshot: replacement) }
+    assert(!second && local.pageReview == page)
+    rejects { try local.reserveSnapshot(job) }
+    rejects { try local.finishSnapshot(review(file), choice: .attach) }
+    local.state.owner = UUID()
+    rejects { try local.finishSnapshot(page, choice: .attach) }
+    local.state.owner = job.owner
+    local.channel.passage = try Passage(name: "other.txt", bytes: Data("Private".utf8))
+    assert(!local.canAttachPage)
+    rejects { try local.finishSnapshot(page, choice: .attach) }
+    try local.finishSnapshot(page, choice: .discard)
+    assert(local.pageReview == nil && local.channel.passage?.text == "Private")
+    local.channel.passage = nil
+    let reimported = await local.attachFile(local.beginFileSelection()!) { file }
+    assert(reimported)
+    try local.finishSnapshot(local.pageReview!, choice: .attach)
+    let sent = Store(localFolder: root)
+    assert(sent.channel.passage == file && sent.pageReview == nil && sent.channel.turns.isEmpty)
+    print("Manual page review survives reopening, protects drafts and requires explicit attachment")
     print("Receipt recovery, account and channel checks, duplicate delivery and occupied attachment passed")
 }
 
@@ -157,7 +191,10 @@ import Foundation
         guard let job = store.channel.snapshotJob, job.id == id,
             let file = store.channel.snapshotProgress?.preview
         else { throw Problem.invalid }
-        try store.finishSnapshot(job, reviewed: file, choice: .attach)
+        guard let review = store.pageReview, review.job == job, review.file == file else {
+            throw Problem.invalid
+        }
+        try store.finishSnapshot(review, choice: .attach)
         let restored = Store(localFolder: folder)
         let draft = restored.state.channels.count == 1 ? "Review before sending" : "Review " + job.address
         assert(restored.channel.passage == file && restored.channel.draft == draft)
