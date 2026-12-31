@@ -794,3 +794,11 @@ The portable suite covered opting in, ignoring a foreign owner, archive and back
 A speaker beside a finished answer opens a foreground player. It uses Apple's [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) with a language hint from the answer. No microphone, personal voice permission or extra model call. The sheet offers pause, resume, word progress and replay. Playback is tied to one channel, worker and generation. Leaving the app, dismissing, an interruption or losing an output device asks the synthesizer to stop.
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
+
+## Combined build and signed-out ChatGPT handoff
+
+At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) and the [combined Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53022121569) passed, including Mac checks. Xcode printed an exit-code-zero diagnostic copying XCTestCore.framework, and the build step succeeded. This covers the article picker, return settings and speech player at compile time. Rechecked existing phone-size captures of the thread, home, suggestion, selection, brief, channel landing and sidebar. The earlier thread has little horizontal room. Check long titles next to playback and export, accessibility sizes and the player on the next combined visual pass. No new screenshot tour.
+
+The [signed-out handoff](https://github.com/nrempel/blot/actions/runs/53022889104) started its test at 19:22:26 UTC after more than 12 minutes. It reported draft restoration, browser presentation, the real login prompt and native controls. Safari reported presentation, redirect and initial load. The job timed out before dismissal was established. No credentials were entered and no live session or plan usage was tested.
+
+The next manually requested run separates building from booting the fresh device. It caps the build step at eight minutes within the existing 14-minute job and runs the isolated test against the same build products. Workflow parsing, shell syntax and project checks passed. This timing change is unverified on macOS. No rerun scheduled.

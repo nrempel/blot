@@ -24,20 +24,26 @@ jobs:
           if existing or not create:
               raise SystemExit("Only a new simulator can run this check")
           phone = str(UUID(subprocess.check_output(sim + ["create", *create], text=True).strip())).upper()
-          subprocess.run(sim + ["boot", phone], check=True)
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print("PHONE=" + phone, file=env)
           PY
+      - name: Build before booting the simulator
+        timeout-minutes: 8
+        run: |
+          # Keep the Release sign-in path. Skip optimizer and dSYM work for this UI check.
+          xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot -configuration Release \
+            -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath "$RUNNER_TEMP/Handoff" \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=incremental DEBUG_INFORMATION_FORMAT=dwarf \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK
+      - name: Boot the empty device
+        run: xcrun simctl bootstatus "$PHONE" -b
       - name: Check consent, draft restoration and the OpenAI login page
         run: |
           set -euo pipefail
           # Raw XCTest diagnostics can include authorization URLs. Never publish them.
-          # Keep the Release sign-in path. Skip optimizer and dSYM work for this UI check.
-          xcodebuild test -project Blot.xcodeproj -scheme Blot -configuration Release \
-            -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO \
-            -only-testing:BlotUITests/BlotUITests/testSignedOutHandoff \
-            SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=incremental DEBUG_INFORMATION_FORMAT=dwarf \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK \
+          xcodebuild test-without-building -project Blot.xcodeproj -scheme Blot -configuration Release \
+            -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath "$RUNNER_TEMP/Handoff" \
+            -parallel-testing-enabled NO -only-testing:BlotUITests/BlotUITests/testSignedOutHandoff \
             2>&1 | python3 scripts/sign-in-log.py
       - name: Report simulator-only Safari delegate flags
         if: always() && env.PHONE != ''
