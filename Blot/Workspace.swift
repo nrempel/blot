@@ -494,8 +494,34 @@ struct Passage: Codable, Equatable {
     let name: String
     let text: String
 
+    static let limit = 32_768
+
+    static func read(_ url: URL) async throws -> Passage {
+        try Task.checkCancellation()
+        guard url.isFileURL else { throw Problem("Select a text file from Files.") }
+        #if os(iOS)
+            let granted = url.startAccessingSecurityScopedResource()
+            defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        #endif
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, (values.fileSize ?? 0) <= limit else {
+            throw Problem("Choose a text file up to 32 KB.")
+        }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var data = Data()
+        // A short read need not be EOF. Check one extra byte, even when
+        // a document provider reports an outdated size.
+        while data.count <= limit {
+            try Task.checkCancellation()
+            guard let chunk = try file.read(upToCount: limit + 1 - data.count), !chunk.isEmpty else { break }
+            data.append(chunk)
+        }
+        return try Passage(name: url.lastPathComponent, bytes: data)
+    }
+
     init(name: String, bytes: Data) throws {
-        guard bytes.count <= 32_768, let decoded = String(data: bytes, encoding: .utf8),
+        guard bytes.count <= Self.limit, let decoded = String(data: bytes, encoding: .utf8),
             !decoded.contains("\0"), !decoded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {
             throw Problem("Choose a nonempty UTF-8 text file up to 32 KB.")

@@ -124,3 +124,7 @@ The public GitHub adapter now supports an optional association lookup for an exp
 ## Reusing a saved source
 
 Targeted replies that would resend an attached file or GitHub evidence now show the saved material and destination before dispatch, including from the dedicated thread. One-time confirmation checks the registration, selected model, assignment generation, evidence and draft. Dismissal or backgrounding discards consent and leaves the draft. Local checks covered a changed message, account mismatch, interrupted review, duplicate confirmation and independent parent draft preservation. Device presentation remains unverified.
+
+## File picker continuity
+
+Each file selection is bound to a single operation. Navigation, retirement, deletion, dispatch and cancellation invalidate an unfinished import. File reads are bounded and check for an extra byte so an oversized file is rejected rather than silently shortened. A second import cannot replace an existing attachment. Temporary-file tests covered both sides of the 32 KB limit and a switch during a read. Security-scoped document provider access still needs an iPhone.

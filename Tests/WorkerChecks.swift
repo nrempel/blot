@@ -369,3 +369,39 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkImport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("notes.txt")
+        var data = Data(repeating: 65, count: 32_769)
+        try data.write(to: file)
+        do {
+            _ = try await Passage.read(file)
+            fatalError("Truncated oversized file")
+        } catch is Problem {}
+        data.removeLast()
+        try data.write(to: file)
+        let store = Store(localFolder: root)
+        let first = store.channel.id
+        let picker = store.beginFileSelection()!
+        let other = Channel(name: "Travel", draft: "Unrelated")
+        store.state.channels.append(other)
+        let changed = await store.attachFile(picker) {
+            store.open(other.id)
+            return try await Passage.read(file)
+        }
+        assert(!changed && store.channel.passage == nil && store.channel.draft == "Unrelated")
+        store.open(first)
+        let cancelled = store.beginFileSelection()!
+        store.cancelFileSelection()
+        let stale = await store.attachFile(cancelled) { fatalError("Read a cancelled import") }
+        assert(!stale)
+        let accepted = await store.attachFile(store.beginFileSelection()!) { try await Passage.read(file) }
+        assert(accepted && store.channel.passage?.text.utf8.count == 32_768)
+        assert(!store.readingFile && store.beginFileSelection() == nil)
+        print("File size boundary, cancellation, replacement and destination checks passed")
+    }
+}

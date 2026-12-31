@@ -308,3 +308,4 @@ try await WorkerChecks.checkErasure()
 try await HistoryChecks.checkPulls()
 if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 try await WorkerChecks.checkReplyReview()
+try await WorkerChecks.checkImport()

@@ -21,6 +21,8 @@ final class Store: ObservableObject {
     @Published var state: Workspace
     @Published var issue: String?
     @Published private(set) var pendingReview: ReplyReview?
+    @Published private(set) var readingFile = false
+    private var fileSelection: UUID?
     @Published var label: String?
     @Published var models = [Model]()
     @Published var model = ""
@@ -127,7 +129,40 @@ final class Store: ObservableObject {
         }
     }
 
+    func beginFileSelection() -> UUID? {
+        guard channel.target == nil, channel.passage == nil, !readingFile else { return nil }
+        let id = UUID()
+        fileSelection = id
+        return id
+    }
+
+    func cancelFileSelection() {
+        fileSelection = nil
+        readingFile = false
+    }
+
+    func attachFile(_ id: UUID, read: () async throws -> Passage) async -> Bool {
+        guard fileSelection == id, !readingFile else { return false }
+        let origin = channel.id
+        readingFile = true
+        defer { if fileSelection == id { cancelFileSelection() } }
+        do {
+            let file = try await read()
+            guard !Task.isCancelled, fileSelection == id, channel.id == origin,
+                channel.target == nil, channel.passage == nil
+            else { return false }
+            channel.passage = file
+            return true
+        } catch {
+            if fileSelection == id && !Task.isCancelled {
+                issue = (error as? Problem)?.message ?? "Couldn’t read that file. Choose it again in Files."
+            }
+            return false
+        }
+    }
+
     func open(_ id: UUID) {
+        cancelFileSelection()
         pendingReview = nil
         state.open(id)
         save()
@@ -137,6 +172,7 @@ final class Store: ObservableObject {
     var historyAvailable: Bool { !locked }
 
     func retire() -> Bool {
+        cancelFileSelection()
         catalogTask?.cancel()
         return interrupt()
     }
@@ -312,6 +348,7 @@ final class Store: ObservableObject {
             return false
         }
         pendingReview = nil
+        cancelFileSelection()
         state = next
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
@@ -453,6 +490,7 @@ final class Store: ObservableObject {
             channel = before
             return
         }
+        cancelFileSelection()
         for worker in workers { run(worker, in: next) }
     }
 

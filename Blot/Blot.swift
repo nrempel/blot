@@ -43,6 +43,7 @@ struct Conversation: View {
     @State private var consent = false
     @State private var resume = false
     @State private var importing = false
+    @State private var selectionID: UUID?
     @State private var preview = false
     @State private var reviewSource = false
     @State private var stopOptions = [StopOption]()
@@ -165,16 +166,13 @@ struct Conversation: View {
             Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
-            do {
-                let url = try result.get()
-                let granted = url.startAccessingSecurityScopedResource()
-                defer { if granted { url.stopAccessingSecurityScopedResource() } }
-                let file = try FileHandle(forReadingFrom: url)
-                defer { try? file.close() }
-                let data = try file.read(upToCount: 32_769) ?? Data()
-                store.channel.passage = try Passage(name: url.lastPathComponent, bytes: data)
-                preview = true
-            } catch { store.issue = (error as? Problem)?.message ?? "Couldn’t open that file." }
+            guard let id = selectionID else { return }
+            selectionID = nil
+            Task {
+                if await store.attachFile(id, read: { try await Passage.read(result.get()) }) {
+                    preview = true
+                }
+            }
         }
         .sheet(isPresented: $preview) {
             if let passage = channel.passage {
@@ -355,7 +353,7 @@ struct Conversation: View {
     private var canSend: Bool {
         if channel.requestsStop { return true }
         return !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
-            && !store.loading
+            && !store.loading && !store.readingFile
     }
 
     private var composer: some View {
@@ -382,6 +380,13 @@ struct Conversation: View {
                         Button("Reload ChatGPT models") { store.discover() }
                     }
                 }
+            }
+            if store.readingFile {
+                HStack {
+                    ProgressView("Reading file…")
+                    Spacer()
+                    Button("Cancel") { store.cancelFileSelection() }
+                }.font(.subheadline).padding(.horizontal, 8)
             }
             if let passage = channel.passage {
                 HStack {
@@ -452,8 +457,10 @@ struct Conversation: View {
                             focused = false
                             choosingResult = true
                         }.disabled(channel.target != nil)
-                        Button("Attach text file", systemImage: "doc") { importing = true }
-                            .disabled(channel.target != nil)
+                        Button("Attach text file", systemImage: "doc") {
+                            selectionID = store.beginFileSelection()
+                            importing = selectionID != nil
+                        }.disabled(channel.target != nil || channel.passage != nil || store.readingFile)
                         Button("Add independent review", systemImage: "person.2") {
                             store.channel.parallelReview = true
                         }
