@@ -94,6 +94,7 @@ struct Channel: Codable, Identifiable {
     var pinned = false
     var savedItems: [BriefItem]?
     var snapshotJob: SnapshotJob?
+    var snapshotProgress: SnapshotProgress?
     var sharingGrant: UUID?
     var recentMessages: Bool?
     var usesRecentMessages: Bool { recentMessages ?? true }
@@ -1437,6 +1438,23 @@ struct ResultAlert: Identifiable, Equatable {
                 ?? workers.first(where: { $0.phase == .partial }) ?? workers.first
         else { return .quiet }
         return .deliver(Notice(turn: id, attempt: lead.generation, needsReview: lead.phase != .finished))
+    }
+}
+
+/// Only validated fields survive a reconnect. A ready result remains local
+/// until the user chooses to attach or discard it.
+struct SnapshotProgress: Codable, Equatable {
+    enum Step: Codable, Equatable {
+        case accepted, running
+        case ready(Passage)
+    }
+
+    let step: Step
+    let confirmed: Date
+
+    var preview: Passage? {
+        if case .ready(let file) = step { return file }
+        return nil
     }
 }
 

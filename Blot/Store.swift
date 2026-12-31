@@ -394,6 +394,7 @@ final class Store: ObservableObject {
         else { throw Problem("Review this page and its destination again.") }
         var next = state
         next.channels[index].snapshotJob = job
+        next.channels[index].snapshotProgress = nil
         guard checkpointState(next) else {
             scheduleSave()
             throw Problem("Couldn’t save the job. Nothing was started.")
@@ -401,43 +402,70 @@ final class Store: ObservableObject {
         state = next
     }
 
-    /// A lost connection leaves the reservation intact. Only a confirmed
-    /// terminal failure can free this channel without reviewing evidence.
-    func clearFailedSnapshot(_ job: SnapshotJob, response: Data, status: Int) throws {
-        let result = try job.outcome(response, status: status)
-        guard result == .interrupted || result == .unavailable,
-            !locked, !tour, !identityMismatch, job.owner == state.owner,
-            state.selected == job.channel, channel.snapshotJob == job,
-            let index = state.channels.firstIndex(where: { $0.id == job.channel })
-        else { throw Problem("Check the original job before starting another.") }
+    /// Callbacks can arrive after switching channels, or out of order.
+    /// Never replace a finished preview or move the selected channel.
+    @discardableResult
+    func recordSnapshot(_ job: SnapshotJob, response: Data, status: Int) throws -> SnapshotJob.Outcome {
+        guard !locked, !tour, !identityMismatch, job.owner == state.owner,
+            let index = state.channels.firstIndex(where: { $0.id == job.channel && $0.snapshotJob == job })
+        else { throw Problem("Check the original job and account.") }
+        let outcome = try job.outcome(response, status: status)
+        let previous = state.channels[index].snapshotProgress
+        if let file = previous?.preview {
+            guard outcome == .ready(file) else {
+                throw Problem("The result changed. The saved page is still available.")
+            }
+            return outcome
+        }
         var next = state
-        next.channels[index].snapshotJob = nil
+        let step: SnapshotProgress.Step
+        switch outcome {
+        case .accepted:
+            if previous?.step == .running { return .running }
+            step = .accepted
+        case .running: step = .running
+        case .ready(let file): step = .ready(file)
+        case .interrupted, .unavailable:
+            // Only a confirmed terminal failure can free the reservation.
+            next.channels[index].snapshotJob = nil
+            next.channels[index].snapshotProgress = nil
+            try saveSnapshot(next)
+            return outcome
+        }
+        next.channels[index].snapshotProgress = SnapshotProgress(step: step, confirmed: Date())
+        try saveSnapshot(next)
+        return outcome
+    }
+
+    private func saveSnapshot(_ next: Workspace) throws {
         guard checkpointState(next) else {
             scheduleSave()
-            throw Problem("Couldn’t save the job status. Check it again.")
+            throw Problem("Couldn’t save the job status. Check the original job again.")
         }
         state = next
     }
 
-    /// Requires explicit acceptance of the preview. A reconnect can never
-    /// replace a draft attachment or select another destination on its own.
-    func attachSnapshot(_ job: SnapshotJob, reviewed data: Data) throws {
+    enum SnapshotChoice { case attach, discard }
+
+    /// Use only the locally reviewed result. No new host request or automatic send.
+    func finishSnapshot(_ job: SnapshotJob, reviewed: Passage, choice: SnapshotChoice) throws {
         guard !locked, !tour, !identityMismatch, job.owner == state.owner,
             state.selected == job.channel, channel.snapshotJob == job,
-            channel.passage == nil, channel.target == nil, !readingFile,
-            pendingReview == nil, draftReview == nil,
-            case .ready(let file) = try job.outcome(data, status: 200),
+            let file = channel.snapshotProgress?.preview, file == reviewed,
+            file.source?.address == job.address,
             let index = state.channels.firstIndex(where: { $0.id == job.channel })
-        else { throw Problem("Check the original channel and its attachments before adding this page.") }
+        else { throw Problem("Review the page in its original channel again.") }
         var next = state
-        next.channels[index].passage = file
-        next.channels[index].snapshotJob = nil
-        guard checkpointState(next) else {
-            scheduleSave()
-            throw Problem("Couldn’t save the snapshot. The original job is still available.")
+        if choice == .attach {
+            guard channel.passage == nil, channel.target == nil, !readingFile,
+                pendingReview == nil, draftReview == nil
+            else { throw Problem("Finish the current draft before adding this page.") }
+            next.channels[index].passage = file
         }
-        cancelFileSelection()
-        state = next
+        next.channels[index].snapshotJob = nil
+        next.channels[index].snapshotProgress = nil
+        try saveSnapshot(next)
+        if choice == .attach { cancelFileSelection() }
     }
 
     func beginFileSelection() -> UUID? {

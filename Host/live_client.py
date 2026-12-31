@@ -73,9 +73,12 @@ def check(key, url, stop):
                 late = client("stop", archive, replacement)
                 assert late == result
             print("Recovered same job with fresh session", flush=True)
-            accepted = client("attach", archive, replacement)
-            assert accepted == "attached " + url
-            print("Reviewed attachment persisted with draft, no message sent", flush=True)
+        # There is no listener or grant at the point of acceptance.
+        assert all(replacement["secret"].encode() not in f.read_bytes()
+                   for f in Path(archive).rglob("*") if f.is_file())
+        accepted = client("attach", archive, key)
+        assert accepted == "attached " + url
+        print("Offline attachment persisted with draft, no message sent", flush=True)
 
 
 if __name__ == "__main__":

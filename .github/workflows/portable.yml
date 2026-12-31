@@ -22,3 +22,5 @@ jobs:
           python3 --version
       - name: Test portable behavior and Xcode target membership
         run: scripts/test.sh
+      - name: Test local job recovery across Swift process restarts
+        run: python3 Host/test_loopback.py

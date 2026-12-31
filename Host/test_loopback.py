@@ -6,6 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from loopback import session, PAGES
+from live_client import CHECK, client
 
 
 def send(grant, method, *, key=None, url=None, origin=None):
@@ -21,6 +22,35 @@ def send(grant, method, *, key=None, url=None, origin=None):
 
 
 class Transport(unittest.TestCase):
+    @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
+    @patch("loopback.reconcile")
+    @patch("loopback.submit")
+    def test_lost_acknowledgment(self, submit, reconcile):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
+            key = str(uuid4())
+            root = Path(folder)
+
+            def uncertain_start(directory, identifier, url):
+                (directory / identifier).mkdir()
+                raise OSError("Lost acknowledgment")
+
+            submit.side_effect = uncertain_start
+            with session(root, key, PAGES[0]) as grant:
+                with self.assertRaises(RuntimeError):
+                    client("submit", archive, grant)
+            reconcile.return_value = {
+                "id": key, "url": PAGES[0], "status": "finished",
+                "fetched": "2026-12-01T01:02:03.000Z", "finished": "2026-12-01T01:02:04.000Z",
+                "untrustedPage": {"title": "Example", "text": "Saved evidence", "truncated": False},
+            }
+            with session(root, key, PAGES[0]) as fresh:
+                with self.assertRaises(RuntimeError):
+                    client("submit", archive, fresh)
+                self.assertEqual(client("status", archive, fresh), "ready " + PAGES[0])
+            self.assertEqual(client("attach", archive, key), "attached " + PAGES[0])
+            submit.assert_called_once_with(root, key, PAGES[0])
+            reconcile.assert_called_once_with(root, key, "status")
+
     @patch("loopback.reconcile")
     @patch("loopback.read_source")
     def test_stop(self, source, reconcile):

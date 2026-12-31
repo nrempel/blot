@@ -29,43 +29,64 @@ import Foundation
     ] {
         let result = try job.outcome(receipt(status), status: code)
         assert(result == outcome)
-        rejects { try reopened.attachSnapshot(job, reviewed: receipt(status)) }
     }
     let data = try receipt("finished")
-    rejects { _ = try job.outcome(data, status: 503) }
-    rejects { try reopened.attachSnapshot(job, reviewed: receipt("finished", id: UUID())) }
-    rejects {
-        try reopened.attachSnapshot(job, reviewed: receipt("finished", address: BrowserSource.pages[1]))
-    }
+    let file = try Passage(snapshot: data)
     let stopped = try receipt("interrupted")
+    let running = try receipt("running")
+    let accepted = try receipt("accepted")
+    try reopened.recordSnapshot(job, response: accepted, status: 202)
+    try reopened.recordSnapshot(job, response: running, status: 200)
+    let progress = reopened.channel.snapshotProgress
+    assert(progress?.step == .running)
+    try reopened.recordSnapshot(job, response: accepted, status: 202)
     for (response, code) in [
-        (stopped, 404), (stopped, 503), (data, 200), (try receipt("accepted"), 202),
-        (try receipt("running"), 200), (try receipt("interrupted", id: UUID()), 200),
+        (stopped, 404), (stopped, 503), (data, 503), (running, 202),
+        (try receipt("interrupted", id: UUID()), 200),
+        (try receipt("finished", address: BrowserSource.pages[1]), 200),
     ] {
-        rejects { try reopened.clearFailedSnapshot(job, response: response, status: code) }
+        rejects { try reopened.recordSnapshot(job, response: response, status: code) }
     }
+    assert(Store(localFolder: root).channel.snapshotProgress == progress)
     reopened.state.owner = UUID()
-    rejects { try reopened.clearFailedSnapshot(job, response: stopped, status: 200) }
-    rejects { try reopened.attachSnapshot(job, reviewed: data) }
+    rejects { try reopened.recordSnapshot(job, response: stopped, status: 200) }
+    rejects { try reopened.recordSnapshot(job, response: data, status: 200) }
     reopened.state.owner = job.owner
-    assert(reopened.createChannel(named: "Other"))
-    rejects { try reopened.attachSnapshot(job, reviewed: data) }
-    rejects { try reopened.clearFailedSnapshot(job, response: stopped, status: 200) }
-    reopened.open(job.channel)
     reopened.channel.passage = try Passage(name: "draft.txt", bytes: Data("Private".utf8))
-    rejects { try reopened.attachSnapshot(job, reviewed: data) }
-    assert(reopened.channel.passage?.text == "Private" && reopened.channel.snapshotJob == job)
     for terminal in [stopped, try receipt("source-unavailable")] {
-        try reopened.clearFailedSnapshot(job, response: terminal, status: 200)
+        try reopened.recordSnapshot(job, response: terminal, status: 200)
         let saved = Store(localFolder: root)
         assert(saved.channel.snapshotJob == nil && saved.channel.passage?.text == "Private")
-        assert(saved.channel.draft == "Original")
-        rejects { try reopened.clearFailedSnapshot(job, response: terminal, status: 200) }
+        assert(saved.channel.snapshotProgress == nil && saved.channel.draft == "Original")
+        rejects { try reopened.recordSnapshot(job, response: terminal, status: 200) }
         try reopened.reserveSnapshot(job)
     }
+    assert(reopened.createChannel(named: "Other"))
+    try reopened.recordSnapshot(job, response: data, status: 200)
+    assert(reopened.channel.snapshotProgress == nil && reopened.channel.name == "Other")
+    rejects { try reopened.finishSnapshot(job, reviewed: file, choice: .attach) }
+    rejects { try reopened.finishSnapshot(job, reviewed: file, choice: .discard) }
+    reopened.open(job.channel)
+    let cached = reopened.channel.snapshotProgress
+    assert(cached?.preview == file && reopened.channel.passage?.text == "Private")
+    rejects { try reopened.finishSnapshot(job, reviewed: file, choice: .attach) }
+    let replacement = Data(
+        String(decoding: data, as: UTF8.self).replacingOccurrences(of: "Evidence", with: "Changed").utf8)
+    rejects { try reopened.recordSnapshot(job, response: replacement, status: 200) }
+    rejects { try reopened.recordSnapshot(job, response: stopped, status: 200) }
+    rejects { try reopened.finishSnapshot(job, reviewed: Passage(snapshot: replacement), choice: .discard) }
+    try reopened.recordSnapshot(job, response: data, status: 200)
+    assert(reopened.channel.snapshotProgress == cached)
+    try reopened.finishSnapshot(job, reviewed: file, choice: .discard)
+    assert(reopened.channel.snapshotProgress == nil && reopened.channel.passage?.text == "Private")
     reopened.channel.passage = nil
-    try reopened.attachSnapshot(job, reviewed: data)
-    rejects { try reopened.attachSnapshot(job, reviewed: data) }
+    try reopened.reserveSnapshot(job)
+    try reopened.recordSnapshot(job, response: data, status: 200)
+    let offline = Store(localFolder: root)
+    assert(offline.channel.snapshotProgress?.preview == file && offline.channel.passage == nil)
+    rejects { try offline.finishSnapshot(job, reviewed: Passage(snapshot: replacement), choice: .attach) }
+    try offline.finishSnapshot(job, reviewed: file, choice: .attach)
+    rejects { try offline.finishSnapshot(job, reviewed: file, choice: .attach) }
     let restored = Store(localFolder: root)
     assert(restored.channel.draft == "Original" && restored.channel.turns.isEmpty)
     assert(restored.channel.passage?.text == "Evidence" && restored.channel.snapshotJob == nil)
@@ -80,8 +101,22 @@ import Foundation
         let url, secret: String
         let port: UInt16
     }
-    let grant = try JSONDecoder().decode(Grant.self, from: FileHandle.standardInput.readDataToEndOfFile())
+    let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
+    if action == "attach" {
+        let id = try JSONDecoder().decode(UUID.self, from: input)
+        guard let job = store.channel.snapshotJob, job.id == id,
+            let file = store.channel.snapshotProgress?.preview
+        else { throw Problem.invalid }
+        try store.finishSnapshot(job, reviewed: file, choice: .attach)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.passage == file && restored.channel.draft == "Review before sending")
+        assert(restored.channel.turns.isEmpty && restored.channel.snapshotJob == nil)
+        assert(restored.channel.snapshotProgress == nil)
+        print("attached", file.source!.address)
+        return
+    }
+    let grant = try JSONDecoder().decode(Grant.self, from: input)
     let job = SnapshotJob(
         id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner)
     let endpoint = URL(
@@ -94,7 +129,7 @@ import Foundation
         request.httpMethod = "PUT"
         request.httpBody = Data(job.address.utf8)
     } else {
-        guard store.channel.snapshotJob == job, ["status", "stop", "attach"].contains(action) else {
+        guard store.channel.snapshotJob == job, ["status", "stop"].contains(action) else {
             throw Problem.invalid
         }
     }
@@ -103,11 +138,10 @@ import Foundation
     guard let http = response as? HTTPURLResponse, http.mimeType == "application/json" else {
         throw Problem.invalid
     }
-    switch try job.outcome(data, status: http.statusCode) {
+    switch try store.recordSnapshot(job, response: data, status: http.statusCode) {
     case .accepted where action == "submit": print("accepted")
     case .running where action == "status": print("running")
     case .interrupted, .unavailable:
-        try store.clearFailedSnapshot(job, response: data, status: http.statusCode)
         let restored = Store(localFolder: folder)
         assert(restored.channel.snapshotJob == nil && restored.channel.passage == nil)
         assert(restored.channel.turns.isEmpty && restored.channel.draft == "Review before sending")
@@ -115,12 +149,6 @@ import Foundation
     case .ready(let file) where action == "status" || action == "stop":
         assert(store.channel.passage == nil)
         print("ready", file.source!.address)
-    case .ready(let file) where action == "attach":
-        try store.attachSnapshot(job, reviewed: data)
-        let restored = Store(localFolder: folder)
-        assert(restored.channel.passage == file && restored.channel.draft == "Review before sending")
-        assert(restored.channel.turns.isEmpty && restored.channel.snapshotJob == nil)
-        print("attached", file.source!.address)
     default: throw Problem.invalid
     }
 }
