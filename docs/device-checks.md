@@ -40,3 +40,9 @@ Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and Voic
 ## Returning from a reminder
 
 Tap a reminder while editing a brief entry from an assignment. Finish or cancel the edit. Confirm the original change survives if saved and only then does the reminder open its destination. Repeat with an attachment review and a sign-in sheet. Declining a review must never send the message. A completed or deleted follow-up should leave the current thread visible. A reminder in another workspace should leave that workspace closed. Try a reminder for an archived channel and confirm it opens the intended item without starting work.
+
+## Review continuity
+
+In the same channel, finish two public commit reviews for the same repository with a gap between them. Open Public GitHub and verify **Review missed period** names the missing interval. Preview it, cancel and reopen. Confirm the gap is still offered. Exclude one commit or interrupt the answer and confirm the start stays put. Complete the whole interval, reopen and check **Since last complete review** picks up at the end of the later review.
+
+Try a busy repository. On a partial result, check the date range under **Preview earlier half**. Stop the read or go offline and verify the current selection stays intact. Retry and confirm a successful preview replaces the selection only inside the sheet. Cancel and confirm the original draft and attachments survive. No preview should send a model request.

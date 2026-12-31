@@ -175,13 +175,13 @@ extension HistoryChecks {
         channel = try decoder.decode(Channel.self, from: encoder.encode(channel))
         assert(channel.selection?.window?.end == end)
         let pending = channel.submit()!
-        assert(pending.sourceWindow == first.window && channel.lastReviewEnd(for: project, now: now) == nil)
+        assert(pending.sourceWindow == first.window && channel.nextReview(for: project, now: now) == nil)
         channel.turns[0].workers[0].answer = "No commits."
         channel.turns[0].workers[0].phase = .finished
         channel = try decoder.decode(Channel.self, from: encoder.encode(channel))
-        assert(channel.lastReviewEnd(for: project.uppercased(), now: now) == end)
-        assert(channel.lastReviewEnd(for: "other/project", now: now) == nil)
-        assert(channel.lastReviewEnd(for: project, now: end.addingTimeInterval(-1)) == nil)
+        assert(channel.nextReview(for: project.uppercased(), now: now)?.through == end)
+        assert(channel.nextReview(for: "other/project", now: now) == nil)
+        assert(channel.nextReview(for: project, now: end.addingTimeInterval(-1)) == nil)
         let next = try PublicHistory.continuing(project, from: end, now: now)
         _ = try await next.read { request in
             let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
@@ -200,19 +200,43 @@ extension HistoryChecks {
         newer.coverage = next.range
         newer.limitedCoverage = false
         channel.turns.append(Turn(prompt: "Again", workers: [newer]))
-        assert(channel.lastReviewEnd(for: project, now: now) == now)
+        assert(channel.nextReview(for: project, now: now)?.through == now)
         for phase in [Worker.Phase.paused, .stopped, .blocked, .running, .partial, .closed] {
             channel.turns[1].workers[0].phase = phase
-            assert(channel.lastReviewEnd(for: project, now: now) == end)
+            assert(channel.nextReview(for: project, now: now)?.through == end)
         }
         channel.turns[1].workers[0] = newer
         channel.turns[1].workers[0].limitedCoverage = true
-        assert(channel.lastReviewEnd(for: project, now: now) == end)
+        assert(channel.nextReview(for: project, now: now)?.through == end)
         channel.turns[1].workers[0] = newer
         channel.turns[1].workers[0].sourceWindow = nil
-        assert(channel.lastReviewEnd(for: project, now: now) == end)
+        assert(channel.nextReview(for: project, now: now)?.through == end)
+        let later = end.addingTimeInterval(3600)
+        newer.sourceWindow = DateInterval(start: later, end: now)
+        channel.turns[1].workers[0] = newer
+        let gap = channel.nextReview(for: project, now: now)!
+        assert(gap.through == end && gap.nextReviewedStart == later)
+        let bridge = try gap.history(project, now: now)
+        assert(bridge.window.start == end.addingTimeInterval(-1))
+        assert(bridge.window.end == later.addingTimeInterval(1))
+        let shorter = PublicHistory.earlierHalf(project, window: bridge.window)!
+        assert(shorter.window.start == bridge.window.start && shorter.window.duration == 1801)
+        assert(PublicHistory.earlierHalf(project, window: DateInterval(start: end, duration: 3)) == nil)
+        var repair = newer
+        repair.id = UUID()
+        repair.sourceWindow = bridge.window
+        repair.limitedCoverage = true
+        channel.turns.append(Turn(prompt: "Fill gap", workers: [repair]))
+        assert(channel.nextReview(for: project, now: now) == gap)
+        channel.turns[2].workers[0].limitedCoverage = false
+        channel = try decoder.decode(Channel.self, from: encoder.encode(channel))
+        let joined = channel.nextReview(for: project, now: now)!
+        assert(joined.through == now && joined.nextReviewedStart == nil)
+        let ongoing = try joined.history(project, now: now.addingTimeInterval(60))
+        assert(ongoing.window.start == now.addingTimeInterval(-1))
+        print("Disjoint reviews preserve the first missed period until a complete review fills it")
         channel.repo = nil
-        assert(channel.lastReviewEnd(for: project, now: now) == nil)
+        assert(channel.nextReview(for: project, now: now) == nil)
         print(
             "Repeat review bounds, one-second overlap, restoration, empty results and skipped partial work passed"
         )

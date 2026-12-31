@@ -361,6 +361,14 @@ struct PublicHistory {
             end: Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.down)))
     }
 
+    /// Narrow a capped preview from the oldest boundary. Leave room to move
+    /// past the one-second overlap when continuing a prior review.
+    static func earlierHalf(_ repo: String, window: DateInterval) -> PublicHistory? {
+        guard window.duration >= 4 else { return nil }
+        let midpoint = window.start.addingTimeInterval((window.duration / 2).rounded(.down))
+        return try? PublicHistory(repo, since: window.start, until: midpoint)
+    }
+
     static func continuing(_ repo: String, from end: Date, now: Date = .now) throws -> PublicHistory {
         guard end <= now else { throw Problem("The saved review is in the future. Check the date.") }
         return try PublicHistory(repo, since: end.addingTimeInterval(-1), until: now)

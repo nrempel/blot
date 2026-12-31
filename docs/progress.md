@@ -320,3 +320,7 @@ The conversation and account picker share a single pending browser attempt throu
 ## Account switch recovery
 
 When an exchange succeeds but local history cannot open, refresh the picker and reserve a new slot for adding an account. If the list cannot reload, hide stale actions until it can be read. Check plan access again after opening history and before stopping current work. Tests passed for an unreadable destination archive and loss of access during the owner check. Both leave the current draft, running worker and workspace selection intact. Inspect the saved list after a failed switch on iPhone.
+
+## Catch up on missed public reviews
+
+Join complete windows in time order for the same channel and repository. Offer the earliest gap before continuing to now, with one second of overlap at reviewed boundaries. Partial reads can be narrowed to the earlier half with another explicit tap. The full portable suite and formatting passed, including gap repair after relaunch, incomplete coverage, out-of-order reviews and the minimum split interval. No background access was added. Check the new labels, selection and cancellation on iPhone using the review continuity walkthrough.

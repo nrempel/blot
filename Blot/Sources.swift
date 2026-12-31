@@ -5,9 +5,9 @@ struct SourceReview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var repo: String
     @State private var since: Date
-    @State private var continuingFrom: Date?
-    private var lastCheck: Date? {
-        store.channel.lastReviewEnd(for: repo, now: .now)
+    @State private var continuingFrom: Channel.ReviewContinuation?
+    private var lastCheck: Channel.ReviewContinuation? {
+        store.channel.nextReview(for: repo, now: .now)
     }
     @State private var selection: Set<String>
     @State private var preview: Preview?
@@ -48,9 +48,15 @@ struct SourceReview: View {
         NavigationStack {
             List {
                 if let preview {
-                    evidence(preview)
+                    if request != nil {
+                        Section {
+                            ProgressView("Reading earlier commits…")
+                            Button("Stop") { request = nil }
+                        }
+                    }
+                    evidence(preview).disabled(request != nil)
                     if !store.sourceTour && !preview.rows.isEmpty {
-                        pullRequests(preview)
+                        pullRequests(preview).disabled(request != nil)
                     }
                     if let problem { Text(problem).font(.subheadline) }
                 } else {
@@ -66,10 +72,15 @@ struct SourceReview: View {
                                     set: { continuingFrom = $0 ? lastCheck : nil }
                                 )
                             ) {
-                                Text("Since last complete review")
-                                Text(
-                                    lastCheck, format: .dateTime.year().month().day().hour().minute().second()
-                                )
+                                if let next = lastCheck.nextReviewedStart {
+                                    Text("Review missed period")
+                                    Text(lastCheck.through.formatted() + " – " + next.formatted())
+                                } else {
+                                    Text("Since last complete review")
+                                    Text(
+                                        lastCheck.through,
+                                        format: .dateTime.year().month().day().hour().minute().second())
+                                }
                             }
                         }
                         if continuingFrom == nil || continuingFrom != lastCheck {
@@ -83,7 +94,7 @@ struct SourceReview: View {
                             (continuingFrom == nil || continuingFrom != lastCheck
                                 ? "From midnight in " + TimeZone.current.identifier + " until now."
                                 : "Time shown in " + TimeZone.current.identifier
-                                    + ". Includes a one-second overlap with the previous review. A boundary commit may appear again.")
+                                    + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
                                 + " GitHub receives the repository name and dates. No account is used."
                         )
                     }.disabled(request != nil)
@@ -108,7 +119,7 @@ struct SourceReview: View {
                                             throw Problem(
                                                 "The previous review changed. Check the dates again.")
                                         }
-                                        request = try PublicHistory.continuing(input, from: continuingFrom)
+                                        request = try continuingFrom.history(input)
                                     } else {
                                         request = try PublicHistory(
                                             input, since: Calendar.current.startOfDay(for: since))
@@ -152,7 +163,10 @@ struct SourceReview: View {
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .background(Color(uiColor: .label), in: Capsule())
                         }.buttonStyle(.plain)
-                            .disabled(lookup != nil || (!preview.rows.isEmpty && selection.isEmpty))
+                            .disabled(
+                                request != nil || lookup != nil
+                                    || (!preview.rows.isEmpty && selection.isEmpty)
+                            )
                             .accessibilityIdentifier("attach-commits")
                     }.padding().background(.bar)
                 }
@@ -221,6 +235,22 @@ struct SourceReview: View {
             }.accessibilityHint("Change source or dates")
             if preview.incomplete {
                 Label("Partial coverage. Other changes may exist.", systemImage: "exclamationmark.circle")
+                if let window = preview.window, let shorter = PublicHistory.earlierHalf(repo, window: window)
+                {
+                    Button {
+                        problem = nil
+                        request = shorter
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Preview earlier half")
+                            Text(shorter.range).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }.disabled(lookup != nil)
+                    Text(
+                        "GitHub receives the repository and these dates. A new preview replaces your selection and linked pull requests here."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
             }
         } header: {
             if store.sourceTour { Text("Fictional tour") }

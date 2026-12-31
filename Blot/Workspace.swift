@@ -157,11 +157,24 @@ struct Channel: Codable, Identifiable {
     var repo: String?
     var selection: SourceSelection?
     var includeSource: Bool { selection != nil }
-    // A partial, dropped or still-running check must never move the next start
-    // past unseen changes. Old localized display strings aren't time bounds.
-    func lastReviewEnd(for project: String, now: Date) -> Date? {
+    struct ReviewContinuation: Equatable {
+        let through: Date
+        let nextReviewedStart: Date?
+
+        func history(_ project: String, now: Date = .now) throws -> PublicHistory {
+            guard through <= now, (nextReviewedStart ?? now) <= now else {
+                throw Problem("Check the date before continuing this review.")
+            }
+            let until = nextReviewedStart.map { min(now, $0.addingTimeInterval(1)) } ?? now
+            return try PublicHistory.continuing(project, from: through, now: until)
+        }
+    }
+
+    // A later spot check can't establish what happened between two reports.
+    // Join complete intervals in time order, even when workers finished out of order.
+    func nextReview(for project: String, now: Date) -> ReviewContinuation? {
         guard let repo, repo.caseInsensitiveCompare(project) == .orderedSame else { return nil }
-        var latest: Date?
+        var windows = [DateInterval]()
         for turn in turns {
             for worker in turn.workers {
                 guard worker.repo?.caseInsensitiveCompare(repo) == .orderedSame,
@@ -169,10 +182,18 @@ struct Channel: Codable, Identifiable {
                     !worker.coverage.isEmpty, !worker.answer.isEmpty,
                     let window = worker.sourceWindow, window.duration > 0, window.end <= now
                 else { continue }
-                latest = max(latest ?? .distantPast, window.end)
+                windows.append(window)
             }
         }
-        return latest
+        windows.sort { $0.start < $1.start }
+        guard var end = windows.first?.end else { return nil }
+        for window in windows.dropFirst() {
+            if window.start > end {
+                return ReviewContinuation(through: end, nextReviewedStart: window.start)
+            }
+            end = max(end, window.end)
+        }
+        return ReviewContinuation(through: end, nextReviewedStart: nil)
     }
 
     var suggestedRepo: String? {
