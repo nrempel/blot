@@ -43,7 +43,8 @@ struct InferenceChecks {
         let call =
             #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
         let delta = #"data: {"type":"response.output_text.delta","delta":"It’s "}"#
-        let done = #"data: {"type":"response.completed","response":{"output":[]}}"#
+        let done =
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"It’s noon."}]}]}}"#
         var readings = [Date]()
         var requests = 0
         var closed = 0
@@ -81,6 +82,40 @@ struct InferenceChecks {
             observedClock: { readings.append($0) },
             deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
+        let incompletePart = #"data: {"type":"response.output_text.done","text":"It’s noon."}"#
+        let refusal =
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Unable to help."}]}]}}"#
+        for (lines, expected) in [
+            ([delta, incompletePart, done], "It’s noon."), ([refusal], "Unable to help."),
+        ] {
+            answer = ""
+            try await service.stream(
+                model: "chosen", input: [], preference: "",
+                open: { feed($0, lines) }, deliver: { answer += $0 })
+            assert(answer == expected)
+        }
+        let joined = try StreamCompletion(
+            line: done.replacingOccurrences(of: "It’s noon.", with: "👩‍🔬"), received: "👩")
+        assert("👩" + joined.tail == "👩‍🔬")
+        for last in [
+            incompletePart, call, done.replacingOccurrences(of: "It’s", with: "Different"),
+            done.replacingOccurrences(of: #""status":"completed""#, with: #""status":"incomplete""#),
+            #"data: {"type":"response.completed"}"#, #"data: {"type":"response.output_text.delta"}"#,
+            #"data: {"type":"response.completed","response":{"output":[]}}"#,
+        ] {
+            answer = ""
+            do {
+                try await service.stream(
+                    model: "chosen", input: [], preference: "",
+                    open: { feed($0, [delta, last]) },
+                    observedClock: { _ in fatalError("Tool accepted after an inconsistent response") },
+                    deliver: { answer += $0 })
+                fatalError("Accepted an inconsistent response")
+            } catch let error as Problem {
+                assert(error.recovery == .interrupted && answer == "It’s ")
+            }
+        }
+        print("Terminal output, partial preservation, refusal, Unicode tails and tool admission passed")
         var attempted = 0
         do {
             try await service.stream(

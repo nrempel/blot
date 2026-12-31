@@ -234,3 +234,7 @@ A request can now include up to four individually reviewed excerpts. The cap bou
 ## Channel reminders
 
 Added a management list for pending one-time and weekly local alerts, scoped to the selected channel. Resolve prompts only on the device. Recheck the target before requesting notification permission and after the system prompt. Revisit the system schedule after edits, foregrounding and the next trigger. Portable tests passed for chronological order, expiry, unknown and out-of-scope IDs, changed or completed follow-ups and daylight saving transitions. Actual scheduling, delivery and the list UI remain device checks. This does not authorize automatic work.
+
+## Verify streamed answers before completion
+
+Checked OpenAI’s [streaming guide](https://developers.openai.com/api/docs/guides/streaming-responses), [event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events) and plan preview restrictions. A finished text part alone never completes a request. Compare visible deltas with the completed assistant message or refusal, append only an exact missing suffix and reject inconsistent output before executing a function. Keep partial text on failure. Portable tests passed for a normal clock exchange, missing final deltas, joined emoji, refusals, missing fields, divergent text and incomplete output. Live plan responses still need device validation.

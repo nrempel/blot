@@ -140,7 +140,8 @@ struct StreamEvent: Decodable {
         let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
         switch value.type {
         case "response.output_text.delta", "response.refusal.delta":
-            return .append(value.delta ?? "")
+            guard let delta = value.delta else { throw Problem.interrupted }
+            return delta.isEmpty ? .ignore : .append(delta)
         case "response.completed": return .complete
         case "response.failed", "error", "response.incomplete":
             let code = value.response?.error?.code ?? value.code
@@ -151,6 +152,52 @@ struct StreamEvent: Decodable {
             throw problem
         default: return .ignore
         }
+    }
+}
+
+/// Only a completed response may fill in a missing tail. A mismatch must
+/// leave the visible partial answer intact and must never authorize a tool.
+struct StreamCompletion {
+    let output: [[String: Any]]
+    let tail: String
+
+    init(line: String, received: String) throws {
+        guard
+            let event = try JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
+                as? [String: Any],
+            let response = event["response"] as? [String: Any],
+            response["status"] == nil || response["status"] as? String == "completed",
+            response["error"] == nil || response["error"] is NSNull,
+            let items = response["output"] as? [[String: Any]]
+        else { throw Problem.interrupted }
+        var text = ""
+        for item in items {
+            guard let kind = item["type"] as? String else { throw Problem.interrupted }
+            if kind == "reasoning" { continue }
+            guard item["status"] == nil || item["status"] as? String == "completed" else {
+                throw Problem.interrupted
+            }
+            if kind == "function_call" { continue }
+            guard kind == "message", item["role"] as? String == "assistant",
+                let parts = item["content"] as? [[String: Any]]
+            else { throw Problem.interrupted }
+            for part in parts {
+                switch part["type"] as? String {
+                case "output_text":
+                    guard let value = part["text"] as? String else { throw Problem.interrupted }
+                    text += value
+                case "refusal":
+                    guard let value = part["refusal"] as? String else { throw Problem.interrupted }
+                    text += value
+                default: throw Problem.interrupted
+                }
+            }
+        }
+        // Token boundaries can split a composed character. Compare bytes,
+        // not grapheme counts, to preserve combining marks and joined emoji.
+        guard text.utf8.starts(with: received.utf8) else { throw Problem.interrupted }
+        tail = String(decoding: text.utf8.dropFirst(received.utf8.count), as: UTF8.self)
+        output = items
     }
 }
 

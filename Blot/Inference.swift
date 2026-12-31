@@ -169,6 +169,7 @@ struct Inference {
             }
             var completed = false
             var output = [[String: Any]]()
+            var received = ""
             var buffer = ""
             var flushed = Date()
             var wrote = false
@@ -178,6 +179,7 @@ struct Inference {
                     switch try StreamEvent.read(line) {
                     case .ignore: continue
                     case .append(let text):
+                        received += text
                         buffer += text
                         if !wrote || Date().timeIntervalSince(flushed) > 0.06 {
                             await deliver(buffer)
@@ -186,11 +188,9 @@ struct Inference {
                             wrote = true
                         }
                     case .complete:
-                        let event =
-                            try JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
-                            as? [String: Any]
-                        let result = event?["response"] as? [String: Any]
-                        output = result?["output"] as? [[String: Any]] ?? []
+                        let final = try StreamCompletion(line: line, received: received)
+                        output = final.output
+                        buffer += final.tail
                         completed = true
                     }
                     if completed { break }
@@ -201,6 +201,7 @@ struct Inference {
                     problem.diagnostic = problem.diagnostic?.identified(by: response)
                     throw problem
                 }
+                if error is DecodingError { throw Problem.interrupted }
                 throw error
             }
             if !buffer.isEmpty { await deliver(buffer) }
