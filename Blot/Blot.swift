@@ -202,6 +202,10 @@ struct Conversation: View {
                 }
             }
         }
+        .sheet(item: Binding(get: { store.pendingReview }, set: { if $0 == nil { store.dismissReview() } })) {
+            review in
+            ReplyReviewSheet(review: review)
+        }
         .sheet(isPresented: $choosingResult) { ResultPicker(channel: store.channel) }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }

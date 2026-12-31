@@ -120,3 +120,7 @@ Deletion now saves a single replacement snapshot before cancelling affected work
 ## Associated pull requests
 
 The public GitHub adapter now supports an optional association lookup for an explicitly selected commit. Each result can be removed before sending. Unknown IDs receive no inline link. Failure and pagination are distinct from a successful empty result. Anonymous live reads returned twelve Blot commits and no associated pull request for the newest, then verified that [swiftlang/swift commit 6228f66](https://github.com/swiftlang/swift/commit/6228f6664b2322eb531f7f50b416650618600585) is associated with merged PR 95757. Offline tests cover body and URL exclusion, redaction, removal, HTTP errors, persistence and partial coverage. This UI needs native review with the next substantial batch.
+
+## Reusing a saved source
+
+Targeted replies that would resend an attached file or GitHub evidence now show the saved material and destination before dispatch, including from the dedicated thread. One-time confirmation checks the registration, selected model, assignment generation, evidence and draft. Dismissal or backgrounding discards consent and leaves the draft. Local checks covered a changed message, account mismatch, interrupted review, duplicate confirmation and independent parent draft preservation. Device presentation remains unverified.

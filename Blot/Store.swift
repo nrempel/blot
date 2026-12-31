@@ -4,10 +4,23 @@ import Foundation
     import Combine
 #endif
 
+/// Held only while the saved material is on screen. No durable send authorization.
+struct ReplyReview: Identifiable {
+    let id = UUID()
+    let route: WorkerRoute
+    let original: Worker
+    let message: String
+    let account: String
+    let owner: UUID?
+    let model: String
+    let channel: String
+}
+
 @MainActor
 final class Store: ObservableObject {
     @Published var state: Workspace
     @Published var issue: String?
+    @Published private(set) var pendingReview: ReplyReview?
     @Published var label: String?
     @Published var models = [Model]()
     @Published var model = ""
@@ -115,6 +128,7 @@ final class Store: ObservableObject {
     }
 
     func open(_ id: UUID) {
+        pendingReview = nil
         state.open(id)
         save()
     }
@@ -230,6 +244,7 @@ final class Store: ObservableObject {
     }
 
     @discardableResult func interrupt() -> Bool {
+        pendingReview = nil
         for job in jobs.values { job.cancel() }
         jobs.removeAll()
         for i in state.channels.indices { state.channels[i].pauseRunning() }
@@ -296,6 +311,7 @@ final class Store: ObservableObject {
             scheduleSave()
             return false
         }
+        pendingReview = nil
         state = next
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
@@ -305,6 +321,7 @@ final class Store: ObservableObject {
     }
 
     func detachSource() {
+        pendingReview = nil
         for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
         channel.repo = nil
         channel.selection = nil
@@ -360,8 +377,39 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
+        if current.passage != nil || current.repo != nil {
+            guard let label else { return }
+            pendingReview = ReplyReview(
+                route: route, original: current, message: channel.reply(to: current.id),
+                account: label, owner: state.owner, model: model, channel: channel.name)
+        } else {
+            dispatchRevision(current.id)
+        }
+    }
+
+    func dismissReview() { pendingReview = nil }
+
+    func confirmReview(_ id: UUID) {
+        guard let review = pendingReview, review.id == id else { return }
+        pendingReview = nil
+        let source = review.original
+        guard canRequest, label == review.account, state.owner == review.owner,
+            model == review.model, channel.name == review.channel,
+            let current = review.route.resolve(in: channel),
+            current.generation == source.generation, current.instructions == source.instructions,
+            current.passage == source.passage, current.repo == source.repo,
+            current.evidence == source.evidence, current.coverage == source.coverage,
+            channel.reply(to: current.id) == review.message
+        else {
+            issue = "The request or account changed. Review your reply again before sending."
+            return
+        }
+        dispatchRevision(current.id)
+    }
+
+    private func dispatchRevision(_ id: UUID) {
         var next = channel
-        guard let revised = next.revise(current.id) else { return }
+        guard let revised = next.revise(id) else { return }
         dispatch([revised], in: next)
     }
 
@@ -380,17 +428,22 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
+        if let target = channel.target {
+            guard let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } }),
+                let worker = channel.recipient, channel.passage == nil, channel.reference == nil,
+                !channel.includeSource, channel.parallelReview != true
+            else { return }
+            let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: target)
+            submitReply(route, generation: worker.generation)
+            return
+        }
         if let link = channel.reference, state.reviewed(link, in: channel.id) == nil {
             issue = "The selected answer changed or is no longer shared. Review it again or remove it."
             return
         }
         var next = channel
-        guard let worker = next.submit() else { return }
-        if channel.target == nil, let assignment = next.turns.last {
-            dispatch(assignment.workers, in: next)
-        } else {
-            dispatch([worker], in: next)
-        }
+        guard next.submit() != nil, let assignment = next.turns.last else { return }
+        dispatch(assignment.workers, in: next)
     }
 
     private func dispatch(_ workers: [Worker], in next: Channel) {

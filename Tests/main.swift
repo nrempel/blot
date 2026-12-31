@@ -307,3 +307,4 @@ print("Inline citations preserve text and only link unique reviewed GitHub commi
 try await WorkerChecks.checkErasure()
 try await HistoryChecks.checkPulls()
 if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
+try await WorkerChecks.checkReplyReview()

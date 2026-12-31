@@ -314,3 +314,58 @@ extension WorkerChecks {
         print("Per-request erasure, rollback, invalid quotes, stale delivery and unrelated work passed")
     }
 }
+
+extension WorkerChecks {
+    static func checkReplyReview() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.label = "A"
+        store.model = "M"
+        store.channel.draft = "Read file"
+        store.channel.passage = try Passage(name: "Example", bytes: Data("Reviewed text".utf8))
+        let worker = store.channel.submit()!
+        store.channel.turns[0].workers[0].phase = .finished
+        let route = WorkerRoute(channel: store.channel.id, turn: store.channel.turns[0].id, worker: worker.id)
+        store.channel.draft = "Keep this separate"
+        store.channel.address(worker.id)
+        store.channel.draft = "First reply"
+        store.submit()
+        let initial = store.pendingReview!
+        assert(initial.original.passage?.text == "Reviewed text" && initial.message == "First reply")
+        store.dismissReview()
+        store.confirmReview(initial.id)
+        assert(store.channel.draft == "First reply" && Responses.calls.isEmpty)
+        store.submit()
+        let edited = store.pendingReview!
+        store.channel.draft = "Changed"
+        store.confirmReview(edited.id)
+        assert(store.channel.draft == "Changed" && store.channel.recipient?.generation == worker.generation)
+        store.channel.address(nil)
+        store.submitReply(route, generation: worker.generation)
+        let switched = store.pendingReview!
+        store.label = "B"
+        store.confirmReview(switched.id)
+        assert(store.pendingReview == nil && store.channel.reply(to: worker.id) == "Changed")
+        store.label = "A"
+        store.submitReply(route, generation: worker.generation)
+        let backgrounded = store.pendingReview!
+        store.interrupt()
+        store.confirmReview(backgrounded.id)
+        assert(store.pendingReview == nil && store.channel.workers.first?.generation == worker.generation)
+        store.submitReply(route, generation: worker.generation)
+        let allowed = store.pendingReview!
+        store.confirmReview(allowed.id)
+        store.confirmReview(allowed.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let key = Responses.calls.keys.first!
+        assert(key.contains("Reviewed text"))
+        Responses.finish(key, "Answer")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        assert(store.channel.workers.first?.instructions == ["Read file", "Changed"])
+        assert(store.channel.draft == "Keep this separate" && store.pendingReview == nil)
+        print(
+            "One-time saved attachment consent, cancellation, draft changes and background invalidation passed"
+        )
+    }
+}

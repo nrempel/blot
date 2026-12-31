@@ -8,7 +8,7 @@ Use **ChatGPT accounts** in the conversation menu to add a registration or retur
 
 An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
 
-A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. Targeted replies resend the attached text. New questions do not automatically attach the original file, but previous answers may quote it.
+A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. A targeted reply asks you to review the saved file before sending its text again. Dismissing the review leaves the draft in place. New questions do not automatically attach the original file, but previous answers may quote it.
 
 Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. A second inference round may be needed for the answer.
 
@@ -20,7 +20,7 @@ Pasting a GitHub URL suggests the owner and repository locally. Blot also sugges
 
 **Check linked pull requests** sends one chosen commit ID and the project name to GitHub. For each lookup Blot keeps up to ten public pull request numbers, statuses and first-line titles, with links built on the phone. It discards descriptions, authors and branch details. The selected titles, numbers, statuses and any coverage warning go to OpenAI on send. **Remove lookup** leaves that information out. Excluding a commit also excludes its lookup.
 
-**Attach selection** saves the reviewed lookup information and the chosen commit IDs, dates, links and first lines (up to 160 characters), the repository and the coverage window. Deselect sensitive titles even though some credential patterns are filtered. No model call happens at this stage. On send, OpenAI receives the short IDs, dates and titles, the repository, and the coverage window. A targeted revision uses that same evidence. Start a new preview to refresh the data. Ordinary follow-ups can see earlier completed answers, which may quote commit titles.
+**Attach selection** saves the reviewed lookup information and the chosen commit IDs, dates, links and first lines (up to 160 characters), the repository and the coverage window. Deselect sensitive titles even though some credential patterns are filtered. No model call happens at this stage. On send, OpenAI receives the short IDs, dates and titles, the repository, and the coverage window. A targeted revision asks you to confirm the saved evidence again, including after disconnection. It never refreshes that evidence automatically. Start a new preview to refresh the data. Ordinary follow-ups can see earlier completed answers, which may quote commit titles.
 
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 

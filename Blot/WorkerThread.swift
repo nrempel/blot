@@ -193,3 +193,64 @@ struct ResultText: View {
         }.lineSpacing(3).textSelection(.enabled)
     }
 }
+
+struct ReplyReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    let review: ReplyReview
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Reply in " + review.channel) {
+                    Text(review.original.title).font(.headline)
+                    Text(review.message).textSelection(.enabled)
+                }
+                if let file = review.original.passage {
+                    Section("Saved attachment") {
+                        DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
+                    }
+                }
+                if let repo = review.original.repo {
+                    Section {
+                        Text(review.original.coverage).font(.subheadline).foregroundStyle(.secondary)
+                        ForEach(review.original.evidence) { item in
+                            CommitLinks(item: item)
+                            if let date = item.committed {
+                                Text(date, format: .dateTime.year().month().day().hour().minute())
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } header: {
+                        Text(repo)
+                    } footer: {
+                        Text("Saved snapshot. Blot won’t contact GitHub again.")
+                    }
+                }
+                Section {
+                    LabeledContent("ChatGPT", value: review.account)
+                    LabeledContent("Model", value: review.model)
+                } footer: {
+                    Text(
+                        "OpenAI receives your reply and the saved material above, along with earlier instructions, recent channel context and the latest answer excerpt. This starts a new request on your plan."
+                    )
+                }
+            }
+            .navigationTitle("Reuse saved material?").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { store.dismissReview() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    store.confirmReview(review.id)
+                } label: {
+                    Text("Send with saved material").font(.headline)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .background(Color(uiColor: .label), in: Capsule())
+                }.buttonStyle(.plain).padding().background(.bar)
+            }
+        }
+    }
+}
