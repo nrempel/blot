@@ -36,6 +36,10 @@ Requests set `store: false`. This is a protocol setting, not a guarantee of zero
 
 ## GitHub
 
+When continuing a complete review, **Save check** records the public repository, time range, save time and outcome on this iPhone. This action leaves your draft intact and makes no model request. You can find the record under the channel title in **Saved checks**. Disconnect keeps records. Clearing or deleting the channel removes them.
+
+“No new commits” applies to default branch commits returned for the displayed dates. It requires complete pagination and either no rows or only commit IDs already reviewed in that channel. It says nothing about changes to existing pull requests. Partial or failed checks never advance the next start date.
+
 Pasting a GitHub URL suggests the owner and repository locally. Blot also suggests a saved repository for some questions about changes. Check the suggested start day before tapping **Preview commits**. The start is local midnight, and the result shows the exact UTC window. Preview sends the repository name and dates to api.github.com without account credentials. The phone reads up to two pages of 20 commits from the default branch. Links open GitHub separately.
 
 **Check linked pull requests** sends one chosen commit ID and the project name to GitHub. For each lookup Blot keeps up to ten public pull request numbers, statuses and first-line titles, with links built on the phone. It discards descriptions, authors and branch details. The selected titles, numbers, statuses and any coverage warning go to OpenAI on send. **Remove lookup** leaves that information out. Excluding a commit also excludes its lookup.
@@ -65,6 +69,8 @@ The choice lasts for the current attempts while Blot stays open. Changing the re
 ## Local reminders
 
 After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. **Reminders** under the channel title reads pending notification dates from iOS and matches opaque identifiers to local requests and open follow-ups in that channel. Opening the list does not request permission. An upcoming date shows the schedule, not a guarantee of delivery. A scheduled alert contains a random identifier and generic text. Changing a follow-up deadline or reopening a completed item invalidates the previous alert target. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+
+On a completed request, a scheduled reminder offers an editable copy of your instructions and corrections. If you have multiple results, choose one thread. **Use as draft** leaves earlier answers, files and source selections behind. The new request follows current channel context settings, so earlier messages may still appear in **Review before sending**. No previous permission carries forward. A draft already in progress stays intact.
 
 ## Recent context
 

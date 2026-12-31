@@ -293,3 +293,77 @@ extension HistoryChecks {
         )
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func revisit() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        let repo = "example/project"
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = end.addingTimeInterval(3600)
+        let first = try PublicHistory(repo, until: end)
+        let known = Evidence(
+            id: String(repeating: "a", count: 40), title: "Old", url: URL(string: "https://github.com/")!)
+        let worker = Worker(
+            title: "Report", instructions: ["Check", "Keep it short"], repo: repo,
+            phase: .finished, answer: "Old answer", evidence: [known], coverage: first.range,
+            limitedCoverage: false, sourceWindow: first.window)
+        let turn = Turn(prompt: "Check", workers: [worker])
+        store.channel.repo = repo
+        store.channel.turns = [turn]
+        let proposal = store.revisit(turn.id)!
+        let text = proposal.text(for: worker)
+        assert(text == "Check\n\nKeep it short")
+        store.channel.draft = "Other work"
+        rejects { try store.prepareAgain(proposal, worker: worker, text: text) }
+        assert(store.channel.draft == "Other work")
+        store.channel.draft = ""
+        store.channel.turns[0].workers[0].generation = UUID()
+        rejects { try store.prepareAgain(proposal, worker: worker, text: text) }
+        store.channel.turns = [turn]
+        try store.prepareAgain(proposal, worker: worker, text: text + " today")
+        let prior = store.channel.nextReview(for: repo, now: now)!
+        let read = try prior.history(repo, now: now)
+        let clean = PublicHistory.Result(rows: [known], incomplete: false)
+        func keep(_ result: PublicHistory.Result?) throws {
+            try store.keepCheck(
+                read, from: prior, response: result, in: proposal.channel, owner: proposal.owner, now: now)
+        }
+        store.state.owner = UUID()
+        rejects { try keep(clean) }
+        rejects { try store.prepareAgain(proposal, worker: worker, text: text) }
+        store.state.owner = proposal.owner
+        store.channel.repo = nil
+        rejects { try keep(clean) }
+        store.channel.repo = repo
+        try keep(nil)
+        try keep(.init(rows: [], incomplete: true))
+        assert(store.channel.nextReview(for: repo, now: now) == prior)
+        var new = known
+        new.id = String(repeating: "b", count: 40)
+        rejects { try keep(.init(rows: [known, new], incomplete: false)) }
+        store.channel.turns[0].omitFromContext = true
+        rejects { try keep(clean) }
+        store.channel.turns = [turn]
+        try keep(clean)
+        rejects { try keep(clean) }
+        let saved = Store(localFolder: folder)
+        assert(saved.channel.commitChecks?.map(\.result) == [.unchanged, .incomplete, .failed])
+        assert(saved.channel.nextReview(for: repo, now: now)?.through == now)
+        assert(saved.channel.turns == [turn] && saved.channel.draft == text + " today")
+        assert(
+            saved.channel.selection == nil && saved.channel.passage == nil && saved.channel.references.isEmpty
+        )
+        let next = saved.channel.nextReview(for: repo, now: now)!
+        let later = now.addingTimeInterval(1800)
+        let future = try next.history(repo, now: later)
+        try saved.keepCheck(
+            future, from: next, response: .init(rows: [], incomplete: false),
+            in: proposal.channel, owner: proposal.owner, now: later)
+        assert(saved.channel.nextReview(for: repo, now: later)?.through == later)
+        saved.detachSource()
+        assert(saved.channel.nextReview(for: repo, now: now) == nil)
+        print("Reminder draft, stale corrections, quiet checks, failed and partial coverage passed")
+    }
+}

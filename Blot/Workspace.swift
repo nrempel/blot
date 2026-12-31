@@ -184,6 +184,7 @@ struct Channel: Codable, Identifiable {
     var turns: [Turn] = []
     var repo: String?
     var selection: SourceSelection?
+    var commitChecks: [CommitCheck]?
     var includeSource: Bool { selection != nil }
     struct ReviewContinuation: Equatable {
         let through: Date
@@ -225,6 +226,13 @@ struct Channel: Codable, Identifiable {
     // Join complete intervals in time order, even when workers finished out of order.
     func nextReview(for project: String, now: Date) -> ReviewContinuation? {
         var windows = completeReviews(for: project, now: now, comparing: false).compactMap(\.sourceWindow)
+        guard !windows.isEmpty else { return nil }
+        for check in commitChecks ?? []
+        where check.result == .unchanged && check.repo.caseInsensitiveCompare(project) == .orderedSame
+            && check.window.end <= now
+        {
+            windows.append(check.window)
+        }
         windows.sort { $0.start < $1.start }
         guard var end = windows.first?.end else { return nil }
         for window in windows.dropFirst() {
@@ -1321,15 +1329,18 @@ extension Workspace {
 /// Local result alerts add an opaque attempt ID. Calendar reminders and
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable {
+    let scheduled: Bool
     let id: UUID
     let attempt: UUID?
 
     init?(identifier: String, attempt: String? = nil) {
         if let reminder = UUID(uuidString: identifier) {
             id = reminder
+            scheduled = true
             self.attempt = nil
         } else if let turn = ResultAlert.Notice.target(identifier) {
             id = turn
+            scheduled = false
             self.attempt = attempt.flatMap(UUID.init(uuidString:))
         } else {
             return nil
@@ -1552,5 +1563,65 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
         case (200, "finished"): return .ready(try Passage(snapshot: data))
         default: throw Problem("Couldn’t confirm the job. Check the same job again.")
         }
+    }
+}
+
+/// A notification opens a local proposal. It conveys no model or tool authority.
+struct Revisit: Identifiable, Equatable {
+    let owner: UUID?
+    let channel: UUID
+    let name: String
+    let turn: Turn
+    var id: UUID { turn.id }
+
+    var options: [Worker] {
+        turn.workers.filter { $0.phase == .finished && !$0.instructions.isEmpty }
+    }
+
+    func text(for worker: Worker) -> String {
+        worker.instructions.joined(separator: "\n\n")
+    }
+}
+
+struct CommitCheck: Codable, Equatable, Identifiable {
+    enum Result: String, Codable {
+        case unchanged = "No new commits"
+        case incomplete = "Partial check"
+        case failed = "Couldn’t check"
+    }
+
+    let id: UUID
+    let repo: String
+    let window: DateInterval
+    let result: Result
+    let date: Date
+}
+
+extension Channel {
+    /// Only a fresh read extending this exact checkpoint can advance it.
+    /// Comparing full IDs includes any known one-second boundary overlap.
+    func commitCheckResult(
+        _ history: PublicHistory, from previous: ReviewContinuation,
+        response: PublicHistory.Result?, now: Date
+    ) -> CommitCheck.Result? {
+        let window = history.window
+        guard nextReview(for: history.repo, now: now) == previous,
+            window.start == previous.through.addingTimeInterval(-1),
+            window.end > previous.through, window.end <= now,
+            previous.nextReviewedStart.map({ window.end <= $0.addingTimeInterval(1) }) ?? true
+        else { return nil }
+        let result: CommitCheck.Result
+        if let response {
+            if response.incomplete {
+                result = .incomplete
+            } else {
+                let compared = comparingCommits(response.rows, for: history.repo, now: now)
+                guard compared.allSatisfy({ $0.reviewedBefore == true }) else { return nil }
+                result = .unchanged
+            }
+        } else {
+            result = .failed
+        }
+        return result
     }
 }

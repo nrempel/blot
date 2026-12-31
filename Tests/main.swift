@@ -299,6 +299,7 @@ print("Explicit result sharing, isolation, grant rotation and stale revision che
 try StorageChecks.run()
 try await HistoryChecks.run()
 try await HistoryChecks.checkContinuation()
+try HistoryChecks.revisit()
 try await InferenceChecks.run()
 try await InferenceChecks.checkWeb()
 try await InferenceChecks.checkBrokenResponses()
@@ -397,7 +398,9 @@ let earlierTap = ReminderTap(identifier: reminderID.uuidString, attempt: UUID().
 let latestTap = ReminderTap(identifier: "result." + reminderID.uuidString, attempt: UUID().uuidString)!
 assert(earlierTap.attempt == nil && latestTap.attempt != nil)
 assert(ReminderTap(identifier: "result.invalid") == nil)
-assert(ReminderTap(identifier: "result." + reminderID.uuidString, attempt: "bad") == earlierTap)
+let missingAttempt = ReminderTap(identifier: "result." + reminderID.uuidString, attempt: "bad")!
+assert(missingAttempt.id == earlierTap.id && missingAttempt.attempt == nil)
+assert(earlierTap.scheduled && !latestTap.scheduled && !missingAttempt.scheduled)
 navigation.setPresented(true, for: editor)
 navigation.receive(earlierTap)
 navigation.setPresented(true, for: confirmation)

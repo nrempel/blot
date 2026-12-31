@@ -72,6 +72,13 @@ Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and Voic
 - In Design, send a fictional request mentioning an upcoming critique. Check the proposed date and dismiss the suggestion. Verify that Finance details are absent. Save a design decision, enable it in replies, then disable it. Inspect outgoing context with a local breakpoint.
 - In the Design brief choose **From Calendar**. Test denial and recovery. Use two isolated test calendars with distinct events. Check only timed upcoming events on the selected calendar appear. Cancel review. Select three events, remove one, review and save. Verify only the two chosen titles and start times survive relaunch, with sharing off. Use Plan together to make an editable draft from both. Confirm no automatic send. Background the picker, change an event and revoke permission. Verify stale selections cannot be saved and that no Calendar events changed.
 
+## Repeating a report by hand
+
+1. Set a weekly reminder on a finished report with a correction. Tap its notification. Check that **Revisit request** shows the result and both instructions. For independent reviews, choose a thread and confirm each keeps its own edits. Open the original request without starting a job.
+2. With a draft underway, verify you can read the result without replacing the existing draft. With an empty composer, edit the instructions and choose **Use as draft**. Relaunch and check the text. No file, linked answer, source selection or search permission should carry over.
+3. Repeat for a complete public GitHub review. Choose **Review fresh commits**. Verify the dates cover the earliest missed period. Confirm no read begins until **Preview commits**. When only previously reviewed IDs return, save the quiet check and look under the channel title for **Saved checks**. Verify no model usage, no extra message and no draft loss.
+4. With network access off, save a failed check. Confirm the next preview still includes that period. Test a partial read the same way. Disconnect the source and return through the reminder. The sheet should offer only a draft. Remove the weekly alert in **Reminders**.
+
 ## Returning from a reminder
 
 Tap a reminder while editing a brief entry from an assignment. Finish or cancel the edit. Confirm the original change survives if saved and only then does the reminder open its destination. Repeat with an attachment review and a sign-in sheet. Declining a review must never send the message. A completed or deleted follow-up should leave the current thread visible. A reminder in another workspace should leave that workspace closed. Try a reminder for an archived channel and confirm it opens the intended item without starting work.

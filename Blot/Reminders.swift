@@ -400,3 +400,94 @@ struct ResultAlertButton: View {
         }
     }
 }
+
+/// Opened by a scheduled reminder, never by a worker completion notification.
+struct RevisitSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let review: Revisit
+    let prepared: (String?) -> Void
+    @State private var selected: UUID?
+    @State private var drafts: [UUID: String] = [:]
+    @State private var issue: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if review.options.count > 1 {
+                    Section("Which instructions?") {
+                        ForEach(review.options) { worker in
+                            Button {
+                                selected = worker.id
+                            } label: {
+                                HStack {
+                                    Text(worker.title)
+                                    Spacer()
+                                    if selected == worker.id { Image(systemName: "checkmark") }
+                                }
+                            }.accessibilityValue(selected == worker.id ? "Selected" : "")
+                        }
+                    }
+                }
+                if let worker = review.options.first(where: { review.options.count == 1 || $0.id == selected }
+                ) {
+                    let text = drafts[worker.id] ?? review.text(for: worker)
+                    let repo = worker.repo.flatMap { $0 == store.channel.repo ? $0 : nil }
+                    Section {
+                        Text(worker.answer).lineLimit(5).foregroundStyle(.secondary)
+                        Button("Open original request") { dismiss() }
+                    } header: {
+                        Text("Last result · " + review.name)
+                    }
+                    Section {
+                        TextField(
+                            "Instructions",
+                            text: Binding(
+                                get: { drafts[worker.id] ?? review.text(for: worker) },
+                                set: { drafts[worker.id] = $0 }
+                            ), axis: .vertical
+                        ).lineLimit(2...12)
+                    } header: {
+                        Text("New draft")
+                    } footer: {
+                        Text(
+                            "Only your instructions are copied. Check dates and choose any sources again. Nothing has run."
+                        )
+                    }
+                    if store.canRevisit {
+                        Section {
+                            if let repo {
+                                Button("Review fresh commits") { prepare(worker, text, repo) }
+                            }
+                            Button("Use as draft") { prepare(worker, text, nil) }
+                        } footer: {
+                            if let repo {
+                                Text(
+                                    "Review the dates for " + repo
+                                        + " before contacting GitHub. You choose what to send to ChatGPT.")
+                            } else {
+                                Text("Review the draft and current channel context before sending.")
+                            }
+                        }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    } else {
+                        Text("This channel has unfinished work in the composer. Your draft is safe.")
+                    }
+                    if let issue { Text(issue).foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle("Revisit request").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func prepare(_ worker: Worker, _ text: String, _ repo: String?) {
+        do {
+            try store.prepareAgain(review, worker: worker, text: text)
+            prepared(repo)
+            dismiss()
+        } catch { issue = error.localizedDescription }
+    }
+}

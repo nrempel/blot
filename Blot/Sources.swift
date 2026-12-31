@@ -14,6 +14,14 @@ struct SourceReview: View {
     @State private var problem: String?
     @State private var request: PublicHistory?
     @State private var lookup: Lookup?
+    @State private var check: Check?
+
+    private struct Check {
+        let source: PublicHistory
+        let prior: Channel.ReviewContinuation
+        let result: PublicHistory.Result?
+        let owner: UUID?
+    }
 
     private struct Lookup: Identifiable {
         let id = UUID()
@@ -30,9 +38,12 @@ struct SourceReview: View {
         let incomplete: Bool
     }
 
-    init(channel: Channel) {
+    init(channel: Channel, continuing: String? = nil) {
         channelID = channel.id
-        _repo = State(initialValue: channel.selection?.repo ?? channel.suggestedRepo ?? channel.repo ?? "")
+        let project = continuing.flatMap { $0 == channel.repo && channel.selection == nil ? $0 : nil }
+        _continuingFrom = State(initialValue: project.flatMap { channel.nextReview(for: $0, now: .now) })
+        _repo = State(
+            initialValue: project ?? channel.selection?.repo ?? channel.suggestedRepo ?? channel.repo ?? "")
         _since = State(
             initialValue: channel.selection?.window?.start ?? PublicHistory.suggestedStart(channel.draft))
         _selection = State(initialValue: Set(channel.selection?.items.map(\.id) ?? []))
@@ -55,6 +66,7 @@ struct SourceReview: View {
                         }
                     }
                     evidence(preview).disabled(request != nil)
+                    checkAction
                     if !store.sourceTour && !preview.rows.isEmpty {
                         pullRequests(preview).disabled(request != nil)
                     }
@@ -69,7 +81,10 @@ struct SourceReview: View {
                             Toggle(
                                 isOn: Binding(
                                     get: { continuingFrom == lastCheck },
-                                    set: { continuingFrom = $0 ? lastCheck : nil }
+                                    set: {
+                                        check = nil
+                                        continuingFrom = $0 ? lastCheck : nil
+                                    }
                                 )
                             ) {
                                 if let next = lastCheck.nextReviewedStart {
@@ -135,6 +150,7 @@ struct SourceReview: View {
                     if let problem {
                         Section {
                             Text(problem)
+                            checkAction
                             Button("Use pasted changes instead") {
                                 store.channel.selection = nil
                                 store.save()
@@ -173,6 +189,8 @@ struct SourceReview: View {
             }
             .task(id: request?.until) {
                 guard let current = request else { return }
+                check = nil
+                let owner = store.state.owner
                 do {
                     let result = try await fetch(current)
                     try Task.checkCancellation()
@@ -185,6 +203,9 @@ struct SourceReview: View {
                         continuingFrom == nil
                         ? result.rows
                         : store.channel.comparingCommits(result.rows, for: current.repo, now: .now)
+                    if let continuingFrom {
+                        check = Check(source: current, prior: continuingFrom, result: result, owner: owner)
+                    }
                     repo = current.repo
                     selection = Set(result.rows.map(\.id))
                     preview = Preview(
@@ -192,6 +213,9 @@ struct SourceReview: View {
                         incomplete: result.incomplete)
                 } catch {
                     guard !Task.isCancelled, request?.until == current.until else { return }
+                    if let continuingFrom {
+                        check = Check(source: current, prior: continuingFrom, result: nil, owner: owner)
+                    }
                     problem =
                         (error as? Problem)?.message
                         ?? "Couldn’t finish the read. Check your connection or paste the changes."
@@ -214,7 +238,11 @@ struct SourceReview: View {
                 preview?.rows[index].pulls = pulls
                 lookup = nil
             }
-            .onChange(of: repo) { _, _ in continuingFrom = nil }
+            .onChange(of: since) { _, _ in check = nil }
+            .onChange(of: repo) { _, _ in
+                continuingFrom = nil
+                check = nil
+            }
             .onChange(of: store.channel.id) { _, id in
                 if id != channelID {
                     lookup = nil
@@ -225,9 +253,39 @@ struct SourceReview: View {
         }
     }
 
+    @ViewBuilder private var checkAction: some View {
+        if let check, request == nil, lookup == nil, continuingFrom == check.prior,
+            check.source.repo == repo, !store.sourceTour, !store.tour,
+            let outcome = store.channel.commitCheckResult(
+                check.source, from: check.prior,
+                response: check.result, now: .now)
+        {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    do {
+                        try store.keepCheck(
+                            check.source, from: check.prior, response: check.result,
+                            in: channelID, owner: check.owner)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                } label: {
+                    Label("Save check · " + outcome.rawValue, systemImage: "checkmark.circle")
+                }
+                .accessibilityIdentifier("save-local-check")
+                Text(
+                    outcome == .unchanged
+                        ? "Save the dates in this channel without sending to ChatGPT. The next review will include any missed period."
+                        : "Keep the dates on this iPhone. The next review will still cover this period."
+                )
+                .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     @ViewBuilder private func evidence(_ preview: Preview) -> some View {
         Section {
             Button {
+                check = nil
                 self.lookup = nil
                 self.preview = nil
                 self.problem = nil
@@ -264,7 +322,7 @@ struct SourceReview: View {
             if store.sourceTour { Text("Fictional tour") }
         } footer: {
             Text(
-                "Your next message in " + store.channel.name
+                "If you attach commits, your next message in " + store.channel.name
                     + " will send OpenAI the repository, time range and selected dates, titles and short IDs."
                     + (preview.rows.contains { $0.reviewedBefore == true && selection.contains($0.id) }
                         ? " It also flags which selected commits appeared in earlier complete reviews." : "")

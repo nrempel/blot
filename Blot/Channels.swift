@@ -402,6 +402,33 @@ struct Details: View {
                 ) {
                     source = true
                 }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
+                if let checks = store.channel.commitChecks, !checks.isEmpty {
+                    NavigationLink("Saved checks") {
+                        List {
+                            ForEach(checks) { entry in
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Label(
+                                        entry.result.rawValue,
+                                        systemImage: entry.result == .unchanged
+                                            ? "checkmark.circle" : "exclamationmark.circle"
+                                    )
+                                    .font(.headline)
+                                    Text(entry.repo)
+                                    Text(
+                                        entry.window.start.formatted() + " – " + entry.window.end.formatted()
+                                    )
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    Text("Saved " + entry.date.formatted())
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }.padding(.vertical, 4).accessibilityElement(children: .combine)
+                            }
+                            Text(
+                                "Public default branch commits only. Partial and failed checks leave the next review open."
+                            )
+                            .font(.footnote).foregroundStyle(.secondary)
+                        }.navigationTitle("Saved checks").navigationBarTitleDisplayMode(.inline)
+                    }
+                }
                 if store.channel.repo != nil {
                     Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
                 }

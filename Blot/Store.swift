@@ -322,6 +322,54 @@ final class Store: ObservableObject {
         #endif
     }
 
+    func revisit(_ id: UUID) -> Revisit? {
+        guard !tour, !sourceTour, !locked, !identityMismatch,
+            let turn = channel.turns.first(where: { $0.id == id }),
+            !turn.workers.contains(where: { $0.phase == .running }), turn.needsDecision == nil
+        else { return nil }
+        let review = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: turn)
+        return review.options.isEmpty ? nil : review
+    }
+
+    var canRevisit: Bool {
+        channel.emptyComposer && channel.preparedFollowUps == nil && !readingFile && fileSelection == nil
+            && pendingReview == nil && draftReview == nil && direction == nil
+    }
+
+    func prepareAgain(_ review: Revisit, worker: Worker, text: String) throws {
+        guard revisit(review.id) == review, review.options.contains(worker),
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let index = state.channels.firstIndex(where: { $0.id == review.channel })
+        else { throw Problem("This request changed. Review it again.") }
+        guard canRevisit else { throw Problem("Finish the current draft first. It’s still here.") }
+        var next = state
+        next.channels[index].draft = text
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the draft. Check available storage.")
+        }
+        state = next
+    }
+
+    func keepCheck(
+        _ history: PublicHistory, from previous: Channel.ReviewContinuation,
+        response: PublicHistory.Result?, in id: UUID, owner: UUID?, now: Date = .now
+    ) throws {
+        guard !tour, !sourceTour, !locked, !identityMismatch, state.owner == owner, channel.id == id,
+            let index = state.channels.firstIndex(where: { $0.id == id }),
+            let result = channel.commitCheckResult(history, from: previous, response: response, now: now)
+        else { throw Problem("Check the source and dates again.") }
+        var next = state
+        let check = CommitCheck(
+            id: UUID(), repo: history.repo, window: history.window, result: result, date: now)
+        next.channels[index].commitChecks = [check] + (channel.commitChecks ?? [])
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save this check. The previous dates still apply.")
+        }
+        state = next
+    }
+
     func prepare(_ item: BriefItem) -> Bool {
         prepare([item], in: channel.id)
     }

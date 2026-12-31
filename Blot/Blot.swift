@@ -76,6 +76,8 @@ struct Conversation: View {
     @State private var planReview: FollowUpReview?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
+    @State private var revisit: Revisit?
+    @State private var freshRepo: String?
     @State private var consent = false
     @State private var enableAfterDetails = false
     @State private var resume = false
@@ -291,7 +293,17 @@ struct Conversation: View {
                 "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
                     + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
         }
-        .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
+        .sheet(
+            item: $revisit,
+            onDismiss: {
+                if freshRepo != nil { reviewSource = true }
+            }
+        ) { proposal in
+            RevisitSheet(review: proposal) { freshRepo = $0 }
+        }
+        .sheet(isPresented: $reviewSource, onDismiss: { freshRepo = nil }) {
+            SourceReview(channel: store.channel, continuing: freshRepo)
+        }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels, onDismiss: openAttention) {
             Channels(selection: $attentionTarget, pageDestination: $pageDestination)
@@ -384,7 +396,7 @@ struct Conversation: View {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
-            reminderRequest == nil, !choosingResult,
+            reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
             !reviewSource, searchConsent == nil,
             !importing, !store.readingFile, !login.busy, !consent, !resume, picker == nil,
@@ -418,6 +430,7 @@ struct Conversation: View {
             } else {
                 path.removeAll()
                 destination = id
+                if tap.scheduled { revisit = store.revisit(id) }
             }
         }
     }
