@@ -13,6 +13,16 @@ Start with the [product experience](PRODUCT.md). These are implementation decisi
 
 Prefer Apple frameworks and official OpenAI interfaces. Evaluate dependencies against a concrete user workflow. Keep the app runnable in a local demo without production entitlements.
 
+## Model provider boundary
+
+OpenAI is the only model provider for now. Keep one ChatGPT sign-in path and the account’s eligible model list. A connection to another service grants only the access the person approved for that service. It never selects a different model provider or billing route.
+
+- Blot owns channels, roles, drafts, worker history, evidence selection, consent and recovery. Persist local task and revision IDs independently of provider request IDs.
+- The OpenAI integration owns registration, plan grants, model discovery, Responses payloads, stream decoding and provider error codes. Keep token handling inside the account layer. Translate failures into actions the person can take.
+- Blot decides which tools may run and checks their arguments and permissions on the device. OpenAI receives only the context the person enables and authorized tool outputs. A model response cannot expand the scope of a connection.
+
+Keep these responsibilities separate as features evolve. Introduce shared model-provider abstractions only when a concrete second integration requires them.
+
 ## Sign-in and funding
 
 Implement [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) on the user’s device. Validate the documented loopback callback on a physical iPhone before treating mobile sign-in as solved. Separate account identity, workspace, plan consent and available models. Keep each host's registration and tokens in device-local Keychain. Serialize refreshes and replace rotated credentials together. Follow the [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
