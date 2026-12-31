@@ -131,7 +131,7 @@ extension Tokens {
         }
         var result = try JSONDecoder().decode(Self.self, from: data)
         result.saved = Date()
-        guard result.token_type.lowercased() == "bearer", !result.access_token.isEmpty else {
+        guard result.tokenType.lowercased() == "bearer", !result.accessToken.isEmpty else {
             throw Problem.invalid
         }
         return result
@@ -294,7 +294,7 @@ extension Sessions {
             "grant_type": "authorization_code", "client_id": callback.client,
             "code": callback.code, "code_verifier": attempt.verifier, "redirect_uri": attempt.redirect,
         ])
-        guard let jwt = result.id_token else { throw Problem.invalid }
+        guard let jwt = result.idToken else { throw Problem.invalid }
         let user = try await Identity.verify(jwt, client: callback.client, nonce: attempt.nonce)
         try Task.checkCancellation()
         var record = try Registration.load(slot)

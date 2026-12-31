@@ -110,7 +110,7 @@ struct Conversation: View {
                             }
                             if !store.models.isEmpty {
                                 Picker("Model", selection: $store.model) {
-                                    ForEach(store.models) { Text($0.display_name).tag($0.slug) }
+                                    ForEach(store.models) { Text($0.displayName).tag($0.slug) }
                                 }
                             }
                         } label: {

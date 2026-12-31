@@ -74,8 +74,8 @@ struct InferenceChecks {
                         ? [call]
                         : [delta, #"data: {"type":"response.output_text.delta","delta":"noon."}"#, done])
                 return (feed.0, feed.1, { closed += 1 })
-            }
-        ) { answer += $0 }
+            },
+            deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
         let policy = Permission()
         let guarded = Inference(
@@ -90,8 +90,8 @@ struct InferenceChecks {
                     rounds += 1
                     await MainActor.run { policy.paused = true }
                     return feed(request, [call])
-                }
-            ) { _ in fatalError("Unexpected text") }
+                },
+                deliver: { _ in fatalError("Unexpected text") })
             fatalError("Continued a tool exchange after a plan pause")
         } catch let problem as Problem {
             assert(problem.recovery == .pause(.limit) && rounds == 1)
@@ -116,8 +116,8 @@ struct InferenceChecks {
             answer = ""
             do {
                 try await service.stream(
-                    model: "chosen", input: [], preference: "", open: { feed($0, lines, status: status) }
-                ) { answer += $0 }
+                    model: "chosen", input: [], preference: "", open: { feed($0, lines, status: status) },
+                    deliver: { answer += $0 })
                 fatalError("Accepted a nonterminal stream or an HTTP failure")
             } catch let problem as Problem {
                 assert(problem.message == expected.message)

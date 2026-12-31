@@ -28,7 +28,11 @@ struct CheckedGrant: PlanGrant {
 }
 
 struct Model: Decodable, Identifiable {
-    let slug, display_name, visibility: String
+    let slug, displayName, visibility: String
+    enum CodingKeys: String, CodingKey {
+        case slug, visibility
+        case displayName = "display_name"
+    }
     var id: String { slug }
 }
 

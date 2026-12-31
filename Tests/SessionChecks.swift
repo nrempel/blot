@@ -4,8 +4,8 @@ enum SessionChecks {
     static let scope = "resource.invoke chatgpt.tokens.use.direct"
     static func tokens(_ name: String, scope: String? = nil) -> Tokens {
         Tokens(
-            access_token: name, refresh_token: "rotate-" + name, id_token: nil,
-            expires_in: name == "old" ? 5 : 3600, token_type: "bearer", scope: scope, saved: Date())
+            accessToken: name, refreshToken: "rotate-" + name, idToken: nil,
+            expiresIn: name == "old" ? 5 : 3600, tokenType: "bearer", scope: scope, saved: Date())
     }
 
     // Storage closures run synchronously on Sessions. Inspect only after tasks have joined.
@@ -60,6 +60,14 @@ enum SessionChecks {
     }
 
     static func run() async throws {
+        let encoded = Data(
+            #"{"access_token":"old","refresh_token":"rotate-old","id_token":"sample","expires_in":5,"token_type":"bearer","scope":"openid","saved":0}"#
+                .utf8)
+        let legacy = try JSONDecoder().decode(Tokens.self, from: encoded)
+        assert(legacy.idToken == "sample" && legacy.refreshToken == "rotate-old")
+        let serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! NSDictionary
+        let original = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary
+        assert(serialized == original)
         let storage = Storage()
         let gate = Gate()
         let sessions = storage.make(refresh: gate.refresh)

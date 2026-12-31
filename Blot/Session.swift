@@ -1,17 +1,21 @@
 import Foundation
 
 struct Tokens: Codable, Equatable {
-    let access_token: String
-    let refresh_token: String?
-    let id_token: String?
-    let expires_in: Double
-    let token_type: String
+    let accessToken: String
+    let refreshToken: String?
+    let idToken: String?
+    let expiresIn: Double
+    let tokenType: String
     let scope: String?
     var saved: Date?
 
     enum CodingKeys: String, CodingKey {
-        case access_token, refresh_token, id_token, expires_in, token_type, scope
-        case saved
+        case accessToken = "access_token"
+        case refreshToken = "refresh_token"
+        case idToken = "id_token"
+        case expiresIn = "expires_in"
+        case tokenType = "token_type"
+        case scope, saved
     }
 
 }
@@ -75,7 +79,7 @@ actor Sessions {
         record.scope = next.scope ?? record.scope
         let authorized = Grant.permitsInference(record.scope)
         record.needsConsent = !authorized
-        guard authorized, next.refresh_token?.isEmpty == false else {
+        guard authorized, next.refreshToken?.isEmpty == false else {
             record.clearSession()
             try save(record)
             throw authorized ? Problem.login : Problem.denied
@@ -94,12 +98,12 @@ actor Sessions {
         } else {
             let record = try load(slot)
             guard Grant.permitsInference(record.scope), let tokens = record.tokens,
-                let client = record.client, let secret = tokens.refresh_token, !secret.isEmpty
+                let client = record.client, let secret = tokens.refreshToken, !secret.isEmpty
             else { throw Problem.login }
             if let saved = tokens.saved,
-                saved.addingTimeInterval(tokens.expires_in) > Date().addingTimeInterval(30)
+                saved.addingTimeInterval(tokens.expiresIn) > Date().addingTimeInterval(30)
             {
-                return tokens.access_token
+                return tokens.accessToken
             }
             task = Task {
                 defer { renewals[slot] = nil }
@@ -127,7 +131,7 @@ actor Sessions {
         guard generation == generations[slot], !signingOut.contains(slot),
             let token = try load(slot).tokens
         else { throw Problem.login }
-        return token.access_token
+        return token.accessToken
     }
 
     static func checkStatus(_ status: Int?) throws {
@@ -141,7 +145,7 @@ actor Sessions {
         generations[slot] = UUID()
         if let task = renewals[slot] { _ = await task.result }
         var record = try load(slot)
-        let secret = record.tokens?.refresh_token
+        let secret = record.tokens?.refreshToken
         record.clearSession()
         // Persist the local sign-out before yielding. A killed app must stay signed out.
         try save(record)
