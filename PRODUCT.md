@@ -6,6 +6,20 @@ Blot is a free, open-source personal assistant. You talk to the same assistant a
 
 This is the intended experience. The [current build](README.md#try-the-interface) demonstrates four screens with fictional data. The [architecture](ARCHITECTURE.md) covers what still needs to be proven.
 
+See the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
+
+## Who am I talking to?
+
+Blot is the default name of one personal assistant. The first message needs no setup beyond authorization. Personalization can come later. Keep three questions separate.
+
+| Question | What the user sees | Default |
+| --- | --- | --- |
+| Where does this belong? | A channel such as Studio | General on first use, then the last conversation |
+| What did I ask for? | An assignment such as “Investigate the trial drop” | One inline card for work worth tracking. Ordinary questions get an ordinary answer. |
+| Who is doing it? | A worker such as “Checkout review” or “Funnel comparison” | Blot coordinates the work and returns one answer. Only show workers that exist. |
+
+A worker is an AI session handling part of an assignment. A saved specialist is a reusable identity and set of instructions. A routine is the user's agreement about what runs and when. Keeping a specialist never schedules a job.
+
 ## The first experience to ship
 
 Start with one complete, read-only investigation. A person should be able to ask a question, move on, change the request and return to a trustworthy answer. A single useful result is worth more than a long list of integrations.
@@ -37,6 +51,14 @@ Example of the intended answer with fictional evidence
 - General chat can summarize authorized work across channels. Show the source channel and let the user jump back. Private channels stay out of cross-channel search, summaries and proactive updates unless explicitly included.
 - Use a restrained ink mark, readable typography and generous spacing. Respect Dynamic Type, VoiceOver, dark mode and Reduce Motion. Describe status in text even when an icon animates.
 
+### Composing and navigating
+
+- Keep the assistant as the default recipient. A visible reply target above the composer shows when the next message is addressed to a task, worker or earlier message. Clear it with one tap. After sending a targeted reply in the main conversation, return to Blot.
+- Preserve in-flight work when a new message arrives. A normal question gets a separate answer. An explicit correction updates the applicable task. Ask for a target if more than one matches. Do not use the most recently active worker as a silent default.
+- Show sending, sent and failed states. Preserve failed text for editing. If delivery is unknown, check before retrying. Editing an earlier instruction is a new correction with visible history. It cannot undo completed actions.
+- Preview attachments, destination and selected content before sending. Remove individual items without losing the draft. A share extension should open a draft in the chosen channel, never dispatch it automatically. Distinguish dictating editable text from starting a live voice conversation.
+- Keep the composer clear of the keyboard and the last message reachable. Offer visible alternatives to swipes and long presses. Restore scroll position, keyboard focus where appropriate and drafts when returning from a worker, file or connection prompt.
+
 ## What happens while Blot works
 
 Keep one inline card per assignment. Summarize workers together. Opening the card reveals evidence, artifacts and available controls. The conversation stays usable even if a tool is slow.
@@ -52,6 +74,29 @@ Keep one inline card per assignment. Summarize workers together. Opening the car
 | Finished, partial or failed | Show the result, evidence, missing pieces and a targeted recovery action. A failed source must never appear as “nothing changed.” |
 
 When two tasks could match “stop that,” ask which one. If a user replies directly to a card, use its task. On relaunch, restore pending decisions and reconcile work before offering another attempt.
+
+### Steering without managing a team
+
+For one assignment, keep a single summary in the transcript. A compact row might read **Checking trial starts · 1 of 2 checks complete**. Count only known steps. When blocked, lead with the decision even if other work continues.
+
+Expand in place to see assignment, worker identity when named, source, last confirmed state and last update. For example, a single investigation might show the following.
+
+| Assignment | Detail | Available action |
+| --- | --- | --- |
+| Checkout review | Finn · Studio iOS · Found two changes | Review evidence |
+| Funnel comparison | Analytics · Studio production · Access expired | Reconnect or skip |
+
+Tap a row to open its thread with the channel and assignment in the header. Show user instructions, observed actions, files and results. The composer says “Message Finn about checkout” or “Message Funnel comparison.” Back returns to the parent card. A worker reply changes only that assignment. Surface accepted constraints, blockers and the final outcome in the parent conversation. Do not mirror every worker message there.
+
+Use stable assignment labels even if a session restarts. Disambiguate similar work with the source or time, never just a colour or an ID. A saved name has a consistent ink shape, plus a readable name and assignment. An anonymous worker needs no invented first name.
+
+**Stop checkout review** affects that worker. **Stop investigation** asks all remaining workers to stop. Stopping a streamed explanation is separate from cancelling independent work. Show only controls supported by the current session. If a correction arrives too late, explain whether it changes the summary or requires a new run. Preserve independent results when retrying a failed step.
+
+### A specialist worth keeping
+
+After someone repeatedly uses a worker, let them choose **Keep as specialist** from its details. Show a preview of the name, role, working preferences and scope. Default to the current channel. The original transcript, credentials and permissions stay behind. A user may explicitly select useful instructions to carry forward.
+
+Only show **Saved workers** in the sidebar once one exists. Opening a specialist shows its assignments grouped by permitted channel. Resume a specific thread or start a new request with the destination visible. Renaming a specialist preserves history. Removing one stops future reuse without erasing past results. Explain and resolve any dependent routines before removal. Defer the saved-worker UI until temporary workers and direct replies are reliable.
 
 ## From a good answer to an ongoing responsibility
 
@@ -91,6 +136,12 @@ On returning to a busy channel, offer a short **Since you left** summary with li
 
 If a supported browser task needs a human step, explain why and show the destination before opening it. Label a saved screenshot with its time. Only offer **Take control** for an interactive session. Pause automated interaction during control, keep sensitive inputs out of the conversation, then offer **Hand back** or **Stop**. Confirm what resumed. Where live takeover is unavailable, offer a supported reconnect flow or explain the blocker.
 
+### Review and act on a result
+
+Answer the original question first. Separate what changed, what might explain it and what could not be verified. Show the time window and source links next to the claim. When workers disagree, explain the difference and what would resolve it. Offer one useful next step.
+
+“Investigate” ends with findings. “Prepare a fix” may authorize a scoped change in an isolated workspace. “Open a pull request” is a separate publication step. Never treat approval to inspect as approval to modify. In a write-capable build, display the exact destination, identity, diff and proposed message. Use a specific action label such as **Open PR**, alongside **Edit** and **Decline**. Dismissing the sheet keeps the decision pending. Declining closes it. Record completion only after confirmation and link to the resulting object.
+
 Keep completed files and reports reachable from the channel title and their original messages. Open the latest result by default, with access to earlier versions. “Use last Friday’s format” should identify the specific report being reused.
 
 ### Walkthrough to test after the first investigation
@@ -106,6 +157,13 @@ Interaction references include [Grok Bot onboarding](https://docs.grok.com/grok-
 - Later write actions require an inline preview of the exact account, destination, payload and effect. Offer approve once, edit or decline. A changed payload invalidates approval. If delivery is uncertain, verify before retrying.
 - Default to quiet updates in the originating channel. Ask for notification permission when someone wants to leave an active task. Let them mute a channel. Keep lock-screen previews private. Reserve interruptions for requested results, decisions and time-sensitive blockers.
 - Recurring work requires a visible schedule, timezone, scope, execution location, usage policy and a pause control. Offer it only when a capable host exists.
+
+### Managing attention and history
+
+- Prioritize decisions over finished work in the sidebar. A compact **Needs you** filter appears when decisions exist. Resolve the same decision from any entry point. No separate inbox tab.
+- Let people mute updates without cancelling work. Bundle related successes. Do not send a push for each worker. Hide sensitive details on the lock screen by default.
+- Archive removes a channel from the recent list. It does not silently cancel work. Explain any continuing routines and keep pending decisions discoverable. Before deletion, show affected tasks, local and synced history, and any external objects the action cannot remove.
+- Keep “exclude from other channels” separate from “store only on this device.” Explain when selected material will be sent to a model or connected service even with sync disabled.
 
 ## Milestones and evidence
 

@@ -16,6 +16,8 @@ Keep hosted computers, browser control, background execution and voice separatel
 
 Persist channels, messages, drafts, task IDs and decisions locally. Open directly into conversation, switch channels via sidebar, and keep task status in expandable messages. Let the user send follow-up constraints or change channels while a supported worker runs. On relaunch reconcile actual worker state, show evidence and request approval before consequential actions. Never replay an uncertain side effect. Distinguish interrupted local work from work still running remotely. Use only explicitly authorized context across channels.
 
+Use [the experience review](docs/experience-review.md) to check the first usable workflow. Prioritize the second message during active work. Keep Blot as the default recipient, show a specific target for worker replies and preserve drafts on return. Group workers under the user's assignment. Defer saved specialists until routing is reliable. Investigations stay read-only. Demonstrate editing and publication only in separate, explicitly authorized flows.
+
 ## Connectors and tools
 
 ChatGPT sign-in authorizes eligible model requests. Do not assume it imports ChatGPT connections, credentials or memory. The subscription route excludes hosted MCP/connectors and Responses tool_search. Blot selects permitted tools locally, presents supported function/custom definitions to the model and executes validated requests through its own adapters. Check the latest official limitations before changing this boundary.
