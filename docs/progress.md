@@ -588,3 +588,9 @@ Linux scripts/test.sh, strict Swift formatting and project checks passed. Covere
 A reply to a comparison can include any available original excerpts after explicit selection. The switches start off. Numbering remains tied to the original request. Unavailable answers remain visible by number, and a changed selected excerpt or grant invalidates the send. The confirmation lives in memory for that request. Retrying the original comparison still requires selecting every original excerpt. Previous responses can contain quotations.
 
 Linux scripts/test.sh, strict formatting and project checks passed. The controlled inference check inspected the request for Answer 2 alone after Answer 1 became unavailable. It covered cancellation, revoked access, preserved drafts, no channel names, relaunch and a subsequent reply with no excerpts. Live model interpretation and [native review](device-checks.md#reply-to-a-comparison) remain unverified. No hosted simulator run.
+
+## Recover access with a fresh sign-in
+
+Rechecked OpenAI’s sign-in, session, token, error and inference references linked in [provider compatibility](providers.md). An unconfirmed access rejection can leave the saved account unable to load its models. Offer an explicit sign-in for that account alongside the existing catalog check. On successful authorization, require a usable catalog before clearing the access pause. Preserve other pauses and drafts. No automatic sign-in loop or task replay.
+
+Linux scripts/test.sh, strict Swift formatting and project checks passed. Controlled tests covered a denied catalog, subsequent success, identity without plan consent, preserved limits, persistence and no repeated inference. Interactive verification remains outstanding.

@@ -269,6 +269,8 @@ extension Inference {
         try await paused.validateOwner()
         await paused.loadAccount()
         assert(paused.state.planPause == .limit && paused.channel.draft == "Unsent")
+        await paused.loadAccount(afterSignIn: true) { _ in fatalError("Sign-in bypassed usage pause") }
+        assert(paused.state.planPause == .limit && !paused.loading)
         paused.model = "Fixture"
         paused.resumePlan()
         assert(paused.canRequest && paused.channel.turns.count == 1 && Responses.calls.isEmpty)
@@ -1200,6 +1202,24 @@ extension WorkerChecks {
         )
         let after = Store(localFolder: folder)
         assert(after.state.planPause == nil && after.channel.blocked == store.channel.blocked)
+        after.state.planPause = .access
+        assert(after.save())
+        await after.loadAccount(afterSignIn: true) { _ in throw AccessFailure.identity.problem }
+        try await Responses.waitFor { !after.loading }
+        assert(after.state.planPause == .access && after.model.isEmpty && !after.canRequest)
+        await after.loadAccount(afterSignIn: true) { _ in
+            [Model(slug: "Fresh", displayName: "New catalog", visibility: "list")]
+        }
+        try await Responses.waitFor { !after.loading }
+        assert(after.canRequest && after.model == "Fresh" && after.state.planPause == nil)
+        let verified = Store(localFolder: folder)
+        assert(verified.state.planPause == nil && verified.channel.draft == "Unsent")
+        assert(verified.channel.blocked == store.channel.blocked && Responses.calls.isEmpty)
+        verified.state.planPause = .access
+        await verified.account.declinePlan()
+        await verified.loadAccount(afterSignIn: true) { _ in fatalError("Identity-only catalog request") }
+        assert(verified.state.planPause == .access && !verified.canRequest)
+        print("Fresh sign-in rechecks paused access only with plan consent and never replays the task")
         print(
             "Unconfirmed ChatGPT access keeps the account and requires an explicit catalog check without resending"
         )

@@ -309,35 +309,24 @@ struct Conversation: View {
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
             Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
+            if checkingAccess {
+                Button("Sign in again") {
+                    guard checkingAccess, store.label != nil, !store.identityMismatch, !store.loading else {
+                        return
+                    }
+                    signIn()
+                }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
                 checkingAccess
-                    ? "Blot will request the available models for the selected ChatGPT account. Your messages and drafts stay here."
+                    ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
                     : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
             )
         }
         .alert("Use your ChatGPT plan?", isPresented: $consent) {
-            Button("Continue") {
-                login.start(store.account) { result in
-                    switch result {
-                    case .success:
-                        if !UserDefaults.standard.bool(forKey: "planAcknowledged") {
-                            store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
-                            UserDefaults.standard.set(true, forKey: "planAcknowledged")
-                        }
-                        Task { await store.loadAccount() }
-                    case .failure(let error):
-                        if !(error is CancellationError) {
-                            let problem = error as? Problem
-                            store.issue = problem?.message ?? "Sign-in failed. Try again."
-                            if problem?.recovery == .consent {
-                                Task { await store.loadAccount() }
-                            }
-                        }
-                    }
-                }
-            }
+            Button("Continue") { signIn() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
@@ -350,6 +339,28 @@ struct Conversation: View {
             Button("OK") { store.issue = nil }
         } message: {
             Text(store.issue ?? "")
+        }
+    }
+
+    private func signIn() {
+        focused = false
+        login.start(store.account) { result in
+            switch result {
+            case .success:
+                if !UserDefaults.standard.bool(forKey: "planAcknowledged") {
+                    store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
+                    UserDefaults.standard.set(true, forKey: "planAcknowledged")
+                }
+                Task { await store.loadAccount(afterSignIn: true) }
+            case .failure(let error):
+                if !(error is CancellationError) {
+                    let problem = error as? Problem
+                    store.issue = problem?.message ?? "Sign-in failed. Try again."
+                    if problem?.recovery == .consent {
+                        Task { await store.loadAccount() }
+                    }
+                }
+            }
         }
     }
 

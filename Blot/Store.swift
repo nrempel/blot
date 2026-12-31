@@ -676,7 +676,12 @@ final class Store: ObservableObject {
         identityMismatch = false
     }
 
-    func loadAccount() async {
+    func loadAccount(
+        afterSignIn: Bool = false,
+        loadModels: @escaping (Account) async throws -> [Model] = {
+            try await Inference(account: $0).catalog()
+        }
+    ) async {
         guard !locked && !tour && !testingDrafts else { return }
         loading = true
         do {
@@ -686,8 +691,12 @@ final class Store: ObservableObject {
             if label == nil {
                 models = []
                 model = ""
+            } else if afterSignIn && state.planPause == .access {
+                // A fresh grant is not evidence that the selected workspace
+                // accepts requests. Only a successful catalog read lifts this pause.
+                loadCatalog(checkingAccess: true, loadModels: loadModels)
             } else if !suspended {
-                discover()
+                loadCatalog(checkingAccess: false, loadModels: loadModels)
             }
         } catch {
             loading = false
