@@ -761,6 +761,27 @@ final class Store: ObservableObject {
             ]
             var result = Workspace()
             result.channels += [studio, personal, Channel(name: "Travel", draft: "Book the early train")]
+            if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
+                var plan = Workspace()
+                plan.channels[0].draft = "Where do these plans overlap?"
+                for (name, question, answer) in [
+                    ("Field notes", "When is the survey?", "We’re counting shorebirds on Saturday at 7 AM."),
+                    ("Friends", "What did we decide?", "Meet at the ferry at 8 AM on Saturday."),
+                    ("Travel", "How long is the crossing?", "The crossing takes 25 minutes."),
+                ] {
+                    var source = Channel(name: name, sharingGrant: UUID())
+                    let worker = Worker(
+                        title: question, instructions: [question], phase: .finished, answer: answer)
+                    let turn = Turn(prompt: question, workers: [worker])
+                    source.turns = [turn]
+                    plan.channels.append(source)
+                    if plan.channels[0].references.count < 2 {
+                        plan.channels[0].references.append(
+                            ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
+                    }
+                }
+                return plan
+            }
             if ProcessInfo.processInfo.arguments.contains("--brief-tour") {
                 var finance = Channel(name: "Finance")
                 finance.savedItems = [

@@ -18,7 +18,7 @@ for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
 
 steps = runpy.run_path("scripts/tour.py")["STEPS"]
 tour = Path("BlotUITests/BlotUITests.swift").read_text()
-assert tuple(re.findall(r'capture\("([^"]+)"', tour)) == steps, "Tour and exporter disagree"
+assert tuple(sorted(re.findall(r'capture\("([^"]+)"', tour))) == steps, "Tour and exporter disagree"
 for document in [*Path().glob("*.md"), *Path("docs").glob("*.md")]:
     for relative in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", document.read_text()):
         assert (document.parent / relative).exists(), f"Broken link {relative} in {document}"

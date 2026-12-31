@@ -39,7 +39,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(move.waitForExistence(timeout: 8))
         move.tap()
         let name = app.textFields["new-channel-name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        capture("11-create", after: name)
         name.tap()
         name.typeText("Launch")
         app.buttons["Create"].tap()
@@ -225,5 +225,27 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
         answer.tap()
         capture("10-version", after: app.staticTexts["Text to save or share"])
+    }
+
+    @MainActor func testCombinedAnswers() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--comparison-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityMedium",
+        ]
+        app.launch()
+        let review = app.buttons["attached-answers"]
+        XCTAssertTrue(review.waitForExistence(timeout: 12))
+        review.tap()
+        let remove = app.buttons["remove-answer-1"]
+        capture("12-compare", after: remove)
+        remove.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        XCTAssertTrue(review.label.contains("Friends"))
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
+        XCTAssertFalse(app.buttons["assignment"].exists)
     }
 }

@@ -584,7 +584,8 @@ struct Conversation: View {
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }.lineLimit(2).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
-                    .accessibilityHint("Review, add or remove answers")
+                    .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
+                        "attached-answers")
             }
             if channel.parallelReview == true {
                 Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {

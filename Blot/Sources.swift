@@ -345,10 +345,11 @@ struct ResultPicker: View {
                         } label: {
                             Image(systemName: "minus.circle").frame(width: 44, height: 44)
                         }.buttonStyle(.borderless).accessibilityLabel("Remove answer " + String(index + 1))
+                            .accessibilityIdentifier("remove-answer-" + String(index + 1))
                     }
                 }
             } header: {
-                Text("Attached to " + store.channel.name)
+                Text("Attached to " + store.channel.name + (store.tour ? " · Tour" : ""))
             } footer: {
                 Text(
                     "Your next message includes the selected excerpts in this order. Remove unavailable answers before sending."
