@@ -94,6 +94,7 @@ assert "github.ref == 'refs/heads/main'" in handoff
 assert "if existing or not create:" in handoff and '["create", *create]' in handoff
 assert "secrets." not in handoff and "upload-artifact" not in handoff
 assert "-configuration Release" in handoff and "SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK" in handoff
+assert "SWIFT_OPTIMIZATION_LEVEL=-Onone" in handoff and "timeout-minutes: 14" in handoff
 assert re.findall(r"-only-testing:(\S+)", handoff) == ["BlotUITests/BlotUITests/testSignedOutHandoff"]
 probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[1].split("#endif", 1)[0]
 assert "testSignedOutHandoff" in probe and "capture(" not in probe

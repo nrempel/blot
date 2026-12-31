@@ -688,3 +688,9 @@ Live Swift checks returned ten distinct OpenAI documentation pages and an 8,000-
 Added [optional local observation](device-checks.md#observe-a-private-session) to the private Mac launcher. This observes a single simulator process and never types into the browser or sends a model request. Each marker is an empty file with a fixed name in a launch-specific directory. The launcher reads only presence and removes markers on exit. Callback, identity-only consent, stored plan grant, usable model list, streamed text, completed answer, a completed clock exchange, renewal and confirmed revocation have distinct checks. Both private launchers now use the built app’s bundle identifier.
 
 Linux scripts/test.sh, strict lint and the private browser launcher test passed. These cover marker isolation and cleanup, custom bundle identifiers and offline protocol scenarios. No real plan authorization, model usage or revocation is claimed. The interactive observer still needs a private Mac and an eligible account.
+
+## Signed-out Safari retest
+
+[Run 53007652700](https://github.com/nrempel/blot/actions/runs/53007652700) at 1de32b2 on Xcode 26.6 reached the UI test more than 12 minutes into the 14-minute job. It restored the draft and presented the browser. Safari reported a successful initial load. The timeout cut off the test before it recorded prompt recognition or dismissal. This result is inconclusive. No credentials, model request or uploaded screenshots.
+
+Keep the 14-minute budget and strict prompt, draft and dismissal criteria. The next manual check uses the Release conditions with incremental Swift compilation, optimization disabled and DWARF without dSYM generation. Only the hosted signed-out test changes. The speedup and native cancellation still need verification. No immediate rerun.

@@ -60,7 +60,7 @@ After testing a normal streamed answer, quit Blot in the private simulator and r
 
 ## Check the signed-out browser handoff
 
-For an isolated check of the real authorization URL, manually run [Signed-out ChatGPT handoff](https://github.com/nrempel/blot/actions/workflows/sign-in.yml) on main. Reserve this for sign-in changes that need a native browser. The workflow creates a new iPhone simulator, builds Release and runs only the signed-out UI test. It checks consent cancellation and draft restoration, then opens OpenAI through the app and looks for a login prompt. It never types into Safari, supplies an account, accepts a grant or sends a model request. There is no artifact upload.
+For an isolated check of the real authorization URL, manually run [Signed-out ChatGPT handoff](https://github.com/nrempel/blot/actions/workflows/sign-in.yml) on main. Reserve this for sign-in changes that need a native browser. The workflow creates a new iPhone simulator, uses the Release configuration with Swift optimization disabled for this UI check and runs only the signed-out test. The private launcher still builds optimized Release. It checks consent cancellation and draft restoration, then opens OpenAI through the app and looks for a login prompt. It must also dismiss Safari, recover the draft and reopen consent. It never types into Safari, supplies an account, accepts a grant or sends a model request. There is no artifact upload.
 
 A successful result establishes that the login screen was recognizable from that runner. A challenge or an inaccessible web view can prevent detection. Neither outcome proves the callback, exchange, identity verification or plan access. Use the private interactive check above for those steps.
 

@@ -28,13 +28,15 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print("PHONE=" + phone, file=env)
           PY
-      - name: Check Release consent, draft restoration and the OpenAI login page
+      - name: Check consent, draft restoration and the OpenAI login page
         run: |
           set -euo pipefail
           # Raw XCTest diagnostics can include authorization URLs. Never publish them.
+          # Keep the Release sign-in path. Skip optimizer and dSYM work for this UI check.
           xcodebuild test -project Blot.xcodeproj -scheme Blot -configuration Release \
             -destination "platform=iOS Simulator,id=$PHONE" -parallel-testing-enabled NO \
             -only-testing:BlotUITests/BlotUITests/testSignedOutHandoff \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=incremental DEBUG_INFORMATION_FORMAT=dwarf \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK \
             2>&1 | python3 scripts/sign-in-log.py
       - name: Report simulator-only Safari delegate flags
