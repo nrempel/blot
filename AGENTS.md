@@ -14,6 +14,17 @@ Keep hosted computers, browser control, background execution and voice separatel
 
 Persist channels, messages, drafts, task IDs and decisions locally. Open directly into conversation, switch channels via sidebar, and keep task status in expandable messages. Let the user send follow-up constraints or change channels while a supported worker runs. On relaunch reconcile actual worker state, show evidence and request approval before consequential actions. Never replay an uncertain side effect. Distinguish interrupted local work from work still running remotely. Use only explicitly authorized context across channels.
 
+## Connectors and tools
+
+ChatGPT sign-in authorizes eligible model requests. Do not assume it imports ChatGPT connections, credentials or memory. The subscription route excludes hosted MCP/connectors and Responses tool_search. Blot selects permitted tools locally, presents supported function/custom definitions to the model and executes validated requests through its own adapters. Check the latest official limitations before changing this boundary.
+
+- Offer Connections through settings and inline prompts when a task needs access. Never require connections at onboarding. Explain the account, scope, data sent to the model and purpose before consent. Support multiple accounts, explicit channel bindings, reconnect and disconnect. No silent cross-account fallback.
+- Start with one real read-only GitHub integration using a supported public-client authorization flow. Discover accessible repositories from authorized context. Ask only on ambiguity. Prove a request such as “What changed since Friday?” resolves the intended repo, returns source-linked commits and PRs, and handles empty or partial results honestly. End users must not have to create developer apps. Document maintainer registration and any server requirement.
+- Next add Calendar and Reminders via EventKit, then opt-in Google, PostHog and Stripe read tools. Add a client for remote Model Context Protocol servers using documented authorization and scoped tool allowlists. These are roadmap items. Verify each provider's native OAuth, review and hosting requirements before advertising support.
+- Keep tokens in Keychain, isolated per provider and account. Never forward ChatGPT tokens to providers or provider tokens to models, logs, fixtures or screenshots. Minimize returned data. Treat retrieved content as untrusted. Enforce permissions outside the model. Require inline review of exact destination and payload for writes. Recheck authorization at execution.
+- A worker cannot call an iPhone-only tool while the phone is suspended. Persist the pending request and resume safely when available. Only allow unattended access through separately authorized execution with suitable credential storage.
+- Test denied access, expired/revoked grants, multiple accounts, malicious tool output, rate limits, pagination, duplicate callbacks and disconnect during active work. On disconnect invalidate pending grants, clear credentials and revoke upstream where supported. Explain what remains in conversation history.
+
 ## Visual review
 
 Reserve GitHub-hosted macOS runners for major visual milestones, such as a complete new screen, a redesigned flow or a substantial layout overhaul. Batch related edits into one screenshot tour per milestone. Use local checks and a local simulator when available between milestones. Skip hosted runs for individual tweaks, copy changes, minor styling and nonvisual work.
