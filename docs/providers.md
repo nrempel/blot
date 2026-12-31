@@ -16,6 +16,8 @@ The remaining gate is a physical-device walkthrough from authorization to a stre
 
 The client uses [List commits](https://docs.github.com/en/rest/commits/commits#list-commits) with a fixed HTTPS origin, default branch, ISO 8601 UTC bounds and up to two pages of 20. No cookies, automatic redirects, OAuth scopes, registration, refresh or provider tokens. Requesting the source grants a single public read for the message. No identity is inferred from the local Git checkout or ChatGPT. A Linux run returned matching public project evidence. iOS plus model synthesis is unverified.
 
+The optional [associated pull requests](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) check uses the selected commit’s full SHA on the same fixed origin. A single page contains at most ten entries. Additional pages and failed checks have explicit partial coverage. The anonymous adapter verified both an empty association in Blot and [Swift PR 95757](https://github.com/swiftlang/swift/pull/95757).
+
 ## Private GitHub and MCP
 
 [GitHub’s remote server](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) advertises a read-only repository toolset at `https://api.githubcopilot.com/mcp/x/repos/readonly`. A read-only toolset is only one boundary. Blot still needs appropriate service authorization and an account-specific channel binding.

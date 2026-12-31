@@ -9,11 +9,18 @@ struct SourceReview: View {
     @State private var preview: Preview?
     @State private var problem: String?
     @State private var request: PublicHistory?
+    @State private var lookup: Lookup?
+
+    private struct Lookup: Identifiable {
+        let id = UUID()
+        let repo: String
+        let commit: Evidence
+    }
     @FocusState private var editing: Bool
     private let channelID: UUID
 
     private struct Preview {
-        let rows: [Evidence]
+        var rows: [Evidence]
         let range: String
         let incomplete: Bool
     }
@@ -25,7 +32,9 @@ struct SourceReview: View {
         _selection = State(initialValue: Set(channel.selection?.items.map(\.id) ?? []))
         if let saved = channel.selection {
             _preview = State(
-                initialValue: Preview(rows: saved.items, range: saved.range, incomplete: saved.limited))
+                initialValue: Preview(
+                    rows: saved.items, range: saved.range,
+                    incomplete: saved.incompleteCommits ?? saved.limited))
         }
     }
 
@@ -34,6 +43,10 @@ struct SourceReview: View {
             List {
                 if let preview {
                     evidence(preview)
+                    if !store.sourceTour && !preview.rows.isEmpty {
+                        pullRequests(preview)
+                    }
+                    if let problem { Text(problem).font(.subheadline) }
                 } else {
                     Section {
                         TextField("GitHub link or owner/project", text: $repo)
@@ -105,7 +118,7 @@ struct SourceReview: View {
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .background(Color(uiColor: .label), in: Capsule())
                         }.buttonStyle(.plain)
-                            .disabled(!preview.rows.isEmpty && selection.isEmpty)
+                            .disabled(lookup != nil || (!preview.rows.isEmpty && selection.isEmpty))
                             .accessibilityIdentifier("attach-commits")
                     }.padding().background(.bar)
                 }
@@ -127,14 +140,38 @@ struct SourceReview: View {
                 }
                 request = nil
             }
-            .onChange(of: store.channel.id) { _, id in if id != channelID { dismiss() } }
+            .task(id: lookup?.id) {
+                guard let current = lookup else { return }
+                let pulls: PullReview
+                do {
+                    pulls = try await PublicHistory(current.repo).pulls(for: current.commit)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    pulls = PullReview(items: [], limited: true, unavailable: true)
+                }
+                guard !Task.isCancelled, lookup?.id == current.id, store.channel.id == channelID,
+                    current.repo == repo, selection.contains(current.commit.id),
+                    let index = preview?.rows.firstIndex(where: { $0.id == current.commit.id })
+                else { return }
+                preview?.rows[index].pulls = pulls
+                lookup = nil
+            }
+            .onChange(of: store.channel.id) { _, id in
+                if id != channelID {
+                    lookup = nil
+                    request = nil
+                    dismiss()
+                }
+            }
         }
     }
 
     @ViewBuilder private func evidence(_ preview: Preview) -> some View {
         Section {
             Button {
+                self.lookup = nil
                 self.preview = nil
+                self.problem = nil
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
@@ -163,7 +200,10 @@ struct SourceReview: View {
                 ForEach(preview.rows) { row in
                     HStack(alignment: .top, spacing: 12) {
                         Button {
-                            if !selection.insert(row.id).inserted { selection.remove(row.id) }
+                            if !selection.insert(row.id).inserted {
+                                if lookup?.commit.id == row.id { lookup = nil }
+                                selection.remove(row.id)
+                            }
                         } label: {
                             HStack(alignment: .top, spacing: 12) {
                                 Image(
@@ -187,6 +227,51 @@ struct SourceReview: View {
                             "Open commit " + String(row.id.prefix(8)))
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func pullRequests(_ snapshot: Preview) -> some View {
+        let selected = snapshot.rows.filter { selection.contains($0.id) }
+        if !selected.isEmpty {
+            Section {
+                if let lookup {
+                    HStack {
+                        ProgressView()
+                        Text("Checking " + String(lookup.commit.id.prefix(8)) + "…")
+                        Spacer()
+                        Button("Stop") { self.lookup = nil }
+                    }
+                } else {
+                    Menu {
+                        ForEach(selected) { row in
+                            Button(String(row.id.prefix(8)) + " · " + row.title) {
+                                lookup = Lookup(repo: repo, commit: row)
+                            }
+                        }
+                    } label: {
+                        Label("Check linked pull requests", systemImage: "arrow.triangle.branch")
+                    }
+                }
+                ForEach(selected) { row in
+                    if let pulls = row.pulls {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(String(row.id.prefix(8)) + " · " + pulls.summary)
+                                .font(.subheadline.weight(.medium))
+                            PullLinks(review: pulls)
+                            Button("Remove lookup") {
+                                if lookup?.commit.id == row.id { lookup = nil }
+                                if let i = preview?.rows.firstIndex(where: { $0.id == row.id }) {
+                                    preview?.rows[i].pulls = nil
+                                }
+                            }.buttonStyle(.borderless).font(.subheadline)
+                        }
+                    }
+                }
+            } footer: {
+                Text(
+                    "Choose a selected commit to send its ID to GitHub. Each lookup includes up to 10 pull request numbers, titles and statuses in your next message to OpenAI. Remove a lookup to leave it out."
+                )
             }
         }
     }
@@ -335,5 +420,31 @@ struct ResultPicker: View {
             Spacer()
             Text(result.date, style: .date)
         }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+    }
+}
+
+struct PullLinks: View {
+    let review: PullReview
+    var body: some View {
+        ForEach(review.items) { pull in
+            Link(destination: pull.url) {
+                Label(pull.label, systemImage: "arrow.up.right")
+            }.buttonStyle(.borderless)
+        }
+    }
+}
+
+struct CommitLinks: View {
+    let item: Evidence
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Link(destination: item.url) {
+                Label(String(item.id.prefix(8)) + " · " + item.title, systemImage: "arrow.up.right")
+            }
+            if let pulls = item.pulls {
+                Text(pulls.summary).foregroundStyle(.secondary)
+                PullLinks(review: pulls)
+            }
+        }
     }
 }

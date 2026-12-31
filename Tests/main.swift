@@ -305,3 +305,5 @@ collision.evidence[0].url = URL(string: "https://example.org")!
 assert(collision.cited("0123456789").runs.allSatisfy { $0.link == nil })
 print("Inline citations preserve text and only link unique reviewed GitHub commits")
 try await WorkerChecks.checkErasure()
+try await HistoryChecks.checkPulls()
+if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }

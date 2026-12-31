@@ -116,3 +116,7 @@ The return summary, persistent plan pauses, weekly reminder options, citation li
 ## Selective local deletion
 
 Deletion now saves a single replacement snapshot before cancelling affected work or clearing reminders. Tests covered failure during the save, deletion with a targeted reply active, parked drafts, linked work in another channel, late output and preservation of unrelated work across restart. A stale quote stays visibly unavailable until the user replaces or removes it. Clear and delete use the same path. Local tests passed. Native confirmation and reminder removal are pending device review.
+
+## Associated pull requests
+
+The public GitHub adapter now supports an optional association lookup for an explicitly selected commit. Each result can be removed before sending. Unknown IDs receive no inline link. Failure and pagination are distinct from a successful empty result. Anonymous live reads returned twelve Blot commits and no associated pull request for the newest, then verified that [swiftlang/swift commit 6228f66](https://github.com/swiftlang/swift/commit/6228f6664b2322eb531f7f50b416650618600585) is associated with merged PR 95757. Offline tests cover body and URL exclusion, redaction, removal, HTTP errors, persistence and partial coverage. This UI needs native review with the next substantial batch.

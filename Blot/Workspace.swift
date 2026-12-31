@@ -360,7 +360,9 @@ struct Channel: Codable, Identifiable {
             let formatter = ISO8601DateFormatter()
             let lines = worker.evidence.map { item in
                 let date = item.committed.map { formatter.string(from: $0) } ?? "undated"
-                return String(item.id.prefix(8)) + " " + date + " " + item.title
+                let heading = String(item.id.prefix(8)) + " " + date + " " + item.title
+                guard let pulls = item.pulls else { return heading }
+                return ([heading, pulls.summary] + pulls.items.map(\.label)).joined(separator: "\n  ")
             }
             input.append([
                 "role": "user",
@@ -445,11 +447,33 @@ struct Evidence: Codable, Identifiable, Equatable {
     var title: String
     var url: URL
     var committed: Date?
+    var pulls: PullReview?
+}
+
+struct PullReview: Codable, Equatable {
+    struct Item: Identifiable, Codable, Equatable {
+        let id: Int
+        let title: String
+        let status: String
+        let url: URL
+
+        var label: String { "#\(id) · " + status + " · " + title }
+    }
+    let items: [Item]
+    let limited: Bool
+    var unavailable: Bool?
+
+    var summary: String {
+        if unavailable == true { return "Couldn’t check linked pull requests" }
+        if limited { return "Partial pull request coverage" }
+        return items.isEmpty ? "No linked pull requests returned" : "Linked pull requests"
+    }
 }
 
 struct SourceSelection: Codable {
     let repo: String
     let items: [Evidence]
+    let incompleteCommits: Bool?
     let range: String
     let limited: Bool
     var coverage: String { range + (limited ? " · Partial coverage" : "") }
@@ -460,7 +484,9 @@ struct SourceSelection: Codable {
         self.repo = try PublicHistory(repo).repo
         self.items = included
         self.range = range
-        self.limited = incomplete || included.count < rows.count
+        let partial = incomplete || included.count < rows.count
+        self.incompleteCommits = partial
+        self.limited = partial || included.contains { $0.pulls?.limited == true }
     }
 }
 
@@ -621,16 +647,26 @@ extension Worker {
         }
         var result = AttributedString()
         var cursor = text.startIndex
-        for match in text.matches(of: #/\b[0-9a-fA-F]{8,40}\b/#) {
-            let prefix = match.output.lowercased()
-            let rows = evidence.filter { $0.id.lowercased().hasPrefix(prefix) }
-            guard rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
-                item.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-                item.url.absoluteString == "https://github.com/\(repo)/commit/\(item.id)"
-            else { continue }
+        let reviewedPulls = Set(evidence.flatMap { $0.pulls?.items.map(\.id) ?? [] })
+        for match in text.matches(of: #/PR #[1-9][0-9]{0,15}\b|\b[0-9a-fA-F]{8,40}\b/#) {
+            let destination: URL
+            if match.output.hasPrefix("PR #") {
+                guard let number = Int(match.output.dropFirst(4)), reviewedPulls.contains(number),
+                    let link = URL(string: "https://github.com/\(repo)/pull/\(number)")
+                else { continue }
+                destination = link
+            } else {
+                let prefix = match.output.lowercased()
+                let rows = evidence.filter { $0.id.lowercased().hasPrefix(prefix) }
+                guard rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
+                    item.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+                    item.url.absoluteString == "https://github.com/\(repo)/commit/\(item.id)"
+                else { continue }
+                destination = item.url
+            }
             result.append(AttributedString(String(text[cursor..<match.range.lowerBound])))
             var citation = AttributedString(String(match.output))
-            citation.link = item.url
+            citation.link = destination
             result.append(citation)
             cursor = match.range.upperBound
         }

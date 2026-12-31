@@ -173,6 +173,13 @@ struct PublicHistory {
         return interval.string(from: since, to: until) + " UTC"
     }
 
+    private static func title(_ message: String) -> String {
+        let first = String(message.prefix(160).prefix { !$0.isNewline })
+        return first.replacingOccurrences(
+            of: #"(?i)(github_pat_|gh[pousr]_|sk-|bearer |password|token|secret|api[_-]?key).*"#,
+            with: "[redacted]", options: .regularExpression)
+    }
+
     func decode(_ data: Data) throws -> [Evidence] {
         try JSONDecoder().decode([Commit].self, from: data).map { item in
             guard item.sha.count == 40, item.sha.allSatisfy({ $0.isHexDigit }),
@@ -180,10 +187,7 @@ struct PublicHistory {
             else {
                 throw Problem("Invalid commit information.")
             }
-            let first = String(item.commit.message.prefix(160).prefix { !$0.isNewline })
-            let title = first.replacingOccurrences(
-                of: #"(?i)(github_pat_|gh[pousr]_|sk-|bearer |password|token|secret|api[_-]?key).*"#,
-                with: "[redacted]", options: .regularExpression)
+            let title = Self.title(item.commit.message)
             let committed = item.commit.committer?.date.flatMap { ISO8601DateFormatter().date(from: $0) }
             return Evidence(id: item.sha, title: title, url: url, committed: committed)
         }
@@ -294,5 +298,53 @@ struct ClockCall {
 
     func result(now: Date) -> [String: String] {
         ["type": "function_call_output", "call_id": id, "output": ISO8601DateFormatter().string(from: now)]
+    }
+}
+
+extension PublicHistory {
+    private struct PullRecord: Decodable {
+        let number: Int
+        let title: String
+        let state: String
+        let mergedAt: String?
+        enum CodingKeys: String, CodingKey {
+            case number, title, state
+            case mergedAt = "merged_at"
+        }
+    }
+
+    /// One explicit lookup for one reviewed commit. Provider-supplied URLs,
+    /// descriptions, author profiles and branch metadata are never retained.
+    func pulls(for commit: Evidence, using read: Read = { try await NoRedirect.session.data(for: $0) })
+        async throws -> PullReview
+    {
+        try Task.checkCancellation()
+        guard commit.id.utf8.count == 40, commit.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+            commit.url.absoluteString == "https://github.com/\(repo)/commit/\(commit.id)",
+            let url = URL(
+                string: "https://api.github.com/repos/\(repo)/commits/\(commit.id)/pulls?per_page=10")
+        else { throw Problem("Choose a commit from this repository.") }
+        var request = URLRequest(url: url)
+        request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await read(request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw Problem("Couldn’t check linked pull requests. Your commit selection is unchanged.")
+        }
+        let rows = try JSONDecoder().decode([PullRecord].self, from: data)
+        var items = [PullReview.Item]()
+        for row in rows.prefix(10) {
+            guard row.number > 0, row.state == "open" || row.state == "closed",
+                !items.contains(where: { $0.id == row.number }),
+                let link = URL(string: "https://github.com/\(repo)/pull/\(row.number)")
+            else { throw Problem("GitHub returned an invalid pull request.") }
+            items.append(
+                .init(
+                    id: row.number, title: Self.title(row.title),
+                    status: row.mergedAt == nil ? row.state : "merged", url: link))
+        }
+        let more = http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true
+        return PullReview(items: items, limited: more || rows.count > 10)
     }
 }

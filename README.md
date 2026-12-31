@@ -15,7 +15,7 @@ Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targe
 - Choose **+ → Add independent review** for two concurrent requests under one assignment. The second worker checks assumptions and risks independently. Expand the row to stop or steer one worker. Both requests use your plan.
 - No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
 - If plan usage is limited, Blot pauses new requests across that account’s channels. Check [ChatGPT usage](https://chatgpt.com/settings/usage), then choose **Resume requests** when ready. Resume leaves drafts and interrupted tasks untouched.
-- Paste a public GitHub link or tap **+ → Public GitHub**. Review the suggested start date, preview default-branch commits and choose which titles to include. You can read public changes before signing in. Blot also accepts UTF-8 text files up to 32 KB.
+- Paste a public GitHub link or tap **+ → Public GitHub**. Review the suggested start date, preview default-branch commits and choose which titles to include. Use **Check linked pull requests** to include the reviewed titles and statuses for a selected commit. You can read public changes before signing in. Blot also accepts UTF-8 text files up to 32 KB.
 - Expand a completed answer for a one-time or weekly reminder. Only a tap returns you to the task. No agent runs on a timer.
 - Choose **+ → Earlier answer** to reuse a result. Cross-channel selection is off by default. Enable it under the source channel title and inspect the excerpt before sending.
 - Work runs in the foreground. Type **stop that** to stop the current task or choose one if several are running. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.
@@ -30,7 +30,7 @@ For a fictional walkthrough, add the Debug launch argument `--tour`. This mode u
 ## Contribute
 
 1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md) and [architecture](ARCHITECTURE.md).
-2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits anonymously.
+2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits and check the newest commit’s pull requests anonymously. Add `--live-association` to check a known public Swift project pull request.
 3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the four attachments. Use synthetic data only. Keep hosted runs for major visual changes.
 4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.
 

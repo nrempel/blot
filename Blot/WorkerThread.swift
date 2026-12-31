@@ -104,11 +104,7 @@ struct WorkerThread: View {
                         if store.tour {
                             Label(item.title, systemImage: "doc.text")
                         } else {
-                            Link(destination: item.url) {
-                                Label(
-                                    String(item.id.prefix(8)) + " · " + item.title,
-                                    systemImage: "arrow.up.right")
-                            }
+                            CommitLinks(item: item)
                         }
                     }
                 }.padding(.top, 6)

@@ -602,11 +602,7 @@ struct Assignment: View {
                                 if store.tour {
                                     Button(item.title, systemImage: "doc.text") { example = true }
                                 } else {
-                                    Link(destination: item.url) {
-                                        Label(
-                                            String(item.id.prefix(8)) + " · " + item.title,
-                                            systemImage: "arrow.up.right")
-                                    }
+                                    CommitLinks(item: item)
                                 }
                             }
                             ViewThatFits(in: .horizontal) {
