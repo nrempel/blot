@@ -368,3 +368,7 @@ Continue work directly on main. GitHub [portable checks](https://github.com/nrem
 ## Review interrupted work
 
 Replies that reuse saved material and single-task retries now share the draft review’s one-send controls. The message preview uses the same filtered history as the request. The unfinished answer is available separately for local reading. Strict formatting and scripts/test.sh passed, including a transport check for preserved attachments, filtered background, unchanged sibling output and local-only partial text. Check the disclosure and switches at accessibility sizes on the next combined review.
+
+## Recovery after restoring access
+
+New tasks blocked by a login or plan consent failure retain eligibility for manual review across relaunch. The existing access and model checks still apply. Unsupported requests stay blocked. Strict Swift formatting and the portable suite passed including injected login, consent and unsupported errors, owner changes during review, explicit confirmation and retention of partial text. The device checklist covers live revocation and reauthorization. Neither has been verified on a signed iPhone.

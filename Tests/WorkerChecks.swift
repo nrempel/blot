@@ -1011,3 +1011,55 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkAccessRecovery() async throws {
+        for failure in [Problem.login, Problem.planOff, AccessFailure.unsupported.problem] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let owner = UUID()
+            let store = Store(localFolder: root)
+            store.state.owner = owner
+            store.accountStatus = .enabled("Fictional")
+            store.model = "Fixture"
+            store.channel.draft = "Investigate"
+            store.submit()
+            try await Responses.waitFor { Responses.calls.count == 1 }
+            let call = Responses.calls.removeValue(forKey: "Investigate")!
+            call.deliver("Partial")
+            call.continuation.resume(throwing: failure)
+            try await Responses.waitFor { store.channel.blocked != nil }
+            let turn = store.channel.turns[0]
+            let worker = turn.workers[0]
+            store.reviewRetry(worker, in: turn.id)
+            assert(store.pendingReview == nil && Responses.calls.isEmpty)
+            if failure.recovery == .none {
+                assert(!worker.canRetry && store.canRequest)
+                continue
+            }
+            assert(!store.canRequest && store.model.isEmpty && store.label == nil)
+            let reopened = Store(localFolder: root)
+            assert(reopened.channel.blocked == worker && reopened.state.owner == owner)
+            reopened.accountStatus = .enabled("Fictional")
+            reopened.reviewRetry(worker, in: turn.id)
+            assert(reopened.pendingReview == nil)
+            reopened.model = "Fixture"
+            reopened.reviewRetry(worker, in: turn.id)
+            let stale = reopened.pendingReview!
+            reopened.state.owner = UUID()
+            reopened.confirmReview(stale.id)
+            assert(Responses.calls.isEmpty && reopened.channel.blocked == worker)
+            reopened.state.owner = owner
+            reopened.reviewRetry(worker, in: turn.id)
+            let review = reopened.pendingReview!
+            assert(review.original.answer == "Partial" && Responses.calls.isEmpty)
+            reopened.confirmReview(review.id)
+            try await Responses.waitFor { Responses.calls.count == 1 }
+            assert(!Responses.calls["Investigate"]!.input.description.contains("Partial"))
+            Responses.finish("Investigate", "Done")
+            try await Responses.waitFor { reopened.channel.runningCount == 0 }
+            assert(reopened.channel.workers[0].attempts?.first?.answer == "Partial")
+        }
+        print("Access recovery requires renewed access, model, stable owner and explicit retry")
+    }
+}

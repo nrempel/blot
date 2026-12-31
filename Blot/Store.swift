@@ -997,8 +997,11 @@ final class Store: ObservableObject {
                 change {
                     $0.phase = .blocked
                     let recovery = (error as? Problem)?.recovery
+                    // Only offer a review. Login or consent clears the model
+                    // above, so a fresh authorized selection is still required.
                     $0.retryable =
                         error is URLError || recovery == .interrupted
+                        || recovery == .login || recovery == .consent
                         || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                     $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."
                 }

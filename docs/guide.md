@@ -24,6 +24,8 @@ To get one notification while working in another channel, expand a running assig
 
 When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
 
+If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
+
 ## Bring context
 
 **Review a new question.** With a model ready and a draft addressed to Blot, choose **+ → Review before sending**. Check the destination, attachments and enabled context. Leave out recent messages, individual brief entries or the writing preference for this send. The same choices apply to both workers if you requested an independent review. Cancel to edit the message or remove an attachment.
