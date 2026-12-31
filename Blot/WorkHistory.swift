@@ -25,7 +25,7 @@ struct WorkHistory: View {
                             AnswerReview(route: row.id, initial: key, open: open)
                         } label: {
                             summary(row)
-                        }
+                        }.accessibilityIdentifier("saved-answer")
                     } else {
                         Button {
                             open(row.id.turn)
@@ -95,7 +95,9 @@ struct AnswerReview: View {
                 unavailable
             }
         }
-        .navigationTitle("Review answer").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(store.tour ? "Review answer · Tour" : "Review answer").navigationBarTitleDisplayMode(
+            .inline
+        )
         .fileExporter(
             isPresented: $exporting, document: document, contentType: .plainText,
             defaultFilename: "Blot answer"

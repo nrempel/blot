@@ -182,5 +182,25 @@ final class BlotUITests: XCTestCase {
         complete.tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(due.waitForNonExistence(timeout: 8))
+        app.buttons["channels"].tap()
+        let filter = app.switches["needs-you"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let followUp = app.buttons["attention-Finance"]
+        capture("09-attention", after: followUp)
+        followUp.tap()
+        XCTAssertTrue(prepare.waitForExistence(timeout: 8))
+        app.buttons["Done"].tap()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        details.tap()
+        let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
+        if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+        XCTAssertTrue(history.waitForExistence(timeout: 8))
+        history.tap()
+        let answer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 8))
+        answer.tap()
+        capture("10-version", after: app.staticTexts["Text to save or share"])
     }
 }

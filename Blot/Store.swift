@@ -717,6 +717,23 @@ final class Store: ObservableObject {
                         kind: .decision, text: "Use one ink color and let typography carry the hierarchy.",
                         shared: true),
                 ]
+                let question = "Draft a note to the landlord about the lease."
+                let answer = Worker(
+                    title: "Lease options",
+                    instructions: [question, "Keep it short. Ask about the monthly option first."],
+                    updated: .now, phase: .finished,
+                    answer:
+                        "Hi Alex,\n\nCould you confirm the monthly rate for the studio and how much notice you’d need if we move out? I’d also like to compare it with the annual renewal before deciding.\n\nThanks!",
+                    previous: ["Hi Alex, could we discuss the renewal terms for the studio?"],
+                    revisions: [
+                        RevisionStamp(
+                            offset: 0, generation: UUID(), updated: Date.now.addingTimeInterval(-3600),
+                            phase: .finished)
+                    ])
+                finance.turns = [Turn(prompt: question, workers: [answer])]
+                result.channels[1].turns[0].workers[1].phase = .blocked
+                result.channels[1].turns[0].workers[1].note =
+                    "Trial figures are missing. Keep the partial findings?"
                 result.channels += [finance, design]
                 result.open(finance.id)
                 return result

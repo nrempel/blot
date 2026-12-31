@@ -96,7 +96,7 @@ struct Channels: View {
                 }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
                     maxWidth: .infinity, alignment: .leading
                 ).contentShape(Rectangle())
-            }
+            }.accessibilityIdentifier("attention-" + item.channel)
         }
     }
 
@@ -251,7 +251,7 @@ struct Details: View {
                                 destination = id
                                 dismiss()
                             }
-                        }
+                        }.accessibilityIdentifier("work-history")
                     }
                 }
                 if !store.tour {
