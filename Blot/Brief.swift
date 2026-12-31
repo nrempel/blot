@@ -18,6 +18,7 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var calendarCopy: Bool?
     var calendarReceipt: CalendarReceipt?
     var answerCopy: Bool?
+    var copiedBrief: Bool?
     // Original alerts used the entry ID. Rotate only the notification target
     // when the original deadline is replaced or the item becomes active again.
     private(set) var reminderRevision: UUID?
@@ -554,5 +555,64 @@ struct DayPlan: Identifiable {
         var passage = try Passage(name: "Day plan · " + String(current.count) + " follow-ups", bytes: data)
         passage.dayPlan = true
         file = passage
+    }
+}
+
+/// The file format deliberately has no channel metadata, dates or permissions.
+/// Load only the two fields shown in the selection, using fresh local IDs.
+struct BriefTransfer {
+    static let limit = 65_536
+    private static let format = "blot-brief-1"
+    private static let invalid = Problem("Choose a Blot brief with 1 to 12 entries, up to 64 KB.")
+    private static let changed = Problem("These entries changed. Review your selection again.")
+    let entries: [BriefItem]
+
+    static func eligible(_ item: BriefItem) -> Bool {
+        item.kind != .commitment && item.calendarCopy != true && item.answerCopy != true
+            && item.calendarReceipt == nil && item.valid
+    }
+
+    init(choosing selected: [UUID: BriefItem], from candidates: [BriefItem]) throws {
+        let chosen = candidates.filter { selected[$0.id] == $0 }
+        guard chosen.count == selected.count else { throw Self.changed }
+        guard (1...12).contains(chosen.count), chosen.allSatisfy(Self.eligible) else { throw Self.invalid }
+        entries = try chosen.map { try Self.copy($0.kind, text: $0.text) }
+    }
+
+    private static func copy(_ kind: BriefItem.Kind, text: String) throws -> BriefItem {
+        let item = BriefItem(kind: kind, text: text, copiedBrief: true)
+        guard eligible(item), text.utf8.count <= 4096,
+            !text.unicodeScalars.contains(where: {
+                ($0.value < 32 && ![9, 10, 13].contains($0.value)) || $0.properties.isBidiControl
+            })
+        else { throw invalid }
+        return item
+    }
+
+    func fileData() throws -> Data {
+        let fields = entries.map { ["kind": $0.kind.rawValue, "text": $0.text] }
+        let data = try JSONSerialization.data(
+            withJSONObject: ["format": Self.format, "entries": fields],
+            options: [.prettyPrinted, .sortedKeys])
+        guard data.count <= Self.limit else { throw Self.invalid }
+        return data
+    }
+
+    init(data: Data) throws {
+        guard data.count <= Self.limit,
+            let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            record.count == 2, record["format"] as? String == Self.format,
+            let fields = record["entries"] as? [[String: String]], (1...12).contains(fields.count)
+        else { throw Self.invalid }
+        entries = try fields.map { field in
+            guard field.count == 2, let name = field["kind"], let kind = BriefItem.Kind(rawValue: name),
+                let text = field["text"]
+            else { throw Self.invalid }
+            return try Self.copy(kind, text: text)
+        }
+    }
+
+    static func read(_ url: URL) async throws -> Self {
+        try Self(data: Passage.readBytes(url, limit: limit, tooLarge: invalid.message))
     }
 }

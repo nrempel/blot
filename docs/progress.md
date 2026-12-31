@@ -808,3 +808,7 @@ The next manually requested run separates building from booting the fresh device
 Failed, interrupted and partial GitHub reads appear in Needs you. Navigation rechecks the channel, job ID and stage. Opening a check does not dismiss it. Completed results remain separate from decisions. If no rows arrived, **Check the same dates** checkpoints a replacement before reading only public commits for the original interval. Saved evidence stays available for manual review. The **Since you left** heading and detail now follow the same item, with blocked work ahead of reminders and overdue items ahead of paused work.
 
 The local suite, formatting and project checks passed. Tests cover stale and archived targets, rate limiting, exact repeat scope, retained drafts, replacement rejection, attention ordering and reminder priority. Exercise sidebar navigation with a keyboard open, a pending reply, a changed result and large text during the next combined native review.
+
+## Reuse a channel brief
+
+Select individual responsibilities, decisions, procedures or notes and start a private channel or save a small JSON file. [Sample brief](examples/second-look.json) exercises the import review. Local Swift suite passed for selected fields, excluded entries, invalid input, fresh IDs, private defaults and reopening. Swift parsing, strict formatting and project checks passed. Check Files cancellation, export and selection at accessibility sizes in the next combined device review. Transfers are manual and plaintext.

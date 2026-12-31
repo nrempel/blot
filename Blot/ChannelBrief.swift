@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BriefEditor: View {
     @EnvironmentObject private var store: Store
@@ -56,6 +57,12 @@ struct BriefEditor: View {
                             "Check the date and time. Blot highlights this a day ahead. Set an optional alert in the brief. Changing the date or completing this removes its alert."
                         )
                     }
+                }
+                if item.copiedBrief == true {
+                    Label(
+                        "Copied brief · Check the text before using it in replies.", systemImage: "doc.on.doc"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
                 }
                 if item.answerCopy == true {
                     Label(
@@ -183,6 +190,11 @@ struct ChannelBrief: View {
                         }
                         Section {
                             if !store.tour && !store.sourceTour {
+                                NavigationLink {
+                                    ReuseBrief(channelID: channel.id, owner: store.state.owner) { dismiss() }
+                                } label: {
+                                    Label("Reuse a brief", systemImage: "doc.on.doc")
+                                }
                                 NavigationLink {
                                     CalendarImport(channelID: channel.id)
                                 } label: {
@@ -336,6 +348,9 @@ struct ChannelBrief: View {
             if item.calendarCopy == true {
                 Label("Calendar copy · No sync", systemImage: "calendar").font(.caption).foregroundStyle(
                     .secondary)
+            }
+            if item.copiedBrief == true {
+                Label("Copied brief", systemImage: "doc.on.doc").font(.caption).foregroundStyle(.secondary)
             }
             if item.answerCopy == true {
                 Label("From an answer", systemImage: "text.quote").font(.caption).foregroundStyle(.secondary)
@@ -545,5 +560,165 @@ struct FollowUpDraftSheet: View {
 
     private func resolve(_ choice: FollowUpReview.Choice) {
         if store.resolveFollowUpDraft(review, choice: choice) { dismiss() } else { failed = true }
+    }
+}
+
+private struct BriefFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let data: Data
+
+    init(_ selection: BriefTransfer) throws { data = try selection.fileData() }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try self.init(BriefTransfer(data: bytes))
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct ReuseBrief: View {
+    @EnvironmentObject private var store: Store
+    let channelID: UUID
+    let owner: UUID?
+    let close: () -> Void
+    @State private var imported: BriefTransfer?
+    @State private var choices = [UUID: BriefItem]()
+    @State private var name = ""
+    @State private var choosingFile = false
+    @State private var saving = false
+    @State private var file: BriefFile?
+    @State private var reading: Task<Void, Never>?
+    @State private var issue: String?
+
+    private var items: [BriefItem] {
+        imported?.entries ?? store.channel.brief.filter(BriefTransfer.eligible)
+    }
+
+    private var current: Bool {
+        store.channel.id == channelID && store.state.owner == owner && !store.identityMismatch
+    }
+
+    var body: some View {
+        List {
+            if current {
+                Section {
+                    if reading != nil {
+                        ProgressView("Opening brief…")
+                    } else if imported == nil {
+                        Button("Open from Files", systemImage: "folder") { choosingFile = true }
+                    } else {
+                        Button("Back to this channel’s brief", systemImage: "arrow.uturn.backward") {
+                            imported = nil
+                            choices = [:]
+                        }
+                    }
+                } footer: {
+                    Text(
+                        imported == nil
+                            ? "Choose a Blot brief or reuse entries below. Follow-ups, Calendar copies and quoted answers stay behind."
+                            : "Check every entry before copying. Files can be changed by other people.")
+                }
+                if !items.isEmpty {
+                    Section {
+                        ForEach(items) { item in
+                            let selected = choices[item.id] == item
+                            Button {
+                                choices[item.id] = selected ? nil : item
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .accessibilityHidden(true)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(item.kind.rawValue).font(.caption.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                        Text(verbatim: item.text).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }.multilineTextAlignment(.leading).padding(.vertical, 4)
+                                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!selected && choices.count >= 12)
+                            .accessibilityValue(selected ? "Selected" : "Not selected")
+                        }
+                    } header: {
+                        Text(imported == nil ? store.channel.name : "From Files")
+                    } footer: {
+                        Text(
+                            "Choose up to 12 entries. Copies are independent and private until you turn on Use in replies."
+                        )
+                    }
+                    Section {
+                        TextField("New channel name", text: $name).accessibilityIdentifier("brief-copy-name")
+                        Button("Create channel", systemImage: "plus") {
+                            do {
+                                let selection = try BriefTransfer(choosing: choices, from: items)
+                                guard current, store.createChannel(named: name, copying: selection)
+                                else { throw Problem("Check the channel name and available storage.") }
+                                close()
+                            } catch { issue = error.localizedDescription }
+                        }.disabled(choices.isEmpty || !store.state.availableName(name))
+                    }
+                    if imported == nil {
+                        Section {
+                            Button("Save selection to Files", systemImage: "square.and.arrow.down") {
+                                do {
+                                    guard current else { throw Problem.invalid }
+                                    file = try BriefFile(BriefTransfer(choosing: choices, from: items))
+                                    saving = true
+                                } catch { issue = error.localizedDescription }
+                            }.disabled(choices.isEmpty)
+                        } footer: {
+                            Text(
+                                "The JSON file contains the selected text and entry types in plain text, including private entries you choose. Pick a private location."
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text("Reopen the brief in its original channel.")
+            }
+        }
+        .navigationTitle("Reuse a brief").navigationBarTitleDisplayMode(.inline)
+        .disabled(reading != nil)
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
+            switch result {
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { issue = "Couldn’t open the file." }
+            case .success(let url):
+                reading = Task { @MainActor in
+                    defer { reading = nil }
+                    do {
+                        let brief = try await BriefTransfer.read(url)
+                        guard !Task.isCancelled, current else { return }
+                        choices = [:]
+                        imported = brief
+                    } catch {
+                        if !Task.isCancelled {
+                            issue = (error as? Problem)?.message ?? "Couldn’t read that brief."
+                        }
+                    }
+                }
+            }
+        }
+        .fileExporter(isPresented: $saving, document: file, contentType: .json, defaultFilename: "Blot brief")
+        { result in
+            file = nil
+            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                issue = "Couldn’t save the file."
+            }
+        }
+        .alert(
+            "Brief unchanged", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(issue ?? "")
+        }
+        .onDisappear { reading?.cancel() }
     }
 }

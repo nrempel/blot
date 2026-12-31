@@ -74,6 +74,12 @@ When you continue a review, Blot compares full commit IDs on the phone against c
 
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 
+## Brief copies and files
+
+**Reuse a brief** starts with nothing selected. Copying entries creates an independent channel with new local identifiers and **Use in replies** off. No account authorization, connections, check permissions, reminders, result sharing, original request links, drafts or messages are transferred. Calendar copies, follow-ups and quoted answers are excluded from this workflow.
+
+**Save selection to Files** writes the selected types and text to a plain-text JSON file, including any private text you selected. The file provider you choose can synchronize it. Blot does not encrypt, track or delete exported copies. Import reads one file of up to 64 KB for review. Anyone can edit the file, so inspect the text before using it as a role. Deleting the file leaves copies in Blot intact and deleting a channel leaves exported files intact.
+
 ## Storage and interruption
 
 The versioned workspace lives under Application Support with complete file protection and backup exclusion. Changes coalesce briefly while typing or streaming. Sending checkpoints first. If the index is unreadable or missing while pages remain, Blot holds back account loading and the composer. Unlock the device and choose **Try again**. Recovery requires an existing readable archive. Keep Blot installed to preserve its files. Relaunch marks unfinished work interrupted. No automatic retries, scheduled model work, iCloud sync, third-party analytics or push notifications.

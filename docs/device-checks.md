@@ -223,3 +223,7 @@ With two or more overdue or upcoming follow-ups across active, unmuted channels,
 ## Read aloud
 
 Check a short answer and a long multilingual reply, including a second worker. Verify only the selected finished answer plays. Check pause, resume, progress, replay, Stop, swipe dismissal, an unavailable voice, VoiceOver, large text, dark mode and Reduce Motion. Confirm audio stops on device lock, app switching, interruptions and headphone removal. It should stay silent until tapped again. Check that no microphone request, network request to OpenAI or saved audio file appears.
+
+## Reuse a brief
+
+Open [Second look](examples/second-look.json) from Files. Verify the two entries initially have no selections. Choose one and create a channel. Confirm nothing is enabled for replies, no alert is scheduled and the original draft is intact. Enable the copied role explicitly. Reopen Blot and check both channels. Save one private entry to Files and inspect the JSON. Test cancellation, a file-provider error, a malformed entry and a duplicate destination name. Check the longest supported entry with large text and VoiceOver.

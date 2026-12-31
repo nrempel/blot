@@ -8,6 +8,12 @@ Write in **General**. If the thought grows into an ongoing responsibility, choos
 
 Open **… → Channel brief**. Enable **Use in replies** for the role and any decisions you want included with future requests. Leave private notes switched off. These choices apply only to this channel.
 
+### Reuse a brief
+
+Open **… → Channel brief → Reuse a brief**. Choose up to twelve responsibilities, decisions, procedures or notes. Name a new channel and tap **Create channel**. Review each copied entry and enable **Use in replies** for the ones you want Blot to use. A new channel starts with an empty conversation. Changing the copy leaves the original alone.
+
+You can also choose **Save selection to Files**. The plain-text JSON includes the type and full text of each selected entry. Check for sensitive details before saving it. On another phone, open **Reuse a brief → Open from Files** and review the entries before choosing any. Try the [Second look example](examples/second-look.json) with a decision you’re weighing.
+
 ## Send and steer
 
 Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from the conversation menu.

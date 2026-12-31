@@ -754,12 +754,20 @@ final class Store: ObservableObject {
 
     /// Move only the exact reviewed text, atomically with selecting the new channel.
     func createChannel(
-        named name: String, moving draft: ChannelDraft? = nil, asRole: Bool = false, shared: Bool = false
+        named name: String, moving draft: ChannelDraft? = nil, asRole: Bool = false, shared: Bool = false,
+        copying transfer: BriefTransfer? = nil
     ) -> Bool {
         guard state.availableName(name), !locked, pendingReview == nil else { return false }
         var created = Channel(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
         var next = state
-        if let draft {
+        if let transfer {
+            guard draft == nil, !asRole, !shared, !identityMismatch, !tour, !sourceTour,
+                !readingFile, draftReview == nil, direction == nil
+            else { return false }
+            created.savedItems = transfer.entries.map {
+                BriefItem(kind: $0.kind, text: $0.text, copiedBrief: true)
+            }
+        } else if let draft {
             guard !readingFile, channel.movableDraft == draft,
                 let index = next.channels.firstIndex(where: { $0.id == draft.id })
             else { return false }

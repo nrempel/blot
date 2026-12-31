@@ -510,3 +510,64 @@ import Foundation
         "Calendar handoff, canceled and interrupted saves, duplicate callbacks and separate confirmation passed"
     )
 }
+
+@MainActor func checkBriefTransfer() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    let origin = store.channel.id
+    store.channel.repo = "example/private"
+    store.channel.draft = "Keep draft"
+    let role = BriefItem(kind: .remit, text: "Question my assumptions", shared: true)
+    let note = BriefItem(kind: .decision, text: "Keep the blue door")
+    let privateNote = BriefItem(kind: .fact, text: "Leave behind")
+    let event = BriefItem(kind: .commitment, text: "Leave deadline", due: Date())
+    let answer = BriefItem(kind: .fact, text: "Quoted", answerCopy: true)
+    store.channel.savedItems = [role, privateNote, note, event, answer]
+    let choices = [role.id: role, note.id: note]
+    let transfer = try BriefTransfer(choosing: choices, from: store.channel.brief)
+    let data = try transfer.fileData()
+    let exported = String(decoding: data, as: UTF8.self)
+    for forbidden in [
+        origin.uuidString, role.id.uuidString, "shared", "private", "Leave", "Keep draft", "Quoted",
+    ] {
+        assert(!exported.contains(forbidden))
+    }
+    let file = root.appendingPathComponent("Brief.json")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try data.write(to: file)
+    let incoming = try await BriefTransfer.read(file)
+    assert(incoming.entries.map(\.text) == [role.text, note.text])
+    assert(incoming.entries.allSatisfy { !$0.shared && $0.copiedBrief == true && $0.source == nil })
+    for invalid in [event, answer] {
+        rejects { _ = try BriefTransfer(choosing: [invalid.id: invalid], from: store.channel.brief) }
+    }
+    var changed = role
+    changed.text = "Changed"
+    rejects { _ = try BriefTransfer(choosing: choices, from: [changed, note]) }
+    rejects { _ = try BriefTransfer(data: Data(repeating: 32, count: 65_537)) }
+    for field in [
+        ["kind": "Note", "text": "Private", "shared": "true"], ["kind": "Follow-up", "text": "Now"],
+        ["kind": "Note", "text": "  "], ["kind": "Note", "text": "a\u{202E}b"],
+        ["kind": "Other", "text": "Unknown"], ["kind": "Note", "text": String(repeating: "x", count: 601)],
+    ] {
+        let invalid = try JSONSerialization.data(withJSONObject: [
+            "format": "blot-brief-1", "entries": [field],
+        ])
+        rejects { _ = try BriefTransfer(data: invalid) }
+    }
+    assert(!store.createChannel(named: "General", copying: incoming))
+    assert(!store.createChannel(named: "New", shared: true, copying: incoming))
+    assert(store.createChannel(named: "New", copying: incoming))
+    let fresh = Store(localFolder: root)
+    assert(fresh.channel.name == "New" && fresh.channel.sharedBrief.isEmpty)
+    assert(fresh.channel.brief.map(\.text) == [role.text, note.text])
+    assert(fresh.channel.brief.allSatisfy { $0.id != role.id && $0.id != note.id && $0.copiedBrief == true })
+    assert(fresh.channel.repo == nil && fresh.channel.turns.isEmpty && fresh.channel.draft.isEmpty)
+    assert(fresh.createChannel(named: "Another", copying: incoming))
+    let restored = Store(localFolder: root)
+    assert(restored.state.channels.count == 3)
+    restored.open(origin)
+    assert(restored.channel.draft == "Keep draft" && restored.channel.brief.count == 5)
+    print("Selected brief transfer, private copies, fresh IDs, malformed files and restoration passed")
+}

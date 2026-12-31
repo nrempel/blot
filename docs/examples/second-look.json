@@ -1,0 +1,13 @@
+{
+  "format": "blot-brief-1",
+  "entries": [
+    {
+      "kind": "Responsibility",
+      "text": "Give my plans a second look. Find the assumption that could change my decision and suggest a small way to test it."
+    },
+    {
+      "kind": "Procedure",
+      "text": "Separate what we know from what we’re guessing. When two options are close, explain what would tip the balance."
+    }
+  ]
+}
