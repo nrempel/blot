@@ -58,6 +58,7 @@ launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
 flags = launcher["verification_args"]
 assert flags([]) == []
+assert flags(["--verify-continuation"]) == ["--verify-continuation"]
 assert flags(["--verify-web-search"]) == ["--verify-web-search"]
 try:
     flags(["--verify-web-search", "--tour"])

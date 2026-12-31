@@ -21,10 +21,19 @@ struct BlotApp: App {
                         if phase == .active { store.refreshShare() }
                         await store.loadAccount()
                     }
+                    .onReceive(
+                        NotificationCenter.default.publisher(
+                            for: UIApplication.protectedDataWillBecomeUnavailableNotification)
+                    ) { _ in
+                        if store.responseWindow != nil { store.interrupt() }
+                    }
                     .onChange(of: phase) { _, value in
-                        if value == .active { store.refreshShare() }
+                        if value == .active {
+                            store.enterForeground()
+                            store.refreshShare()
+                        }
                         if value == .background {
-                            store.interrupt()
+                            store.enterBackground()
                         } else if value == .inactive {
                             store.save()
                         }

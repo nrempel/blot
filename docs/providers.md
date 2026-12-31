@@ -16,6 +16,12 @@ After an unconfirmed identity rejection, **Check access** reads the account cata
 
 The remaining gate is a physical-device walkthrough from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
+## Finishing an open response on this iPhone
+
+The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) excludes the Responses `background` field. Blot omits it. A separate [UIKit execution extension](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) can give an app a short opportunity to finish an existing network task. Time is discretionary and ends on expiration. It cannot relaunch Blot, resume after termination or run a routine.
+
+The [private continuation check](device-checks.md#finish-one-open-response) is available only with an explicit launch argument on a simulator or Debug build. It covers one acknowledged response in one thread, excludes hosted web search and does not allow another model round. A background transition pauses the other tasks. Normal builds retain foreground-only behavior. Physical device timing, expiration, lock and recovery remain unverified.
+
 ## Web search in the private simulator
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) makes web search subject to model, account and workspace support. The [Responses web search guide](https://developers.openai.com/api/docs/guides/tools-web-search) describes the tool and linked annotations. This gives OpenAI control of retrieval for one question. It grants no computer or browser session to Blot.

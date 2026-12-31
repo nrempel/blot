@@ -92,6 +92,15 @@ Enable **Allow result selection** in two channels. Start a request in each and s
 
 Select both results in reverse order. Check their numbers and excerpts at accessibility sizes and with VoiceOver. Prepare a draft in General, relaunch and check the attachments, numbering and third channel’s draft. Repeat with General occupied. Disable sharing on one source after preparing a draft and verify that sending fails until you remove or replace the affected answer.
 
+## Finish one open response
+
+On a private Mac use `python3 scripts/sign-in.py --verify-continuation`. For a signed Debug build on an iPhone, use the launch argument `--verify-continuation`. The simulator alone cannot prove actual iOS scheduling. Use a test account with a plan grant. These requests use the account’s allowance.
+
+1. Start a long text response with independent review. Open one worker thread after text starts. Choose **Try to finish if I leave** and confirm **Allow once**. Check that declining or turning it off leaves the foreground stream running.
+2. With permission active, switch to another app. Return after a few seconds. The independent worker should pause. If the selected response finished, check its text and status. Otherwise it can continue in the foreground until your next exit. Check the separate drafts and the earlier instruction.
+3. Repeat with a response long enough to exceed the system allowance, then separately with a locked phone and with force quit. On relaunch, verify completed text or the last checkpoint and a paused request. Check that no new request starts. Ordinary suspension, denial and cancellation can all occur.
+4. Verify that steering, stopping, changing accounts or deleting the assignment ends the permission. Confirm no device-clock operation or automatic second request starts while away. Test without the flag to verify that all open streams pause.
+
 ## Foreground work
 
 - Stream an answer long enough to fill the screen. In both the conversation and worker thread, check that new lines stay visible at the bottom. Scroll back while text arrives. The content you are reading should stay in place. Tap **Jump to latest**, then repeat with VoiceOver on and Reduce Motion enabled. Check keyboard opening and dismissal, very large text, expanding evidence, sending from review with the keyboard closed and switching to a channel with more messages.

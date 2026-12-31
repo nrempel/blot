@@ -340,9 +340,10 @@ struct Channel: Codable, Identifiable {
         return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
     }
 
-    mutating func pauseRunning() {
+    mutating func pauseRunning(except allowed: UUID? = nil) {
         for i in turns.indices {
-            for j in turns[i].workers.indices where turns[i].workers[j].phase == .running {
+            for j in turns[i].workers.indices
+            where turns[i].workers[j].phase == .running && turns[i].workers[j].id != allowed {
                 turns[i].workers[j].phase = .paused
                 turns[i].workers[j].updated = Date()
                 turns[i].workers[j].note = "Interrupted on this iPhone. No automatic retry."
@@ -626,6 +627,30 @@ struct ChannelChange: Identifiable {
             }
         }
         return groups
+    }
+}
+
+/// One already-open response. This local permission never survives a launch,
+/// a new generation, or a trip back to the foreground.
+struct ResponseWindow: Identifiable, Equatable {
+    let id = UUID()
+    let route: WorkerRoute
+    let generation: UUID
+
+    init?(route: WorkerRoute, worker: Worker) {
+        guard route.worker == worker.id, worker.phase == .running, worker.responseStarted != nil,
+            worker.readings?.last?.instruction != worker.instructions.count - 1,
+            !worker.isWebSearch
+        else { return nil }
+        self.route = route
+        generation = worker.generation
+    }
+
+    func current(in workspace: Workspace) -> Bool {
+        guard let origin = workspace.channels.first(where: { $0.id == route.channel }),
+            let worker = route.resolve(in: origin), worker.generation == generation
+        else { return false }
+        return ResponseWindow(route: route, worker: worker) != nil
     }
 }
 

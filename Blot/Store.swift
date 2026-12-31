@@ -219,7 +219,8 @@ final class Store: ObservableObject {
         save()
     }
 
-    private func cancelAlerts(for workers: Set<UUID>) {
+    private func cancelAttemptOptions(for workers: Set<UUID>) {
+        if let window = responseWindow, workers.contains(window.route.worker) { cancelWindow() }
         guard !resultAlerts.isEmpty else { return }
         resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
     }
@@ -239,6 +240,9 @@ final class Store: ObservableObject {
     }
 
     private var jobs = [UUID: Task<Void, Never>]()
+    @Published private(set) var responseWindow: ResponseWindow?
+    private var endWindow: (@MainActor () -> Void)?
+    private var away = false
     private var pendingSave: Task<Void, Never>?
     private var writing = false
     private var dirty = false
@@ -1009,15 +1013,63 @@ final class Store: ObservableObject {
         }
     }
 
+    func allowFinish(
+        _ window: ResponseWindow,
+        begin: (@escaping @MainActor () -> Void) -> (@MainActor () -> Void)?
+    ) -> Bool {
+        guard !away, !tour, !sourceTour, !locked, !identityMismatch, !suspended,
+            responseWindow == nil, state.selected == window.route.channel,
+            jobs[window.route.worker] != nil, window.current(in: state), save()
+        else { return false }
+        guard
+            let end = begin({ [weak self] in
+                guard let self, self.responseWindow?.id == window.id else { return }
+                if self.away { self.interrupt() } else { self.cancelWindow() }
+            })
+        else { return false }
+        responseWindow = window
+        endWindow = end
+        return true
+    }
+
+    func cancelWindow() {
+        let end = endWindow
+        endWindow = nil
+        responseWindow = nil
+        end?()
+    }
+
+    func enterBackground() {
+        away = true
+        guard let window = responseWindow, window.current(in: state),
+            jobs[window.route.worker] != nil, !suspended, !identityMismatch
+        else {
+            interrupt()
+            return
+        }
+        if !pauseExcept(window.route.worker) { interrupt() }
+    }
+
+    func enterForeground() {
+        guard away else { return }
+        away = false
+        cancelWindow()
+        save()
+    }
+
     @discardableResult func interrupt() -> Bool {
+        defer { cancelWindow() }
+        return pauseExcept(nil)
+    }
+
+    private func pauseExcept(_ allowed: UUID?) -> Bool {
         direction = nil
         pendingReview = nil
         draftReview = nil
         failures.removeAll()
         resultAlerts.removeAll()
-        for job in jobs.values { job.cancel() }
-        jobs.removeAll()
-        for i in state.channels.indices { state.channels[i].pauseRunning() }
+        for id in Array(jobs.keys) where id != allowed { jobs.removeValue(forKey: id)?.cancel() }
+        for i in state.channels.indices { state.channels[i].pauseRunning(except: allowed) }
         return save()
     }
 
@@ -1049,7 +1101,7 @@ final class Store: ObservableObject {
         }
         guard !cancelled.isEmpty else { return }
         state = next
-        cancelAlerts(for: Set(cancelled))
+        cancelAttemptOptions(for: Set(cancelled))
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         save()
     }
@@ -1113,7 +1165,7 @@ final class Store: ObservableObject {
         cancelFileSelection()
         state = next
         for id in cancelled { failures[id] = nil }
-        cancelAlerts(for: Set(cancelled))
+        cancelAttemptOptions(for: Set(cancelled))
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
             let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.reminderID) ?? [])
@@ -1236,7 +1288,7 @@ final class Store: ObservableObject {
     }
 
     var canRequest: Bool {
-        tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil)
+        !away && (tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil))
     }
 
     func submitReply(_ route: WorkerRoute, generation: UUID) {
@@ -1529,7 +1581,7 @@ final class Store: ObservableObject {
             return
         }
         cancelFileSelection()
-        cancelAlerts(for: Set(workers.map(\.id)))
+        cancelAttemptOptions(for: Set(workers.map(\.id)))
         for worker in workers { run(worker, in: draftScope ?? next, review: review) }
     }
 
@@ -1566,6 +1618,7 @@ final class Store: ObservableObject {
                 change { $0.note = "Waiting for ChatGPT" }
                 let grant = CheckedGrant(account: account) { [weak self] in
                     guard let self else { throw CancellationError() }
+                    guard !self.away else { throw Problem.interrupted }
                     if let reason = self.state.planPause {
                         throw reason.problem
                     }
@@ -1599,6 +1652,8 @@ final class Store: ObservableObject {
                         },
                         observedClock: { date in
                             try Task.checkCancellation()
+                            guard !self.away else { throw Problem.interrupted }
+                            if self.responseWindow?.route.worker == worker.id { self.cancelWindow() }
                             guard
                                 self.state.update(
                                     worker.id, generation: worker.generation, { $0.recordClock(date) })
@@ -1619,7 +1674,7 @@ final class Store: ObservableObject {
                         $0.phase =
                             (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
                             ? .partial : .finished
-                        $0.note = selectedModel
+                        $0.note = self.away ? selectedModel + " · Finished while away" : selectedModel
                     }
                 }
             } catch {
@@ -1655,7 +1710,19 @@ final class Store: ObservableObject {
             }
             if !Task.isCancelled {
                 jobs[worker.id] = nil
+                let window = responseWindow
+                let covered = window?.route.worker == worker.id && window?.generation == worker.generation
+                if covered, away, let window,
+                    let i = state.channels.firstIndex(where: { $0.id == window.route.channel }),
+                    let result = window.route.resolve(in: state.channels[i]),
+                    result.generation == worker.generation,
+                    state.channels[i].muteResults != true || result.phase == .blocked
+                {
+                    state.channels[i].recordUpdate(worker.id)
+                    state.channels[i].unread = state.selected != window.route.channel
+                }
                 let saved = save()
+                if covered { cancelWindow() }
                 await checkAlert(after: worker, saved: saved)
             }
         }

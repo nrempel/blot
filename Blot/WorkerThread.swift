@@ -193,6 +193,13 @@ struct WorkerThread: View {
             if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
                 Text("Response started " + started.formatted()).font(.caption)
             }
+            #if DEBUG || targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("--verify-continuation"),
+                    !store.tour, !store.sourceTour, worker.phase == .running
+                {
+                    FinishResponseButton(route: route, worker: worker)
+                }
+            #endif
             if let diagnostic = store.diagnostic(for: worker) {
                 DisclosureGroup("Request details") {
                     Text(diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
@@ -741,3 +748,57 @@ struct FollowStream: ViewModifier {
             }
     }
 }
+
+#if DEBUG || targetEnvironment(simulator)
+    /// Opt-in device check. UIKit may refuse or revoke the brief extension.
+    private struct FinishResponseButton: View {
+        @EnvironmentObject private var store: Store
+        @Environment(\.scenePhase) private var phase
+        let route: WorkerRoute
+        let worker: Worker
+        @State private var confirming: ResponseWindow?
+
+        var body: some View {
+            if let active = store.responseWindow {
+                if active.route == route {
+                    Button("Turn off extra time", systemImage: "hourglass") {
+                        store.cancelWindow()
+                    }.buttonStyle(.bordered)
+                    Text("iOS may pause this response when time runs out.").font(.footnote)
+                }
+            } else if let window = ResponseWindow(route: route, worker: worker) {
+                Button("Try to finish if I leave", systemImage: "hourglass") {
+                    confirming = window
+                }.buttonStyle(.bordered)
+                    .deferReminderNavigation(while: confirming != nil)
+                    .alert(
+                        "Allow extra time for this response?",
+                        isPresented: Binding(
+                            get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                        presenting: confirming
+                    ) { choice in
+                        Button("Allow once") { allow(choice) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { _ in
+                        Text(
+                            "This iPhone can keep receiving the current response briefly on your ChatGPT plan. Other tasks pause. No new requests or tools will start. iOS can stop it at any time. Returning to Blot ends this permission."
+                        )
+                    }
+            }
+        }
+
+        private func allow(_ choice: ResponseWindow) {
+            guard phase == .active else { return }
+            let allowed = store.allowFinish(choice) { expire in
+                let app = UIApplication.shared
+                guard app.isProtectedDataAvailable else { return nil }
+                let id = app.beginBackgroundTask(withName: "Finish response") {
+                    MainActor.assumeIsolated { expire() }
+                }
+                guard id != .invalid else { return nil }
+                return { app.endBackgroundTask(id) }
+            }
+            if !allowed { store.issue = "Extra time isn’t available. Keep Blot open to receive this answer." }
+        }
+    }
+#endif

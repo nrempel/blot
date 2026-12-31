@@ -1665,3 +1665,102 @@ extension WorkerChecks {
         print("Explicit answer refresh, frozen context, version checks and completed original restored")
     }
 }
+
+extension WorkerChecks {
+    static func checkResponseWindow() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let wire = StreamWire()
+        let partial = #"data: {"type":"response.output_text.delta","delta":"Beginning"}"#
+        let done =
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Beginning to end."}]}]}}"#
+        let clock =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Beginning"}]},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
+        var ended = 0
+        var expire: (@MainActor () -> Void)?
+        func start(_ text: String, parallel: Bool = false) async throws -> ResponseWindow {
+            store.channel.draft = text
+            store.channel.parallelReview = parallel
+            store.submit()
+            try await Responses.waitFor {
+                wire.calls[text] != nil && (!parallel || wire.calls[text + "-review"] != nil)
+            }
+            let turn = store.channel.turns.last!
+            let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: turn.workers[0].id)
+            assert(ResponseWindow(route: route, worker: turn.workers[0]) == nil)
+            wire.calls[text]!.yield(partial)
+            try await Responses.waitFor { route.resolve(in: store.channel)?.answer == "Beginning" }
+            let choice = ResponseWindow(route: route, worker: route.resolve(in: store.channel)!)!
+            assert(!store.allowFinish(choice) { _ in nil })
+            assert(
+                store.allowFinish(choice) { expiration in
+                    expire = expiration
+                    return { ended += 1 }
+                })
+            assert(!store.allowFinish(choice) { _ in fatalError() })
+            return choice
+        }
+        try await StreamTest.$wire.withValue(wire) {
+            let first = try await start("Continue", parallel: true)
+            let lateExpiration = expire
+            store.channel.draft = "Keep me"
+            store.enterBackground()
+            assert(!store.canRequest && store.channel.runningCount == 1)
+            assert(store.channel.workers[1].phase == .paused)
+            wire.calls["Continue"]!.yield(done)
+            try await Responses.waitFor { store.responseWindow == nil }
+            assert(store.channel.workers[0].answer == "Beginning to end." && ended == 1)
+            assert(store.channel.changes.contains { $0.route == first.route })
+            let copy = Store(localFolder: root)
+            assert(copy.channel.draft == "Keep me" && copy.channel.workers[0].phase == .finished)
+            assert(copy.responseWindow == nil)
+            store.enterForeground()
+            let next = try await start("Expire")
+            store.enterBackground()
+            lateExpiration?()
+            assert(store.responseWindow == next)
+            expire?()
+            expire?()
+            wire.calls["Expire"]!.yield(done)
+            assert(ended == 2 && store.channel.runningCount == 0)
+            let original = next.route.resolve(in: Store(localFolder: root).channel)!
+            assert(original.answer == "Beginning" && original.phase == .paused)
+            store.enterForeground()
+            let returning = try await start("Return")
+            store.enterBackground()
+            store.enterForeground()
+            assert(ended == 3 && store.responseWindow == nil && store.channel.runningCount == 1)
+            expire?()
+            wire.calls["Return"]!.yield(done)
+            try await Responses.waitFor { returning.route.resolve(in: store.channel)?.phase == .finished }
+            let tool = try await start("No tool")
+            store.enterBackground()
+            let completion = try StreamCompletion(line: clock, received: "Beginning")
+            let validCall = try ClockCall(output: completion.output, round: 0)
+            assert(validCall?.id == "c1")
+            wire.calls["No tool"]!.yield(clock)
+            try await Responses.waitFor { store.responseWindow == nil }
+            let blocked = tool.route.resolve(in: store.channel)!
+            assert(blocked.phase == .blocked && blocked.readings == nil && ended == 4)
+            store.enterForeground()
+            let stopped = try await start("Cancel this after a paragraph")
+            store.stop(stopped.route.resolve(in: store.channel)!)
+            assert(store.responseWindow == nil && ended == 5)
+            let revised = try await start("Revise")
+            store.channel.setReply("New scope", for: revised.route.worker)
+            store.submitReply(revised.route, generation: revised.generation)
+            assert(store.responseWindow == nil && ended == 6)
+            assert(!store.allowFinish(revised) { _ in fatalError() })
+            store.enterBackground()
+            assert(store.channel.runningCount == 0 && store.channel.workers.last?.phase == .paused)
+            store.enterForeground()
+            for pipe in wire.calls.values { pipe.finish() }
+        }
+        print(
+            "One-response continuation, denied time, expiration, sibling pause, return, tool refusal and replacement passed"
+        )
+    }
+}
