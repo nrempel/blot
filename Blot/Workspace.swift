@@ -33,6 +33,9 @@ struct Workspace: Codable {
 
     mutating func open(_ id: UUID) {
         guard let i = channels.firstIndex(where: { $0.id == id }) else { return }
+        if selected != id, let leaving = channels.firstIndex(where: { $0.id == selected }) {
+            channels[leaving].updates = nil
+        }
         selected = id
         channels[i].unread = false
         channels[i].visited = Date()
@@ -64,6 +67,7 @@ struct Workspace: Codable {
                 change(&channels[i].turns[j].workers[k])
                 channels[i].turns[j].workers[k].updated = Date()
                 if selected != channels[i].id && channels[i].turns[j].workers[k].phase != .running {
+                    channels[i].recordUpdate(id)
                     channels[i].unread = true
                 }
                 return true
@@ -82,6 +86,41 @@ struct Channel: Codable, Identifiable {
     var archived: Bool?
     var visited = Date()
     var unread = false
+    // Only references. Titles, answers and decision state come from the current turn.
+    var updates: [UUID]?
+
+    mutating func recordUpdate(_ id: UUID) {
+        var list = updates ?? []
+        list.removeAll { $0 == id }
+        list.append(id)
+        updates = list
+    }
+
+    var changes: [ChannelChange] {
+        guard let updates, !updates.isEmpty else { return [] }
+        let pending = Set(updates)
+        var byID = [UUID: ChannelChange]()
+        for turn in turns {
+            for worker in turn.workers where pending.contains(worker.id) && worker.phase != .running {
+                let label = turn.workers.count > 1 ? worker.title + " · " + turn.prompt : turn.prompt
+                let summary: String
+                switch worker.phase {
+                case .finished: summary = worker.answer
+                case .partial:
+                    summary = "Partial result · " + (worker.answer.isEmpty ? worker.note : worker.answer)
+                case .blocked, .paused, .stopped: summary = worker.note
+                case .running: continue
+                }
+                byID[worker.id] = ChannelChange(
+                    route: WorkerRoute(channel: id, turn: turn.id, worker: worker.id),
+                    label: String(label.prefix(84)), summary: String(summary.prefix(160)),
+                    needsAttention: worker.phase == .blocked || worker.phase == .paused)
+            }
+        }
+        let latest = updates.reversed().compactMap { byID[$0] }
+        return latest.filter { $0.needsAttention } + latest.filter { !$0.needsAttention }
+    }
+
     var draft = ""
     var passage: Passage?
     var parallelReview: Bool?
@@ -156,6 +195,7 @@ struct Channel: Codable, Identifiable {
     }
     var preview: String {
         if let blocked { return blocked.note }
+        if unread, let result = changes.first, !result.summary.isEmpty { return result.summary }
         if !draft.isEmpty { return "Draft · " + draft }
         if let passage { return "Draft · " + passage.name }
         if let pending = parkedDrafts, let worker = workers.first(where: { pending[$0.id] != nil }) {
@@ -172,6 +212,7 @@ struct Channel: Codable, Identifiable {
                 turns[i].workers[j].phase = .paused
                 turns[i].workers[j].updated = Date()
                 turns[i].workers[j].note = "Interrupted on this iPhone. No automatic retry."
+                recordUpdate(turns[i].workers[j].id)
             }
         }
     }
@@ -216,6 +257,7 @@ struct Channel: Codable, Identifiable {
             let j = turns[i].workers.firstIndex(where: { $0.id == target })
         else { return nil }
         var revised = turns[i].workers[j]
+        updates?.removeAll { $0 == target }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
         revised.instructions.append(draft)
@@ -313,6 +355,14 @@ struct Channel: Codable, Identifiable {
         }
         return input
     }
+}
+
+struct ChannelChange: Identifiable {
+    let route: WorkerRoute
+    let label: String
+    let summary: String
+    let needsAttention: Bool
+    var id: UUID { route.worker }
 }
 
 struct WorkerRoute: Hashable {

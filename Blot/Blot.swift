@@ -115,6 +115,15 @@ struct Conversation: View {
                         }
                     }
                 }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    ReturnSummary(changes: channel.changes) { route in
+                        focused = false
+                        path.append(route)
+                    } dismiss: {
+                        store.channel.updates = nil
+                        store.save()
+                    }
+                }
                 .safeAreaInset(edge: .bottom, spacing: 0) { composer }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 30).onEnded { drag in

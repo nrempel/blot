@@ -88,3 +88,7 @@ Switching reply targets now parks each unsent message locally. Sending, stopping
 Tap a worker title in the expanded card to inspect the original request, attachments, evidence, prior revisions and latest result. The native thread composer uses the same stored reply as the channel. It can dispatch without borrowing another draft or file. Returning to the channel keeps the original card in place. The local tests cover independent task progress, stale selections, cancellation, interrupted earlier answers and a second draft with an attachment. Tests also caught and corrected a fixture assumption that the worker role was always first in the request.
 
 The batched simulator tour now covers the thread before and after typing, returning to a different channel draft, and the four source screens. Physical-device plan consent and live tool verification remain open.
+
+## Returning to a channel
+
+Local checks cover persisted references to results completed in another channel, interruptions on relaunch, and priority for unresolved requests. The summary resolves live task IDs, so edits discard outdated entries and dismissal leaves the actual decision alone. This UI follows the worker thread batch and is pending a future native review.

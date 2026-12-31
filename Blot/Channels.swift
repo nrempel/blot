@@ -14,7 +14,11 @@ struct Channels: View {
         store.state.channels.filter {
             (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
                 && (!needs || $0.blocked != nil)
-        }.sorted { $0.visited > $1.visited }
+        }.sorted { left, right in
+            if (left.blocked == nil) != (right.blocked == nil) { return left.blocked != nil }
+            if left.unread != right.unread { return left.unread }
+            return left.visited > right.visited
+        }
     }
 
     var body: some View {
@@ -368,5 +372,61 @@ struct AccountPicker: View {
                 }
             }
         }
+    }
+}
+
+struct ReturnSummary: View {
+    let changes: [ChannelChange]
+    let open: (WorkerRoute) -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        if let first = changes.first {
+            HStack(spacing: 8) {
+                if changes.count == 1 {
+                    Button {
+                        open(first.route)
+                    } label: {
+                        headline(first)
+                    }
+                } else {
+                    Menu {
+                        ForEach(changes) { change in
+                            Button {
+                                open(change.route)
+                            } label: {
+                                Label(
+                                    change.label,
+                                    systemImage: change.needsAttention
+                                        ? "exclamationmark.circle" : "text.bubble")
+                                Text(change.summary)
+                            }
+                        }
+                    } label: {
+                        headline(first)
+                    }
+                }
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Dismiss summary").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
+            .background(.regularMaterial)
+        }
+    }
+
+    private func headline(_ first: ChannelChange) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: first.needsAttention ? "exclamationmark.circle" : "text.bubble")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(changes.count == 1 ? "Since you left" : "Since you left · " + String(changes.count))
+                    .font(.subheadline.weight(.semibold))
+                Text(first.summary.isEmpty ? first.label : first.summary)
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: changes.count > 1 ? "chevron.down" : "chevron.right")
+                .font(.caption.bold()).foregroundStyle(.secondary)
+        }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
     }
 }
