@@ -414,3 +414,11 @@ Needs you now offers Prepare in the original channel and Complete without switch
 ## Delegated computers
 
 The delegation milestone now names the isolated workspace and browser explicitly. The iPhone-only experience is the target. A paired Mac remains optional. Checked the OpenAI [routes and limits](providers.md#an-isolated-computer-and-browser-for-a-worker). Blot has no live execution host yet. Browser takeover, unattended execution and artifact retrieval remain unverified.
+
+## Detached public-page evidence on user-owned compute
+
+Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.
+
+The builder could not validate the package index TLS chain inside Docker. Downloaded Python wheels with the host’s verified connection and installed them offline in the test image. The first run exposed an unreadable script for the non-root user, fixed by copying it read-only for all users in the image. The repository’s default online pip installation still needs a normal-network build check.
+
+This is a narrow execution test. Containers share a host kernel. The phone is not paired. There is no autonomous agent, interactive browsing, private login, takeover, VM, or hosted service here. Keep the feature out of the app until the execution and permission boundaries have been verified.

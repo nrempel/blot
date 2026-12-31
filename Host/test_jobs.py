@@ -1,0 +1,95 @@
+"""Offline checks for the local owner and the browser evidence boundary."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import jobs
+
+
+class Jobs(unittest.TestCase):
+    def setUp(self):
+        data = tempfile.TemporaryDirectory()
+        self.addCleanup(data.cleanup)
+        self.root = Path(data.name)
+        self.key = str(uuid4())
+        self.folder = self.root / self.key
+        self.page = jobs.PAGES[0]
+        self.info = {"Id": "worker", "Config": {"Labels": {jobs.LABEL: self.key}},
+                     "State": {"Status": "running", "Running": True}}
+        self.result = {"title": "Title", "text": "Public evidence", "truncated": False}
+
+    def test_sources(self):
+        for url in ("http://example.org/", "https://example.org@other.com/", "https://127.0.0.1/",
+                    self.page + "?token=private", self.page + "other"):
+            with self.assertRaises(ValueError):
+                jobs.submit(self.root, self.key, url)
+        self.assertFalse(self.folder.exists())
+        self.assertIsNone(jobs.NoRedirect().redirect_request(None))
+
+    @patch("jobs.docker")
+    @patch("jobs.fetch", side_effect=OSError())
+    def test_missing_source_is_not_empty_evidence(self, fetch, docker):
+        with self.assertRaises(OSError):
+            jobs.submit(self.root, self.key, self.page)
+        result = jobs.reconcile(self.root, self.key)
+        self.assertEqual(result["status"], "source-unavailable")
+        self.assertNotIn("untrustedPage", result)
+        docker.assert_not_called()
+
+    def test_artifacts(self):
+        for raw in ([], {}, dict(self.result, url="other"), dict(self.result, text=""),
+                    dict(self.result, truncated=0), dict(self.result, text="a" * 8001)):
+            with self.assertRaises(ValueError):
+                jobs.evidence(json.dumps(raw))
+
+    @patch("jobs.docker")
+    @patch("jobs.fetch", return_value=b"<main>Private fixture</main>")
+    def test_detach_and_collect(self, fetch, docker):
+        for _ in range(2):
+            self.assertEqual(jobs.submit(self.root, self.key, self.page), self.key)
+        fetch.assert_called_once_with(self.page)
+        docker.assert_called_once()
+        args = docker.call_args.args
+        for option in ("--network=none", "--read-only", "--cap-drop=ALL", "--detach", "--restart=no"):
+            self.assertIn(option, args)
+        with self.assertRaises(ValueError):
+            jobs.submit(self.root, self.key, jobs.PAGES[1])
+        docker.return_value = json.dumps([self.info])
+        self.assertEqual(jobs.reconcile(self.root, self.key)["status"], "running")
+        self.info["State"] = {"Status": "exited", "Running": False, "ExitCode": 0, "FinishedAt": "time"}
+        docker.side_effect = [json.dumps([self.info]), json.dumps(self.result)]
+        result = jobs.reconcile(self.root, self.key)
+        self.assertEqual(result["untrustedPage"], self.result)
+        self.assertEqual(result["url"], self.page)
+        self.assertEqual(jobs.reconcile(self.root, self.key), result)
+
+    @patch("jobs.docker")
+    @patch("jobs.fetch", return_value=b"fixture")
+    def test_stop_and_wrong_owner(self, fetch, docker):
+        jobs.submit(self.root, self.key, self.page)
+        docker.return_value = json.dumps([dict(self.info, Config={"Labels": {}})])
+        with self.assertRaises(ValueError):
+            jobs.reconcile(self.root, self.key, "stop")
+        docker.side_effect = [json.dumps([self.info]), "", json.dumps([dict(
+            self.info, State={"Status": "exited", "ExitCode": 137, "Running": False})])]
+        result = jobs.reconcile(self.root, self.key, "stop")
+        docker.assert_any_call("stop", "--time=3", "worker")
+        self.assertEqual(result["status"], "interrupted")
+        self.assertEqual(jobs.reconcile(self.root, self.key), result)
+
+    @patch("jobs.docker", side_effect=subprocess.TimeoutExpired("docker", 30))
+    @patch("jobs.fetch", return_value=b"fixture")
+    def test_uncertain_start_never_replays(self, fetch, docker):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            jobs.submit(self.root, self.key, self.page)
+        self.assertEqual(jobs.submit(self.root, self.key, self.page), self.key)
+        docker.assert_called_once()
+        fetch.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

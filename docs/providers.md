@@ -14,7 +14,7 @@ The remaining gate is a physical-device walkthrough from authorization to a stre
 
 ## An isolated computer and browser for a worker
 
-Blot does not currently provision a computer or open websites for a worker. The Safari sheet used for ChatGPT sign-in is exclusively for the person signing in.
+The iPhone app does not yet provision a computer or open websites for a worker. A [developer-only local host](../Host/README.md) can render approved public HTML snapshots in separate, detached Chromium containers. It has no connection to an AI account or iPhone. The Safari sheet used for ChatGPT sign-in is exclusively for the person signing in.
 
 | Route | Verified interface | What remains |
 | --- | --- | --- |

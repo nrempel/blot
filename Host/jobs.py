@@ -1,0 +1,166 @@
+"""Single-owner local browser jobs. No server, arbitrary destinations or login."""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import urllib.request
+from uuid import UUID
+
+PAGES = (
+    "https://www.iana.org/help/example-domains",
+    "https://www.python.org/",
+    "https://www.swift.org/",
+)
+IMAGE = "blot-browser:dev"
+LABEL = "com.nrempel.blot.snapshot"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def fetch(url):
+    if url not in PAGES:
+        raise ValueError("Choose an approved public page")
+    opener = urllib.request.build_opener(NoRedirect)
+    with opener.open(url, timeout=15) as response:
+        if response.status != 200 or response.headers.get_content_type() != "text/html":
+            raise ValueError("Expected a complete HTML page")
+        data = response.read(2_000_001)
+        if not 0 < len(data) <= 2_000_000:
+            raise ValueError("Empty or oversized page")
+        data.decode("utf-8")
+        return data
+
+
+def docker(*args):
+    return subprocess.run(
+        ["docker", *args], capture_output=True, check=True, timeout=30, text=True
+    ).stdout.strip()
+
+
+def persist(path, record):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as out:
+        tmp = Path(out.name)
+        json.dump(record, out, ensure_ascii=False)
+        out.flush()
+        os.fsync(out.fileno())
+    tmp.replace(path)
+
+
+def submit(root, identifier, url):
+    if url not in PAGES:
+        raise ValueError("Choose an approved public page")
+    folder = root / str(UUID(identifier))
+    try:
+        folder.mkdir(mode=0o700)
+    except FileExistsError:
+        if (folder / "source.json").exists() and read_source(folder)["url"] == url:
+            return folder.name
+        raise ValueError("Job ID is occupied. Inspect the existing job.")
+    # Reserve the ID before any external read. Never replay a partial submission.
+    document = folder / "document.html"
+    try:
+        document.write_bytes(fetch(url))
+        document.chmod(0o444)
+    except (OSError, ValueError):
+        persist(folder / "evidence.json", {"id": folder.name, "url": url, "status": "source-unavailable"})
+        raise
+    persist(folder / "source.json", {
+        "url": url, "id": folder.name, "fetched": datetime.now(timezone.utc).isoformat(),
+    })
+    docker(
+        "run", "--detach", "--pull=never", "--name", "blot-" + folder.name,
+        "--label", LABEL + "=" + folder.name, "--network=none", "--read-only",
+        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", "10001:10001",
+        "--memory=768m", "--cpus=1", "--pids-limit=180", "--shm-size=128m",
+        "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--restart=no", "--init",
+        "--log-driver=json-file", "--log-opt=max-size=256k", "--log-opt=max-file=1",
+        "--mount", f"type=bind,source={document.resolve()},target=/document.html,readonly", IMAGE,
+    )
+    return folder.name
+
+
+def read_source(folder):
+    return json.loads((folder / "source.json").read_text())
+
+
+def inspect(folder):
+    # A failed daemon connection is not proof that a worker stopped.
+    info = json.loads(docker("container", "inspect", "blot-" + folder.name))[0]
+    if info["Config"]["Labels"].get(LABEL) != folder.name:
+        raise ValueError("Worker identity changed")
+    return info["Id"], info["State"]
+
+
+def evidence(raw):
+    data = json.loads(raw)
+    if not isinstance(data, dict) or set(data) != {"title", "text", "truncated"}:
+        raise ValueError("Unexpected artifact")
+    if not (isinstance(data["title"], str) and len(data["title"]) <= 300
+            and isinstance(data["text"], str) and 0 < len(data["text"]) <= 8000
+            and type(data["truncated"]) is bool):
+        raise ValueError("Invalid evidence")
+    return data
+
+
+def reconcile(root, identifier, action="status"):
+    folder = root / str(UUID(identifier))
+    artifact = folder / "evidence.json"
+    if action == "status" and artifact.exists():
+        return json.loads(artifact.read_text())
+    source = read_source(folder)
+    container, state = inspect(folder)
+    if action == "stop" and state["Running"]:
+        docker("stop", "--time=3", container)
+        container, state = inspect(folder)
+    if state["Status"] != "exited":
+        return {**source, "status": state["Status"]}
+    if state["ExitCode"] != 0:
+        interrupted = {**source, "status": "interrupted", "exit": state["ExitCode"]}
+        persist(artifact, interrupted)
+        return interrupted
+    if not artifact.exists():
+        result = evidence(docker("logs", container))
+        persist(artifact, {**source, "status": "finished", "finished": state["FinishedAt"],
+                           "untrustedPage": result})
+    return json.loads(artifact.read_text())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["submit", "status", "stop", "release"])
+    parser.add_argument("identifier", type=UUID)
+    parser.add_argument("url", nargs="?", choices=PAGES)
+    args = parser.parse_args()
+    os.umask(0o077)
+    root = Path.home() / ".blot-jobs"
+    root.mkdir(mode=0o700, exist_ok=True)
+    identifier = str(args.identifier)
+    if args.action == "submit":
+        if not args.url:
+            parser.error("Name the exact public page to read")
+        print(submit(root, identifier, args.url))
+    elif args.action == "release":
+        # Keep the receipt and artifact for later reconciliation. No forced removal.
+        folder = root / identifier
+        container, state = inspect(folder)
+        if state["Status"] != "exited":
+            parser.error("Stop the running job first")
+        reconcile(root, identifier)
+        docker("rm", container)
+        (folder / "document.html").unlink(missing_ok=True)
+        print("Released browser and source snapshot")
+    else:
+        print(json.dumps(reconcile(root, identifier, args.action)))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"Job could not be confirmed ({type(error).__name__}). Check the same ID before retrying.")
