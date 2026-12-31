@@ -211,3 +211,117 @@ struct SourceReview: View {
         } catch { problem = error.localizedDescription }
     }
 }
+
+struct ResultPicker: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var path: [ResultLink]
+    @State private var matches: [ResultSummary]?
+    let channelID: UUID
+
+    init(channel: Channel) {
+        channelID = channel.id
+        _path = State(initialValue: channel.reference.map { [$0] } ?? [])
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                if matches == nil {
+                    ProgressView("Finding answers…")
+                } else if matches?.isEmpty == true {
+                    ContentUnavailableView(
+                        query.isEmpty ? "No answers available" : "No matches",
+                        systemImage: "text.quote",
+                        description: Text(
+                            "Finished answers appear here. To include another channel, open its title and turn on Allow result selection."
+                        )
+                    ).listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        ForEach(matches ?? []) { result in
+                            NavigationLink(value: result.link) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    heading(result)
+                                    Text(result.title).font(.headline).lineLimit(2)
+                                    Text(result.excerpt).foregroundStyle(.secondary).lineLimit(3)
+                                }.padding(.vertical, 5)
+                            }
+                        }
+                    } footer: {
+                        Text("Showing up to 60 recent matches from this channel and channels you’ve allowed.")
+                    }
+                }
+            }.navigationTitle("Earlier answers")
+                .searchable(text: $query, prompt: "Search answers and requests")
+                .task(id: query) {
+                    if !query.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+                    guard !Task.isCancelled else { return }
+                    let snapshot = store.state
+                    let search = query
+                    let destination = channelID
+                    let task = Task.detached(priority: .userInitiated) {
+                        snapshot.results(in: destination, matching: search)
+                    }
+                    let found = await withTaskCancellationHandler(
+                        operation: { await task.value }, onCancel: { task.cancel() })
+                    if !Task.isCancelled { matches = found }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                }
+                .navigationDestination(for: ResultLink.self) { link in
+                    if let result = store.state.reviewed(link, in: channelID) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                heading(result)
+                                Text(result.title).font(.title2.bold())
+                                Divider()
+                                Text(result.excerpt).lineSpacing(3).textSelection(.enabled)
+                                if result.truncated {
+                                    Text("Only the first 6,000 characters are included.").font(.footnote)
+                                }
+                            }.padding(20)
+                        }
+                        .navigationTitle("Review answer").navigationBarTitleDisplayMode(.inline)
+                        .safeAreaInset(edge: .bottom) {
+                            VStack(spacing: 12) {
+                                Text(
+                                    "Sending your next message in " + store.channel.name
+                                        + " will include the answer above. The request and other messages from the source stay behind."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                                Button {
+                                    guard channelID == store.channel.id, store.channel.target == nil,
+                                        store.state.reviewed(link, in: channelID) != nil
+                                    else { return }
+                                    store.channel.reference = link
+                                    if store.save() { dismiss() }
+                                } label: {
+                                    Text("Attach answer").font(.headline)
+                                        .frame(maxWidth: .infinity).padding(.vertical, 14)
+                                        .foregroundStyle(Color(uiColor: .systemBackground))
+                                        .background(Color(uiColor: .label), in: Capsule())
+                                }.buttonStyle(.plain)
+                            }.padding().background(.bar)
+                        }
+                    } else {
+                        ContentUnavailableView(
+                            "Answer unavailable", systemImage: "text.quote",
+                            description: Text(
+                                "The source was revised, removed or made private. Choose a new answer."))
+                    }
+                }
+        }
+        .onChange(of: store.channel.id) { _, id in if id != channelID { dismiss() } }
+    }
+
+    private func heading(_ result: ResultSummary) -> some View {
+        HStack {
+            Label(result.channelName, systemImage: "number")
+            Spacer()
+            Text(result.date, style: .date)
+        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+    }
+}

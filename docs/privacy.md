@@ -29,3 +29,11 @@ Signing out stops local jobs and clears local tokens. Blot retains the verified 
 ## One-time reminders
 
 After work stops, expand the result and choose **Remind me to revisit**. Confirm the time to request iOS notification permission. One local notification per assignment can be changed or removed there. It contains a random assignment ID and generic text. Tapping opens that assignment. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+
+## Earlier answers
+
+Use **+ → Earlier answer** to search completed answers locally. By default this search stays in the destination channel. To make another channel available, open its title and turn on **Allow result selection**. The picker can then show its requests and finished answers. This setting is separate from storage location. All history stays local until you send or share.
+
+Review the answer before attaching it. The draft keeps a reference to a specific revision. The first 6,000 characters of the selected answer are quoted in the next request, with a truncation notice when applicable. Selecting an answer does not attach the original prompt, source files, credentials, or other messages from the source channel. Answers can contain quotations from those materials. A targeted correction can use the new answer but does not automatically attach the original quote again.
+
+Revision, removal or withdrawal of permission invalidates a pending selection. Restoring permission requires a fresh selection. Withdrawing permission stops local reception of dependent work in other channels. Already sent requests cannot be recalled. Clear the destination channel separately to erase its responses.

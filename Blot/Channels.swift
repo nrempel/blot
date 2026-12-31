@@ -126,6 +126,16 @@ struct Details: View {
                         "Writing preference for this channel", text: $store.channel.preference,
                         axis: .vertical)
                 }
+                Section {
+                    Toggle(
+                        "Allow result selection",
+                        isOn: Binding(
+                            get: { store.channel.sharingGrant != nil }, set: store.setSharing))
+                } footer: {
+                    Text(
+                        "When enabled, you can find finished answers here from another channel. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
+                    )
+                }
                 if !store.channel.turns.isEmpty {
                     Section("Work and results") {
                         ForEach(store.channel.turns.reversed()) { turn in
@@ -207,6 +217,7 @@ struct Details: View {
                 isPresented: $remove, titleVisibility: .visible
             ) {
                 Button("Delete channel", role: .destructive) {
+                    store.setSharing(false)
                     if !store.tour { ReminderDelegate.clear(store.channel.turns.map(\.id)) }
                     for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
                     let id = store.channel.id
@@ -229,6 +240,7 @@ struct Details: View {
                 isPresented: $clear, titleVisibility: .visible
             ) {
                 Button("Clear channel", role: .destructive) {
+                    store.setSharing(false)
                     if !store.tour { ReminderDelegate.clear(store.channel.turns.map(\.id)) }
                     for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
                     store.channel = Channel(

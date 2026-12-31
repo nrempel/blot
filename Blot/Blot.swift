@@ -41,6 +41,7 @@ struct Conversation: View {
     @State private var importing = false
     @State private var preview = false
     @State private var reviewSource = false
+    @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
     @State private var position: UUID?
@@ -153,6 +154,7 @@ struct Conversation: View {
                 }
             }
         }
+        .sheet(isPresented: $choosingResult) { ResultPicker(channel: store.channel) }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $channels) { Channels() }
         .sheet(isPresented: $details) { Details(destination: $destination) }
@@ -211,6 +213,11 @@ struct Conversation: View {
                     ForEach(channel.turns) { turn in
                         Assignment(
                             turn: turn,
+                            showSource: { link in
+                                guard store.state.reviewed(link, in: channel.id) != nil else { return }
+                                store.open(link.channel)
+                                destination = link.turn
+                            },
                             edit: { worker in
                                 if store.channel.editCopy(worker.id) {
                                     store.save()
@@ -228,7 +235,7 @@ struct Conversation: View {
                                 })
                         ) { worker in
                             guard
-                                channel.passage == nil && !channel.includeSource
+                                channel.passage == nil && !channel.includeSource && channel.reference == nil
                                     && channel.parallelReview != true
                             else {
                                 store.issue =
@@ -321,6 +328,21 @@ struct Conversation: View {
                     .labelStyle(.iconOnly)
                 }.font(.subheadline).padding(.horizontal, 8)
             }
+            if let link = channel.reference {
+                HStack {
+                    let origin = store.state.reviewed(link, in: channel.id)?.channelName
+                    Button(
+                        origin.map { "Answer from " + $0 } ?? "Replace unavailable answer",
+                        systemImage: "text.quote"
+                    ) {
+                        choosingResult = true
+                    }
+                    Spacer()
+                    Button("Remove answer", systemImage: "xmark.circle.fill") {
+                        store.channel.reference = nil
+                    }.labelStyle(.iconOnly)
+                }.font(.subheadline).padding(.horizontal, 8)
+            }
             if channel.parallelReview == true {
                 Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {
                     store.channel.parallelReview = nil
@@ -361,6 +383,10 @@ struct Conversation: View {
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour {
                     Menu {
+                        Button("Earlier answer", systemImage: "text.quote") {
+                            focused = false
+                            choosingResult = true
+                        }.disabled(channel.target != nil)
                         Button("Attach text file", systemImage: "doc") { importing = true }
                             .disabled(channel.target != nil)
                         Button("Add independent review", systemImage: "person.2") {
@@ -407,6 +433,7 @@ struct Conversation: View {
 struct Assignment: View {
     @EnvironmentObject private var store: Store
     var turn: Turn
+    let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
     @Binding var expanded: Bool
     let reply: (Worker) -> Void
@@ -423,6 +450,14 @@ struct Assignment: View {
                     Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
                 )
                 .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
+            if let link = turn.workers.first?.reference {
+                if let source = store.state.reviewed(link, in: store.channel.id) {
+                    Button("Source · " + source.channelName, systemImage: "text.quote") { showSource(link) }
+                        .font(.subheadline)
+                } else {
+                    Text("Original answer unavailable").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
             ForEach(turn.workers) { worker in
                 if let file = worker.passage, worker.id == turn.workers.first?.id {
                     DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)

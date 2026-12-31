@@ -16,6 +16,7 @@ Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targe
 - No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
 - Paste a public GitHub link or tap **+ → Public GitHub**. Review the suggested start date, preview default-branch commits and choose which titles to include. You can read public changes before signing in. Blot also accepts UTF-8 text files up to 32 KB.
 - Expand a completed answer for a one-time reminder. Only a tap returns you to the task. No agent runs on a timer.
+- Choose **+ → Earlier answer** to reuse a result. Cross-channel selection is off by default. Enable it under the source channel title and inspect the excerpt before sending.
 - Work runs in the foreground. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.
 - History stays on this device. Open the channel title to review connections, change writing preferences, share text or clear the channel. [Data handling and recovery](docs/privacy.md)
 

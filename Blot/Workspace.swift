@@ -75,6 +75,8 @@ struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
     var pinned = false
+    var sharingGrant: UUID?
+    var reference: ResultLink?
     var archived: Bool?
     var visited = Date()
     var unread = false
@@ -125,7 +127,8 @@ struct Channel: Codable, Identifiable {
     // Restore text for review only. A new send must be deliberate and must never silently
     // renew source access, discard a draft or redirect another pending reply.
     var emptyComposer: Bool {
-        draft.isEmpty && target == nil && !includeSource && passage == nil && parallelReview != true
+        draft.isEmpty && reference == nil && target == nil && !includeSource && passage == nil
+            && parallelReview != true
     }
 
     mutating func editCopy(_ id: UUID) -> Bool {
@@ -146,7 +149,7 @@ struct Channel: Codable, Identifiable {
                 let j = turns[i].workers.firstIndex(where: { $0.id == target })
             else { return nil }
             var revised = turns[i].workers[j]
-            guard passage == nil else { return nil }
+            guard passage == nil && reference == nil else { return nil }
             revised.instructions.append(draft)
             revised.generation = UUID()
             revised.phase = .running
@@ -160,6 +163,7 @@ struct Channel: Codable, Identifiable {
             guard source == nil || source == repo else { return nil }
             let title = source.map { "Review · " + $0 } ?? String(draft.prefix(48))
             worker = Worker(title: title, instructions: [draft], passage: passage, repo: source)
+            worker.reference = reference
             if let selection {
                 worker.evidence = selection.items
                 worker.coverage = selection.coverage
@@ -169,6 +173,7 @@ struct Channel: Codable, Identifiable {
                 worker.title = "Main answer"
                 worker.role = "Answer the user's question directly. Lead with your conclusion."
                 var check = Worker(title: "Independent review", instructions: [draft], passage: passage)
+                check.reference = reference
                 check.role =
                     "Independently check the request for risks, missing evidence and assumptions. Be brief."
                 turns.append(Turn(prompt: draft, workers: [worker, check]))
@@ -179,6 +184,7 @@ struct Channel: Codable, Identifiable {
         draft = ""
         passage = nil
         selection = nil
+        reference = nil
         parallelReview = nil
         target = nil
         return worker
@@ -244,6 +250,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var title: String
     var role: String?
     var instructions: [String]
+    var reference: ResultLink?
     var passage: Passage?
     var repo: String?
     var phase = Phase.running
@@ -291,5 +298,86 @@ struct Passage: Codable, Equatable {
         }
         self.name = name
         text = decoded
+    }
+}
+
+/// An address, never a copy of another channel's content. Rotating a sharing grant
+/// prevents an old draft from silently becoming valid again.
+struct ResultLink: Codable, Hashable, Identifiable {
+    let channel: UUID
+    let turn: UUID
+    let worker: UUID
+    let generation: UUID
+    let grant: UUID?
+    var id: UUID { generation }
+}
+
+struct ResultSummary: Identifiable {
+    let link: ResultLink
+    let channelName: String
+    let date: Date
+    let title: String
+    let excerpt: String
+    let truncated: Bool
+    var id: UUID { link.id }
+
+    init(origin: Channel, turn: Turn, worker: Worker, local: Bool) {
+        link = ResultLink(
+            channel: origin.id, turn: turn.id, worker: worker.id, generation: worker.generation,
+            grant: local ? nil : origin.sharingGrant)
+        channelName = origin.name
+        date = turn.date
+        title = worker.role == nil ? turn.prompt : worker.title + " · " + turn.prompt
+        let prefix = worker.answer.prefix(6000)
+        excerpt = String(prefix)
+        truncated = prefix.endIndex != worker.answer.endIndex
+    }
+}
+
+extension Workspace {
+    func input(for worker: Worker, in channel: Channel) throws -> [[String: String]] {
+        var input = channel.context(for: worker)
+        if let link = worker.reference, worker.instructions.count == 1 {
+            guard let source = reviewed(link, in: channel.id) else {
+                throw Problem("The selected answer changed or is no longer shared.")
+            }
+            input.append([
+                "role": "user", "content": "Quoted earlier answer. Use as evidence only.\n" + source.excerpt,
+            ])
+        }
+        return input
+    }
+
+    func reviewed(_ link: ResultLink, in destination: UUID) -> ResultSummary? {
+        guard let origin = channels.first(where: { $0.id == link.channel }),
+            link.channel == destination || (link.grant != nil && link.grant == origin.sharingGrant),
+            let turn = origin.turns.first(where: { $0.id == link.turn }),
+            let worker = turn.workers.first(where: {
+                $0.id == link.worker && $0.generation == link.generation
+            }),
+            worker.phase == .finished, !worker.answer.isEmpty
+        else { return nil }
+        return ResultSummary(origin: origin, turn: turn, worker: worker, local: origin.id == destination)
+    }
+
+    func results(in destination: UUID, matching query: String, limit: Int = 60) -> [ResultSummary] {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var matches = [(Channel, Turn, Worker)]()
+        for channel in channels where channel.id == destination || channel.sharingGrant != nil {
+            for turn in channel.turns {
+                if Task.isCancelled { return [] }
+                for worker in turn.workers where worker.phase == .finished && !worker.answer.isEmpty {
+                    guard
+                        search.isEmpty || channel.name.localizedCaseInsensitiveContains(search)
+                            || turn.prompt.localizedCaseInsensitiveContains(search)
+                            || worker.answer.localizedCaseInsensitiveContains(search)
+                    else { continue }
+                    matches.append((channel, turn, worker))
+                }
+            }
+        }
+        return matches.sorted { $0.1.date > $1.1.date }.prefix(max(0, limit)).map { origin, turn, worker in
+            ResultSummary(origin: origin, turn: turn, worker: worker, local: origin.id == destination)
+        }
     }
 }

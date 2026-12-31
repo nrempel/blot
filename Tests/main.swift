@@ -171,3 +171,35 @@ review.draft = "New question"
 let clean = review.submit()!
 assert(clean.evidence.isEmpty && !review.context(for: clean).description.contains("Period"))
 print("Source origin, local dates, one-shot selection and excluded evidence passed")
+
+var sourceChannel = Channel(name: "Studio", draft: "Sensitive original instructions")
+let originalWorker = sourceChannel.submit()!
+sourceChannel.turns[0].workers[0].phase = .finished
+sourceChannel.turns[0].workers[0].answer = "One approved finding"
+sourceChannel.turns[0].workers[0].previous = ["Old finding"]
+sourceChannel.draft = "Private draft"
+var library = Workspace(sourceChannel)
+let destination = Channel(name: "Planning")
+library.channels.append(destination)
+assert(library.results(in: destination.id, matching: "approved").isEmpty)
+assert(library.results(in: sourceChannel.id, matching: "finding").count == 1)
+library.channels[0].sharingGrant = UUID()
+let match = library.results(in: destination.id, matching: "approved")[0]
+library.channels[1].reference = match.link
+library.channels[1].draft = "Compare"
+let compare = library.channels[1].submit()!
+let crossInput = try library.input(for: compare, in: library.channels[1])
+assert(crossInput.count == 2 && crossInput.description.contains("One approved finding"))
+assert(
+    !crossInput.description.contains("Sensitive") && !crossInput.description.contains("Private draft")
+        && !crossInput.description.contains("Old finding"))
+assert(library.channels[1].reference == nil)
+library.channels[0].sharingGrant = nil
+rejects { _ = try library.input(for: compare, in: library.channels[1]) }
+library.channels[0].sharingGrant = UUID()
+assert(library.reviewed(match.link, in: destination.id) == nil)
+let newer = library.results(in: destination.id, matching: "")[0].link
+library.channels[0].target = originalWorker.id
+_ = library.channels[0].submit()
+assert(library.reviewed(newer, in: destination.id) == nil)
+print("Explicit result sharing, isolation, grant rotation and stale revision checks passed")

@@ -191,8 +191,27 @@ final class Store: ObservableObject {
         save()
     }
 
+    func setSharing(_ enabled: Bool) {
+        let origin = channel.id
+        if enabled == (channel.sharingGrant != nil) { return }
+        channel.sharingGrant = enabled ? UUID() : nil
+        if !enabled {
+            for target in state.channels where target.id != origin {
+                for worker in target.workers
+                where worker.phase == .running && worker.reference?.channel == origin {
+                    stop(worker)
+                }
+            }
+        }
+        save()
+    }
+
     func submit() {
         guard tour || (!suspended && !model.isEmpty && label != nil) else { return }
+        if let link = channel.reference, state.reviewed(link, in: channel.id) == nil {
+            issue = "The selected answer changed or is no longer shared. Review it again or remove it."
+            return
+        }
         var next = channel
         guard let worker = next.submit() else { return }
         let before = channel
@@ -226,7 +245,7 @@ final class Store: ObservableObject {
                     throw Problem(
                         "This request has no saved evidence. Edit a copy and review the source again.")
                 }
-                let input = next.context(for: worker)
+                let input = try state.input(for: worker, in: next)
                 change { $0.note = "Waiting for ChatGPT" }
                 try await Inference(account: account).stream(
                     model: selectedModel, input: input,
