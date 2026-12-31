@@ -1,4 +1,5 @@
 """Offline project and tour consistency checks. Run from the repository root."""
+from fnmatch import fnmatchcase
 import json
 import plistlib
 from pathlib import Path
@@ -22,3 +23,14 @@ for document in [*Path().glob("*.md"), *Path("docs").glob("*.md")]:
     for relative in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", document.read_text()):
         assert (document.parent / relative).exists(), f"Broken link {relative} in {document}"
 print("Asset catalog, tour steps and local links passed")
+
+# Ensure the runner will retain every named capture even after step 09.
+
+for workflow in ["simulator", "tour"]:
+    yaml = Path(f".github/workflows/{workflow}.yml").read_text()
+    patterns = [line.strip().split("/")[-1] for line in yaml.splitlines()
+                if line.strip().startswith(".tours/")]
+    for step in steps:
+        assert any(fnmatchcase(step + ".png", glob) for glob in patterns), (workflow, step)
+    assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
+print("Named screenshots covered by both artifact filters")
