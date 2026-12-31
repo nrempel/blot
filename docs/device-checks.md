@@ -46,3 +46,7 @@ Tap a reminder while editing a brief entry from an assignment. Finish or cancel 
 In the same channel, finish two public commit reviews for the same repository with a gap between them. Open Public GitHub and verify **Review missed period** names the missing interval. Preview it, cancel and reopen. Confirm the gap is still offered. Exclude one commit or interrupt the answer and confirm the start stays put. Complete the whole interval, reopen and check **Since last complete review** picks up at the end of the later review.
 
 Try a busy repository. On a partial result, check the date range under **Preview earlier half**. Stop the read or go offline and verify the current selection stays intact. Retry and confirm a successful preview replaces the selection only inside the sheet. Cancel and confirm the original draft and attachments survive. No preview should send a model request.
+
+## Alerts during editing
+
+Schedule an alert on a follow-up. Edit its due date while the alert is delivered and tap the banner before saving. Confirm the editor stays open, then save. The old tap should report an unavailable item. Check the new date in the brief, add a new alert, relaunch, and confirm tapping the new notification opens the correct entry. Repeat with completion and reopening. A completed entry should be identified as complete until reopened, after which its old notification should no longer navigate.

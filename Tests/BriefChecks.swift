@@ -299,3 +299,49 @@ import Foundation
     assert(!restored.reviseBrief(in: id, replacing: nil, with: item, answer: capture))
     print("Answer passages, version checks, private follow-ups, quoting and relaunch passed")
 }
+
+@MainActor func checkReminderRevision() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let item = BriefItem(kind: .commitment, text: "Review", due: now)
+    assert(store.reviseBrief(in: id, replacing: nil, with: item))
+    let destination = ReminderDestination.followUp(channel: id, item: item.id)
+    assert(store.state.reminderDestination(item.id) == destination)
+    var later = item
+    later.due = now.addingTimeInterval(7200)
+    assert(store.reviseBrief(in: id, replacing: item, with: later))
+    let changed = store.channel.upcoming[0]
+    assert(changed.id == item.id && changed.reminderID != item.id)
+    assert(store.state.reminderDestination(item.id) == .unavailable)
+    assert(store.state.reminderDestination(changed.reminderID) == destination)
+    let pending = [item, changed].map {
+        PendingReminder(
+            id: $0.reminderID, schedule: ReminderSchedule(date: now, weekly: false, zone: .current))
+    }
+    let restored = Store(localFolder: folder)
+    let rows = restored.channel.reminders(pending, now: now.addingTimeInterval(-1))
+    assert(rows.count == 1 && rows[0].id == changed.reminderID)
+    assert(restored.channel.reminderTarget(rows[0].id, prompt: changed.text, due: later.due))
+    var shared = changed
+    shared.shared = true
+    assert(restored.reviseBrief(in: id, replacing: changed, with: shared))
+    assert(restored.channel.upcoming[0].reminderID == changed.reminderID)
+    let context = try BriefItem.encodeBackground(restored.channel.sharedBrief)
+    assert(!context.contains(changed.reminderID.uuidString))
+    var done = shared
+    done.done = true
+    assert(restored.reviseBrief(in: id, replacing: shared, with: done))
+    assert(restored.state.reminderDestination(shared.reminderID) == .completed)
+    assert(restored.reviseBrief(in: id, replacing: done, with: shared))
+    let reopened = restored.channel.upcoming[0]
+    assert(restored.state.reminderDestination(shared.reminderID) == .unavailable)
+    assert(restored.state.reminderDestination(reopened.reminderID) == destination)
+    assert(restored.channel.reminders(pending, now: .distantPast).isEmpty)
+    assert(restored.reviseBrief(in: id, replacing: reopened, with: item))
+    assert(restored.state.reminderDestination(item.id) == .unavailable)
+    assert(restored.state.reminderDestination(reopened.reminderID) == .unavailable)
+    print("Follow-up links survive date changes while old alert targets expire across relaunch")
+}

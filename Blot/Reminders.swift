@@ -211,7 +211,15 @@ struct ReminderSheet: View {
             try await center.add(
                 UNNotificationRequest(
                     identifier: id.uuidString, content: content, trigger: requestTrigger))
-            dismiss()
+            // Completion or deletion may have cleared an earlier request while
+            // iOS was still accepting this one. Never leave an orphaned repeat.
+            switch store.state.reminderDestination(id) {
+            case .completed, .unavailable:
+                ReminderDelegate.clear([id])
+                issue = "This item changed. The reminder was removed."
+            case .request, .followUp:
+                dismiss()
+            }
         } catch { issue = "Couldn’t schedule this reminder. Check notification settings." }
     }
 }

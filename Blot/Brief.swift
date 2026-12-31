@@ -17,6 +17,17 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var done = false
     var calendarCopy: Bool?
     var answerCopy: Bool?
+    // Original alerts used the entry ID. Rotate only the notification target
+    // when the original deadline is replaced or the item becomes active again.
+    private(set) var reminderRevision: UUID?
+    var reminderID: UUID { reminderRevision ?? id }
+
+    mutating func inheritReminder(from old: BriefItem?) {
+        reminderRevision = old?.reminderRevision
+        if let old, old.due != due || (old.done && !done) {
+            reminderRevision = UUID()
+        }
+    }
 
     var valid: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 600

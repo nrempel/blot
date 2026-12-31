@@ -363,11 +363,11 @@ struct Conversation: View {
             store.issue = "That follow-up is already complete."
         case .unavailable:
             store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
-        case .followUp(let channelID):
+        case .followUp(let channelID, let item):
             focused = false
             path.removeAll()
             store.open(channelID)
-            reminderItem = id
+            reminderItem = item
             brief = true
         case .request(let channelID):
             focused = false

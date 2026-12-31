@@ -336,3 +336,7 @@ Expand a request and use Keep in brief, or open a completed version in Work and 
 ## README and user guide
 
 Inspected the six existing simulator composites from acac454. The README opens with the ink character, targeted reply and Needs you, then illustrates the channel brief and links to an expandable gallery. Moved detailed controls and recovery steps to the [user guide](guide.md). Rendered both documents locally as GitHub-flavored Markdown and checked image paths, alt text and section anchors. The project checks now cover HTML image and link paths as well as Markdown. No new hosted run.
+
+## Follow-up alert identity
+
+An edited deadline or reopened follow-up gets a fresh alert target. Its original brief link stays stable. Existing alerts keep working until that change. Completion can still explain that a task is done. A delayed tap cannot open the replacement schedule, even after the original date is restored. Recheck after iOS accepts a notification so deletion during scheduling cannot leave a repeating alert. The portable suite and Swift formatting passed for revision changes, archive restoration, reminder lists, opaque ID isolation and stale taps. Actual system delivery and removal still need iPhone testing.

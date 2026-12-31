@@ -19,7 +19,8 @@ struct Workspace: Codable {
         }
         let workerIDs = channels.flatMap { $0.workers.map(\.id) }
         let turnIDs = channels.flatMap { $0.turns.map(\.id) }
-        let destinations = turnIDs + channels.flatMap { $0.brief.map(\.id) }
+        let items = channels.flatMap(\.brief)
+        let destinations = turnIDs + items.map(\.id) + items.compactMap(\.reminderRevision)
         guard Set(destinations).count == destinations.count, Set(workerIDs).count == workerIDs.count,
             Set(channels.map(\.id)).count == channels.count,
             channels.allSatisfy({ channel in
@@ -1104,7 +1105,7 @@ extension Workspace {
 
 enum ReminderDestination: Equatable {
     case request(channel: UUID)
-    case followUp(channel: UUID)
+    case followUp(channel: UUID, item: UUID)
     case completed
     case unavailable
 }
@@ -1114,9 +1115,9 @@ extension Workspace {
     /// No notification can switch accounts, run work or reopen a closed item.
     func reminderDestination(_ id: UUID) -> ReminderDestination {
         for channel in channels {
-            if let item = channel.brief.first(where: { $0.id == id }) {
+            if let item = channel.brief.first(where: { $0.reminderID == id }) {
                 guard item.kind == .commitment, item.due != nil else { return .unavailable }
-                return item.done ? .completed : .followUp(channel: channel.id)
+                return item.done ? .completed : .followUp(channel: channel.id, item: item.id)
             }
             if channel.turns.contains(where: { $0.id == id }) {
                 return .request(channel: channel.id)
@@ -1143,7 +1144,7 @@ extension Channel {
     /// prompts in the notification center or show another account's requests.
     func reminderTarget(_ key: UUID, prompt: String, due: Date?) -> Bool {
         if let due {
-            return upcoming.contains { $0.id == key && $0.text == prompt && $0.due == due }
+            return upcoming.contains { $0.reminderID == key && $0.text == prompt && $0.due == due }
         }
         return turns.contains { $0.id == key && $0.prompt == prompt }
     }
@@ -1156,9 +1157,10 @@ extension Channel {
         guard !schedules.isEmpty else { return [] }
         var rows = [ChannelReminder]()
         for item in upcoming {
-            if let schedule = schedules[item.id] {
+            if let schedule = schedules[item.reminderID] {
                 rows.append(
-                    ChannelReminder(id: item.id, prompt: item.text, due: item.due, schedule: schedule))
+                    ChannelReminder(id: item.reminderID, prompt: item.text, due: item.due, schedule: schedule)
+                )
             }
         }
         for turn in turns {

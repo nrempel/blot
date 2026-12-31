@@ -301,7 +301,9 @@ let oldNote = BriefItem(kind: .fact, text: "Converted")
 reminderRoom.savedItems?.append(oldNote)
 reminderRoom.archived = true
 notifications.channels.append(reminderRoom)
-assert(notifications.reminderDestination(upcomingTarget.id) == .followUp(channel: reminderRoom.id))
+assert(
+    notifications.reminderDestination(upcomingTarget.id)
+        == .followUp(channel: reminderRoom.id, item: upcomingTarget.id))
 assert(notifications.reminderDestination(requestTarget.id) == .request(channel: reminderRoom.id))
 assert(notifications.reminderDestination(closedTarget.id) == .completed)
 assert(notifications.reminderDestination(oldNote.id) == .unavailable)
@@ -424,6 +426,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 try await WorkerChecks.checkRetry()
 try await WorkerChecks.checkAssignmentStop()
 try checkBrief()
+try checkReminderRevision()
 try checkAnswerCapture()
 try checkPlanning()
 try checkCalendarBatch()

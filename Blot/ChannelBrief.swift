@@ -227,7 +227,7 @@ struct ChannelBrief: View {
             }
             .sheet(item: $alert) { item in
                 ReminderSheet(
-                    id: item.id, prompt: item.text, channel: channel.name, previewOnly: store.tour,
+                    id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
                     initial: item.due)
             }
             .alert("Finish your current draft first", isPresented: $busy) { Button("OK") {} }

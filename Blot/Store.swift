@@ -194,7 +194,8 @@ final class Store: ObservableObject {
             guard channel.draft == draft, channel.draftRole != nil, value != nil else { return false }
             next.channels[index].draft = ""
         }
-        if let value {
+        if var value {
+            value.inheritReminder(from: old)
             guard value.id == key, next.channels[index].keep(value) else { return false }
             if let source = value.source,
                 let turn = next.channels[index].turns.firstIndex(where: { $0.id == source })
@@ -210,8 +211,8 @@ final class Store: ObservableObject {
         }
         state = next
         #if os(iOS)
-            if !tour && (value?.done == true || value?.due != old?.due || value == nil) {
-                ReminderDelegate.clear([key])
+            if !tour, let old, old.due != nil, value?.done == true || value?.due != old.due {
+                ReminderDelegate.clear([old.reminderID])
             }
         #endif
         return true
@@ -511,9 +512,9 @@ final class Store: ObservableObject {
         lastFailure = nil
         for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
         #if os(iOS)
-            let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.id) ?? [])
+            let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.reminderID) ?? [])
             ReminderDelegate.clear(
-                Array(deleted) + original.brief.map(\.id).filter { !retained.contains($0) })
+                Array(deleted) + original.brief.map(\.reminderID).filter { !retained.contains($0) })
         #endif
         return true
     }
