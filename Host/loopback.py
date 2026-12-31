@@ -53,7 +53,15 @@ def session(root, identifier, url):
                 if not (root / identifier).is_dir():
                     return self.reply(404)
                 if self.command == "DELETE":
-                    source = read_source(root / identifier)
+                    try:
+                        source = read_source(root / identifier)
+                    except FileNotFoundError:
+                        # Failed fetches have only a terminal receipt. Never stop
+                        # a container without a matching source reservation.
+                        source = json.loads((root / identifier / "evidence.json").read_text())
+                        if source["url"] != url or source["id"] != identifier:
+                            return self.reply(409)
+                        return self.reply(200, source)
                     if source["url"] != url or source["id"] != identifier:
                         return self.reply(409)
                 result = reconcile(root, identifier, "stop" if self.command == "DELETE" else "status")

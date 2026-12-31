@@ -69,6 +69,19 @@ class Transport(unittest.TestCase):
                 self.assertEqual(send(grant, "DELETE"), 503)
                 reconcile.assert_called_once_with(root, key, "stop")
 
+    @patch("jobs.docker")
+    @patch("jobs.fetch", side_effect=OSError())
+    def test_stop_after_source_failure(self, fetch, docker):
+        with tempfile.TemporaryDirectory() as folder:
+            key = str(uuid4())
+            with session(Path(folder), key, PAGES[0]) as grant:
+                self.assertEqual(send(grant, "PUT", url=PAGES[0]), 503)
+                self.assertEqual(send(grant, "DELETE"), 200)
+            with session(Path(folder), key, PAGES[1]) as other:
+                self.assertEqual(send(other, "DELETE"), 409)
+            fetch.assert_called_once()
+            docker.assert_not_called()
+
     @patch("loopback.submit")
     def test_scope(self, submit):
         with tempfile.TemporaryDirectory() as folder:

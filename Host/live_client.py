@@ -34,7 +34,17 @@ def run(stop=False):
     key, url = str(uuid4()), PAGES[0]
     print("Job", key, url, flush=True)
     check(key, url, stop)
-    subprocess.run([sys.executable, str(Path(__file__).with_name("jobs.py")), "release", key], check=True)
+    cli = [sys.executable, str(Path(__file__).with_name("jobs.py"))]
+    subprocess.run([*cli, "release", key], check=True)
+    for action in ("status", "stop"):
+        receipt = json.loads(subprocess.check_output([*cli, action, key]))
+        assert receipt["id"] == key and receipt["url"] == url
+        assert receipt["status"] in ("finished", "interrupted")
+        if action == "status":
+            saved = receipt
+        else:
+            assert receipt == saved
+    print("Late stop preserved the receipt after release")
 
 
 def check(key, url, stop):

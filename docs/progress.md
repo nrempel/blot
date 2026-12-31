@@ -548,3 +548,9 @@ Linux scripts/test.sh and strict formatting passed. Covered duplicate and stable
 File selection stays bound to its original account and channel before and after reading. Cancelling Files leaves the draft alone without a read error. Attachment and removal now save the workspace before updating the composer. Removal also checks the channel and exact content.
 
 Linux scripts/test.sh and strict formatting passed, including cancellation, switching accounts before or during a read and immediate archive restoration after attachment and removal. Include Files cancellation and immediate relaunch in the next native continuity review. No Mac run.
+
+## Uncertain browser launch and late stop
+
+A duplicate local submission must find a running browser or a finished receipt before confirming acceptance. Docker timeouts leave the same ID reserved. A stop after cleanup returns the terminal receipt. A failed fetch also has a terminal receipt, even though no browser started.
+
+Six offline host tests and four loopback tests passed. Two real rootless Docker jobs read IANA. The first finished after the client exited, reconnected with a fresh grant and attached offline. The second stopped early and preserved the draft. After container and HTML cleanup, both late stops returned the same receipts as status. Local developer transport only.

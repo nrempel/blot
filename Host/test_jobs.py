@@ -49,8 +49,7 @@ class Jobs(unittest.TestCase):
     @patch("jobs.docker")
     @patch("jobs.fetch", return_value=b"<main>Private fixture</main>")
     def test_detach_and_collect(self, fetch, docker):
-        for _ in range(2):
-            self.assertEqual(jobs.submit(self.root, self.key, self.page), self.key)
+        self.assertEqual(jobs.submit(self.root, self.key, self.page), self.key)
         fetch.assert_called_once_with(self.page)
         docker.assert_called_once()
         args = docker.call_args.args
@@ -59,13 +58,19 @@ class Jobs(unittest.TestCase):
         with self.assertRaises(ValueError):
             jobs.submit(self.root, self.key, jobs.PAGES[1])
         docker.return_value = json.dumps([self.info])
+        self.assertEqual(jobs.submit(self.root, self.key, self.page), self.key)
+        docker.assert_called_with("container", "inspect", "blot-" + self.key)
+        fetch.assert_called_once()
         self.assertEqual(jobs.reconcile(self.root, self.key)["status"], "running")
         self.info["State"] = {"Status": "exited", "Running": False, "ExitCode": 0, "FinishedAt": "time"}
         docker.side_effect = [json.dumps([self.info]), json.dumps(self.result)]
         result = jobs.reconcile(self.root, self.key)
         self.assertEqual(result["untrustedPage"], self.result)
         self.assertEqual(result["url"], self.page)
+        docker.reset_mock()
         self.assertEqual(jobs.reconcile(self.root, self.key), result)
+        self.assertEqual(jobs.reconcile(self.root, self.key, "stop"), result)
+        docker.assert_not_called()
 
     @patch("jobs.docker")
     @patch("jobs.fetch", return_value=b"fixture")
@@ -86,8 +91,10 @@ class Jobs(unittest.TestCase):
     def test_uncertain_start_never_replays(self, fetch, docker):
         with self.assertRaises(subprocess.TimeoutExpired):
             jobs.submit(self.root, self.key, self.page)
-        self.assertEqual(jobs.submit(self.root, self.key, self.page), self.key)
-        docker.assert_called_once()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            jobs.submit(self.root, self.key, self.page)
+        self.assertEqual(docker.call_count, 2)
+        docker.assert_called_with("container", "inspect", "blot-" + self.key)
         fetch.assert_called_once()
 
 

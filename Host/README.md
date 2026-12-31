@@ -25,7 +25,7 @@ python3 Host/jobs.py submit "$job" https://www.python.org/
 python3 Host/jobs.py status "$job"
 ```
 
-Use `stop` with the same ID to request cancellation. A finished result wins if the job already exited. Use `release` with the ID once the job exits to remove its container and source snapshot. The file `~/.blot-jobs/<id>/evidence.json` retains the local result. Deleting that directory also removes the reservation that prevents ID reuse. If the daemon is unreachable, inspect the same ID after reconnecting. A missing status is never a reason to start a replacement automatically.
+Use `stop` with the same ID to request cancellation. A finished result wins if the job already exited. After release, stop returns the saved receipt. Repeating submit checks the existing job and cannot confirm an uncertain start from a downloaded page alone. Use `release` with the ID once the job exits to remove its container and source snapshot. The file `~/.blot-jobs/<id>/evidence.json` retains the local result. Deleting that directory also removes the reservation that prevents ID reuse. If the daemon is unreachable, inspect the same ID after reconnecting. A missing status is never a reason to start a replacement automatically.
 
 ## Review a finished result on iPhone
 

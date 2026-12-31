@@ -60,7 +60,12 @@ def submit(root, identifier, url):
         folder.mkdir(mode=0o700)
     except FileExistsError:
         if (folder / "source.json").exists() and read_source(folder)["url"] == url:
-            return folder.name
+            # A saved page alone cannot confirm that Docker accepted the job.
+            # Reconcile without fetching the page or starting another browser.
+            receipt = reconcile(root, folder.name)
+            if (receipt["id"] == folder.name and receipt["url"] == url
+                    and receipt["status"] in ("running", "finished")):
+                return folder.name
         raise ValueError("Job ID is occupied. Inspect the existing job.")
     # Reserve the ID before any external read. Never replay a partial submission.
     document = folder / "document.html"
@@ -111,7 +116,7 @@ def evidence(raw):
 def reconcile(root, identifier, action="status"):
     folder = root / str(UUID(identifier))
     artifact = folder / "evidence.json"
-    if action == "status" and artifact.exists():
+    if artifact.exists():
         return json.loads(artifact.read_text())
     source = read_source(folder)
     container, state = inspect(folder)
