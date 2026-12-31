@@ -86,6 +86,7 @@ struct Conversation: View {
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
     @State private var reviewSource = false
+    @State private var searchConsent: SearchConsent?
     @State private var picker: TaskChoice?
     @State private var selectedDirection: (UUID, RunningTask?)?
     @State private var choosingResult = false
@@ -277,6 +278,19 @@ struct Conversation: View {
                 ResultPicker(channel: store.channel)
             #endif
         }
+        .alert(
+            "Search the web?",
+            isPresented: Binding(
+                get: { searchConsent != nil }, set: { if !$0 { searchConsent = nil } }
+            ), presenting: searchConsent
+        ) { consent in
+            Button("Search") { store.search(consent) }
+            Button("Cancel", role: .cancel) {}
+        } message: { consent in
+            Text(
+                "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
+                    + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+        }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels, onDismiss: openAttention) {
@@ -372,7 +386,7 @@ struct Conversation: View {
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
             reminderRequest == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
-            !reviewSource,
+            !reviewSource, searchConsent == nil,
             !importing, !store.readingFile, !login.busy, !consent, !resume, picker == nil,
             store.direction == nil,
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
@@ -631,6 +645,12 @@ struct Conversation: View {
     private var contextActions: some View {
         Menu {
             Section {
+                if let consent = store.searchConsent {
+                    Button("Search the web…", systemImage: "globe") {
+                        focused = false
+                        searchConsent = consent
+                    }
+                }
                 if let page = store.pageReview {
                     Button("Review saved page", systemImage: "globe") {
                         focused = false

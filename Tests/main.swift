@@ -294,6 +294,7 @@ try StorageChecks.run()
 try await HistoryChecks.run()
 try await HistoryChecks.checkContinuation()
 try await InferenceChecks.run()
+try await InferenceChecks.checkWeb()
 try await InferenceChecks.checkBrokenResponses()
 var preferred = home
 preferred.setPreference("Lead with a summary", from: home.turns[0].id)

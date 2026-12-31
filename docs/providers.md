@@ -16,6 +16,12 @@ After an unconfirmed identity rejection, **Check access** reads the account cata
 
 The remaining gate is a physical-device walkthrough from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
+## Web search in the private simulator
+
+The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) makes web search subject to model, account and workspace support. The [Responses web search guide](https://developers.openai.com/api/docs/guides/tools-web-search) describes the tool and linked annotations. This gives OpenAI control of retrieval for one question. It grants no computer or browser session to Blot.
+
+The [private check](device-checks.md) requires a completed search action and usable inline HTTPS citations in the final response. Only the final cited result is displayed. Missing evidence or a capability error ends the attempt without fallback. Verify Unicode scalar offsets against a live response before enabling this on phones.
+
 ## An isolated computer and browser for a worker
 
 The iPhone app does not yet provision a computer or open websites for a worker. A [developer-only local host](../Host/README.md) can render approved public HTML snapshots in separate, detached Chromium containers. It has no connection to an AI account or iPhone. The Safari sheet used for ChatGPT sign-in is exclusively for the person signing in.

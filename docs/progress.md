@@ -594,3 +594,9 @@ Linux scripts/test.sh, strict formatting and project checks passed. The controll
 Rechecked OpenAI’s sign-in, session, token, error and inference references linked in [provider compatibility](providers.md). An unconfirmed access rejection can leave the saved account unable to load its models. Offer an explicit sign-in for that account alongside the existing catalog check. On successful authorization, require a usable catalog before clearing the access pause. Preserve other pauses and drafts. No automatic sign-in loop or task replay.
 
 Linux scripts/test.sh, strict Swift formatting and project checks passed. Controlled tests covered a denied catalog, subsequent success, identity without plan consent, preserved limits, persistence and no repeated inference. Interactive verification remains outstanding.
+
+## Private verification of cited web search
+
+Rechecked the [plan and tool documentation](providers.md). The private simulator launcher now accepts an explicit web search flag. Review one question, account and model. The request excludes channel context and asks OpenAI for web search. Require a completed search action and usable inline links before saving. Keep URLs in plain copies, exclude the turn from automatic context and require fresh consent for another search.
+
+Linux scripts/test.sh and strict formatting passed. Controlled responses exercised Unicode, invalid links, oversized answers, rejected requests, saved results and follow-up isolation. The new SwiftUI path, live entitlement, source fidelity and provider citation offsets remain unverified. Keep this off on phones. See [private checks](device-checks.md).

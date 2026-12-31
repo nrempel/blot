@@ -33,9 +33,16 @@ def target(devices):
     return None, (NAME, template["deviceTypeIdentifier"], runtime)
 
 
+def verification_args(arguments):
+    if not arguments or arguments == ["--verify-web-search"]:
+        return arguments
+    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search]")
+
+
 def main():
     if sys.platform != "darwin" or os.getenv("CI"):
         raise SystemExit("Use a private Mac with Xcode 26 or later. Live sign-in requires your interaction.")
+    flags = verification_args(sys.argv[1:])
     os.chdir(ROOT)
     sim = ["xcrun", "simctl"]
     inventory = json.loads(subprocess.check_output(sim + ["list", "devices", "available", "--json"]))
@@ -52,7 +59,7 @@ def main():
     subprocess.run(sim + ["bootstatus", device, "-b"], check=True)
     subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device], check=True)
     subprocess.run(sim + ["install", device, str(app)], check=True)
-    subprocess.run(sim + ["launch", device, "com.nrempel.blot"], check=True)
+    subprocess.run(sim + ["launch", device, "com.nrempel.blot"] + flags, check=True)
     print("In Blot Sign-In, choose Continue with ChatGPT. See docs/device-checks.md.")
     print("The simulator keeps your session and history. Sign out when finished.")
 

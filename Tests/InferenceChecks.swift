@@ -278,3 +278,98 @@ extension InferenceChecks {
         print("Truncated HTTP denials, connection loss, buffered output and retry restrictions passed")
     }
 }
+
+extension InferenceChecks {
+    static let webEvent =
+        #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"web_search_call","action":{"type":"search"},"status":"completed"},{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"🌍 Café [site] here","annotations":[{"type":"url_citation","start_index":7,"end_index":13,"url":"https://example.org/report"}]}]}]}}"#
+
+    @MainActor static func checkWeb() async throws {
+        let result = try WebAnswer(completion: webEvent)
+        assert(result.parts.map(\.text).joined() == "🌍 Café [1 · example.org] here")
+        assert(result.cited.runs.compactMap(\.link).map(\.absoluteString) == ["https://example.org/report"])
+        assert(result.plain.contains("https://example.org/report"))
+        for (needle, replacement) in [
+            (#""search""#, #""open_page""#), ("web_search_call", "reasoning"),
+            ("web_search_call", "function_call"),
+            ("completed", "incomplete"), ("https://", "http://"), ("example.org", "name:secret@example.org"),
+            ("here", String(repeating: "x", count: 65536)), ("url_citation", "other"), ("13", "99"),
+            ("13", "2"),
+        ] {
+            rejects {
+                _ = try WebAnswer(completion: webEvent.replacingOccurrences(of: needle, with: replacement))
+            }
+        }
+        let service = Inference(account: GrantFixture())
+        for status in [400, 401, 403, 429, 503] {
+            do {
+                _ = try await service.lookup(model: "Current", question: "Check") { request in
+                    feed(
+                        request,
+                        [
+                            #"{"error":{"code":"subscription_sharing_unsupported_capability","param":"tools"}}"#
+                        ], status: status)
+                }
+                fatalError("Unexpected search fallback")
+            } catch let problem as Problem {
+                assert(problem.diagnostic?.status == status && problem.diagnostic?.parameter == "tools")
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Test")
+        store.model = "Current"
+        store.channel.setPreference("Private preference")
+        store.channel.savedItems = [BriefItem(kind: .fact, text: "Private fact", shared: true)]
+        store.channel.turns = [
+            Turn(
+                prompt: "Private question",
+                workers: [
+                    Worker(
+                        title: "Earlier", instructions: ["Private question"], phase: .finished,
+                        answer: "Private answer")
+                ])
+        ]
+        store.channel.draft = "Public question"
+        let consent = store.searchConsent!
+        store.channel.draft = "Edited"
+        store.search(consent)
+        assert(store.channel.turns.count == 1 && store.channel.draft == "Edited")
+        store.channel.draft = "Public question"
+        let ready = store.searchConsent!
+        store.search(ready)
+        store.search(ready)
+        assert(store.channel.turns.count == 2 && store.channel.draft.isEmpty)
+        for _ in 0..<500 where store.channel.runningCount > 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let saved = Store(localFolder: folder)
+        let last = saved.channel.workers.last!
+        assert(last.phase == .finished && last.isWebSearch && last.webAnswer == result)
+        assert(last.answer == result.plain && saved.channel.turns.last?.omitFromContext == true)
+        assert(!saved.channel.recentExchanges().contains { $0.id == last.id })
+        saved.channel.setReply("Follow-up", for: last.id)
+        let revision = saved.channel.revise(last.id)!
+        assert(!revision.isWebSearch && revision.webAnswer == result)
+        print(
+            "Explicit isolated web request, required completion, linked citations and no automatic repeat passed"
+        )
+    }
+}
+
+// Test executable only. Exercise the production request builder without credentials.
+extension Inference {
+    func lookup(model: String, question: String) async throws -> WebAnswer {
+        try await Inference(account: GrantFixture()).lookup(model: model, question: question) { request in
+            let data = request.httpBody!
+            let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            assert(body["tools"] as? [[String: String]] == [["type": "web_search"]])
+            assert(
+                body["model"] as? String == "Current" && body["store"] as? Bool == false
+                    && body["stream"] as? Bool == true)
+            assert(body["input"] as? [[String: String]] == [["role": "user", "content": "Public question"]])
+            assert(!String(decoding: data, as: UTF8.self).contains("Private"))
+            return InferenceChecks.feed(request, [InferenceChecks.webEvent])
+        }
+    }
+}

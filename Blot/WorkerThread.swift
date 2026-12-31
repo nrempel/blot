@@ -70,6 +70,10 @@ struct WorkerThread: View {
                         if !worker.answer.isEmpty {
                             answer(worker.answer, title: worker.title, worker: worker)
                         }
+                        if worker.webGeneration != nil {
+                            Text("Replies here won’t search the web again.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         status(worker)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 16)
@@ -243,7 +247,9 @@ struct ResultText: View {
 
     var body: some View {
         Group {
-            if worker.phase == .running || worker.evidence.isEmpty {
+            if let web = worker.webAnswer, text == web.plain {
+                Text(web.cited).tint(.blue)
+            } else if worker.phase == .running || worker.evidence.isEmpty {
                 Text(text)
             } else {
                 Text(worker.cited(text))

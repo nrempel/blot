@@ -1,5 +1,9 @@
 # What leaves the phone
 
+## Optional simulator web search
+
+The [private simulator check](device-checks.md) sends the approved question to OpenAI without channel history, the brief, preferences or attachments. OpenAI may send derived queries to search providers. Use public questions only. Opening a source visits that site. The question and cited result stay in local history and are excluded from automatic channel context. An explicit reply can share the result with OpenAI. Copying or sharing the plain answer includes source URLs.
+
 ## Briefs and Calendar
 
 Saved responsibilities, decisions, procedures, notes and follow-ups belong to one channel on this iPhone. Up to 12 active entries can have **Use in replies** enabled. These entries go to OpenAI on each request in that channel, including worker replies, separately from the recent history setting. Completion, forgetting or disabling that option stops future automatic inclusion. A request or response can separately contain the same text. Removing a request unlinks its saved entries. Clear the channel to remove both.

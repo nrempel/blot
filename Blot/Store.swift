@@ -90,6 +90,14 @@ struct DraftReview: Identifiable {
     }
 }
 
+struct SearchConsent: Identifiable {
+    let id = UUID()
+    let draft: ChannelDraft
+    let account: String
+    let owner: UUID?
+    let model: String
+}
+
 struct DraftDirection: Identifiable {
     let id = UUID()
     let draft: ChannelDraft
@@ -1146,6 +1154,40 @@ final class Store: ObservableObject {
         sendDraft(review: review, choices: choices)
     }
 
+    // Keep the route private until verified with an eligible account.
+    var searchEnabled: Bool {
+        #if targetEnvironment(simulator)
+            return ProcessInfo.processInfo.arguments.contains("--verify-web-search")
+        #elseif os(iOS)
+            return false
+        #else
+            return true  // Portable test executable only
+        #endif
+    }
+
+    var searchConsent: SearchConsent? {
+        guard searchEnabled, canReviewDraft, direction == nil, let draft = channel.movableDraft,
+            let label, channel.preparedFollowUps == nil
+        else { return nil }
+        return SearchConsent(draft: draft, account: label, owner: state.owner, model: model)
+    }
+
+    func search(_ consent: SearchConsent) {
+        guard let current = searchConsent, current.draft == consent.draft,
+            current.account == consent.account, current.owner == consent.owner, current.model == consent.model
+        else {
+            issue = "The draft or account changed. Review your search again."
+            return
+        }
+        var next = channel
+        var worker = Worker(
+            title: "Web search", instructions: [consent.draft.text], note: "Requesting web search")
+        worker.webGeneration = worker.generation
+        next.turns.append(Turn(prompt: consent.draft.text, omitFromContext: true, workers: [worker]))
+        next.draft = ""
+        dispatch([worker], in: next)
+    }
+
     var canDirectDraft: Bool {
         canReviewDraft && direction == nil && channel.movableDraft != nil && channel.runningCount > 0
     }
@@ -1296,7 +1338,9 @@ final class Store: ObservableObject {
                         "This request has no saved evidence. Edit a copy and review the source again.")
                 }
                 try review?.validate(in: state)
-                let input = try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
+                let input =
+                    worker.isWebSearch
+                    ? [] : try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
                 change { $0.note = "Waiting for ChatGPT" }
                 let grant = CheckedGrant(account: account) { [weak self] in
                     guard let self else { throw CancellationError() }
@@ -1306,34 +1350,49 @@ final class Store: ObservableObject {
                     guard self.label != nil, !self.identityMismatch else { throw Problem.login }
                     if let review {
                         try review.validate(in: self.state)
-                    } else {
+                    } else if !worker.isWebSearch {
                         try self.state.checkContext(for: worker, from: scope)
                     }
                 }
-                try await Inference(account: grant).stream(
-                    model: selectedModel, input: input,
-                    preference: scope.preference,
-                    observedClock: { date in
-                        try Task.checkCancellation()
-                        guard
-                            self.state.update(
-                                worker.id, generation: worker.generation, { $0.recordClock(date) })
-                        else { throw CancellationError() }
-                        guard self.save() else {
-                            throw Problem("Couldn’t save the clock reading. No follow-up request was sent.")
-                        }
-                    },
-                    deliver: { text in
-                        change {
-                            $0.note = "Writing"
-                            $0.answer += text
-                        }
-                    })
-                change {
-                    $0.completeClockResponse()
-                    $0.phase =
-                        (worker.limitedCoverage ?? worker.coverage.contains("Partial")) ? .partial : .finished
-                    $0.note = selectedModel
+                if worker.isWebSearch {
+                    guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
+                    let result = try await Inference(account: grant).lookup(
+                        model: selectedModel, question: worker.instructions[0])
+                    try Task.checkCancellation()
+                    change {
+                        $0.webAnswer = result
+                        $0.answer = result.plain
+                        $0.note = "Web search · " + selectedModel
+                        $0.phase = .finished
+                    }
+                } else {
+                    try await Inference(account: grant).stream(
+                        model: selectedModel, input: input,
+                        preference: scope.preference,
+                        observedClock: { date in
+                            try Task.checkCancellation()
+                            guard
+                                self.state.update(
+                                    worker.id, generation: worker.generation, { $0.recordClock(date) })
+                            else { throw CancellationError() }
+                            guard self.save() else {
+                                throw Problem(
+                                    "Couldn’t save the clock reading. No follow-up request was sent.")
+                            }
+                        },
+                        deliver: { text in
+                            change {
+                                $0.note = "Writing"
+                                $0.answer += text
+                            }
+                        })
+                    change {
+                        $0.completeClockResponse()
+                        $0.phase =
+                            (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
+                            ? .partial : .finished
+                        $0.note = selectedModel
+                    }
                 }
             } catch {
                 if Task.isCancelled { return }

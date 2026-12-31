@@ -758,10 +758,13 @@ struct Worker: Codable, Identifiable, Equatable {
     var updated: Date?
     var readings: [ClockReading]?
     var attempts: [EarlierAttempt]?
+    var webGeneration: UUID?
+    var webAnswer: WebAnswer?
+    var isWebSearch: Bool { webGeneration == generation }
     var retryable: Bool?
 
     var canRetry: Bool {
-        guard validReferences, references.isEmpty || instructions.count == 1,
+        guard !isWebSearch, validReferences, references.isEmpty || instructions.count == 1,
             repo == nil || !coverage.isEmpty
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)

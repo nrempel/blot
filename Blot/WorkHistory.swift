@@ -200,7 +200,11 @@ struct AnswerReview: View {
                 }
                 Divider()
                 Text("Text to save or share").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Text(highlighted(output, matching: search)).lineSpacing(3).textSelection(.enabled)
+                if let web = worker.webAnswer, output == web.plain {
+                    Text(web.cited).tint(.blue).lineSpacing(3).textSelection(.enabled)
+                } else {
+                    Text(highlighted(output, matching: search)).lineSpacing(3).textSelection(.enabled)
+                }
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
         .safeAreaInset(edge: .bottom) {

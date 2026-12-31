@@ -45,7 +45,17 @@ for workflow in ["native", "simulator", "tour", "sign-in"]:
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
 print("Hosted Apple builds and tours require manual dispatch")
 
-target = runpy.run_path("scripts/sign-in.py")["target"]
+launcher = runpy.run_path("scripts/sign-in.py")
+target = launcher["target"]
+flags = launcher["verification_args"]
+assert flags([]) == []
+assert flags(["--verify-web-search"]) == ["--verify-web-search"]
+try:
+    flags(["--verify-web-search", "--tour"])
+except SystemExit:
+    pass
+else:
+    raise AssertionError("Unexpected launch arguments")
 runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
 phone = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 udid = "53212b39-07ed-4e05-a671-475daaed0238"

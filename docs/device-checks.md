@@ -20,6 +20,14 @@ The launcher builds Release and installs it in a simulator named **Blot Sign-In*
 
 This is an interactive test. Keep recording off and use the reporting precautions above. No live grant has been verified in Simulator yet. The automated Safari refusal test uses only a local redirect. A successful Simulator run still leaves real-device suspension, Keychain protection and browser handoff to verify on iPhone.
 
+## Optional cited search check
+
+After testing a normal streamed answer, quit Blot in the private simulator and run `python3 scripts/sign-in.py --verify-web-search`. This enables a menu action for this launch only. It sends nothing automatically.
+
+1. Type a public question in a clean draft, such as “Start with 🌍 Café. When was the latest stable Swift release? Cite swift.org.” Choose **Search the web…** from the plus menu. Check the account, model and exact text. Cancel and verify the draft remains.
+2. Confirm once if you agree to use your plan. Check link placement after the emoji, open the citations, compare the claims to the source and verify the saved answer after relaunch. Check that copied text includes the URLs.
+3. On a restricted account, expect a visible failure with no invented sources or automatic retry. A reply to a search uses ordinary inference. Start another search explicitly for fresh information.
+
 ## Check the signed-out browser handoff
 
 For an isolated check of the real authorization URL, manually run [Signed-out ChatGPT handoff](https://github.com/nrempel/blot/actions/workflows/sign-in.yml) on main. Reserve this for sign-in changes that need a native browser. The workflow creates a new iPhone simulator, builds Release and runs only the signed-out UI test. It checks consent cancellation and draft restoration, then opens OpenAI through the app and looks for a login prompt. It never types into Safari, supplies an account, accepts a grant or sends a model request. There is no artifact upload.
