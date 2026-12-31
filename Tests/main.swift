@@ -315,6 +315,7 @@ print("Scoped preference replacement and forgetting passed")
 try await WorkerChecks.run()
 try await WorkerChecks.checkDirection()
 try await WorkerChecks.checkStreamingDirection()
+WorkerChecks.checkReadingPosition()
 try await SessionChecks.run()
 try await SessionChecks.checkPlanJourney()
 

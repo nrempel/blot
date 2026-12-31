@@ -1643,3 +1643,28 @@ extension Channel {
         return result
     }
 }
+
+/// Follow output only while the reader is already at the end of the same
+/// assignment. A channel change or expanding details is not a new answer.
+struct StreamViewport: Equatable {
+    let assignment: UUID?
+    let bytes: Int
+    let running: Bool
+    let height: CGFloat
+    let nearBottom: Bool
+
+    init(assignment: UUID?, bytes: Int, running: Bool, height: CGFloat, remaining: CGFloat) {
+        self.assignment = assignment
+        self.bytes = bytes
+        self.running = running
+        self.height = height
+        nearBottom = remaining <= 12
+    }
+
+    func shouldFollow(from previous: Self, scrolling: Bool, voiceOver: Bool) -> Bool {
+        guard !scrolling, !voiceOver, previous.nearBottom, !nearBottom,
+            assignment != nil, assignment == previous.assignment, previous.running || running
+        else { return false }
+        return height > previous.height && bytes > previous.bytes
+    }
+}

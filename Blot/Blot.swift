@@ -96,7 +96,6 @@ struct Conversation: View {
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
     @State private var position: UUID?
-    @State private var atEnd = true
     @State private var path = [WorkerRoute]()
     @State private var destination: UUID?
     @FocusState private var focused: Bool
@@ -544,6 +543,11 @@ struct Conversation: View {
             .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("due")
     }
 
+    private struct TimelineCount: Equatable {
+        let channel: UUID
+        let count: Int
+    }
+
     private var timeline: some View {
         ScrollViewReader { reader in
             ScrollView {
@@ -608,10 +612,8 @@ struct Conversation: View {
                             .padding(.horizontal, 20)
                             .id(turn.id)
                         }
-                        Color.clear.frame(height: 1).id("end")
-                            .onAppear { atEnd = true }
-                            .onDisappear { atEnd = false }
-                    }.scrollTargetLayout().padding(.vertical, 16)
+                        Color.clear.frame(height: 16).id("end")
+                    }.scrollTargetLayout().padding(.top, 16)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -637,19 +639,16 @@ struct Conversation: View {
                     reader.scrollTo(turn.id, anchor: .bottom)
                 }
             }
-            .onChange(of: channel.turns.count) { old, new in
-                if new > old && focused { reader.scrollTo("end", anchor: .bottom) }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if !atEnd && !channel.turns.isEmpty {
-                    Button {
-                        reader.scrollTo("end", anchor: .bottom)
-                    } label: {
-                        Image(systemName: "arrow.down")
-                    }.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
-                        .accessibilityLabel("Jump to latest").padding(.trailing)
+            .onChange(of: TimelineCount(channel: channel.id, count: channel.turns.count)) { old, new in
+                if old.channel == new.channel && new.count > old.count {
+                    reader.scrollTo("end", anchor: .bottom)
                 }
             }
+            .modifier(
+                FollowStream(
+                    reader: reader, assignment: channel.turns.last?.id,
+                    bytes: channel.turns.last?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
+                    running: channel.turns.last?.workers.contains(where: { $0.phase == .running }) == true))
         }
     }
 

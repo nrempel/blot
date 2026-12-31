@@ -56,6 +56,9 @@ A successful result establishes that the login screen was recognizable from that
 
 ## Foreground work
 
+- Stream an answer long enough to fill the screen. In both the conversation and worker thread, check that new lines stay visible at the bottom. Scroll back while text arrives. The content you are reading should stay in place. Tap **Jump to latest**, then repeat with VoiceOver on and Reduce Motion enabled. Check keyboard opening and dismissal, very large text, expanding evidence, sending from review with the keyboard closed and switching to a channel with more messages.
+- Interrupt a stream after the start event but before any words. Verify the thread shows the observed start time and the retry sheet acknowledges that OpenAI started responding. Interrupt again before any response. Delivery should remain uncertain. Retry explicitly and check the old receipt is in the earlier attempt only.
+
 - Ask for a streamed explanation. Confirm incremental text appears and successful completion requires the terminal event. Stop reception halfway and confirm the partial answer survives switching channels. Edit a copy without sending. Verify the original remains intact.
 - Ask Blot to use its UTC clock and give the current time. Expand the assignment. Check the UTC reading and follow-up completion, then reopen the thread after relaunch. With local breakpoints, confirm one validated function call followed by its matching output and one completed response. A plausible answer alone cannot establish tool use.
 - Choose an independent review. Correct only one worker while both run. Ask an unrelated question. Verify three independent requests and an unchanged second worker. Try lock, termination, a dropped network and a long reply while reading history.

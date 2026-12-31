@@ -1565,3 +1565,29 @@ extension WorkerChecks {
         print("Responses event stream through steering, interruption, sibling completion and relaunch passed")
     }
 }
+
+extension WorkerChecks {
+    static func checkReadingPosition() {
+        let id = UUID()
+        func sample(_ key: UUID, count: Int, remaining: CGFloat, running: Bool = true) -> StreamViewport {
+            StreamViewport(
+                assignment: key, bytes: count, running: running, height: 800 + remaining, remaining: remaining
+            )
+        }
+        let bottom = sample(id, count: 50, remaining: 3)
+        let grown = sample(id, count: 88, remaining: 30)
+        let final = sample(id, count: 160, remaining: 64, running: false)
+        assert(grown.shouldFollow(from: bottom, scrolling: false, voiceOver: false))
+        assert(final.shouldFollow(from: bottom, scrolling: false, voiceOver: false))
+        assert(!final.shouldFollow(from: grown, scrolling: false, voiceOver: false))
+        assert(!grown.shouldFollow(from: bottom, scrolling: true, voiceOver: false))
+        assert(!grown.shouldFollow(from: bottom, scrolling: false, voiceOver: true))
+        assert(
+            !grown.shouldFollow(
+                from: sample(UUID(), count: 5, remaining: 0), scrolling: false, voiceOver: false))
+        assert(
+            !grown.shouldFollow(from: sample(id, count: 88, remaining: 0), scrolling: false, voiceOver: false)
+        )
+        print("Stream following respects reading position, interaction, VoiceOver and channel switches")
+    }
+}

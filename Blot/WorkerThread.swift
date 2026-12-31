@@ -78,11 +78,16 @@ struct WorkerThread: View {
                             Text("Replies here won’t search the web again.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        status(worker)
+                        status(worker).padding(.bottom, 16).id("end")
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 16)
+                    .padding(.horizontal, 20).padding(.top, 16)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .modifier(
+                    FollowStream(
+                        reader: reader, assignment: worker.generation,
+                        bytes: worker.answer.utf8.count, running: worker.phase == .running)
+                )
                 .onChange(of: worker.instructions.count, initial: true) { _, count in
                     guard count > 1 else { return }
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
@@ -645,5 +650,53 @@ struct RunningTaskPicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+    }
+}
+
+/// Use the actual viewport, since a lazy stack can instantiate its last row
+/// well before the reader reaches it. Avoid publishing every offset change.
+struct FollowStream: ViewModifier {
+    let reader: ScrollViewProxy
+    let assignment: UUID?
+    let bytes: Int
+    let running: Bool
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scrolling = false
+    @State private var showJump = false
+
+    func body(content: Content) -> some View {
+        let id = assignment
+        let length = bytes
+        let working = running
+        return
+            content
+            .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+            .onScrollGeometryChange(for: StreamViewport.self) { geometry in
+                let height = geometry.contentSize.height
+                return StreamViewport(
+                    assignment: id, bytes: length, running: working, height: height,
+                    remaining: height + geometry.contentInsets.bottom - geometry.contentOffset.y
+                        - geometry.containerSize.height)
+            } action: { before, after in
+                let follow = after.shouldFollow(from: before, scrolling: scrolling, voiceOver: voiceOver)
+                if follow { reader.scrollTo("end", anchor: .bottom) }
+                showJump = !follow && !after.nearBottom
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if showJump && assignment != nil {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .snappy) {
+                            reader.scrollTo("end", anchor: .bottom)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }.buttonStyle(.glass).buttonBorderShape(.circle)
+                        .accessibilityLabel("Jump to latest")
+                        .accessibilityIdentifier("jump-latest")
+                        .padding(.trailing).padding(.bottom, 8)
+                }
+            }
     }
 }
