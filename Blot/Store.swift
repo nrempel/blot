@@ -113,6 +113,7 @@ struct DraftDirection: Identifiable {
 
 @MainActor
 final class Store: ObservableObject {
+    @Published private(set) var incoming: SharedItem?
     @Published var state: Workspace
     @Published var issue: String?
     // Never archive provider request IDs. One task failing must not displace
@@ -710,6 +711,59 @@ final class Store: ObservableObject {
         draftReview = nil
         state.open(id)
         save()
+    }
+
+    func refreshShare(in inbox: ShareInbox? = .shared) {
+        incoming = nil
+        guard !locked, !testingDrafts, !tour, !identityMismatch, let inbox,
+            let home = state.channels.first?.id
+        else { return }
+        do {
+            if inbox.active != home {
+                guard save() else { return }
+                try inbox.select(home)
+            }
+            guard let item = try inbox.pending(home) else { return }
+            if item.id == state.lastShare { try inbox.remove(item) } else { incoming = item }
+        } catch {
+            issue = "Couldn’t read shared items. Reopen Blot to try again."
+        }
+    }
+
+    func reviewShare(_ item: SharedItem, destination: Channel?, in inbox: ShareInbox? = .shared) throws {
+        guard let inbox, !locked, !testingDrafts, !tour, !identityMismatch,
+            incoming == item, state.lastShare != item.id, state.channels.first?.id == item.workspace,
+            inbox.active == item.workspace, try inbox.pending(item.workspace) == item
+        else {
+            throw Problem("This share is no longer available.")
+        }
+        if let destination {
+            guard !readingFile, pendingReview == nil, draftReview == nil, direction == nil,
+                let index = state.channels.firstIndex(where: {
+                    $0.id == destination.id && $0.name == destination.name
+                }),
+                state.channels[index].archived != true, state.channels[index].emptyComposer
+            else {
+                throw Problem("Choose an available channel with an empty draft.")
+            }
+            var passage = try Passage(name: item.title, bytes: Data(item.text.utf8))
+            passage.sharedKind = item.kind
+            var next = state
+            next.lastShare = item.id
+            next.channels[index].passage = passage
+            next.open(destination.id)
+            guard checkpointState(next) else {
+                throw Problem("Couldn’t save the draft. Your share is still here.")
+            }
+            state = next
+            incoming = nil
+            do { try inbox.remove(item) } catch {
+                issue = "Draft saved. Reopen Blot to finish clearing the share."
+            }
+        } else {
+            try inbox.remove(item)
+            incoming = nil
+        }
     }
 
     var canSwitch: Bool { !locked && !tour && !testingDrafts && !loading }

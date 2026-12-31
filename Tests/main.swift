@@ -11,6 +11,7 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
     }
 }
 
+try ShareChecks.run()
 try await checkDocuments()
 try await DocsChecks.run()
 

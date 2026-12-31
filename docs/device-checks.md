@@ -140,3 +140,12 @@ Start an independent review and a second assignment with the same first sentence
 ## Reply to a comparison
 
 Compare two answers from different channels. Reply to the comparison, check that both switches start off and cancel after selecting the second. Reopen and confirm both are off. Disable sharing in the first source channel. Return and check that Answer 1 is unavailable and Answer 2 still has its original label. Review the second excerpt, select it and send the reply. Check that the other draft stays unchanged. On the next reply, send without selecting an excerpt. Earlier conversation text may still quote the sources.
+
+## Share from another app
+
+Use a signed install with matching App Group entitlements, outside the tour. Use public, disposable material. No ChatGPT grant is required.
+
+1. Open Blot. Keep a draft in one channel and leave another empty. In Safari share an HTTPS page to Blot. Verify the entire URL, cancel, and check that Blot offers nothing. Repeat and save. Try a second share before returning. It should preserve the first.
+2. Open Blot. Tap Review shared link, then Later. Relaunch and verify the same address. The occupied channel should explain why it can’t be selected. Attach to the empty channel. Verify that no message was sent and the page never loaded. Relaunch, remove the attachment and check the original draft.
+3. Share selected text from Notes including a line break and the word “Stop”. Check that it remains inert evidence. Test Discard, then a new share. Check a long address at accessibility text sizes, VoiceOver focus, dark appearance and the keyboard. Confirm no extension access to channel history.
+4. With two local workspaces, verify that switching hides a pending share and returning restores it. Check that sharing before first launch explains how to start. Repeat without the group entitlement and verify ordinary drafting still works.

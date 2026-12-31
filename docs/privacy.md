@@ -117,3 +117,9 @@ Opening a supported JSON snapshot copies its reported source URL, capture time, 
 ## Interrupted responses
 
 When OpenAI starts a response, Blot can save the time this iPhone observed it. The retry review distinguishes confirmed starts from uncertain delivery. The observation stores no provider response ID and cannot establish usage, completion or whether a remote request stopped. Retrying starts a new request and can count against your plan again.
+
+## Sharing into Blot
+
+The [Share extension](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html) previews a single plain-text selection or HTTPS address up to 32 KB. Saving writes the selection, its kind, random identifiers and creation time to a backup-excluded App Group directory with complete file protection. The app publishes the last workspace’s opaque home identifier there. Channel names, conversation archives, account details and Keychain grants stay outside the group. Check the preview for sensitive text or private query parameters.
+
+One item can wait per workspace. Later leaves it there. Discard removes it. After seven days it expires and is removed when that workspace next checks the inbox. Attach saves a copy in the channel draft before clearing the waiting item. It follows normal draft retention from then on. Saving and attaching make no network requests. Sending a request with that attachment includes the full selection in model context.

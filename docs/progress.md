@@ -646,3 +646,11 @@ Reviewed the existing dark worker thread and keyboard captures alongside the lig
 See [foreground checks](device-checks.md#foreground-work) for the remaining native interaction and accessibility review. No hosted tour was started.
 
 Linux scripts/test.sh, Swift parsing and strict lint passed. The portable viewport tests cover output growth, final text, reading above the end, active scrolling, accessibility and assignment changes.
+
+## Share from another app
+
+Added an embedded Share extension and local channel review. Apple’s [extension guidance](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html) supports an App Group for the handoff. The extension completes back to the source app. Blot offers review on the next foreground, keeping destination selection inside the workspace. Draft insertion checkpoints the receipt and attachment together. A link is evidence of the address alone. No worker starts.
+
+Pending [signed review](device-checks.md#share-from-another-app) includes real Safari and Notes representations, App Group provisioning, protection while locked, account switching, accessibility and long previews. Batch visual review with the next device pass. No screenshot tour.
+
+Linux scripts/test.sh passed, including real directory handoff, cross-workspace and draft rejection, archive reload, interrupted cleanup, expiry and target membership.

@@ -17,8 +17,12 @@ struct BlotApp: App {
                     .preferredColorScheme(
                         store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
                     )
-                    .task(id: store.account.slot) { await store.loadAccount() }
+                    .task(id: store.account.slot) {
+                        if phase == .active { store.refreshShare() }
+                        await store.loadAccount()
+                    }
                     .onChange(of: phase) { _, value in
+                        if value == .active { store.refreshShare() }
                         if value == .background {
                             store.interrupt()
                         } else if value == .inactive {
@@ -60,6 +64,7 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @State private var channels = false
+    @State private var reviewingShare: SharedItem?
     @State private var movingDraft: ChannelDraft?
     @State private var attentionTarget: AttentionItem.Target?
     @State private var accounts = false
@@ -323,6 +328,7 @@ struct Conversation: View {
             ReminderSheet(
                 id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
         }
+        .sheet(item: $reviewingShare) { ShareReview(item: $0) }
         .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
         .sheet(
             isPresented: $details,
@@ -399,6 +405,7 @@ struct Conversation: View {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
+            reviewingShare == nil,
             reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
             !reviewSource, !showDocumentation, searchConsent == nil,
@@ -736,6 +743,18 @@ struct Conversation: View {
 
     private var composer: some View {
         VStack(spacing: 10) {
+            if let item = store.incoming, !store.identityMismatch {
+                Button {
+                    focused = false
+                    reviewingShare = item
+                } label: {
+                    Label(
+                        item.kind == .link ? "Review shared link" : "Review shared text",
+                        systemImage: "square.and.arrow.down"
+                    )
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.buttonStyle(.plain)
+            }
             if !ready {
                 if store.loading || login.busy {
                     ProgressView("Connecting…")
