@@ -176,3 +176,7 @@ A new channel opens a free-form role editor directly. Draft capture keeps its or
 - Following review, label shared entries and lead an empty conversation with its urgent follow-up and a Prepare action. Portable checks cover no-send preparation, existing drafts, stale items and completion. Defer further screenshots to a substantial milestone.
 
 Later commits including free-form draft roles, date suggestions, EventKit import and the visual adjustments have local checks only. The simulator used no real accounts. Physical-device authorization, streaming, notifications and real Calendar access are unverified.
+
+## Finding the next decision
+
+Needs you now lists each blocked or interrupted worker and every open follow-up through the next 24 hours. Includes archived channels and resolves IDs against the current workspace before navigation. The thread can close an empty request or keep partial work. Mute result updates suppresses future routine badges and summaries while preserving work, pending decisions and explicit reminders. Portable tests cover priority, archived work, multiple items, restoration, muting and changes between selection and opening. No new hosted tour for this change.

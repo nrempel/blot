@@ -38,6 +38,7 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @State private var channels = false
+    @State private var attentionTarget: AttentionItem.Target?
     @State private var accounts = false
     @State private var details = false
     @State private var brief = false
@@ -177,6 +178,7 @@ struct Conversation: View {
             guard let id, !store.tour else { return }
             path.removeAll()
             reminders.destination = nil
+            attentionTarget = nil
             channels = false
             capture = nil
             choosingResult = false
@@ -256,7 +258,7 @@ struct Conversation: View {
         .sheet(isPresented: $choosingResult) { ResultPicker(channel: store.channel) }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }
-        .sheet(isPresented: $channels) { Channels() }
+        .sheet(isPresented: $channels, onDismiss: openAttention) { Channels(selection: $attentionTarget) }
         .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
             ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
         }
@@ -302,6 +304,24 @@ struct Conversation: View {
             Button("OK") { store.issue = nil }
         } message: {
             Text(store.issue ?? "")
+        }
+    }
+
+    private func openAttention() {
+        guard let target = attentionTarget else { return }
+        attentionTarget = nil
+        guard target.available(in: store.state, now: .now) else {
+            store.issue = "This item changed. Check Needs you again."
+            return
+        }
+        store.open(target.channelID)
+        switch target {
+        case .task(let route, _):
+            store.channel.anchor = route.turn
+            path = [route]
+        case .followUp(_, let id, _):
+            reminderItem = id
+            brief = true
         }
     }
 

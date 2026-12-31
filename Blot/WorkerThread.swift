@@ -164,12 +164,17 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
+            if worker.phase == .blocked || worker.phase == .paused {
+                Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
+                    store.resolve(worker, in: route.turn)
+                }.buttonStyle(.bordered).padding(.top, 6)
+            }
             if worker.canRetry && store.canRequest && !store.tour {
                 Button("Review retry", systemImage: "arrow.clockwise") {
                     store.reviewRetry(worker, in: route.turn)
                 }.buttonStyle(.bordered).padding(.top, 6)
             }
-        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .combine)
+        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 
     private func composer(_ worker: Worker) -> some View {
@@ -315,6 +320,6 @@ struct ClockReceipt: View {
             }
         } icon: {
             Image(systemName: "clock")
-        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .combine)
+        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 }

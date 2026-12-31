@@ -69,8 +69,11 @@ struct Workspace: Codable {
                 change(&channels[i].turns[j].workers[k])
                 channels[i].turns[j].workers[k].updated = Date()
                 if selected != channels[i].id && channels[i].turns[j].workers[k].phase != .running {
-                    channels[i].recordUpdate(id)
-                    channels[i].unread = true
+                    let phase = channels[i].turns[j].workers[k].phase
+                    if channels[i].muteResults != true || phase == .blocked || phase == .paused {
+                        channels[i].recordUpdate(id)
+                        channels[i].unread = true
+                    }
                 }
                 return true
             }
@@ -93,6 +96,7 @@ struct Channel: Codable, Identifiable {
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
+    var muteResults: Bool?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -195,9 +199,6 @@ struct Channel: Codable, Identifiable {
     var recipient: Worker? { workers.first { $0.id == target } }
     var blocked: Worker? { workers.first { $0.phase == .blocked } }
     var runningCount: Int { workers.filter { $0.phase == .running }.count }
-    var firstAttention: UUID? {
-        turns.first { turn in turn.workers.contains { $0.phase == .blocked } }?.id
-    }
     var preview: String {
         if let blocked { return blocked.note }
         if unread, let result = changes.first, !result.summary.isEmpty { return result.summary }
@@ -876,5 +877,78 @@ extension Worker {
         }
         result.append(AttributedString(String(text[cursor...])))
         return result
+    }
+}
+
+/// A local projection for the sidebar. Only identifiers survive navigation.
+struct AttentionItem: Identifiable {
+    enum Target: Hashable {
+        case task(WorkerRoute, generation: UUID)
+        case followUp(channel: UUID, item: UUID, due: Date)
+
+        var channelID: UUID {
+            switch self {
+            case .task(let route, _): return route.channel
+            case .followUp(let channel, _, _): return channel
+            }
+        }
+
+        func available(in workspace: Workspace, now: Date) -> Bool {
+            guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
+            switch self {
+            case .task(let route, let generation):
+                guard let worker = route.resolve(in: channel), worker.generation == generation else {
+                    return false
+                }
+                return worker.phase == .blocked || worker.phase == .paused
+            case .followUp(_, let id, let due):
+                return due <= now.addingTimeInterval(86400)
+                    && channel.brief.contains {
+                        $0.id == id && !$0.done && $0.due == due
+                    }
+            }
+        }
+    }
+
+    enum Kind: Int { case blocked, overdue, paused, upcoming }
+    let id: Target
+    let channel: String
+    let archived: Bool
+    let title: String
+    let detail: String
+    let kind: Kind
+    let date: Date
+}
+
+extension Workspace {
+    func attention(at now: Date) -> [AttentionItem] {
+        var result: [AttentionItem] = []
+        for channel in channels {
+            for turn in channel.turns {
+                for worker in turn.workers where worker.phase == .blocked || worker.phase == .paused {
+                    let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)
+                    let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
+                    result.append(
+                        AttentionItem(
+                            id: .task(route, generation: worker.generation), channel: channel.name,
+                            archived: channel.archived == true, title: String(title.prefix(160)),
+                            detail: worker.note, kind: worker.phase == .blocked ? .blocked : .paused,
+                            date: worker.updated ?? turn.date))
+                }
+            }
+            for item in channel.brief where !item.done {
+                guard let due = item.due, due <= now.addingTimeInterval(86400) else { continue }
+                result.append(
+                    AttentionItem(
+                        id: .followUp(channel: channel.id, item: item.id, due: due), channel: channel.name,
+                        archived: channel.archived == true, title: item.text,
+                        detail: due.formatted(date: .abbreviated, time: .shortened),
+                        kind: due < now ? .overdue : .upcoming, date: due))
+            }
+        }
+        return result.sorted {
+            if $0.kind != $1.kind { return $0.kind.rawValue < $1.kind.rawValue }
+            return $0.date < $1.date
+        }
     }
 }

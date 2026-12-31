@@ -371,7 +371,8 @@ final class Store: ObservableObject {
             removed = original.turns
             next.channels[index] = Channel(
                 id: original.id, name: original.name,
-                pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived)
+                pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived,
+                muteResults: original.muteResults)
         case .delete:
             guard index != 0 else { return false }
             removed = original.turns

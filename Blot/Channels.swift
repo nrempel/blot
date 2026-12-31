@@ -8,44 +8,53 @@ struct Channels: View {
     @State private var creating = false
     @State private var needs = false
     @State private var showArchive = false
-    private func needsAttention(_ channel: Channel) -> Bool {
-        channel.blocked != nil || channel.attention(at: .now) != nil
-    }
-    private var normal: [Channel] { visible.filter { $0.archived != true } }
-
-    private var visible: [Channel] {
-        store.state.channels.filter {
-            (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
-                && (!needs || needsAttention($0))
-        }.sorted { left, right in
-            if (left.blocked == nil) != (right.blocked == nil) { return left.blocked != nil }
-            if needsAttention(left) != needsAttention(right) { return needsAttention(left) }
-            if left.unread != right.unread { return left.unread }
-            return left.visited > right.visited
-        }
-    }
+    @Binding var selection: AttentionItem.Target?
 
     var body: some View {
         NavigationStack {
-            List {
-                if store.tour {
-                    Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(.secondary)
+            TimelineView(.everyMinute) { time in
+                let items = store.state.attention(at: time.date)
+                let first = Dictionary(grouping: items, by: { $0.id.channelID }).compactMapValues { $0.first }
+                let visible = store.state.channels.filter {
+                    query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
+                }.sorted { left, right in
+                    let lhs = first[left.id]?.kind.rawValue ?? Int.max
+                    let rhs = first[right.id]?.kind.rawValue ?? Int.max
+                    if lhs != rhs { return lhs < rhs }
+                    if left.unread != right.unread { return left.unread }
+                    return left.visited > right.visited
                 }
-                if store.state.channels.contains(where: needsAttention) {
-                    Toggle("Needs you", isOn: $needs)
-                }
-                group("", visible.filter { $0.id == store.state.channels.first?.id })
-                group("Pinned", normal.filter { $0.pinned && $0.id != store.state.channels.first?.id })
-                group("Recent", normal.filter { !$0.pinned && $0.id != store.state.channels.first?.id })
-                if visible.contains(where: { $0.archived == true }) {
-                    if needs || !query.isEmpty || showArchive {
-                        group("Archived", visible.filter { $0.archived == true })
+                List {
+                    if store.tour {
+                        Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(
+                            .secondary)
+                    }
+                    if needs || !items.isEmpty {
+                        Toggle("Needs you · " + String(items.count), isOn: $needs).accessibilityIdentifier(
+                            "needs-you")
+                    }
+                    if needs {
+                        attentionRows(items)
                     } else {
-                        Button("Show archive", systemImage: "archivebox") { showArchive = true }
+                        let home = store.state.channels.first?.id
+                        let normal = visible.filter { $0.archived != true && $0.id != home }
+                        group("", visible.filter { $0.id == home }, first)
+                        group("Pinned", normal.filter(\.pinned), first)
+                        group("Recent", normal.filter { !$0.pinned }, first)
+                        let archived = visible.filter { $0.archived == true }
+                        if !archived.isEmpty {
+                            if !query.isEmpty || showArchive {
+                                group("Archived", archived, first)
+                            } else {
+                                Button("Show archive", systemImage: "archivebox") { showArchive = true }
+                            }
+                        }
                     }
                 }
             }
-            .navigationTitle("Channels").searchable(text: $query, prompt: "Find a channel")
+            .navigationTitle("Channels").searchable(
+                text: $query, prompt: needs ? "Find a request or channel" : "Find a channel"
+            )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -65,26 +74,73 @@ struct Channels: View {
         }
     }
 
-    @ViewBuilder private func group(_ title: String, _ channels: [Channel]) -> some View {
+    @ViewBuilder private func attentionRows(_ items: [AttentionItem]) -> some View {
+        let matches = items.filter {
+            query.isEmpty || $0.channel.localizedCaseInsensitiveContains(query)
+                || $0.title.localizedCaseInsensitiveContains(query)
+        }
+        if matches.isEmpty {
+            Text(query.isEmpty ? "You’re caught up." : "No matching requests or follow-ups.").foregroundStyle(
+                .secondary)
+        }
+        ForEach(matches) { item in
+            Button {
+                selection = item.id
+                dismiss()
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(item.title).font(.body.weight(.medium)).lineLimit(2)
+                    Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
+                    maxWidth: .infinity, alignment: .leading
+                ).contentShape(Rectangle())
+            }
+        }
+    }
+
+    private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {
+        guard let item else { return channel.preview }
+        switch item.kind {
+        case .paused, .blocked: return item.detail
+        case .upcoming, .overdue: return item.title + " · " + item.detail
+        }
+    }
+
+    private func status(_ kind: AttentionItem.Kind) -> String {
+        switch kind {
+        case .blocked: return "Blocked"
+        case .paused: return "Interrupted"
+        case .overdue: return "Overdue"
+        case .upcoming: return "Coming up"
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ channels: [Channel], _ first: [UUID: AttentionItem])
+        -> some View
+    {
         if !channels.isEmpty {
             Section(title) {
                 ForEach(channels) { channel in
                     Button {
                         store.open(channel.id)
-                        if let attention = channel.firstAttention { store.channel.anchor = attention }
+                        if case .task(let route, _)? = first[channel.id]?.id {
+                            store.channel.anchor = route.turn
+                        }
                         dismiss()
                     } label: {
                         HStack(spacing: 14) {
                             Image(systemName: channel.pinned ? "pin" : "number").frame(width: 22)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(channel.name).font(.headline)
-                                Text(channel.attention(at: .now)?.description ?? channel.preview).font(
+                                Text(preview(channel, first[channel.id])).font(
                                     .subheadline
                                 ).foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
                             Spacer()
-                            if needsAttention(channel) {
+                            if first[channel.id] != nil {
                                 Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
                                     "Needs you")
                             } else if channel.unread {
@@ -132,6 +188,20 @@ struct Details: View {
                             Toggle("Pin channel", isOn: $store.channel.pinned)
                             Button("Archive channel") { archive = true }
                         }
+                    }
+                    Toggle(
+                        "Mute result updates",
+                        isOn: Binding(
+                            get: { store.channel.muteResults == true },
+                            set: { store.channel.muteResults = $0 })
+                    )
+                    .accessibilityHint(
+                        "Quiet results stay in the conversation. Decisions and scheduled reminders still appear."
+                    )
+                    if store.channel.muteResults == true {
+                        Text(
+                            "Results stay in this channel without a new badge or summary. Decisions and scheduled reminders still appear."
+                        ).font(.footnote).foregroundStyle(.secondary)
                     }
                     TextField(
                         "Writing preference for this channel",
@@ -248,7 +318,7 @@ struct Details: View {
                 Button("Cancel", role: .cancel) {}
             }
             .confirmationDialog(
-                "Archive this channel? Local work continues while Blot is open. Pending requests remain under Needs you.",
+                "Archive this channel? Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
                 isPresented: $archive, titleVisibility: .visible
             ) {
                 Button("Archive") {
@@ -260,7 +330,7 @@ struct Details: View {
             }
             .confirmationDialog(
                 "Delete " + store.channel.name + "? This stops " + String(store.channel.runningCount)
-                    + " active tasks and erases all local history and drafts. Data already sent to other services remains.",
+                    + " active tasks and erases local history, drafts, brief entries and reminders. Data already sent to other services remains.",
                 isPresented: $remove, titleVisibility: .visible
             ) {
                 Button("Delete channel", role: .destructive) {
