@@ -874,6 +874,16 @@ struct Evidence: Codable, Identifiable, Equatable {
     var committed: Date?
     var pulls: PullReview?
     var reviewedBefore: Bool?
+
+    static func matchingTitles(_ query: String, in rows: [Evidence]) -> Set<String> {
+        let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !phrase.isEmpty else { return [] }
+        return Set(
+            rows.lazy.filter { row in
+                row.title.localizedStandardContains(phrase)
+                    || row.pulls?.items.contains { $0.title.localizedStandardContains(phrase) } == true
+            }.map(\.id))
+    }
 }
 
 struct PullReview: Codable, Equatable {

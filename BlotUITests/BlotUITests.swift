@@ -181,6 +181,35 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
 
+    @MainActor func testSelectByTitleBeforeAttaching() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["--source-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("What changed? https://github.com/studio/ios")
+        app.buttons["suggested-source"].tap()
+        app.buttons["preview-commits"].tap()
+        let choose = app.buttons["Select by title"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 8))
+        choose.tap()
+        let phrase = app.textFields["Word or phrase"]
+        phrase.tap()
+        phrase.typeText("trial start")
+        let attach = app.buttons["attach-commits"]
+        XCTAssertFalse(attach.exists)
+        app.buttons["Select only matches (1 of 3)"].tap()
+        XCTAssertTrue(attach.waitForExistence(timeout: 5))
+        XCTAssertTrue(attach.label.contains("1"))
+        attach.tap()
+        app.buttons["selection"].tap()
+        XCTAssertTrue(app.buttons["include-ceb280c3"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["include-a839f024"].exists)
+    }
+
     @MainActor func testDomainBrief() {
         continueAfterFailure = false
         let app = XCUIApplication()

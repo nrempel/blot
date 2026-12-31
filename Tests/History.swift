@@ -127,8 +127,16 @@ extension HistoryChecks {
         assert(citations.runs.compactMap { $0.link } == [review.items[0].url, commit.url])
         assert(approved.incompleteCommits == false)
         let excluded = Evidence(id: "another", title: "Example", url: commit.url)
+        let choices = [row, excluded]
+        assert(Evidence.matchingTitles("  CHECKout ", in: choices) == [sha])
+        assert(Evidence.matchingTitles("first TAP", in: choices) == [sha])
+        assert(Evidence.matchingTitles("private", in: choices).isEmpty)
+        assert(Evidence.matchingTitles("merged", in: choices).isEmpty)
+        assert(Evidence.matchingTitles(" ", in: choices).isEmpty)
+        assert(Evidence.matchingTitles(".*", in: choices).isEmpty)
         let filtered = try SourceSelection(
-            repo: history.repo, rows: [row, excluded], selected: [excluded.id], range: "Today",
+            repo: history.repo, rows: choices, selected: Evidence.matchingTitles("example", in: choices),
+            range: "Today",
             incomplete: false)
         assert(filtered.items.first?.pulls == nil && filtered.incompleteCommits == true)
         let empty = try await history.pulls(for: commit) { request in

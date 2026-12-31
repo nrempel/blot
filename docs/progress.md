@@ -754,3 +754,9 @@ Apple signature verification remains queued for the next combined native pass. T
 Added a bounded decimal calculator to the same OpenAI function namespace as the clock. A worker can ask once per turn. The phone checks the foreground session and saves the equation before any follow-up. A thread shows the operands chosen by the model, the result, rounding and whether the answer came back. Older clock readings remain readable.
 
 The local suite passed all six operations, malformed arguments, tiny and repeating quotients, legacy decoding and a controlled two-request stream through Store. The second request carried the saved equation and offered no more tools. Reloading before the second answer showed an unconfirmed result. Strict formatting and project checks passed. The eligible-plan check in [device checks](device-checks.md) still needs live verification.
+
+## Narrow a public investigation by title
+
+**Select by title** matches a literal phrase against sanitized commit titles and loaded pull request titles. It previews how many commits match. Applying it keeps all rows visible for manual corrections and marks any subset partial on attachment. Attach is hidden while choosing a phrase. No search term is sent to a service.
+
+The offline suite, formatting and project checks passed. A fresh public channel check recovered 20 commits and five successful association reads after switching channels and reopening local state. The new UI test exercises attachment and reopening of a one-commit subset. Its simulator run and a large-type review are pending. The combined native build already underway predates this change.

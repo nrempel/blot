@@ -1,5 +1,41 @@
 import SwiftUI
 
+private struct TitleSelection: View {
+    let rows: [Evidence]
+    @Binding var selection: Set<String>
+    @State private var query = ""
+    @Binding var expanded: Bool
+
+    var body: some View {
+        DisclosureGroup("Select by title", isExpanded: $expanded) {
+            TextField("Word or phrase", text: $query)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            let matches = Evidence.matchingTitles(query, in: rows)
+            Text(
+                "Searches commit titles and any loaded pull request titles on this iPhone. Check the list for changes with different wording."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if matches.isEmpty {
+                    Text("No matches. Your selection is unchanged.").font(.subheadline)
+                } else {
+                    Button("Select only matches (\(matches.count) of \(rows.count))") {
+                        selection = matches
+                        expanded = false
+                    }
+                }
+            }
+            if selection.count < rows.count {
+                Button("Select all (\(rows.count))") {
+                    selection = Set(rows.map(\.id))
+                    expanded = false
+                }
+            }
+        }
+    }
+}
+
 struct SourceReview: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -10,6 +46,7 @@ struct SourceReview: View {
         store.channel.nextReview(for: repo, now: .now)
     }
     @State private var selection: Set<String>
+    @State private var choosingTitles = false
     @State private var preview: Preview?
     @State private var problem: String?
     @State private var request: PublicHistory?
@@ -209,7 +246,7 @@ struct SourceReview: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
             .safeAreaInset(edge: .bottom) {
-                if let preview {
+                if let preview, !choosingTitles {
                     VStack(spacing: 12) {
                         Button {
                             attach(preview)
@@ -250,6 +287,7 @@ struct SourceReview: View {
                         check = Check(source: current, prior: continuingFrom, result: result, owner: owner)
                     }
                     repo = current.repo
+                    choosingTitles = false
                     selection = Set(result.rows.map(\.id))
                     preview = Preview(
                         rows: rows, range: current.range, window: current.window,
@@ -330,6 +368,7 @@ struct SourceReview: View {
             Button {
                 check = nil
                 self.lookup = nil
+                choosingTitles = false
                 self.preview = nil
                 self.problem = nil
             } label: {
@@ -384,6 +423,12 @@ struct SourceReview: View {
         if preview.rows.isEmpty {
             Section { Text("GitHub returned no commits for this period on the default branch.") }
         } else {
+            if preview.rows.count > 1 {
+                Section {
+                    TitleSelection(rows: preview.rows, selection: $selection, expanded: $choosingTitles)
+                        .id(preview.range).disabled(lookup != nil)
+                }
+            }
             Section("Default branch") {
                 ForEach(preview.rows) { row in
                     HStack(alignment: .top, spacing: 12) {
