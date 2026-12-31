@@ -11,7 +11,7 @@ enum PlanPause: String, Codable {
 
 struct Problem: LocalizedError {
     enum Recovery: Equatable {
-        case none, login, consent, interrupted
+        case none, login, consent, declined, interrupted
         case pause(PlanPause)
     }
     var diagnostic: RequestDiagnostic?
@@ -28,8 +28,11 @@ struct Problem: LocalizedError {
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
+    static let planOff = Problem(
+        "You’re signed in. ChatGPT plan usage is off. Enable it when you’re ready to send.",
+        recovery: .consent)
     static let denied = Problem(
-        "ChatGPT plan access wasn’t granted. Your draft is saved.", recovery: .consent)
+        "ChatGPT plan access wasn’t granted. Your draft is saved.", recovery: .declined)
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {

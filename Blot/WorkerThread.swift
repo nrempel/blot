@@ -206,7 +206,7 @@ struct WorkerThread: View {
                     PlanNotice(reason: reason, resume: connect)
                 } else {
                     Button(
-                        store.label == nil ? "Continue with ChatGPT" : "Check plan access", action: connect
+                        store.accountStatus.action, action: connect
                     )
                     .font(.subheadline).disabled(store.loading)
                 }

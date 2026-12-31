@@ -207,6 +207,7 @@ struct Channels: View {
 
 struct Details: View {
     @Binding var destination: UUID?
+    @Binding var enablePlan: Bool
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
@@ -337,10 +338,18 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
-            if let label = store.label {
+            if let identity = store.accountStatus.identity {
                 Section("ChatGPT") {
-                    Text(label)
-                    Link("ChatGPT usage", destination: PlanPause.usage)
+                    Text(identity)
+                    if case .planOff = store.accountStatus {
+                        Text("Signed in · Plan usage off").foregroundStyle(.secondary)
+                        Button("Enable ChatGPT plan") {
+                            enablePlan = true
+                            dismiss()
+                        }.disabled(store.loading)
+                    } else {
+                        Link("ChatGPT usage", destination: PlanPause.usage)
+                    }
                     Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
                 }
             }
@@ -461,7 +470,7 @@ struct AccountPicker: View {
                                         Text(profile.label).font(.headline)
                                         Text(
                                             "Account \(profile.number) · "
-                                                + (profile.signedIn ? "Saved" : "Signed out")
+                                                + profile.status.summary
                                         )
                                         .font(.subheadline).foregroundStyle(.secondary)
                                     }

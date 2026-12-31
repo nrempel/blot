@@ -11,7 +11,8 @@ enum SessionChecks {
     // Storage closures run synchronously on Sessions. Inspect only after tasks have joined.
     private final class Storage {
         var record = Registration(
-            client: "issued", subject: "profile", tokens: tokens("old"), scope: scope, hint: "hint")
+            client: "issued", subject: "profile", label: "Example", tokens: tokens("old"), scope: scope,
+            hint: "hint")
         var saves = 0
         func make(
             refresh: @escaping (String, String) async throws -> Tokens,
@@ -140,13 +141,53 @@ enum SessionChecks {
             assert(test.record.client == "issued")
         }
 
+        let identityOnly = Storage()
+        identityOnly.record.tokens = nil
+        identityOnly.record.scope = ""
+        let signIn = identityOnly.make(refresh: { _, _ in fatalError() })
+        let response = Tokens(
+            accessToken: "identity-only", refreshToken: nil, idToken: "hint",
+            expiresIn: 300, tokenType: "bearer", scope: "openid", saved: Date())
+        do {
+            try await signIn.install(response, into: identityOnly.record)
+            fatalError("Identity alone unlocked plan usage")
+        } catch let error as Problem { assert(error.recovery == .consent) }
+        assert(identityOnly.record.status == .planOff("Example") && identityOnly.record.tokens == nil)
+        assert(Problem.denied.recovery == .declined)
+        try await signIn.disconnect(.primary)
+        assert(identityOnly.record.status == .signedOut)
+
         let restricted = Storage()
-        let denied = restricted.make(refresh: { _, _ in tokens("new", scope: "openid") })
+        let denied = restricted.make(
+            refresh: { _, _ in tokens("new", scope: "openid") },
+            revoke: { client, secret in
+                assert(client == "issued" && secret == "rotate-new")
+            })
         do {
             _ = try await denied.access(.primary)
             fatalError()
-        } catch let error as Problem { assert(error.message == Problem.denied.message) }
+        } catch let error as Problem { assert(error.message == Problem.planOff.message) }
         assert(restricted.record.needsConsent == true && restricted.record.tokens == nil)
+
+        let stored = try JSONDecoder().decode(
+            Registration.self, from: JSONEncoder().encode(restricted.record))
+        assert(stored.status == .planOff("Example") && stored.hint == "hint")
+        assert(stored.status.planLabel == nil && stored.revocationOnly == "rotate-new")
+        do {
+            _ = try await denied.access(.primary)
+            fatalError("Identity-only grant used for inference")
+        } catch is Problem {}
+        try await denied.disconnect(.primary)
+        assert(restricted.record.status == .signedOut && restricted.record.revocationOnly == nil)
+        assert(restricted.record.hint == nil && restricted.record.client == "issued")
+        let upgrade = Storage()
+        upgrade.record = stored
+        let reauthorized = upgrade.make(refresh: { _, _ in fatalError() })
+        try await reauthorized.install(tokens("approved", scope: scope), into: stored)
+        assert(upgrade.record.status == .enabled("Example") && upgrade.record.revocationOnly == nil)
+        let approved = try await reauthorized.access(.primary)
+        assert(approved == "approved")
+        print("Identity-only sign-in, denied access, protected revocation and explicit plan grant passed")
 
         let offline = Storage()
         let unconfirmed = offline.make(

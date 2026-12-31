@@ -75,6 +75,7 @@ struct Conversation: View {
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var consent = false
+    @State private var enableAfterDetails = false
     @State private var resume = false
     @State private var importing = false
     @State private var selectionID: UUID?
@@ -283,7 +284,17 @@ struct Conversation: View {
                 id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
         }
         .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
-        .sheet(isPresented: $details) { Details(destination: $destination) }
+        .sheet(
+            isPresented: $details,
+            onDismiss: {
+                if enableAfterDetails {
+                    enableAfterDetails = false
+                    consent = true
+                }
+            }
+        ) {
+            Details(destination: $destination, enablePlan: $enableAfterDetails)
+        }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert("Resume plan requests?", isPresented: $resume) {
             Button("Resume") { store.resumePlan() }
@@ -305,7 +316,11 @@ struct Conversation: View {
                         Task { await store.loadAccount() }
                     case .failure(let error):
                         if !(error is CancellationError) {
-                            store.issue = (error as? Problem)?.message ?? "Sign-in failed. Try again."
+                            let problem = error as? Problem
+                            store.issue = problem?.message ?? "Sign-in failed. Try again."
+                            if problem?.recovery == .consent {
+                                Task { await store.loadAccount() }
+                            }
                         }
                     }
                 }
@@ -561,7 +576,7 @@ struct Conversation: View {
                         focused = false
                         consent = true
                     } label: {
-                        Text("Continue with ChatGPT").font(.headline)
+                        Text(store.accountStatus.action).font(.headline)
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .background(Color(uiColor: .label), in: Capsule())
@@ -736,7 +751,7 @@ struct Conversation: View {
                 }.buttonStyle(.plain).accessibilityLabel(
                     channel.requestsStop
                         ? "Stop task"
-                        : (ready ? "Send" : (store.label == nil ? "Sign in to send" : "Check access"))
+                        : (ready ? "Send" : store.accountStatus.action)
                 ).accessibilityIdentifier("send")
                     .disabled(!canSend)
             }

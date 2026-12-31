@@ -20,6 +20,40 @@ struct Tokens: Codable, Equatable {
 
 }
 
+enum AccountStatus: Equatable {
+    case signedOut
+    case planOff(String)
+    case enabled(String)
+
+    var planLabel: String? {
+        if case .enabled(let label) = self { return label }
+        return nil
+    }
+
+    var identity: String? {
+        switch self {
+        case .signedOut: return nil
+        case .planOff(let label), .enabled(let label): return label
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .signedOut: return "Signed out"
+        case .planOff: return "Plan usage off"
+        case .enabled: return "Saved"
+        }
+    }
+
+    var action: String {
+        switch self {
+        case .signedOut: return "Continue with ChatGPT"
+        case .planOff: return "Enable ChatGPT plan"
+        case .enabled: return "Check plan access"
+        }
+    }
+}
+
 struct Registration: Codable {
     var host = "urn:uuid:" + UUID().uuidString.lowercased()
     var client: String?
@@ -29,6 +63,16 @@ struct Registration: Codable {
     var scope = ""
     var hint: String?
     var needsConsent: Bool?
+    // Only used to end a session when identity was verified without a plan grant.
+    var revocationOnly: String?
+
+    var status: AccountStatus {
+        guard let label, subject != nil, client != nil else { return .signedOut }
+        if needsConsent == true, hint != nil { return .planOff(label) }
+        guard needsConsent != true, tokens != nil, Grant.permitsInference(scope) else { return .signedOut }
+        return .enabled(label)
+    }
+
     var partition: UUID?
     var owner: UUID?
     var number: Int?
@@ -38,6 +82,7 @@ struct Registration: Codable {
     mutating func clearSession() {
         tokens = nil
         hint = nil
+        revocationOnly = nil
         scope = ""
     }
 }
@@ -104,11 +149,20 @@ actor Sessions {
         record.scope = next.scope ?? record.scope
         let authorized = Grant.permitsInference(record.scope)
         record.needsConsent = !authorized
-        guard authorized, next.refreshToken?.isEmpty == false else {
+        guard authorized else {
+            // Preserve the verified subject and ID hint for explicit reauthorization.
+            // Never put the identity-only access token into the inference path.
+            record.tokens = nil
+            record.revocationOnly = next.refreshToken.flatMap { $0.isEmpty ? nil : $0 }
+            try save(record)
+            throw Problem.planOff
+        }
+        guard next.refreshToken?.isEmpty == false else {
             record.clearSession()
             try save(record)
-            throw authorized ? Problem.login : Problem.denied
+            throw Problem.login
         }
+        record.revocationOnly = nil
         record.tokens = next
         try save(record)
     }
@@ -122,7 +176,7 @@ actor Sessions {
             task = existing
         } else {
             let record = try load(slot)
-            guard Grant.permitsInference(record.scope), let tokens = record.tokens,
+            guard record.status.planLabel != nil, let tokens = record.tokens,
                 let client = record.client, let secret = tokens.refreshToken, !secret.isEmpty
             else { throw Problem.login }
             if let saved = tokens.saved,
@@ -171,7 +225,7 @@ actor Sessions {
         if retryRegistration?.slot == slot { retryRegistration = nil }
         if let task = renewals[slot] { _ = await task.result }
         var record = try load(slot)
-        let secret = record.tokens?.refreshToken
+        let secret = record.tokens?.refreshToken ?? record.revocationOnly
         record.clearSession()
         // Persist the local sign-out before yielding. A killed app must stay signed out.
         try save(record)

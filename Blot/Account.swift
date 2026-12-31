@@ -227,7 +227,7 @@ struct SavedAccount: Identifiable {
     let id: AccountSlot
     let label: String
     let number: Int
-    let signedIn: Bool
+    let status: AccountStatus
 }
 
 struct Account: Sendable {
@@ -247,7 +247,7 @@ struct Account: Sendable {
     func disconnect() async throws { try await Self.sessions.disconnect(slot) }
     func profiles() async throws -> [SavedAccount] { try await Self.sessions.profiles() }
     func owner() async throws -> UUID? { try await Self.sessions.owner(slot) }
-    func label() async throws -> String? { try await Self.sessions.label(slot) }
+    func status() async throws -> AccountStatus { try await Self.sessions.status(slot) }
     func begin(redirect: String) async throws -> Attempt {
         try await Self.sessions.begin(slot, redirect: redirect)
     }
@@ -262,7 +262,7 @@ extension Sessions {
             guard registration.client != nil, let label = registration.label else { return nil }
             return SavedAccount(
                 id: registration.slot, label: label, number: registration.number ?? 1,
-                signedIn: registration.tokens != nil)
+                status: registration.status)
         }.sorted { $0.number < $1.number }
     }
 
@@ -277,9 +277,8 @@ extension Sessions {
         return record.owner
     }
 
-    fileprivate func label(_ slot: AccountSlot) throws -> String? {
-        let record = try Registration.load(slot)
-        return record.tokens == nil ? nil : record.label
+    fileprivate func status(_ slot: AccountSlot) throws -> AccountStatus {
+        try Registration.load(slot).status
     }
 
     fileprivate func begin(_ slot: AccountSlot, redirect: String) throws -> Attempt {

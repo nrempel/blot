@@ -12,7 +12,12 @@ import Foundation
 actor Account: PlanGrant {
     nonisolated let slot: AccountSlot
     init(slot: AccountSlot = .primary) { self.slot = slot }
-    func label() throws -> String? { slot == .primary || confirmed ? "Fictional" : nil }
+    func status() throws -> AccountStatus {
+        if planOff { return .planOff("Fictional") }
+        return slot == .primary || confirmed ? .enabled("Fictional") : .signedOut
+    }
+    private var planOff = false
+    func declinePlan() { planOff = true }
     private var confirmed = false
     func confirm() { confirmed = true }
     func owner() throws -> UUID? { slot.id }
@@ -119,7 +124,7 @@ extension Inference {
         store.channel.draft = "Check"
         store.submit()
         assert(store.channel.turns.isEmpty && store.channel.draft == "Check")
-        store.label = "Fixture"
+        store.accountStatus = .enabled("Fixture")
         store.model = "Fixture"
         store.channel.parallelReview = true
         store.submit()
@@ -184,8 +189,18 @@ extension Inference {
         assert(next.state.channels[1].draft == "Tickets")
         assert(Responses.calls.isEmpty)
         try await checkThread(store)
+        let off = Store(localFolder: folder.appendingPathComponent("identity"))
+        await off.account.declinePlan()
+        off.model = "Stale"
+        off.channel.draft = "Save this question"
+        await off.loadAccount()
+        assert(off.accountStatus == .planOff("Fictional") && !off.canRequest && off.model.isEmpty)
+        off.discover()
+        off.submit()
+        assert(!off.loading && off.channel.turns.isEmpty && off.channel.draft == "Save this question")
+        assert(Responses.calls.isEmpty)
         let limited = Store(localFolder: folder.appendingPathComponent("plan"))
-        limited.label = "Fictional"
+        limited.accountStatus = .enabled("Fictional")
         limited.model = "Fixture"
         limited.channel.draft = "Limit test"
         limited.submit()
@@ -234,7 +249,7 @@ extension Inference {
         } catch is Problem {}
         assert(hub.current === primary)
         primary.model = "Catalog A"
-        primary.label = "Fictional"
+        primary.accountStatus = .enabled("Fictional")
         primary.channel.draft = "Prior request"
         primary.submit()
         try await Responses.waitFor { Responses.calls["Prior request"] != nil }
@@ -275,7 +290,7 @@ extension WorkerChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
         store.model = "Fixture"
-        store.label = "Fictional"
+        store.accountStatus = .enabled("Fictional")
         let origin = store.channel.id
         assert(!store.erase(.delete, in: origin))
         store.channel.draft = "Remove this request"
@@ -354,7 +369,7 @@ extension WorkerChecks {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
-        store.label = "A"
+        store.accountStatus = .enabled("A")
         store.model = "M"
         store.channel.draft = "Read file"
         store.channel.passage = try Passage(name: "Example", bytes: Data("Reviewed text".utf8))
@@ -378,10 +393,10 @@ extension WorkerChecks {
         store.channel.address(nil)
         store.submitReply(route, generation: worker.generation)
         let switched = store.pendingReview!
-        store.label = "B"
+        store.accountStatus = .enabled("B")
         store.confirmReview(switched.id)
         assert(store.pendingReview == nil && store.channel.reply(to: worker.id) == "Changed")
-        store.label = "A"
+        store.accountStatus = .enabled("A")
         store.submitReply(route, generation: worker.generation)
         let backgrounded = store.pendingReview!
         store.interrupt()
@@ -446,7 +461,7 @@ extension WorkerChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
         store.model = "Fixture"
-        store.label = "Test"
+        store.accountStatus = .enabled("Test")
         store.channel.parallelReview = true
         store.channel.draft = "Priorities"
         store.submit()
@@ -521,7 +536,7 @@ extension WorkerChecks {
         assert(reopened.selectAnswer(links[2], in: destination, adding: false))
         assert(reopened.channel.reference == links[3] && reopened.channel.additionalReferences == nil)
 
-        store.label = "Fictional"
+        store.accountStatus = .enabled("Fictional")
         store.model = "Fixture"
         store.channel.parallelReview = true
         store.channel.draft = "Compare"
@@ -575,7 +590,7 @@ extension WorkerChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
         store.model = "Fixture"
-        store.label = "Fictional"
+        store.accountStatus = .enabled("Fictional")
         var links = [ResultLink]()
         for index in 1...2 {
             var origin = Channel(name: "Private \(index)", sharingGrant: UUID())
@@ -641,7 +656,7 @@ extension WorkerChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
         store.model = "Fixture"
-        store.label = "Fictional"
+        store.accountStatus = .enabled("Fictional")
         let channelID = store.channel.id
         for prompt in ["First", "Second"] {
             store.channel.draft = prompt

@@ -30,7 +30,8 @@ final class Store: ObservableObject {
     @Published private(set) var pendingReview: ReplyReview?
     @Published private(set) var readingFile = false
     private var fileSelection: UUID?
-    @Published var label: String?
+    @Published var accountStatus = AccountStatus.signedOut
+    var label: String? { accountStatus.planLabel }
     @Published var models = [Model]()
     @Published var model = ""
     var suspended: Bool { state.planPause != nil }
@@ -309,14 +310,19 @@ final class Store: ObservableObject {
         loading = true
         do {
             try await validateOwner()
-            label = try await account.label()
+            accountStatus = try await account.status()
             loading = false
-            if label != nil && !suspended { discover() }
+            if label == nil {
+                models = []
+                model = ""
+            } else if !suspended {
+                discover()
+            }
         } catch {
             loading = false
             model = ""
             models = []
-            label = nil
+            accountStatus = .signedOut
             issue = (error as? Problem)?.message ?? "Couldn’t open Keychain. Unlock and reopen Blot."
         }
     }
@@ -363,7 +369,11 @@ final class Store: ObservableObject {
         case .login, .consent:
             model = ""
             models = []
-            label = nil
+            if failure.recovery == .consent, let identity = accountStatus.identity {
+                accountStatus = .planOff(identity)
+            } else {
+                accountStatus = .signedOut
+            }
         default: break
         }
     }
@@ -377,12 +387,12 @@ final class Store: ObservableObject {
         Task {
             do {
                 try await account.disconnect()
-                label = nil
+                accountStatus = .signedOut
             } catch {
                 do {
-                    label = try await account.label()
+                    accountStatus = try await account.status()
                     issue =
-                        label == nil
+                        accountStatus == .signedOut
                         ? "Signed out locally. Couldn’t confirm revocation. Disconnect Blot in ChatGPT Settings."
                         : "Couldn’t clear Keychain. Try signing out again."
                 } catch {
@@ -948,7 +958,7 @@ final class Store: ObservableObject {
     func activate(_ candidate: Account) async throws {
         let previous = current
         guard previous.canSwitch, candidate.slot != previous.account.slot,
-            try await candidate.label() != nil, !Task.isCancelled,
+            try await candidate.status().planLabel != nil, !Task.isCancelled,
             previous === current, previous.canSwitch
         else { throw Problem.login }
         let next = Store(localFolder: root, account: candidate)
