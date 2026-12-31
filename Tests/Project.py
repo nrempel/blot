@@ -1,5 +1,6 @@
 """Offline project and tour consistency checks. Run from the repository root."""
 import json
+import plistlib
 from pathlib import Path
 import re
 import runpy
@@ -11,6 +12,10 @@ for source in [*Path("Blot").glob("*.swift"), *Path("BlotUITests").glob("*.swift
 
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
 ElementTree.parse("Design/Blot.svg")
+privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
+assert privacy["NSPrivacyTracking"] is False
+assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
+assert "Blot/PrivacyInfo.xcprivacy" in project
 for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
     for image in json.loads(catalog.read_text()).get("images", []):
         assert (catalog.parent / image["filename"]).is_file(), catalog
