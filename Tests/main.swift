@@ -57,6 +57,39 @@ try Data("corrupt".utf8).write(to: archive.file)
 rejects { _ = try archive.load() }
 
 let path = "/auth/callback?state=correct&code=c"
+func checkSignInPresentation() {
+    var browser = SignInPresentation()
+    let first = UUID()
+    let next = UUID()
+    browser.present(first)
+    assert(browser.failure(.cancel, for: first) is CancellationError)
+    guard case .cancel = browser.dismissed(), case .none = browser.dismissed() else { fatalError() }
+    browser.present(next)
+    assert(browser.failure(.cancel, for: first) == nil)
+    assert(browser.failure(.loadFailed, for: first) == nil)
+    guard let failure = browser.failure(.loadFailed, for: next) as? Problem else { fatalError() }
+    assert(failure.message.contains("Your draft is saved"))
+    assert(browser.complete(.failure(failure)) == nil)
+    assert(browser.failure(.cancel, for: next) == nil)
+    guard case .deliver(.failure(let error)) = browser.dismissed(), case .none = browser.dismissed()
+    else { fatalError() }
+    assert((error as? Problem)?.message == failure.message)
+    browser.present(first)
+    browser.receivedCallback()
+    assert(browser.failure(.loadFailed, for: first) == nil)
+    assert(browser.failure(.cancel, for: first) == nil)
+    guard case .none = browser.dismissed(),
+        case .success("after") = browser.complete(.success("after"))
+    else { fatalError() }
+    browser.present(next)
+    browser.receivedCallback()
+    assert(browser.complete(.success("before")) == nil)
+    guard case .deliver(.success("before")) = browser.dismissed(), case .none = browser.dismissed()
+    else { fatalError() }
+    print("Safari dismissal, load failure, stale browser and both callback completion orders passed")
+}
+checkSignInPresentation()
+
 func checkBrowserReturn() {
     func receive(_ query: String, registered: String? = nil) -> Result<Callback, Problem>? {
         Callback.receive("/auth/callback?" + query, state: "correct", registered: registered)

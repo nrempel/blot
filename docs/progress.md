@@ -506,3 +506,9 @@ Strict Swift formatting, scripts/test.sh and three localhost checks passed. A si
 Work and results still shows one row per worker while browsing. A text search now returns each matching saved version with a contextual preview. Source searches include saved coverage, commit and pull request titles and links. The review screen can show GitHub evidence without adding it to the export. The passage picker filters the selected finished answer and preserves duplicate lines in order. Search terms stay in view state.
 
 Revisited the saved 10-version capture from [the combined review](https://github.com/nrempel/blot/actions/runs/52959252085). Kept the version control and plain-text export preview in place. Linux scripts/test.sh and strict formatting passed, including multi-version matches, Unicode, attachment body exclusion, evidence metadata, repeated passages and unchanged exports. The updated SwiftUI still needs native verification. Check [search and passage selection](device-checks.md#find-a-passage-in-an-earlier-answer) in the next combined review. No hosted simulator run.
+
+## Safari sign-in recovery
+
+Use [Safari’s initial load result and dismissal events](https://developer.apple.com/documentation/safariservices/sfsafariviewcontrollerdelegate) to retire the active listener and close the sign-in sheet. A failed initial load now returns a connection message without waiting five minutes. Swipe dismissal cancels a pending attempt. Once the matching callback arrives, late browser events cannot interfere with the exchange.
+
+Linux scripts/test.sh and strict formatting passed. The portable presentation tests exercised stale events, cancellation, load failure and both orders of dismissal and exchange completion. Native verification still requires the signed-out check and an interactive account for authorization.

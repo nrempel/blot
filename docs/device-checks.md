@@ -28,7 +28,7 @@ A successful result establishes that the login screen was recognizable from that
 
 ## Before sending
 
-1. Draft a question, open **Continue with ChatGPT**, cancel the explanation, then cancel the browser on a second attempt. Check the draft after each and after a force quit.
+1. Draft a question, open **Continue with ChatGPT**, cancel the explanation, then cancel the browser on a second attempt. Repeat with a swipe to dismiss. Check that the sign-in button works immediately after each cancellation and the draft survives a force quit. Start offline. If Safari reports an initial load failure, expect a connection message after the sheet closes. Restore connectivity and try again.
 2. Complete sign-in. Verify the browser returns to the foreground app on the exact IPv4 loopback port. If Safari or a suspended app cannot finish the callback, record the OS and the step and stop the live test. Do not substitute a custom scheme or pasted code.
 3. Decline plan usage. Confirm there are no model requests. Explicitly enable it later and check the plan disclosure and account-specific model picker. Verify reauthorization binds to the same account and workspace.
 4. Choose **ChatGPT accounts** from the menu. Start a second registration, cancel, and check the first workspace. Finish with another account or workspace. Verify independent drafts, differently numbered entries even for matching emails, no cross-account search and a freshly loaded model catalog. Switch back while work is active. Verify the interruption and check that late output never reaches the new account. Sign out, then reauthorize the same registration.

@@ -415,3 +415,52 @@ actor Sessions {
         }
     }
 }
+
+/// Safari may finish before or after the exchange. Deliver once the sheet has
+/// closed, and ignore events from an older browser or an accepted callback.
+struct SignInPresentation {
+    enum Event { case cancel, loadFailed }
+    typealias Outcome = Result<String, Error>
+    private enum Phase {
+        case absent
+        case waiting(UUID)
+        case returning
+        case completed(Outcome)
+    }
+    private var phase: Phase = .absent
+
+    mutating func present(_ id: UUID) { phase = .waiting(id) }
+
+    func failure(_ event: Event, for id: UUID) -> Error? {
+        guard case .waiting(id) = phase else { return nil }
+        switch event {
+        case .cancel: return CancellationError()
+        case .loadFailed:
+            return Problem(
+                "Safari couldn’t open ChatGPT. Check your connection and try again. Your draft is saved.")
+        }
+    }
+
+    mutating func receivedCallback() { phase = .returning }
+
+    mutating func complete(_ result: Outcome) -> Outcome? {
+        if case .absent = phase { return result }
+        phase = .completed(result)
+        return nil
+    }
+
+    enum Dismissal {
+        case cancel
+        case deliver(Outcome)
+        case none
+    }
+
+    mutating func dismissed() -> Dismissal {
+        defer { phase = .absent }
+        switch phase {
+        case .absent, .returning: return .none
+        case .waiting: return .cancel
+        case .completed(let result): return .deliver(result)
+        }
+    }
+}

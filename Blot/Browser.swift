@@ -5,9 +5,7 @@ import SwiftUI
 struct Browser: UIViewControllerRepresentable, Identifiable {
     var id = UUID()
     let url: URL
-    @Environment(\.dismiss) private var dismiss
-
-    init(url: URL) { self.url = url }
+    let finish: @MainActor (SignInPresentation.Event) -> Void
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let browser = SFSafariViewController(url: url)
@@ -18,18 +16,28 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
         return browser
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
 
     @MainActor
     final class Coordinator: NSObject, SFSafariViewControllerDelegate {
-        private let dismiss: DismissAction
+        private let finish: @MainActor (SignInPresentation.Event) -> Void
 
-        init(dismiss: DismissAction) { self.dismiss = dismiss }
+        init(finish: @escaping @MainActor (SignInPresentation.Event) -> Void) {
+            self.finish = finish
+        }
 
-        // Safari's Done button must also unwind the SwiftUI sheet so that
-        // Login.dismissed() can retire a pending listener and release the composer.
         nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-            Task { @MainActor in self.dismiss() }
+            Task { @MainActor in self.finish(.cancel) }
+        }
+
+        nonisolated func safariViewController(
+            _ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool
+        ) {
+            #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
+                record(didLoadSuccessfully ? "loaded" : "load-failed")
+            #endif
+            guard !didLoadSuccessfully else { return }
+            Task { @MainActor in self.finish(.loadFailed) }
         }
 
         #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
@@ -38,12 +46,6 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
             nonisolated func record(_ stage: String) {
                 let file = URL.cachesDirectory.appending(path: "blot-check-" + stage)
                 try? Data().write(to: file)
-            }
-
-            nonisolated func safariViewController(
-                _ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool
-            ) {
-                record(didLoadSuccessfully ? "loaded" : "load-failed")
             }
 
             nonisolated func safariViewController(
@@ -66,8 +68,7 @@ final class Login: ObservableObject {
     private var timeout: Task<Void, Never>?
     private var exchange: Task<Void, Never>?
     private var generation = UUID()
-    private var waitingForDismissal = false
-    private var pendingResult: Result<String, Error>?
+    private var presentation = SignInPresentation()
     private var preparing = false
     #if DEBUG
         private var testingDenial: Bool {
@@ -137,15 +138,20 @@ final class Login: ObservableObject {
 
     private func present(_ flow: Attempt, url: URL) {
         attempt = flow
-        waitingForDismissal = true
-        browser = Browser(url: url)
+        let id = generation
+        presentation.present(id)
+        browser = Browser(url: url) { [weak self] event in
+            guard let self, self.browser != nil, let error = self.presentation.failure(event, for: id)
+            else { return }
+            self.end(.failure(error))
+        }
     }
 
     private func read(_ connection: NWConnection, _ buffer: Data, _ account: Account, _ id: UUID) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) {
             [weak self] chunk, _, done, error in
             Task { @MainActor in
-                guard let self, self.generation == id, let flow = self.attempt,
+                guard let self, self.generation == id, self.browser != nil, let flow = self.attempt,
                     let chunk, error == nil
                 else {
                     connection.cancel()
@@ -185,6 +191,7 @@ final class Login: ObservableObject {
                     connection.cancel()
                     return
                 }
+                self.presentation.receivedCallback()
                 self.attempt = nil
                 self.listener?.cancel()
                 let response =
@@ -217,12 +224,10 @@ final class Login: ObservableObject {
     }
 
     func dismissed() {
-        waitingForDismissal = false
-        if let result = pendingResult {
-            pendingResult = nil
-            deliver(result)
-        } else if busy && exchange == nil {
-            end(.failure(CancellationError()))
+        switch presentation.dismissed() {
+        case .cancel: end(.failure(CancellationError()))
+        case .deliver(let result): deliver(result)
+        case .none: break
         }
     }
 
@@ -237,7 +242,7 @@ final class Login: ObservableObject {
         preparing = false
         browser = nil
         // Avoid presenting an alert or swapping workspaces underneath Safari.
-        if waitingForDismissal { pendingResult = result } else { deliver(result) }
+        if let ready = presentation.complete(result) { deliver(ready) }
     }
 
     private func deliver(_ result: Result<String, Error>) {
