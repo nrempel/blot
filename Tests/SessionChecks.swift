@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 enum SessionChecks {
     static let scope = "resource.invoke chatgpt.tokens.use.direct"
     static func tokens(_ name: String, scope: String? = nil) -> Tokens {
@@ -60,7 +64,148 @@ enum SessionChecks {
         }
     }
 
+    private static func checkOAuthRequests() async throws {
+        let host = Registration().host
+        func attempt(_ redirect: String, returning: Bool = false) -> Attempt {
+            let client = returning ? "issued" : nil
+            return Attempt(
+                generation: nil, registration: client, savedClient: client, host: host,
+                redirect: redirect, askAgain: returning, identityHint: "saved.hint")
+        }
+        let first = attempt("http://127.0.0.1:1455/auth/callback")
+        let next = attempt("http://127.0.0.1:54321/auth/callback", returning: true)
+        assert(first.state != next.state && first.nonce != next.nonce && first.verifier != next.verifier)
+        func fields(_ parts: URLComponents) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: parts.queryItems!.map { ($0.name, $0.value!) })
+        }
+        for flow in [first, next] {
+            let url = try flow.authorization(challenge: "fixture")
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            let values = fields(parts)
+            parts.query = nil
+            assert(parts.string == "https://auth.openai.com/api/accounts/authorize")
+            var expected = [
+                "client_id": flow.registration ?? "dynamic_agent_client",
+                "ext_agent_host_id": host, "response_type": "code",
+                "redirect_uri": flow.redirect, "state": flow.state, "nonce": flow.nonce,
+                "resource": "https://api.openai.com/v1", "code_challenge_method": "S256",
+                "code_challenge": "fixture",
+                "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+            ]
+            if flow.registration == nil {
+                expected["agent_name_hint"] = "Blot"
+            } else {
+                expected["id_token_hint"] = "saved.hint"
+                expected["prompt"] = "consent"
+            }
+            assert(values == expected)
+        }
+        for uri in [
+            "http://localhost:1455/auth/callback", "http://127.0.0.1:0/auth/callback",
+            first.redirect + "?extra=1", "http://127.0.0.1:1455/callback",
+        ] {
+            do {
+                _ = try attempt(uri).authorization(challenge: "fixture")
+                fatalError()
+            } catch is Problem {}
+        }
+        let callback = try Callback(
+            "/auth/callback?state=\(first.state)&code=A%2BB%26key%3D%25&client_id=issued",
+            state: first.state, registered: nil)
+        do {
+            _ = try await TokenExchange.authorization(next, callback).perform { _ in fatalError() }
+            fatalError()
+        } catch is Problem {}
+        func response(_ request: URLRequest, _ status: Int, _ body: String) -> (Data, URLResponse) {
+            (
+                Data(body.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let endpoint = "https://auth.openai.com/oauth/revoke"
+        for address in [
+            endpoint, "https://auth.openai.com@example.com/revoke",
+            "https://auth.openai.com:443/revoke", "http://auth.openai.com/revoke",
+            "https://example.com/revoke",
+        ] {
+            var calls = 0
+            do {
+                try await Tokens.revoke(client: "issued", refresh: "x+y&z=") { request in
+                    calls += 1
+                    assert(request.timeoutInterval == 8)
+                    if calls == 1 {
+                        assert(
+                            request.url?.absoluteString
+                                == "https://auth.openai.com/.well-known/openid-configuration")
+                        assert(request.httpMethod == "GET" && request.httpBody == nil)
+                        return response(request, 200, #"{"revocation_endpoint":"\#(address)"}"#)
+                    }
+                    assert(address == endpoint && request.url?.absoluteString == endpoint)
+                    assert(request.httpMethod == "POST")
+                    var parts = URLComponents()
+                    parts.percentEncodedQuery = String(decoding: request.httpBody!, as: UTF8.self)
+                    assert(
+                        fields(parts) == [
+                            "client_id": "issued", "token": "x+y&z=", "token_type_hint": "refresh_token",
+                        ])
+                    return response(request, 200, "")
+                }
+                assert(address == endpoint && calls == 2)
+            } catch is Problem {
+                assert(address != endpoint && calls == 1)
+            }
+        }
+        let initial = TokenExchange.authorization(first, callback)
+        let renewal = TokenExchange.refresh(client: "issued", secret: "x+y&z=")
+        for exchange in [initial, renewal] {
+            let tokens = try await exchange.perform { request in
+                assert(request.url?.absoluteString == "https://auth.openai.com/api/accounts/oauth/token")
+                assert(request.httpMethod == "POST")
+                assert(
+                    request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
+                var parts = URLComponents()
+                parts.percentEncodedQuery = String(decoding: request.httpBody!, as: UTF8.self)
+                var expected = ["client_id": "issued", "resource": "https://api.openai.com/v1"]
+                switch exchange {
+                case .authorization:
+                    expected["grant_type"] = "authorization_code"
+                    expected["redirect_uri"] = first.redirect
+                    expected["code_verifier"] = first.verifier
+                    expected["code"] = "A+B&key=%"
+                case .refresh:
+                    expected["grant_type"] = "refresh_token"
+                    expected["refresh_token"] = "x+y&z="
+                }
+                assert(fields(parts) == expected)
+                return response(
+                    request, 200, #"{"access_token":"fixture","token_type":"Bearer","expires_in":3600}"#)
+            }
+            assert(tokens.saved != nil && tokens.accessToken == "fixture")
+            do {
+                _ = try await exchange.perform { response($0, 400, #"{"error":"invalid_grant"}"#) }
+                fatalError()
+            } catch is ExpiredCode {
+                guard case .authorization = exchange else { fatalError() }
+            } catch AccessFailure.revoked {
+                guard case .refresh = exchange else { fatalError() }
+            }
+        }
+        do {
+            _ = try await renewal.perform {
+                response($0, 401, #"{"error":{"code":"invalid_refresh_token"}}"#)
+            }
+            fatalError()
+        } catch AccessFailure.revoked {}
+        do {
+            _ = try await renewal.perform {
+                response($0, 200, #"{"access_token":"fixture","token_type":"Bearer","expires_in":0}"#)
+            }
+            fatalError()
+        } catch is Problem {}
+    }
+
     static func run() async throws {
+        try await checkOAuthRequests()
         let encoded = Data(
             #"{"access_token":"old","refresh_token":"rotate-old","id_token":"sample","expires_in":5,"token_type":"bearer","scope":"openid","saved":0}"#
                 .utf8)

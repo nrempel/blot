@@ -308,3 +308,7 @@ Before waiting for renewal or revocation, persist a disabled record with the sec
 ## Sign out without opening another workspace
 
 The account list offers a separate sign-out action for inactive saved sessions. Confirm the account number and label, then check the local owner and registration state again. This also supports removing an identity-only session without granting plan access. Disable account selection while refreshing the list or switching workspaces. Portable tests passed for active-slot refusal, changed owner with matching label and number, repeated confirmation and retained registration. The two-account UI and actual revocation remain device checks.
+
+## Browser and token requests
+
+The portable checks now exercise the app’s authorization URL, token grants and revocation requests with local responses. They check initial and returning registration, prompt and hint selection, a fresh state, nonce and verifier, exact loopback URI reuse, callback binding, form escaping, expiry, grant errors and the destination of the revocation secret. The full portable suite and Swift formatting passed. CryptoKit challenge generation, signature verification, browser handoff, Keychain and live provider behavior still need the [device checks](device-checks.md). No hosted tour was started.

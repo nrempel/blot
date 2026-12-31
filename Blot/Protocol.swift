@@ -57,7 +57,140 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct Attempt {
+    let generation: UUID?
+    let registration: String?
+    let savedClient: String?
+    let host: String
+    let state = UUID().uuidString
+    let nonce = UUID().uuidString
+    let verifier = UUID().uuidString + UUID().uuidString
+    let redirect: String
+    let askAgain: Bool
+    let identityHint: String?
+
+    func validate() throws {
+        guard let port = URLComponents(string: redirect)?.port, (1...65535).contains(port),
+            redirect == "http://127.0.0.1:\(port)/auth/callback", !host.isEmpty,
+            savedClient == nil || savedClient == registration,
+            registration != "", registration != "dynamic_agent_client"
+        else { throw Problem.invalid }
+    }
+
+    func authorization(challenge: String) throws -> URL {
+        try validate()
+        var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
+        var fields = [
+            "client_id": registration ?? "dynamic_agent_client", "ext_agent_host_id": host,
+            "response_type": "code", "redirect_uri": redirect, "state": state, "nonce": nonce,
+            "resource": "https://api.openai.com/v1", "code_challenge_method": "S256",
+            "code_challenge": challenge,
+            "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+        ]
+        if registration == nil { fields["agent_name_hint"] = "Blot" }
+        if askAgain { fields["prompt"] = "consent" }
+        if savedClient != nil, let identityHint { fields["id_token_hint"] = identityHint }
+        url.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let result = url.url else { throw Problem.invalid }
+        return result
+    }
+}
+
+struct ExpiredCode: Error {}
+
+enum TokenExchange {
+    case authorization(Attempt, Callback)
+    case refresh(client: String, secret: String)
+
+    func perform(
+        using read: (URLRequest) async throws -> (Data, URLResponse) = {
+            try await NoRedirect.session.data(for: $0)
+        }
+    ) async throws -> Tokens {
+        var fields = ["resource": "https://api.openai.com/v1"]
+        switch self {
+        case .authorization(let attempt, let callback):
+            try attempt.validate()
+            guard attempt.state == callback.state,
+                attempt.registration == nil || attempt.registration == callback.client
+            else { throw Problem.invalid }
+            fields["grant_type"] = "authorization_code"
+            fields["client_id"] = callback.client
+            fields["code"] = callback.code
+            fields["code_verifier"] = attempt.verifier
+            fields["redirect_uri"] = attempt.redirect
+        case .refresh(let client, let secret):
+            guard !client.isEmpty, client != "dynamic_agent_client", !secret.isEmpty else {
+                throw Problem.invalid
+            }
+            fields["grant_type"] = "refresh_token"
+            fields["client_id"] = client
+            fields["refresh_token"] = secret
+        }
+        let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
+        let (data, response) = try await read(Self.form(url, fields))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let nested = envelope?["error"] as? [String: Any]
+            let code = envelope?["error"] as? String ?? nested?["code"] as? String
+            if code == "invalid_grant", case .authorization = self {
+                throw ExpiredCode()
+            }
+            if let reason = AccessFailure.classify(
+                code: code, status: (response as? HTTPURLResponse)?.statusCode)
+            {
+                throw reason
+            }
+            throw Problem("Couldn’t renew authorization. Try signing in again.")
+        }
+        var result = try JSONDecoder().decode(Tokens.self, from: data)
+        result.saved = Date()
+        guard result.tokenType.lowercased() == "bearer", !result.accessToken.isEmpty,
+            result.expiresIn.isFinite, result.expiresIn > 0
+        else {
+            throw Problem.invalid
+        }
+        return result
+    }
+
+    static func form(_ url: URL, _ fields: [String: String], timeout: TimeInterval = 60)
+        -> URLRequest
+    {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(
+            fields.map { key, value in
+                key + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+            }.joined(separator: "&").utf8)
+        return request
+    }
+}
+
+extension Tokens {
+    static func revoke(
+        client: String, refresh: String, using read: (URLRequest) async throws -> (Data, URLResponse)
+    ) async throws {
+        let discovery = URL(string: "https://auth.openai.com/.well-known/openid-configuration")!
+        let (data, response) = try await read(URLRequest(url: discovery, timeoutInterval: 8))
+        try Sessions.checkStatus((response as? HTTPURLResponse)?.statusCode)
+        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
+            url.scheme == "https", url.host == "auth.openai.com", url.port == nil, url.user == nil,
+            url.password == nil
+        else { throw Problem.invalid }
+        let request = TokenExchange.form(
+            url,
+            [
+                "client_id": client, "token": refresh, "token_type_hint": "refresh_token",
+            ], timeout: 8)
+        let (_, result) = try await read(request)
+        try Sessions.checkStatus((result as? HTTPURLResponse)?.statusCode)
+    }
+}
+
 struct Callback {
+    fileprivate let state: String
     let code: String
     let client: String
 
@@ -75,6 +208,7 @@ struct Callback {
         else {
             throw Problem.invalid
         }
+        self.state = state
         self.code = code
         self.client = client
     }

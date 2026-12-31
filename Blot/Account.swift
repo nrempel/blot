@@ -17,33 +17,9 @@ extension Data {
     }
 }
 
-struct Attempt {
-    let generation: UUID?
-    let registration: String?
-    let savedClient: String?
-    let host: String
-    let state = UUID().uuidString
-    let nonce = UUID().uuidString
-    let verifier = UUID().uuidString + UUID().uuidString
-    let redirect: String
-    let askAgain: Bool
-    let identityHint: String?
-
+extension Attempt {
     func authorization() throws -> URL {
-        var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
-        var fields = [
-            "client_id": registration ?? "dynamic_agent_client", "ext_agent_host_id": host,
-            "response_type": "code", "redirect_uri": redirect, "state": state, "nonce": nonce,
-            "resource": "https://api.openai.com/v1", "code_challenge_method": "S256",
-            "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).urlEncoded,
-            "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
-        ]
-        if registration == nil { fields["agent_name_hint"] = "Blot" }
-        if askAgain { fields["prompt"] = "consent" }
-        if registration != nil, let identityHint { fields["id_token_hint"] = identityHint }
-        url.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let result = url.url else { throw Problem.invalid }
-        return result
+        try authorization(challenge: Data(SHA256.hash(data: Data(verifier.utf8))).urlEncoded)
     }
 }
 
@@ -111,49 +87,6 @@ private struct Identity: Decodable {
             !identity.sub.isEmpty
         else { throw Problem.invalid }
         return identity
-    }
-}
-
-private struct ExpiredCode: Error {}
-
-extension Tokens {
-    fileprivate static func exchange(_ fields: [String: String]) async throws -> Tokens {
-        let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
-        let (data, response) = try await post(
-            url, fields.merging(["resource": "https://api.openai.com/v1"]) { a, _ in a })
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let nested = envelope?["error"] as? [String: Any]
-            let code = envelope?["error"] as? String ?? nested?["code"] as? String
-            if code == "invalid_grant", fields["grant_type"] == "authorization_code" {
-                throw ExpiredCode()
-            }
-            if let reason = AccessFailure.classify(
-                code: code, status: (response as? HTTPURLResponse)?.statusCode)
-            {
-                throw reason
-            }
-            throw Problem("Couldn’t renew authorization. Try signing in again.")
-        }
-        var result = try JSONDecoder().decode(Self.self, from: data)
-        result.saved = Date()
-        guard result.tokenType.lowercased() == "bearer", !result.accessToken.isEmpty else {
-            throw Problem.invalid
-        }
-        return result
-    }
-
-    fileprivate static func post(_ url: URL, _ fields: [String: String], timeout: TimeInterval = 60)
-        async throws -> (Data, URLResponse)
-    {
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(
-            fields.map { key, value in
-                key + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
-            }.joined(separator: "&").utf8)
-        return try await NoRedirect.session.data(for: request)
     }
 }
 
@@ -227,10 +160,13 @@ struct Account: Sendable {
     private static let sessions = Sessions(
         load: Registration.load, save: { try $0.save() },
         refresh: { client, refresh in
-            try await Tokens.exchange([
-                "grant_type": "refresh_token", "refresh_token": refresh, "client_id": client,
-            ])
-        }, revoke: Tokens.revoke)
+            try await TokenExchange.refresh(client: client, secret: refresh).perform()
+        },
+        revoke: { client, refresh in
+            try await Tokens.revoke(client: client, refresh: refresh) {
+                try await NoRedirect.session.data(for: $0)
+            }
+        })
 
     let slot: AccountSlot
 
@@ -286,10 +222,7 @@ extension Sessions {
         guard attempt.generation == generations[slot] else { throw Problem.invalid }
         let result: Tokens
         do {
-            result = try await Tokens.exchange([
-                "grant_type": "authorization_code", "client_id": callback.client,
-                "code": callback.code, "code_verifier": attempt.verifier, "redirect_uri": attempt.redirect,
-            ])
+            result = try await TokenExchange.authorization(attempt, callback).perform()
         } catch is ExpiredCode {
             try Task.checkCancellation()
             try codeRejected(
@@ -323,25 +256,5 @@ extension Sessions {
         record.scope = ""
         try install(result, into: record)
         return record.label ?? "ChatGPT"
-    }
-}
-
-extension Tokens {
-    fileprivate static func revoke(client: String, refresh: String) async throws {
-        let discovery = URL(string: "https://auth.openai.com/.well-known/openid-configuration")!
-        let (data, response) = try await NoRedirect.session.data(
-            for: URLRequest(url: discovery, timeoutInterval: 8))
-        try Sessions.checkStatus((response as? HTTPURLResponse)?.statusCode)
-        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
-            url.scheme == "https", url.host == "auth.openai.com", url.port == nil, url.user == nil,
-            url.password == nil
-        else { throw Problem.invalid }
-        let (_, result) = try await post(
-            url,
-            [
-                "client_id": client, "token": refresh, "token_type_hint": "refresh_token",
-            ], timeout: 8)
-        try Sessions.checkStatus((result as? HTTPURLResponse)?.statusCode)
     }
 }
