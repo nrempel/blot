@@ -2,92 +2,9 @@ import CryptoKit
 import Foundation
 import Security
 
-extension Data {
-    var urlEncoded: String {
-        base64EncodedString().replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    }
-
-    init(urlEncoded value: String) throws {
-        let padded =
-            value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-            + String(repeating: "=", count: (4 - value.count % 4) % 4)
-        guard let data = Data(base64Encoded: padded) else { throw Problem.invalid }
-        self = data
-    }
-}
-
 extension Attempt {
     func authorization() throws -> URL {
         try authorization(challenge: Data(SHA256.hash(data: Data(verifier.utf8))).urlEncoded)
-    }
-}
-
-private struct Identity: Decodable {
-    let iss: String
-    let aud: String
-    let exp: Double
-    let iat: Double
-    let nonce: String
-    let sub: String
-    let email: String?
-
-    static func verify(_ jwt: String, client: String, nonce: String) async throws -> Identity {
-        struct Header: Decodable { let kid, alg: String }
-        struct Keys: Decodable {
-            struct Key: Decodable {
-                let kid, kty: String
-                let n, e, alg, use: String?
-            }
-            let keys: [Key]
-        }
-        let parts = jwt.components(separatedBy: ".")
-        guard parts.count == 3 else { throw Problem.invalid }
-        let header = try JSONDecoder().decode(Header.self, from: Data(urlEncoded: parts[0]))
-        guard header.alg == "RS256", !header.kid.isEmpty else { throw Problem.invalid }
-        let (data, response) = try await NoRedirect.session.data(
-            from:
-                URL(string: "https://auth.openai.com/.well-known/jwks.json")!)
-        try AuthorizationUnavailable.check(response)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
-        let keys = try JSONDecoder().decode(Keys.self, from: data).keys.filter { $0.kid == header.kid }
-        guard keys.count == 1, let key = keys.first, key.kty == "RSA",
-            key.alg == nil || key.alg == "RS256", key.use == nil || key.use == "sig",
-            let modulus = key.n, let exponent = key.e
-        else { throw Problem.invalid }
-
-        // SecKey imports RSA public keys as a PKCS#1 DER sequence of two positive integers.
-        func field(_ tag: UInt8, _ bytes: Data) -> Data {
-            let count = bytes.count
-            let length: [UInt8] =
-                count < 128
-                ? [UInt8(count)]
-                : count < 256 ? [129, UInt8(count)] : [130, UInt8(count >> 8), UInt8(count & 255)]
-            return Data([tag] + length) + bytes
-        }
-        func integer(_ encoded: String) throws -> Data {
-            var bytes = try Data(urlEncoded: encoded)
-            guard let first = bytes.first, bytes.count <= 1024 else { throw Problem.invalid }
-            if first >= 128 { bytes.insert(0, at: 0) }
-            return field(2, bytes)
-        }
-        let der = try field(48, integer(modulus) + integer(exponent))
-        let attributes =
-            [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary
-        let signature = try Data(urlEncoded: parts[2])
-        let signed = Data(parts.prefix(2).joined(separator: ".").utf8)
-        guard let publicKey = SecKeyCreateWithData(der as CFData, attributes, nil),
-            SecKeyVerifySignature(
-                publicKey, .rsaSignatureMessagePKCS1v15SHA256,
-                signed as CFData, signature as CFData, nil)
-        else { throw Problem.invalid }
-        let identity = try JSONDecoder().decode(Self.self, from: Data(urlEncoded: parts[1]))
-        let now = Date().timeIntervalSince1970
-        guard identity.iss == "https://auth.openai.com", identity.aud == client,
-            identity.exp > now, identity.iat <= now + 60, identity.nonce == nonce,
-            !identity.sub.isEmpty
-        else { throw Problem.invalid }
-        return identity
     }
 }
 

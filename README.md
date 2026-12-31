@@ -99,6 +99,6 @@ For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own revers
 
 Start with the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
-Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-channel` for a public read across a channel switch and local relaunch. Use `--live-docs` to search and read one public page through OpenAI’s documentation MCP server without an account.
+Run `scripts/test.sh` with Swift 6, Python 3.10+ and the system `/usr/bin/openssl` on Linux or macOS. Tests use a disposable local signing key to exercise ID-token validation. The iPhone app uses Apple’s Security framework. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-channel` for a public read across a channel switch and local relaunch. Use `--live-docs` to search and read one public page through OpenAI’s documentation MCP server without an account.
 
 Run affected native tests in Xcode. For visual changes, see the [simulator review guide](docs/tours.md). Include reproduction steps, checks and remaining gaps in pull requests. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.

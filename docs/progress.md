@@ -740,3 +740,11 @@ Added **Plan my day** inside Channels → Needs you for two or more eligible fol
 [Device review](device-checks.md#plan-my-day) is queued for the next combined native pass. Check long titles and destination names, VoiceOver, selection feedback, the repeated hour at a clock change, dark mode and scroll position after review. No hosted Mac run or screenshot tour for this change.
 
 Linux scripts/test.sh and strict Swift lint passed. Tests cover muted and archived channels, changed selections, account changes, a full destination draft, quoted text, the eight-item cap, simultaneous deadlines, both 1 AM offsets at the New York fall transition, relaunch and the outgoing evidence text.
+
+## Signed identity through the offline sign-in journey
+
+Rechecked [OpenAI sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and [plan limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations). Live public discovery matched the issuer, authorization, token, revocation and key URLs. All three published keys reported RSA, RS256 and signature use. The shared verifier now handles a single client audience encoded either as a string or an array and checks the authorized party when supplied.
+
+The offline consent journey now signs temporary test ID tokens for each attempt and passes them through the shared verifier before saving the simulated session. Linux uses the system OpenSSL command for the signature operation. Apple builds retain Security.framework. Signed negative cases exercise issuer, audience, authorized party, nonce, expiration, empty subject and a modified payload. The test-only issuer uses a private temporary directory and no saved or real account. The restricted Linux shell blocked Swift’s subprocess monitor. The test script now diagnoses the missing local socket permission up front. Local signed-token checks and the browser transport suite passed with that permission.
+
+Apple signature verification remains queued for the next combined native pass. This work does not establish a live user grant, Keychain rotation or physical iPhone callback. No hosted Mac job, simulator or screenshot tour ran.

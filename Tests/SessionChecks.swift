@@ -594,6 +594,10 @@ extension SessionChecks {
     // Join the real callback, token decoder, session coordinator and inference
     // client at their network boundaries. No browser or real credentials.
     @MainActor static func checkPlanJourney() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let issuer = try TestIssuer(folder: folder)
+        try await issuer.check()
         let storage = Storage()
         storage.record = Registration()
         let redirect = "http://127.0.0.1:5445/auth/callback"
@@ -607,7 +611,8 @@ extension SessionChecks {
             func field(_ name: String) -> String? { fields.first { $0.name == name }?.value }
             assert(field("client_id") == (plan ? "issued" : "dynamic_agent_client"))
             assert(field("prompt") == (plan ? "consent" : nil))
-            assert(field("id_token_hint") == (plan ? "identity" : nil))
+            assert(field("id_token_hint") == (plan ? storage.record.hint : nil))
+            let signed = try issuer.sign(flow.nonce)
             let path = "/auth/callback?code=fixture&state=" + flow.state + (plan ? "" : "&client_id=issued")
             guard
                 case .success(let callback) = Callback.receive(
@@ -620,7 +625,7 @@ extension SessionChecks {
                         assert(request.url?.host == "auth.openai.com")
                         let payload = try JSONSerialization.data(withJSONObject: [
                             "scope": plan ? scope : "openid profile", "expires_in": 3600,
-                            "token_type": "Bearer", "id_token": "identity",
+                            "token_type": "Bearer", "id_token": signed,
                             "access_token": plan ? "plan" : "profile",
                             "refresh_token": plan ? "renew" : "profile-only",
                         ])
@@ -628,8 +633,10 @@ extension SessionChecks {
                     }
                 },
                 verify: { token, client, nonce in
-                    assert(token == "identity" && nonce == flow.nonce && client == "issued")
-                    return ("subject", "Example")
+                    assert(token == signed && nonce == flow.nonce && client == "issued")
+                    let identity = try await Identity.verify(
+                        token, client: client, nonce: nonce, read: issuer.read)
+                    return (identity.sub, identity.email)
                 }, saved: { [] })
         }
 
