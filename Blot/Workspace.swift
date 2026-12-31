@@ -297,6 +297,7 @@ struct Channel: Codable, Identifiable {
         revised.generation = UUID()
         revised.updated = Date()
         revised.phase = .running
+        revised.retryable = nil
         revised.note = "Revising with your instruction"
         revised.answerPositions = positionsBeforeReply
         if !revised.answer.isEmpty {
@@ -308,6 +309,31 @@ struct Channel: Codable, Identifiable {
         setReply("", for: target)
         if self.target == target { address(nil) }
         return revised
+    }
+
+    /// Start a new, user-confirmed inference generation. Preserve earlier
+    /// delivery as local history only, outside the model's conversation.
+    mutating func retry(_ original: Worker, in turn: UUID) -> Worker? {
+        guard original.canRetry, let i = turns.firstIndex(where: { $0.id == turn }),
+            let j = turns[i].workers.firstIndex(of: original)
+        else { return nil }
+        var worker = original
+        let instruction = worker.instructions.count - 1
+        let prior = EarlierAttempt(
+            id: worker.generation, instruction: instruction,
+            phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
+            reading: worker.readings?.first { $0.instruction == instruction })
+        worker.attempts = (worker.attempts ?? []) + [prior]
+        worker.readings?.removeAll { $0.instruction == instruction }
+        worker.generation = UUID()
+        worker.phase = .running
+        worker.updated = Date()
+        worker.answer = ""
+        worker.note = "Preparing another attempt"
+        worker.retryable = nil
+        turns[i].workers[j] = worker
+        updates?.removeAll { $0 == worker.id }
+        return worker
     }
 
     // A correction is a new generation of one worker. Old callbacks lose authority.
@@ -448,7 +474,7 @@ struct Turn: Codable, Identifiable, Equatable {
         guard workers.count == 1, let worker = workers.first, worker.phase == .finished,
             !worker.answer.isEmpty, worker.instructions.count == 1, worker.passage == nil,
             worker.reference == nil, worker.repo == nil, worker.role == nil,
-            worker.evidence.isEmpty, worker.readings?.isEmpty != false
+            worker.evidence.isEmpty, worker.readings?.isEmpty != false, worker.attempts?.isEmpty != false
         else { return nil }
         return worker
     }
@@ -492,6 +518,16 @@ struct ClockReading: Codable, Equatable {
     }
 }
 
+struct EarlierAttempt: Identifiable, Codable, Equatable {
+    let id: UUID
+    let instruction: Int
+    let phase: Worker.Phase
+    let note: String
+    let answer: String
+    let updated: Date?
+    let reading: ClockReading?
+}
+
 struct Worker: Codable, Identifiable, Equatable {
     enum Phase: String, Codable {
         case running = "Working"
@@ -512,6 +548,13 @@ struct Worker: Codable, Identifiable, Equatable {
     var repo: String?
     var updated: Date?
     var readings: [ClockReading]?
+    var attempts: [EarlierAttempt]?
+    var retryable: Bool?
+
+    var canRetry: Bool {
+        guard reference == nil, repo == nil || !coverage.isEmpty else { return false }
+        return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
+    }
 
     mutating func recordClock(_ date: Date) {
         var records = readings ?? []

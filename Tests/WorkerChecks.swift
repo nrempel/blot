@@ -422,3 +422,55 @@ extension WorkerChecks {
         print("File size boundary, cancellation, replacement and destination checks passed")
     }
 }
+
+extension WorkerChecks {
+    static func checkRetry() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.label = "Test"
+        store.channel.parallelReview = true
+        store.channel.draft = "Priorities"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let first = Responses.calls.removeValue(forKey: "Priorities")!
+        first.deliver("Incomplete text")
+        try first.observedClock(Date())
+        first.continuation.resume(throwing: Problem.interrupted)
+        Responses.finish("Priorities-review", "Keep")
+        try await Responses.waitFor { store.channel.blocked != nil && store.channel.runningCount == 0 }
+        let turn = store.channel.turns[0]
+        let failed = turn.workers[0]
+        assert(failed.canRetry)
+        store.channel.draft = "Independent draft"
+        store.channel.setReply("Not part of retry", for: failed.id)
+        store.reviewRetry(failed, in: turn.id)
+        let cancelled = store.pendingReview!
+        assert(cancelled.retry && cancelled.message == "Priorities")
+        store.dismissReview()
+        store.confirmReview(cancelled.id)
+        assert(Responses.calls.isEmpty && store.channel.blocked == failed)
+        store.reviewRetry(failed, in: turn.id)
+        let approved = store.pendingReview!
+        store.confirmReview(approved.id)
+        store.confirmReview(approved.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let retry = store.channel.workers[0]
+        assert(retry.id == failed.id && retry.generation != failed.generation)
+        assert(retry.attempts?.first?.answer == "Incomplete text" && retry.attempts?.first?.reading != nil)
+        assert(!store.channel.context(for: retry).description.contains("Incomplete text"))
+        assert(store.channel.workers[1] == turn.workers[1])
+        assert(
+            store.channel.draft == "Independent draft"
+                && store.channel.reply(to: retry.id) == "Not part of retry")
+        Responses.finish("Priorities", "Recovered")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let reopened = Store(localFolder: root)
+        assert(reopened.channel.workers[0].answer == "Recovered")
+        assert(reopened.channel.workers[0].attempts == retry.attempts)
+        assert(reopened.channel.workers[1].answer == "Keep")
+        assert(!reopened.channel.workers[0].canRetry && Responses.calls.isEmpty)
+        print("One-worker retry, prior output, receipt, sibling and draft preservation passed")
+    }
+}

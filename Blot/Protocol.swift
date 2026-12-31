@@ -11,7 +11,7 @@ enum PlanPause: String, Codable {
 
 struct Problem: LocalizedError {
     enum Recovery: Equatable {
-        case none, login, consent
+        case none, login, consent, interrupted
         case pause(PlanPause)
     }
     let recovery: Recovery
@@ -24,7 +24,8 @@ struct Problem: LocalizedError {
     static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
     static let limit = Problem(
         "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
-    static let interrupted = Problem("The stream ended before completion. Delivery may be partial.")
+    static let interrupted = Problem(
+        "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
     static let denied = Problem(
         "ChatGPT plan access wasn’t granted. Your draft is saved.", recovery: .consent)

@@ -238,6 +238,9 @@ struct Assignment: View {
 
     @ViewBuilder private func controls(_ worker: Worker) -> some View {
         replyButton(worker)
+        if worker.canRetry && store.canRequest && !store.tour {
+            Button("Review retry", systemImage: "arrow.clockwise") { store.reviewRetry(worker, in: turn.id) }
+        }
         if worker.phase != .running && !store.tour {
             Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
         }
@@ -264,7 +267,8 @@ private struct CopyAnswer: View {
 
     var body: some View {
         Button {
-            UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true])
+            UIPasteboard.general.setItems(
+                [[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true])
             copied = true
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")

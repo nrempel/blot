@@ -33,6 +33,29 @@ struct WorkerThread: View {
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .id(index)
                             if index == 0 { evidence(worker) }
+                            ForEach((worker.attempts ?? []).filter { $0.instruction == index }) { attempt in
+                                DisclosureGroup {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        if let updated = attempt.updated {
+                                            Text(updated.formatted()).font(.caption).foregroundStyle(
+                                                .secondary)
+                                        }
+                                        Text(attempt.note).font(.subheadline).foregroundStyle(.secondary)
+                                        if let reading = attempt.reading {
+                                            ClockReceipt(reading: reading, waiting: false)
+                                        }
+                                        if !attempt.answer.isEmpty {
+                                            Text(attempt.answer).textSelection(.enabled)
+                                        }
+                                    }.padding(.vertical, 8)
+                                } label: {
+                                    Label(
+                                        "Earlier attempt · " + attempt.phase.rawValue,
+                                        systemImage: "clock.arrow.circlepath"
+                                    )
+                                    .font(.subheadline)
+                                }
+                            }
                             if let reading = worker.readings?.first(where: { $0.instruction == index }) {
                                 ClockReceipt(
                                     reading: reading,
@@ -141,6 +164,11 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
+            if worker.canRetry && store.canRequest && !store.tour {
+                Button("Review retry", systemImage: "arrow.clockwise") {
+                    store.reviewRetry(worker, in: route.turn)
+                }.buttonStyle(.bordered).padding(.top, 6)
+            }
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .combine)
     }
 
@@ -207,9 +235,15 @@ struct ReplyReviewSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Reply in " + review.channel) {
+                Section((review.retry ? "Retry in " : "Reply in ") + review.channel) {
                     Text(review.original.title).font(.headline)
                     Text(review.message).textSelection(.enabled)
+                    if review.retry {
+                        Text(
+                            "The original request may have reached OpenAI and counted toward usage. This starts one new attempt for this task. Other tasks and drafts stay unchanged."
+                        )
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 if let file = review.original.passage {
                     Section("Saved attachment") {
@@ -237,11 +271,14 @@ struct ReplyReviewSheet: View {
                     LabeledContent("Model", value: review.model)
                 } footer: {
                     Text(
-                        "OpenAI receives your reply and the saved material above, along with earlier instructions, recent channel context and the latest answer excerpt. This starts a new request on your plan."
+                        review.retry
+                            ? "OpenAI receives the instructions and saved material above, with current channel context and any prior correction context. The interrupted output stays on this iPhone."
+                            : "OpenAI receives your reply and the saved material above, along with earlier instructions, recent channel context and the latest answer excerpt. This starts a new request on your plan."
                     )
                 }
             }
-            .navigationTitle("Reuse saved material?").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(review.retry ? "Review retry" : "Reuse saved material?")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { store.dismissReview() }
@@ -251,7 +288,7 @@ struct ReplyReviewSheet: View {
                 Button {
                     store.confirmReview(review.id)
                 } label: {
-                    Text("Send with saved material").font(.headline)
+                    Text(review.retry ? "Retry this task" : "Send with saved material").font(.headline)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .background(Color(uiColor: .label), in: Capsule())

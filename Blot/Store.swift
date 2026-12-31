@@ -9,6 +9,7 @@ struct ReplyReview: Identifiable {
     let id = UUID()
     let route: WorkerRoute
     let original: Worker
+    let retry: Bool
     let message: String
     let account: String
     let owner: UUID?
@@ -447,11 +448,22 @@ final class Store: ObservableObject {
         if current.passage != nil || current.repo != nil {
             guard let label else { return }
             pendingReview = ReplyReview(
-                route: route, original: current, message: channel.reply(to: current.id),
+                route: route, original: current, retry: false, message: channel.reply(to: current.id),
                 account: label, owner: state.owner, model: model, channel: channel.name)
         } else {
             dispatchRevision(current.id)
         }
+    }
+
+    func reviewRetry(_ worker: Worker, in turn: UUID) {
+        let route = WorkerRoute(channel: channel.id, turn: turn, worker: worker.id)
+        guard !tour, canRequest, let label, worker.canRetry,
+            route.resolve(in: channel) == worker
+        else { return }
+        pendingReview = ReplyReview(
+            route: route, original: worker, retry: true,
+            message: worker.contextRequest, account: label, owner: state.owner,
+            model: model, channel: channel.name)
     }
 
     func dismissReview() { pendingReview = nil }
@@ -466,12 +478,18 @@ final class Store: ObservableObject {
             current.generation == source.generation, current.instructions == source.instructions,
             current.passage == source.passage, current.repo == source.repo,
             current.evidence == source.evidence, current.coverage == source.coverage,
-            channel.reply(to: current.id) == review.message
+            review.retry ? current == source : channel.reply(to: current.id) == review.message
         else {
             issue = "The request or account changed. Review your reply again before sending."
             return
         }
-        dispatchRevision(current.id)
+        if review.retry {
+            var next = channel
+            guard let retry = next.retry(current, in: review.route.turn) else { return }
+            dispatch([retry], in: next)
+        } else {
+            dispatchRevision(current.id)
+        }
     }
 
     private func dispatchRevision(_ id: UUID) {
@@ -583,6 +601,10 @@ final class Store: ObservableObject {
                 handle(error)
                 change {
                     $0.phase = .blocked
+                    let recovery = (error as? Problem)?.recovery
+                    $0.retryable =
+                        error is URLError || recovery == .interrupted
+                        || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                     $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."
                 }
             }

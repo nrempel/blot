@@ -140,3 +140,7 @@ A validated local clock request now records the UTC reading against its original
 ## Conversation hierarchy
 
 Ordinary completed answers use a direct reply and copy row, with additional controls behind the ellipsis. Copy is explicit and local to this iPhone. Multi-worker results lead with the main answer, then preview the secondary finding with a link to its thread. Worker counts reflect actual local phases. Closing an empty request now records Closed, while keeping an interrupted answer records Partial result. The resolution checks the generation and saves before publishing. Local state tests passed. A future native batch should inspect the two presentation paths and larger text.
+
+## Scoped retry
+
+Interrupted local attempts can be reviewed and retried as a new request for one worker. The retry sheet explains uncertain prior delivery and plan usage. There is no automatic retry. An explicitly selected earlier answer must be selected anew. Tests covered cancellation, duplicate confirmation, partial output, clock receipt, worker identity, independent sibling completion, draft preservation and relaunch. Native presentation is pending the next batched review.
