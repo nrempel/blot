@@ -9,5 +9,7 @@ swiftc Blot/Workspace.swift Blot/Protocol.swift Blot/Storage.swift Tests/History
 .build/history
 swiftc Blot/Workspace.swift Blot/Protocol.swift Blot/Storage.swift Tests/StorageChecks.swift -o .build/storage
 .build/storage
+swiftc Blot/Workspace.swift Blot/Protocol.swift Blot/Inference.swift Tests/InferenceChecks.swift -o .build/inference
+.build/inference
 python3 Tests/Project.py
 if [ "${1:-}" = "--live" ]; then .build/history --live; fi

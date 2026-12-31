@@ -1,0 +1,108 @@
+import Foundation
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+private actor GrantFixture: PlanGrant {
+    private var index = 0
+    func access() async throws -> String {
+        index += 1
+        return "fictional-\(index)"
+    }
+}
+
+@main struct InferenceChecks {
+    typealias Feed = (AsyncStream<String>, URLResponse, () -> Void)
+    static func response(_ request: URLRequest, _ status: Int) -> URLResponse {
+        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+    }
+    static func feed(_ request: URLRequest, _ lines: [String], status: Int = 200) -> Feed {
+        let events = AsyncStream<String> { continuation in
+            for line in lines { continuation.yield(line) }
+            continuation.finish()
+        }
+        return (events, response(request, status), {})
+    }
+
+    @MainActor static func main() async throws {
+        let service = Inference(account: GrantFixture())
+        let models = try await service.catalog { request in
+            assert(request.url?.absoluteString == "https://api.openai.com/v1/models")
+            assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-1")
+            let data = Data(
+                #"{"models":[{"slug":"private","display_name":"Hidden","visibility":"hide"},{"slug":"chosen","display_name":"My choice","visibility":"list"}]}"#
+                    .utf8)
+            return (data, response(request, 200))
+        }
+        assert(models.map(\.slug) == ["chosen"])
+        let call =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
+        let delta = #"data: {"type":"response.output_text.delta","delta":"It’s "}"#
+        let done = #"data: {"type":"response.completed","response":{"output":[]}}"#
+        var requests = 0
+        var closed = 0
+        var answer = ""
+        try await service.stream(
+            model: models[0].slug, input: [["role": "user", "content": "Time?"]], preference: "",
+            open: { request -> Feed in
+                requests += 1
+                assert(request.httpMethod == "POST")
+                assert(request.url?.absoluteString == "https://api.openai.com/v1/responses")
+                assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-\(requests+1)")
+                let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                assert(body["model"] as? String == "chosen")
+                assert(body["stream"] as? Bool == true && body["store"] as? Bool == false)
+                assert(body["background"] == nil && body["previous_response_id"] == nil)
+                let tools = body["tools"] as! [[String: Any]]
+                let input = body["input"] as! [[String: Any]]
+                if requests == 1 {
+                    assert(tools.first?["type"] as? String == "namespace" && input.count == 1)
+                } else {
+                    assert(tools.isEmpty && input.count == 3)
+                    assert(input.last?["type"] as? String == "function_call_output")
+                    assert(input.last?["call_id"] as? String == "c1")
+                    assert(ISO8601DateFormatter().date(from: input.last!["output"] as! String) != nil)
+                }
+                let feed = feed(
+                    request,
+                    requests == 1
+                        ? [call]
+                        : [delta, #"data: {"type":"response.output_text.delta","delta":"noon."}"#, done])
+                return (feed.0, feed.1, { closed += 1 })
+            }
+        ) { answer += $0 }
+        assert(requests == 2 && closed == 2 && answer == "It’s noon.")
+        for (status, lines, expected) in [
+            (200, [delta], Problem.interrupted),
+            (
+                200,
+                [
+                    delta,
+                    #"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#,
+                ], Problem.limit
+            ),
+            (
+                400, [#"{"error":{"code":"subscription_sharing_unsupported_capability"}}"#],
+                AccessFailure.unsupported.problem
+            ),
+            (403, [#"{"detail":"Unavailable"}"#], AccessFailure.restricted.problem),
+            (401, [], Problem.login),
+            (503, [], AccessFailure.unavailable.problem),
+        ] {
+            answer = ""
+            do {
+                try await service.stream(
+                    model: "chosen", input: [], preference: "", open: { feed($0, lines, status: status) }
+                ) { answer += $0 }
+                fatalError("Accepted a nonterminal stream or an HTTP failure")
+            } catch let problem as Problem {
+                assert(problem.message == expected.message)
+                assert(answer == (status == 200 ? "It’s " : ""))
+            }
+        }
+        print(
+            "Model discovery, authenticated request shape, streamed clock exchange and interrupted delivery passed with offline fixtures"
+        )
+    }
+}

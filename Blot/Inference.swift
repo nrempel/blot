@@ -1,37 +1,55 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+protocol PlanGrant: Sendable {
+    func access() async throws -> String
+}
+#if os(iOS)
+    extension Account: PlanGrant {}
+#endif
+
 struct Model: Decodable, Identifiable {
     let slug, display_name, visibility: String
     var id: String { slug }
 }
 
 struct Inference {
-    let account: Account
+    let account: any PlanGrant
 
     private func request(_ path: String) async throws -> URLRequest {
+        try Task.checkCancellation()
         let token = try await account.access()
+        guard !token.isEmpty else { throw Problem.login }
         try Task.checkCancellation()
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/" + path)!)
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         return request
     }
 
-    private func check(_ response: URLResponse) throws {
-        switch (response as? HTTPURLResponse)?.statusCode {
-        case 200: return
-        case 401: throw Problem.login
-        case 403: throw AccessFailure.restricted.problem
-        case 503: throw AccessFailure.unavailable.problem
-        case 429: throw Problem.limit
-        default: throw Problem("OpenAI couldn’t accept the request. Check access before sending again.")
+    private func check(_ response: URLResponse, body: Data) throws {
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 200 { return }
+        let envelope = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let detail = envelope?["error"] as? [String: Any]
+        if let failure = AccessFailure.classify(code: detail?["code"] as? String, status: status) {
+            throw failure.problem
         }
+        if status == 401 { throw Problem.login }
+        throw Problem("OpenAI couldn’t accept the request. Check access before sending again.")
     }
 
-    func catalog() async throws -> [Model] {
+    func catalog(
+        read: (URLRequest) async throws -> (Data, URLResponse) = {
+            try await NoRedirect.session.data(for: $0)
+        }
+    ) async throws -> [Model] {
         struct Catalog: Decodable { let models: [Model] }
         let request = try await request("models")
-        let (data, response) = try await NoRedirect.session.data(for: request)
-        try check(response)
+        let (data, response) = try await read(request)
+        try check(response, body: data)
         let models = try JSONDecoder().decode(Catalog.self, from: data).models.filter {
             $0.visibility == "list"
         }
@@ -39,10 +57,25 @@ struct Inference {
         return models
     }
 
-    func stream(
+    #if os(iOS)
+        func stream(
+            model: String, input: [[String: String]], preference: String,
+            deliver: @escaping @MainActor (String) -> Void
+        ) async throws {
+            try await stream(
+                model: model, input: input, preference: preference,
+                open: { request in
+                    let (bytes, response) = try await NoRedirect.session.bytes(for: request)
+                    return (bytes.lines, response, { bytes.task.cancel() })
+                }, deliver: deliver)
+        }
+    #endif
+
+    func stream<Lines: AsyncSequence>(
         model: String, input: [[String: String]], preference: String,
+        open: (URLRequest) async throws -> (Lines, URLResponse, () -> Void),
         deliver: @escaping @MainActor (String) -> Void
-    ) async throws {
+    ) async throws where Lines.Element == String {
         let clock: [String: Any] = [
             "type": "namespace", "name": "blot", "description": "Read-only device information.",
             "tools": [
@@ -74,16 +107,24 @@ struct Inference {
                 """,
             ]
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (bytes, response) = try await NoRedirect.session.bytes(for: request)
-            defer { bytes.task.cancel() }
-            try check(response)
+            let (lines, response, close) = try await open(request)
+            defer { close() }
+            if (response as? HTTPURLResponse)?.statusCode != 200 {
+                var errorBody = Data()
+                for try await line in lines {
+                    try Task.checkCancellation()
+                    guard errorBody.count + line.utf8.count <= 16384 else { break }
+                    errorBody.append(contentsOf: line.utf8)
+                }
+                try check(response, body: errorBody)
+            }
             var completed = false
             var output = [[String: Any]]()
             var buffer = ""
             var flushed = Date()
             var wrote = false
             do {
-                for try await line in bytes.lines {
+                for try await line in lines {
                     try Task.checkCancellation()
                     switch try StreamEvent.read(line) {
                     case .ignore: continue
