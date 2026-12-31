@@ -12,8 +12,9 @@ final class Store: ObservableObject {
     @Published var models = [Model]()
     @Published var model = ""
     @Published var suspended = false
+    @Published private(set) var identityMismatch = false
     @Published var loading = false
-    let account = Account()
+    let account: Account
     let tour: Bool
     private let archive: Archive?
     private var testingDrafts = false
@@ -32,7 +33,8 @@ final class Store: ObservableObject {
     private var catalogTask: Task<Void, Never>?
     private var locked = false
 
-    init(localFolder: URL? = nil) {
+    init(localFolder: URL? = nil, account: Account = Account()) {
+        self.account = account
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tour") {
                 tour = true
@@ -52,6 +54,7 @@ final class Store: ObservableObject {
                 testingDrafts = true
             }
         #endif
+        folder = account.slot.folder(in: folder)
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
         do { state = try disk.load() } catch {
@@ -114,12 +117,44 @@ final class Store: ObservableObject {
         save()
     }
 
+    var canSwitch: Bool { !locked && !tour && !testingDrafts && !loading }
+    var historyAvailable: Bool { !locked }
+
+    func retire() -> Bool {
+        catalogTask?.cancel()
+        return interrupt()
+    }
+
+    func validateOwner() async throws {
+        let owner = try await account.owner()
+        guard state.owner == nil || state.owner == owner else {
+            identityMismatch = true
+            throw Problem(
+                "The saved account for this history is unavailable. Choose another workspace in ChatGPT accounts. No messages will be sent."
+            )
+        }
+        if state.owner == nil, let owner {
+            state.owner = owner
+            guard save() else { throw Problem("Couldn’t bind this workspace to its account.") }
+        }
+        identityMismatch = false
+    }
+
     func loadAccount() async {
         guard !tour && !testingDrafts else { return }
+        loading = true
         do {
+            try await validateOwner()
             label = try await account.label()
+            loading = false
             if label != nil { discover() }
-        } catch { issue = "Couldn’t open Keychain. Unlock and reopen Blot." }
+        } catch {
+            loading = false
+            model = ""
+            models = []
+            label = nil
+            issue = (error as? Problem)?.message ?? "Couldn’t open Keychain. Unlock and reopen Blot."
+        }
     }
 
     func discover() {
@@ -174,11 +209,11 @@ final class Store: ObservableObject {
         }
     }
 
-    func interrupt() {
+    @discardableResult func interrupt() -> Bool {
         for job in jobs.values { job.cancel() }
         jobs.removeAll()
         for i in state.channels.indices { state.channels[i].pauseRunning() }
-        save()
+        return save()
     }
 
     func stop(_ worker: Worker) {
@@ -214,7 +249,9 @@ final class Store: ObservableObject {
     }
 
     func submit() {
-        guard tour || (!suspended && !model.isEmpty && label != nil) else { return }
+        guard tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil) else {
+            return
+        }
         if let link = channel.reference, state.reviewed(link, in: channel.id) == nil {
             issue = "The selected answer changed or is no longer shared. Review it again or remove it."
             return
@@ -334,3 +371,34 @@ final class Store: ObservableObject {
         }
     }
 #endif
+
+/// Switch the entire workspace together. In-flight callbacks retain the old Store
+/// and cannot mutate or read the replacement session.
+@MainActor final class WorkspaceHub: ObservableObject {
+    @Published private(set) var current: Store
+    private let defaults: UserDefaults
+    private let root: URL?
+    private static let key = "activeLocalAccount"
+
+    init(defaults: UserDefaults = .standard, root: URL? = nil) {
+        self.defaults = defaults
+        self.root = root
+        let slot = AccountSlot(id: defaults.string(forKey: Self.key).flatMap { UUID(uuidString: $0) })
+        current = Store(localFolder: root, account: Account(slot: slot))
+    }
+
+    func activate(_ candidate: Account) async throws {
+        let previous = current
+        guard previous.canSwitch, candidate.slot != previous.account.slot,
+            try await candidate.label() != nil, !Task.isCancelled,
+            previous === current, previous.canSwitch
+        else { throw Problem.login }
+        let next = Store(localFolder: root, account: candidate)
+        guard next.historyAvailable else { throw Problem("Couldn’t open this account’s local history.") }
+        try await next.validateOwner()
+        guard previous === current, !Task.isCancelled else { throw Problem.login }
+        guard previous.retire() else { throw Problem("Couldn’t save the current workspace. Check storage.") }
+        defaults.set(candidate.slot.key, forKey: Self.key)
+        current = next
+    }
+}

@@ -10,7 +10,12 @@ import Foundation
 #endif
 
 actor Account: PlanGrant {
-    func label() throws -> String? { nil }
+    nonisolated let slot: AccountSlot
+    init(slot: AccountSlot = .primary) { self.slot = slot }
+    func label() throws -> String? { slot == .primary || confirmed ? "Fictional" : nil }
+    private var confirmed = false
+    func confirm() { confirmed = true }
+    func owner() throws -> UUID? { slot.id }
     func disconnect() throws {}
     func access() throws -> String { fatalError("Unexpected network request") }
 }
@@ -105,6 +110,47 @@ extension Inference {
         assert(next.channel.workers[2].answer == "Independent answer")
         assert(next.state.channels[1].draft == "Tickets")
         assert(Responses.calls.isEmpty)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let hub = WorkspaceHub(defaults: defaults, root: folder)
+        let primary = hub.current
+        let candidate = Account(slot: AccountSlot(id: UUID()))
+        do {
+            try await hub.activate(candidate)
+            fatalError("Switched to an unverified account")
+        } catch is Problem {}
+        assert(hub.current === primary)
+        primary.model = "Catalog A"
+        primary.label = "Fictional"
+        primary.channel.draft = "Prior request"
+        primary.submit()
+        try await Responses.waitFor { Responses.calls["Prior request"] != nil }
+        primary.channel.draft = "First workspace draft"
+        await candidate.confirm()
+        try await hub.activate(candidate)
+        Responses.finish("Prior request", "Delayed reply")
+        assert(hub.current.channel.turns.isEmpty && hub.current.channel.draft.isEmpty)
+        assert(hub.current.state.owner == candidate.slot.id)
+        hub.current.state.owner = UUID()
+        do {
+            try await hub.current.validateOwner()
+            fatalError("Accepted the wrong registration")
+        } catch is Problem { assert(hub.current.identityMismatch) }
+        hub.current.state.owner = candidate.slot.id
+        try await hub.current.validateOwner()
+        assert(hub.current.models.isEmpty && hub.current.model.isEmpty)
+        hub.current.channel.draft = "Second workspace draft"
+        assert(hub.current.save())
+        let relaunched = WorkspaceHub(defaults: defaults, root: folder)
+        assert(relaunched.current.account.slot == candidate.slot)
+        assert(relaunched.current.channel.draft == "Second workspace draft")
+        try await hub.activate(Account())
+        assert(hub.current.channel.draft == "First workspace draft")
+        assert(hub.current.channel.workers.last?.phase == .paused)
+        assert(hub.current.channel.workers.last?.answer.isEmpty == true)
+        print(
+            "Unverified account denial, workspace isolation, late delivery and switching on relaunch passed")
         print(
             "Concurrent store, stale stop, reply generation, channel switch, cancellation and relaunch passed"
         )

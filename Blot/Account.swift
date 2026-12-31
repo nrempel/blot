@@ -25,6 +25,7 @@ struct Attempt {
     let verifier = UUID().uuidString + UUID().uuidString
     let redirect: String
     let askAgain: Bool
+    let identityHint: String?
 
     func authorization() throws -> URL {
         var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
@@ -37,6 +38,7 @@ struct Attempt {
         ]
         if registration == nil { fields["agent_name_hint"] = "Blot" }
         if askAgain { fields["prompt"] = "consent" }
+        if registration != nil, let identityHint { fields["id_token_hint"] = identityHint }
         url.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let result = url.url else { throw Problem.invalid }
         return result
@@ -168,39 +170,71 @@ private struct Registration: Codable {
     var scope = ""
     var hint: String?
     var needsConsent: Bool?
+    var partition: UUID?
+    var owner: UUID?
+    var number: Int?
 
-    static var query: [String: Any] {
+    var slot: AccountSlot { AccountSlot(id: partition) }
+
+    static func saved() throws -> [Registration] {
+        var list = query(for: .primary)
+        list.removeValue(forKey: kSecAttrAccount as String)
+        list[kSecReturnAttributes as String] = true
+        list[kSecMatchLimit as String] = kSecMatchLimitAll
+        var value: CFTypeRef?
+        let status = SecItemCopyMatching(list as CFDictionary, &value)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = value as? [[String: Any]] else {
+            throw Problem("Unlock Keychain to view accounts.")
+        }
+        return try items.compactMap { attributes -> Registration? in
+            guard let key = attributes[kSecAttrAccount as String] as? String else { return nil }
+            if key == AccountSlot.primary.key { return try load(.primary) }
+            guard let id = UUID(uuidString: key) else { return nil }
+            return try load(AccountSlot(id: id))
+        }
+    }
+
+    static func query(for slot: AccountSlot) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.nrempel.blot.chatgpt",
-            kSecAttrAccount as String: "primary",
+            kSecAttrAccount as String: slot.key,
         ]
     }
 
-    static func load() throws -> Registration {
-        var query = Self.query
+    static func load(_ slot: AccountSlot) throws -> Registration {
+        var query = Self.query(for: slot)
         query[kSecReturnData as String] = true
         var value: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &value)
         if status == errSecItemNotFound {
-            let fresh = Registration()
-            try fresh.save()
-            return fresh
+            if slot == .primary {
+                let fresh = Registration()
+                try fresh.save()
+                return fresh
+            }
+            // Pending registrations stay in memory until identity validation.
+            let host = try load(.primary).host
+            return Registration(host: host, partition: slot.id)
         }
         guard status == errSecSuccess, let data = value as? Data else {
             throw Problem("Unlock Keychain and try again.")
         }
-        return try JSONDecoder().decode(Self.self, from: data)
+        let registration = try JSONDecoder().decode(Self.self, from: data)
+        guard registration.slot == slot else { throw Problem.invalid }
+        return registration
     }
 
     func save() throws {
+        let query = Self.query(for: slot)
         let values: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(self),
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
-        var status = SecItemUpdate(Self.query as CFDictionary, values as CFDictionary)
+        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
         if status == errSecItemNotFound {
-            status = SecItemAdd(Self.query.merging(values) { _, b in b } as CFDictionary, nil)
+            status = SecItemAdd(query.merging(values) { _, b in b } as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw Problem("Couldn’t save credentials to Keychain.") }
     }
@@ -221,20 +255,51 @@ private struct Registration: Codable {
     }
 }
 
+struct SavedAccount: Identifiable {
+    let id: AccountSlot
+    let label: String
+    let number: Int
+    let signedIn: Bool
+}
+
 actor Account {
+    nonisolated let slot: AccountSlot
+
+    init(slot: AccountSlot = .primary) { self.slot = slot }
+
+    func profiles() throws -> [SavedAccount] {
+        try Registration.saved().compactMap { registration -> SavedAccount? in
+            guard registration.client != nil, let label = registration.label else { return nil }
+            return SavedAccount(
+                id: registration.slot, label: label, number: registration.number ?? 1,
+                signedIn: registration.tokens != nil)
+        }.sorted { $0.number < $1.number }
+    }
+
+    /// Match Keychain and history with a local random identifier, never email or OAuth data.
+    func owner() throws -> UUID? {
+        var record = try Registration.load(slot)
+        guard record.subject != nil else { return nil }
+        if record.owner == nil {
+            record.owner = UUID()
+            try record.save()
+        }
+        return record.owner
+    }
+
     private var renewal: Task<String, Error>?
     private var epoch = UUID()
 
     func label() throws -> String? {
-        let record = try Registration.load()
+        let record = try Registration.load(slot)
         return record.tokens == nil ? nil : record.label
     }
 
     func begin(redirect: String) throws -> Attempt {
-        let record = try Registration.load()
+        let record = try Registration.load(slot)
         return Attempt(
             registration: record.client, host: record.host, redirect: redirect,
-            askAgain: record.needsConsent == true)
+            askAgain: record.needsConsent == true, identityHint: record.hint)
     }
 
     func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
@@ -246,10 +311,18 @@ actor Account {
         guard let jwt = result.id_token else { throw Problem.invalid }
         let user = try await Identity.verify(jwt, client: callback.client, nonce: attempt.nonce)
         try Task.checkCancellation()
-        var record = try Registration.load()
+        var record = try Registration.load(slot)
         guard generation == epoch, record.client == attempt.registration, record.host == attempt.host,
             record.subject == nil || record.subject == user.sub
         else { throw Problem.invalid }
+        let registrations = try Registration.saved()
+        guard !registrations.contains(where: { $0.client == callback.client && $0.slot != slot }) else {
+            throw Problem("This workspace is already saved. Choose its existing account.")
+        }
+        if record.number == nil {
+            record.number = slot == .primary ? 1 : 1 + (registrations.compactMap(\.number).max() ?? 1)
+        }
+        if record.owner == nil { record.owner = UUID() }
         record.client = callback.client
         record.subject = user.sub
         record.label = user.email ?? "ChatGPT"
@@ -261,7 +334,7 @@ actor Account {
 
     func access() async throws -> String {
         if let renewal { return try await renewal.value }
-        let record = try Registration.load()
+        let record = try Registration.load(slot)
         guard Grant.permitsInference(record.scope), let tokens = record.tokens, let client = record.client,
             let refresh = tokens.refresh_token
         else { throw Problem.login }
@@ -299,7 +372,7 @@ actor Account {
     func disconnect() async throws {
         if let renewal { _ = await renewal.result }
         epoch = UUID()
-        var record = try Registration.load()
+        var record = try Registration.load(slot)
         let refresh = record.tokens?.refresh_token
         record.tokens = nil
         record.hint = nil

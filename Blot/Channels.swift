@@ -266,3 +266,107 @@ struct Details: View {
         }
     }
 }
+
+struct AccountPicker: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var hub: WorkspaceHub
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var login = Login()
+    @State private var saved = [SavedAccount]()
+    @State private var loading = true
+    @State private var pending: AccountSlot?
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if loading || login.busy { ProgressView("Checking accounts…") }
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+                if !saved.isEmpty {
+                    Section("On this iPhone") {
+                        ForEach(saved) { profile in
+                            Button {
+                                pending = profile.id
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(profile.label).font(.headline)
+                                        Text(
+                                            "Account \(profile.number) · "
+                                                + (profile.signedIn ? "Saved" : "Signed out")
+                                        )
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if profile.id == store.account.slot {
+                                        Image(systemName: "checkmark").accessibilityLabel("Current account")
+                                    }
+                                }
+                            }.disabled(profile.id == store.account.slot || login.busy)
+                        }
+                    }
+                    Section {
+                        Button("Add ChatGPT account", systemImage: "person.badge.plus") {
+                            pending = AccountSlot(id: UUID())
+                        }.disabled(login.busy)
+                    } footer: {
+                        Text(
+                            "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work."
+                        )
+                    }
+                } else if !loading && problem == nil {
+                    Text(
+                        "Continue with ChatGPT in your conversation first. You can then add another account here."
+                    )
+                }
+            }
+            .navigationTitle("ChatGPT accounts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() }.disabled(login.busy) }
+            .interactiveDismissDisabled(login.busy)
+            .task {
+                do { saved = try await store.account.profiles() } catch {
+                    problem = "Couldn’t read saved accounts. Unlock this iPhone and try again."
+                }
+                loading = false
+            }
+            .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+            .alert(
+                "Switch after sign-in?",
+                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                presenting: pending
+            ) { slot in
+                Button("Continue with ChatGPT") { start(slot) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(
+                    "After authorization, this iPhone will pause current tasks and open a separate workspace. New requests use the selected ChatGPT plan. Nothing in this workspace will be sent to that account."
+                )
+            }
+        }
+    }
+
+    private func start(_ slot: AccountSlot) {
+        problem = nil
+        let candidate = Account(slot: slot)
+        login.start(candidate) { result in
+            switch result {
+            case .success:
+                Task {
+                    do {
+                        try await hub.activate(candidate)
+                        hub.current.issue =
+                            "You’re using the selected ChatGPT plan. Manage usage in ChatGPT settings."
+                    } catch {
+                        problem = (error as? Problem)?.message ?? "Couldn’t open that workspace."
+                    }
+                }
+            case .failure(let error):
+                if !(error is CancellationError) {
+                    problem = (error as? Problem)?.message ?? "Sign-in failed. Your workspace is unchanged."
+                    Task { saved = (try? await store.account.profiles()) ?? saved }
+                }
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@ import Foundation
 
 struct Workspace: Codable {
     let version: Int
+    var owner: UUID?
     var channels: [Channel]
     var selected: UUID
 
@@ -385,5 +386,18 @@ extension Workspace {
         return matches.sorted { $0.1.date > $1.1.date }.prefix(max(0, limit)).map { origin, turn, worker in
             ResultSummary(origin: origin, turn: turn, worker: worker, local: origin.id == destination)
         }
+    }
+}
+
+/// Device-local routing only. Emails and OAuth identifiers never become filenames.
+struct AccountSlot: Hashable {
+    let id: UUID?
+    static let primary = AccountSlot(id: nil)
+    var key: String { id?.uuidString ?? "primary" }
+
+    func folder(in root: URL) -> URL {
+        guard let id else { return root }
+        return root.appendingPathComponent("Accounts", isDirectory: true)
+            .appendingPathComponent(id.uuidString, isDirectory: true)
     }
 }

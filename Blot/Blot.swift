@@ -4,15 +4,17 @@ import UniformTypeIdentifiers
 @main
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
-    @StateObject private var store = Store()
+    @StateObject private var hub = WorkspaceHub()
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
-            Conversation().environmentObject(store).environmentObject(reminders).tint(.primary)
+            let store = hub.current
+            Conversation().id(store.account.slot)
+                .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(.primary)
                 .preferredColorScheme(
                     store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
                 )
-                .task { await store.loadAccount() }
+                .task(id: store.account.slot) { await store.loadAccount() }
                 .onChange(of: phase) { _, value in
                     if value == .background { store.interrupt() } else if value == .inactive { store.save() }
                 }
@@ -36,6 +38,7 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @State private var channels = false
+    @State private var accounts = false
     @State private var details = false
     @State private var consent = false
     @State private var importing = false
@@ -84,6 +87,11 @@ struct Conversation: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Channel details", systemImage: "slider.horizontal.3") { details = true }
+                            if store.canSwitch {
+                                Button("ChatGPT accounts", systemImage: "person.crop.circle") {
+                                    accounts = true
+                                }
+                            }
                             if !store.models.isEmpty {
                                 Picker("Model", selection: $store.model) {
                                     ForEach(store.models) { Text($0.display_name).tag($0.slug) }
@@ -156,6 +164,7 @@ struct Conversation: View {
         }
         .sheet(isPresented: $choosingResult) { ResultPicker(channel: store.channel) }
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
+        .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels) { Channels() }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
@@ -163,13 +172,12 @@ struct Conversation: View {
             Button("Continue") {
                 login.start(store.account) { result in
                     switch result {
-                    case .success(let label):
-                        store.label = label
+                    case .success:
                         if !UserDefaults.standard.bool(forKey: "planAcknowledged") {
                             store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
                             UserDefaults.standard.set(true, forKey: "planAcknowledged")
                         }
-                        store.discover()
+                        Task { await store.loadAccount() }
                     case .failure(let error):
                         if !(error is CancellationError) {
                             store.issue = (error as? Problem)?.message ?? "Sign-in failed. Try again."
@@ -302,6 +310,8 @@ struct Conversation: View {
             if !ready {
                 if store.loading || login.busy {
                     ProgressView("Connecting…")
+                } else if store.identityMismatch {
+                    Button("Choose another account") { accounts = true }
                 } else if store.label == nil {
                     Button {
                         focused = false
@@ -405,7 +415,9 @@ struct Conversation: View {
                     .lineLimit(1...6).focused($focused).padding(.vertical, 12)
                     .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
                 Button {
-                    if ready {
+                    if store.identityMismatch {
+                        accounts = true
+                    } else if ready {
                         store.submit()
                         declined[channel.id] = nil
                     } else if store.label == nil {

@@ -2,7 +2,9 @@
 
 ## ChatGPT
 
-An explicit sign-in opens OpenAI in Safari over the app. Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It validates the attempt, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A device-only Keychain item holds the host, one account registration and the current session. Concurrent workers share a single rotation. Only OpenAI receives these credentials.
+An explicit sign-in opens OpenAI in Safari over the app. Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It validates the attempt, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A separate device-only Keychain item holds each registration and its session. Registrations share an installation host identifier. Concurrent workers share a single rotation. Only OpenAI receives these credentials.
+
+Use **ChatGPT accounts** in the conversation menu to add a registration or return to a saved one. Account numbers distinguish registrations even when email addresses match. Blot repeats authorization for the selected workspace before switching. A retained identity hint may go only to the OpenAI authorization endpoint. Blot keeps each account’s history and model catalog separate and stops foreground tasks when you switch. The last active local slot is saved in app preferences. Signing out leaves local history visible on this iPhone, so use the device lock and clear sensitive history before sharing the device.
 
 An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
 
