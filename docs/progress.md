@@ -52,3 +52,9 @@ A serial writer now coalesces autosaves off the main thread. Explicit checkpoint
 Source suggestions come from explicit GitHub links and channel-bound repositories. Verify the proposed local day, then inspect the exact UTC window and individual commit titles. Only selected evidence is attached. Preview and exclusion work before sign-in. Updated Swift live check returned 12 commits without truncation for Dec 24–31 UTC, 2026. Private repository access and model synthesis remain unverified.
 
 The offline inference suite now exercises the same request builder and stream loop used on iPhone, including model filtering, an empty-argument clock call, a second authenticated request with the matching output, terminal events and pre-stream failures. These tests use local fixtures. They do not prove login or provider acceptance.
+
+## Explicit earlier answers
+
+3db89c1 adds local search, one-time answer excerpts and links back to a specific revision. Result sharing starts disabled. Selection does not carry source instructions or credentials. Permission withdrawal, a revised answer or a stale reference prevent sending. Portable isolation and revocation tests passed. This UI landed after the public source tour was dispatched and needs native review at a later major milestone.
+
+Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug compile, about 7 seconds on this Linux guest) and manual local Xcode checks when available. Run hosted screenshots only when necessary. Do not spend a run on individual styling changes.
