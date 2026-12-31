@@ -2,7 +2,11 @@
 
 Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The suite checks cancellation and relaunch, dark worker routing, public source selection and domain briefs. It exports a worker thread, a targeted reply, General, suggestion, permission, commit selection, a Finance brief, a Design follow-up, the Needs you filter, a version preview, channel creation from a draft, answer selection at accessibility size and the channel switcher. A separate isolated test follows a local Safari redirect for denied consent. It never signs in or exchanges credentials. The source test uses --source-tour with an isolated BLOT_UI_TEST workspace and fictional commits. It never contacts a provider. For manual worker review use --tour and optionally --dark-tour. Use --tour --brief-tour for fictional domain examples. Use --tour --comparison-tour for two individually selected fictional answers. A tour is complete only when all thirteen named screenshots exist.
 
-## Default for contributors and Codex
+## Everyday development
+
+Run `scripts/test.sh` and check the [latest reviewed screens](../README.md). On a Mac use Command-B for a native build and run the individual test affected by the change from the Test navigator. Keep a list of outstanding visual questions in [progress](progress.md). Group them for a single review. A full hosted tour can take over fifteen minutes.
+
+## Occasional hosted review
 
 Run [iPhone simulator tour](https://github.com/nrempel/blot/actions/workflows/simulator.yml) on a pushed branch. No Apple credentials are needed. From an authenticated GitHub CLI checkout:
 

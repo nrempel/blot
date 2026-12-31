@@ -39,7 +39,7 @@ Portable checks run on Linux for pull requests and main. They cover request cons
 
 1. Read [AGENTS.md](AGENTS.md), the [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [ink design notes](Design/README.md).
 2. Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS for portable behavior checks and Swift parsing. Use `scripts/test.sh --live` to also read public GitHub commits and check the newest commit’s pull requests anonymously. Add `--live-association` to check a known public Swift project pull request.
-3. Press **Command-U** in Xcode to exercise the [simulator tour](docs/tours.md). Inspect the thirteen attachments. Use synthetic data only. Keep hosted runs for major visual changes.
+3. Build locally in Xcode and run affected tests from the Test navigator. For a full [simulator tour](docs/tours.md), press **Command-U** and inspect the thirteen attachments. Use synthetic data only.
 4. Include reproduction steps, checks performed and remaining device or provider gaps in pull requests. Report security issues privately via GitHub when available. Never attach credentials, raw session data or private conversations.
 
 [MIT License](LICENSE)
