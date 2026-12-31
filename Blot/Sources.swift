@@ -176,11 +176,19 @@ struct SourceReview: View {
                 do {
                     let result = try await fetch(current)
                     try Task.checkCancellation()
-                    guard request?.until == current.until else { return }
+                    guard request?.until == current.until, store.channel.id == channelID else { return }
+                    if let continuingFrom, continuingFrom != lastCheck {
+                        self.continuingFrom = nil
+                        throw Problem("The previous review changed. Check the dates again.")
+                    }
+                    let rows =
+                        continuingFrom == nil
+                        ? result.rows
+                        : store.channel.comparingCommits(result.rows, for: current.repo, now: .now)
                     repo = current.repo
                     selection = Set(result.rows.map(\.id))
                     preview = Preview(
-                        rows: result.rows, range: current.range, window: current.window,
+                        rows: rows, range: current.range, window: current.window,
                         incomplete: result.incomplete)
                 } catch {
                     guard !Task.isCancelled, request?.until == current.until else { return }
@@ -258,6 +266,8 @@ struct SourceReview: View {
             Text(
                 "Your next message in " + store.channel.name
                     + " will send OpenAI the repository, time range and selected dates, titles and short IDs."
+                    + (preview.rows.contains { $0.reviewedBefore == true && selection.contains($0.id) }
+                        ? " It also flags which selected commits appeared in earlier complete reviews." : "")
             )
         }
         if preview.rows.isEmpty {
@@ -277,6 +287,10 @@ struct SourceReview: View {
                                     systemName: selection.contains(row.id)
                                         ? "checkmark.circle.fill" : "circle")
                                 VStack(alignment: .leading, spacing: 6) {
+                                    if row.reviewedBefore == true {
+                                        Text("Reviewed before").font(.caption.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                    }
                                     Text(row.title.isEmpty ? "Untitled commit" : row.title)
                                     HStack {
                                         Text(String(row.id.prefix(8))).monospaced()
@@ -565,6 +579,9 @@ struct CommitLinks: View {
         VStack(alignment: .leading, spacing: 8) {
             Link(destination: item.url) {
                 Label(String(item.id.prefix(8)) + " · " + item.title, systemImage: "arrow.up.right")
+            }
+            if item.reviewedBefore == true {
+                Text("Reviewed before").font(.caption).foregroundStyle(.secondary)
             }
             if let pulls = item.pulls {
                 Text(pulls.summary).foregroundStyle(.secondary)

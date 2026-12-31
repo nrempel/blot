@@ -536,3 +536,9 @@ Linux scripts/test.sh, strict formatting and project checks passed. Covered exac
 Newly prepared drafts retain local selection IDs and a change flag. The brief and Needs you both flag a prepared draft when selected follow-ups change, close or disappear. The composer offers review before sending. A person can keep edited wording as an independent draft or explicitly replace it with a preview built from the remaining selected items. A stale review cannot overwrite later edits. No second copy of source text is persisted. Drafts prepared by earlier builds have no selection metadata and remain ordinary drafts.
 
 Linux scripts/test.sh, strict formatting and project checks passed. Covered rescheduling, completion from Needs you, deletion, changes to unrelated records, cancellation by leaving the review unresolved, stale choices, relaunch and separate worker drafts. The [native review sheet check](device-checks.md#update-a-prepared-draft) remains queued for the next combined review. No Mac run.
+
+## Repeat public reviews
+
+A continued preview marks matching full commit IDs from complete reviews in this channel. Selected labels persist through drafts, appear with source links and accompany the current titles in model context. A duplicate within a single GitHub read marks that read partial so it cannot advance coverage. Short pages with a next link continue within the fixed two-page budget.
+
+Linux scripts/test.sh and strict formatting passed. Covered duplicate and stable pages, foreign pagination URLs, partial coverage, shared short prefixes, exclusion from context, selection and relaunch. An anonymous live read of nrempel/blot returned 40 commits with partial coverage and no associated pulls for the first commit. Model interpretation remains unverified. At the next combined native review, inspect a boundary commit with large text and VoiceOver, deselect it and check that the disclosure updates. No Mac run.

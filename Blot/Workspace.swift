@@ -197,21 +197,33 @@ struct Channel: Codable, Identifiable {
         }
     }
 
+    private func completeReviews(for project: String, now: Date, comparing: Bool) -> [Worker] {
+        guard let repo, repo.caseInsensitiveCompare(project) == .orderedSame else { return [] }
+        return turns.filter { !comparing || $0.omitFromContext != true }.flatMap(\.workers).filter { worker in
+            guard let window = worker.sourceWindow else { return false }
+            return worker.repo?.caseInsensitiveCompare(project) == .orderedSame
+                && worker.phase == .finished && worker.limitedCoverage == false
+                && !worker.coverage.isEmpty && !worker.answer.isEmpty
+                && window.duration > 0 && window.end <= now
+        }
+    }
+
+    /// Compare only full commit IDs within the selected repository. Earlier
+    /// titles, answers and pull request states never replace fresh evidence.
+    func comparingCommits(_ rows: [Evidence], for project: String, now: Date) -> [Evidence] {
+        let prior = completeReviews(for: project, now: now, comparing: true)
+        let known = Set(prior.flatMap(\.evidence).map { $0.id.lowercased() })
+        return rows.map { row in
+            var copy = row
+            copy.reviewedBefore = row.id.utf8.count == 40 && known.contains(row.id.lowercased()) ? true : nil
+            return copy
+        }
+    }
+
     // A later spot check can't establish what happened between two reports.
     // Join complete intervals in time order, even when workers finished out of order.
     func nextReview(for project: String, now: Date) -> ReviewContinuation? {
-        guard let repo, repo.caseInsensitiveCompare(project) == .orderedSame else { return nil }
-        var windows = [DateInterval]()
-        for turn in turns {
-            for worker in turn.workers {
-                guard worker.repo?.caseInsensitiveCompare(repo) == .orderedSame,
-                    worker.phase == .finished, worker.limitedCoverage == false,
-                    !worker.coverage.isEmpty, !worker.answer.isEmpty,
-                    let window = worker.sourceWindow, window.duration > 0, window.end <= now
-                else { continue }
-                windows.append(window)
-            }
-        }
+        var windows = completeReviews(for: project, now: now, comparing: false).compactMap(\.sourceWindow)
         windows.sort { $0.start < $1.start }
         guard var end = windows.first?.end else { return nil }
         for window in windows.dropFirst() {
@@ -530,7 +542,8 @@ struct Channel: Codable, Identifiable {
             let formatter = ISO8601DateFormatter()
             let lines = worker.evidence.map { item in
                 let date = item.committed.map { formatter.string(from: $0) } ?? "undated"
-                let heading = String(item.id.prefix(8)) + " " + date + " " + item.title
+                let prior = item.reviewedBefore == true ? " [previously reviewed]" : ""
+                let heading = String(item.id.prefix(8)) + prior + " " + date + " " + item.title
                 guard let pulls = item.pulls else { return heading }
                 return ([heading, pulls.summary] + pulls.items.map(\.label)).joined(separator: "\n  ")
             }
@@ -771,6 +784,7 @@ struct Evidence: Codable, Identifiable, Equatable {
     var url: URL
     var committed: Date?
     var pulls: PullReview?
+    var reviewedBefore: Bool?
 }
 
 struct PullReview: Codable, Equatable {

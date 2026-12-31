@@ -70,7 +70,8 @@ extension Worker {
         } else {
             detail = evidence.count == 1 ? "1 commit" : String(evidence.count) + " commits"
         }
-        return repo + " · " + detail
+        let known = evidence.filter { $0.reviewedBefore == true }.count
+        return repo + " · " + detail + (known > 0 ? " · \(known) reviewed before" : "")
     }
 
     /// Search only the reviewed source metadata. Attachment bodies and

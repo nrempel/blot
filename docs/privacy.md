@@ -40,6 +40,8 @@ Pasting a GitHub URL suggests the owner and repository locally. Blot also sugges
 
 For a fresh preview of the same public project, **Since last complete review** uses the end of continuous coverage from completed checks in this channel. If a later check skipped a period, **Review missed period** offers the gap first. It starts one second earlier so a change at the exact boundary can appear again. An empty result can count when the request finishes. Skipped titles, partial coverage and interrupted checks never advance the time. Older snapshots without exact timestamps cannot supply a starting point. You can always pick a date instead. No background reads occur.
 
+When you continue a review, Blot compares full commit IDs on the phone against complete reviews for this repository in the current channel. It skips conversations excluded from context. **Reviewed before** is saved with each matching commit you attach. Sending includes that label with the selected short ID. The comparison adds no earlier titles or answers. The label records what was known at preview time.
+
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 
 ## Storage and interruption

@@ -515,7 +515,7 @@ struct PublicHistory {
 
     func decode(_ data: Data) throws -> [Evidence] {
         try JSONDecoder().decode([Commit].self, from: data).map { item in
-            guard item.sha.count == 40, item.sha.allSatisfy({ $0.isHexDigit }),
+            guard item.sha.utf8.count == 40, item.sha.allSatisfy({ $0.isASCII && $0.isHexDigit }),
                 let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)")
             else {
                 throw Problem("Invalid commit information.")
@@ -535,6 +535,8 @@ struct PublicHistory {
 
     func read(using read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> Result {
         var results = [Evidence]()
+        var seen = Set<String>()
+        var inconsistent = false
         for page in 1...2 {
             try Task.checkCancellation()
             var parts = URLComponents(string: "https://api.github.com/repos/\(repo)/commits")!
@@ -556,8 +558,22 @@ struct PublicHistory {
                 default: throw Problem("Can’t read this public repository. Check the name or paste changes.")
                 }
                 let rows = try decode(data)
-                for row in rows where !results.contains(where: { $0.id == row.id }) { results.append(row) }
-                if rows.count < 20 { return Result(rows: results, incomplete: false) }
+                let more =
+                    (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Link")?
+                    .contains("rel=\"next\"") == true
+                guard rows.count <= 20, !rows.isEmpty || !more else {
+                    throw Problem("GitHub returned inconsistent pages. Check a shorter period.")
+                }
+                // The default branch can move between reads. A repeated SHA
+                // may displace a different commit, leaving an unseen gap.
+                for row in rows {
+                    if seen.insert(row.id.lowercased()).inserted {
+                        results.append(row)
+                    } else {
+                        inconsistent = true
+                    }
+                }
+                if rows.count < 20 && !more { return Result(rows: results, incomplete: inconsistent) }
             } catch {
                 try Task.checkCancellation()
                 if results.isEmpty { throw error }
