@@ -101,7 +101,7 @@ struct Details: View {
                             store.channel.includeSource = true
                             store.save()
                             dismiss()
-                        }.disabled(store.channel.target != nil)
+                        }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
                         if store.channel.repo != nil {
                             Button("Disconnect GitHub", role:.destructive) { store.detachSource(); repo = "" }
                         }

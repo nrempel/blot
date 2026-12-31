@@ -8,6 +8,7 @@ Blot is an open-source iPhone workspace for an AI assistant. Start in General, w
 
 Early native SwiftUI build for iOS 17+. Local conversations, drafts, reply targets and interruption recovery work independently of authentication. ChatGPT authorization and inference are implemented against OpenAI’s open-source preview. **Physical iPhone sign-in and live inference remain unverified.** See [verification notes](docs/progress.md) for evidence and release gates.
 
+- Choose **+ → Add independent review** for two concurrent requests under one assignment. The second worker checks assumptions and risks independently. Expand the row to stop or steer one worker. Both requests use your plan.
 - No developer API key, Blot server or paid fallback. Sending requires explicit permission to use your eligible ChatGPT plan. The account’s first listed model is the default. Choose a different one in the conversation menu.
 - Tap **+** to preview a UTF-8 text file or include one week of public GitHub commit titles with your next request. This anonymous, read-only source uses the default branch. It cannot inspect private repositories, edit code or publish changes.
 - Work runs in the foreground. Stop closes local reception. A request that already reached OpenAI may still count toward usage. Replying starts a new request with earlier instructions and available partial text. No unattended execution.

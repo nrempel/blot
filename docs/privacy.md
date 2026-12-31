@@ -4,6 +4,8 @@
 
 An explicit sign-in opens OpenAI in Safari over the app. Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It validates the attempt, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A device-only Keychain item holds the host, one account registration and the current session. Concurrent workers share a single rotation. Only OpenAI receives these credentials.
 
+An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
+
 A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. Targeted replies resend the attached text. New questions do not automatically attach the original file, but previous answers may quote it.
 
 Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. A second inference round may be needed for the answer.

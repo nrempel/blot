@@ -79,3 +79,17 @@ notes.draft = "Another question"
 let unrelated = notes.submit()!
 assert(!notes.context(for:unrelated).description.contains(passage.text))
 print("Attachment and destination checks passed")
+var pair = Channel(name:"Review",draft:"Assess the plan",parallelReview:true)
+let primary = pair.submit()!
+let independent = pair.workers[1]
+assert(primary.id != independent.id && pair.turns.count == 1)
+assert(pair.context(for:primary) != pair.context(for:independent))
+pair.target = independent.id
+pair.draft = "Focus on cost"
+let steered = pair.submit()!
+assert(steered.id == independent.id && steered.generation != independent.generation)
+assert(pair.workers.first?.generation == primary.generation && pair.target == nil)
+pair.draft = "Define activation"
+let question = pair.submit()!
+assert(pair.turns.count == 2 && pair.workers.count == 3 && question.role == nil)
+print("Independent assignment routing passed")

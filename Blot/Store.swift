@@ -159,6 +159,14 @@ final class Store: ObservableObject {
         let before = channel
         channel = next
         guard save() else { channel = before; return }
+        if before.target == nil, let assignment = next.turns.last {
+            for member in assignment.workers { run(member, in:next) }
+        } else {
+            run(worker, in:next)
+        }
+    }
+
+    private func run(_ worker: Worker, in next: Channel) {
         jobs[worker.id]?.cancel()
         #if DEBUG
         if tour { finishExample(worker); return }

@@ -53,6 +53,7 @@ struct Channel: Codable, Identifiable {
     var unread = false
     var draft = ""
     var passage: Passage?
+    var parallelReview: Bool?
     var target: UUID?
     var turns: [Turn] = []
     var repo: String?
@@ -82,7 +83,7 @@ struct Channel: Codable, Identifiable {
     // A correction is a new generation of one worker. Old callbacks lose authority.
     mutating func submit() -> Worker? {
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let worker: Worker
+        var worker: Worker
         if let target {
             guard let i = turns.firstIndex(where: { $0.workers.contains { $0.id == target } }),
                   let j = turns[i].workers.firstIndex(where: { $0.id == target }) else { return nil }
@@ -100,11 +101,20 @@ struct Channel: Codable, Identifiable {
             let source = includeSource ? repo : nil
             let title = source.map { "Review · " + $0 } ?? String(draft.prefix(48))
             worker = Worker(title: title, instructions: [draft], passage: passage, repo: source)
-            turns.append(Turn(prompt: draft, workers: [worker]))
+            if parallelReview == true && source == nil {
+                worker.title = "Main answer"
+                worker.role = "Answer the user's question directly. Lead with your conclusion."
+                var check = Worker(title:"Independent review", instructions:[draft], passage:passage)
+                check.role = "Independently check the request for risks, missing evidence and assumptions. Be brief."
+                turns.append(Turn(prompt:draft, workers:[worker,check]))
+            } else {
+                turns.append(Turn(prompt: draft, workers: [worker]))
+            }
         }
         draft = ""
         passage = nil
         includeSource = false
+        parallelReview = nil
         target = nil
         return worker
     }
@@ -117,6 +127,7 @@ struct Channel: Codable, Identifiable {
                 input.append(["role":"assistant", "content":String(prior.answer.prefix(6000))])
             }
         }
+        if let role = worker.role { input.append(["role":"developer", "content":role]) }
         input.append(["role":"user", "content":worker.instructions[0]])
         if let previous = worker.previous.last {
             input.append(["role":"assistant", "content":String(previous.prefix(6000))])
@@ -146,6 +157,7 @@ struct Worker: Codable, Identifiable {
     var id = UUID()
     var generation = UUID()
     var title: String
+    var role: String?
     var instructions: [String]
     var passage: Passage?
     var repo: String?

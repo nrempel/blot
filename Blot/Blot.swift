@@ -155,7 +155,7 @@ struct Conversation: View {
                                 if open { expanded.insert(turn.id) } else { expanded.remove(turn.id) }
                             }
                         })) { worker in
-                            guard channel.passage == nil && !channel.includeSource else {
+                            guard channel.passage == nil && !channel.includeSource && channel.parallelReview != true else {
                                 store.issue = "Remove the draft source before replying. Replies use the original evidence."
                                 return
                             }
@@ -211,6 +211,11 @@ struct Conversation: View {
                         .labelStyle(.iconOnly)
                 }.font(.subheadline).padding(.horizontal,8)
             }
+            if channel.parallelReview == true {
+                Button("Answer + independent review · 2 requests",systemImage:"xmark.circle") {
+                    store.channel.parallelReview = nil
+                }.font(.subheadline).accessibilityHint("Remove the second worker")
+            }
             if let recipient = channel.recipient {
                 HStack {
                     Label("Reply to " + recipient.title, systemImage:"arrowshape.turn.up.left.fill")
@@ -228,6 +233,8 @@ struct Conversation: View {
                     Menu {
                         Button("Attach text file", systemImage:"doc") { importing = true }
                             .disabled(channel.target != nil)
+                        Button("Add independent review", systemImage:"person.2") { store.channel.parallelReview = true }
+                            .disabled(channel.target != nil || channel.includeSource)
                         Button("Public GitHub", systemImage:"point.3.connected.trianglepath.dotted") { details = true }
                     } label: {
                         Image(systemName:"plus").font(.title3).frame(width:44,height:44)
@@ -265,12 +272,12 @@ struct Assignment: View {
                 .background(Color(uiColor:.secondarySystemBackground), in: RoundedRectangle(cornerRadius:21))
                 .padding(.leading,34).frame(maxWidth:.infinity,alignment:.trailing)
             ForEach(turn.workers) { worker in
-                if let file = worker.passage {
+                if let file = worker.passage, worker.id == turn.workers.first?.id {
                     DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
                 }
                 if !worker.answer.isEmpty {
                     VStack(alignment:.leading, spacing:10) {
-                        HStack(spacing:6) { Ink(); Text("Blot").bold() }.font(.subheadline)
+                        HStack(spacing:6) { Ink(); Text(worker.role == nil ? "Blot" : worker.title).bold() }.font(.subheadline)
                         Text(worker.answer).lineSpacing(3).textSelection(.enabled)
                         if !worker.coverage.isEmpty { Text(worker.coverage).font(.caption).foregroundStyle(.secondary) }
                     }
@@ -340,7 +347,11 @@ struct Assignment: View {
 
     private var summary: String {
         if blocked { return "Needs you · Review findings" }
-        if turn.workers.count > 1 { return running ? "Investigating trials · 2 checks" : "Review evidence" }
+        if turn.workers.count > 1 {
+            if store.tour { return running ? "Investigating trials · 2 checks" : "Review evidence" }
+            let count = turn.workers.filter { $0.phase == .running }.count
+            return running ? "\(count) working · View tasks" : "Review tasks"
+        }
         guard let worker = turn.workers.first else { return "Details" }
         if running { return worker.note }
         return worker.phase == .finished ? (worker.evidence.isEmpty ? "Details & reply" : "Review sources") : worker.phase.rawValue
