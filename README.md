@@ -22,4 +22,4 @@ Read the [product walkthrough](PRODUCT.md) for the first experience we want to s
 
 See [screenshot automation](docs/tours.md) for local export and Xcode Cloud. Small pull requests with reproducible tests are welcome. Use fictional data in screenshots and report security issues privately through GitHub when available.
 
-[Apache License 2.0](LICENSE)
+[MIT License](LICENSE)

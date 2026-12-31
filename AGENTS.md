@@ -35,4 +35,4 @@ Reserve GitHub-hosted macOS runners for major visual milestones, such as a compl
 
 At each milestone, update the deterministic UI tour as needed and follow docs/tours.md. Inspect every exported image at phone size for clipping, spacing, navigation and visible state changes. Batch fixes and defer minor polish to the next milestone. Rerun early only to verify a significant regression or recover a failed tour after addressing its cause. Leave Xcode Cloud disabled until the maintainer enables it. Report revision, run link, tests and screenshots, distinguishing unverified work. No credentials on pull request runners. Never trigger distribution or publish user data.
 
-Preserve the Apache-2.0 license. Verify provider capabilities against current official docs. Keep subscription authorization and hosted compute separate until proven. Never bundle developer API keys or imitate a first-party client.
+Preserve the MIT license. Verify provider capabilities against current official docs. Keep subscription authorization and hosted compute separate until proven. Never bundle developer API keys or imitate a first-party client.
