@@ -58,3 +58,9 @@ The offline inference suite now exercises the same request builder and stream lo
 3db89c1 adds local search, one-time answer excerpts and links back to a specific revision. Result sharing starts disabled. Selection does not carry source instructions or credentials. Permission withdrawal, a revised answer or a stale reference prevent sending. Portable isolation and revocation tests passed. This UI landed after the public source tour was dispatched and needs native review at a later major milestone.
 
 Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug compile, about 7 seconds on this Linux guest) and manual local Xcode checks when available. Run hosted screenshots only when necessary. Do not spend a run on individual styling changes.
+
+## Source review simulator evidence
+
+[14bb1bb](https://github.com/nrempel/blot/actions/runs/52939436659) ran on Xcode 26.6, iOS 26.4.1, iPhone 17 Pro. Three tests passed with no failures in 227 seconds of test time. The whole run took about ten minutes. All four [fictional captures](screenshots/sources.jpg) were inspected. The first-launch ink mark and suggested source work above the keyboard. The permission screen clearly separates preview from sending. The raw timestamps and bottom panel crowded the third commit. Local follow-up uses a date interval, groups the time and repository together, and moves disclosure into the scrolling list.
+
+Since the hosted build, local checks cover the request loop, opt-in cross-channel selection, source-linked preferences, concurrent store cancellation, and stale Stop commands. Preference text is sent as user context. A stale Stop no longer cancels the replacement task. No further runner was dispatched for these changes. Recheck them on the next substantial native milestone. First unresolved release gate remains the real-device test in [device checks](device-checks.md).

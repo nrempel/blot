@@ -150,8 +150,12 @@ struct PublicHistory {
     }
 
     var range: String {
-        let iso = ISO8601DateFormatter()
-        return iso.string(from: since) + " – " + iso.string(from: until) + " (UTC)"
+        let interval = DateIntervalFormatter()
+        interval.locale = .current
+        interval.timeZone = TimeZone(secondsFromGMT: 0)
+        interval.dateStyle = .medium
+        interval.timeStyle = .short
+        return interval.string(from: since, to: until) + " UTC"
     }
 
     func decode(_ data: Data) throws -> [Evidence] {

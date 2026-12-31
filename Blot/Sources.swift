@@ -32,9 +32,6 @@ struct SourceReview: View {
     var body: some View {
         NavigationStack {
             List {
-                if store.sourceTour {
-                    Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(.secondary)
-                }
                 if let preview {
                     evidence(preview)
                 } else {
@@ -45,7 +42,7 @@ struct SourceReview: View {
                             .accessibilityIdentifier("public-repo")
                         DatePicker("Since", selection: $since, in: ...Date.now, displayedComponents: .date)
                     } header: {
-                        Text("Public repository")
+                        Text(store.sourceTour ? "Fictional tour · Public repository" : "Public repository")
                     } footer: {
                         Text(
                             "From midnight in " + TimeZone.current.identifier
@@ -80,7 +77,11 @@ struct SourceReview: View {
                     if let problem {
                         Section {
                             Text(problem)
-                            Button("Use pasted changes instead") { dismiss() }
+                            Button("Use pasted changes instead") {
+                                store.channel.selection = nil
+                                store.save()
+                                dismiss()
+                            }
                         }
                     }
                 }
@@ -93,11 +94,6 @@ struct SourceReview: View {
             .safeAreaInset(edge: .bottom) {
                 if let preview {
                     VStack(spacing: 12) {
-                        Text(
-                            "Send the repository name, date range and selected commit dates, titles and short IDs to OpenAI with your next message in "
-                                + store.channel.name + "."
-                        )
-                        .font(.footnote).foregroundStyle(.secondary)
                         Button {
                             attach(preview)
                         } label: {
@@ -137,12 +133,28 @@ struct SourceReview: View {
 
     @ViewBuilder private func evidence(_ preview: Preview) -> some View {
         Section {
-            Label(repo, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
-            Text(preview.range).font(.subheadline).foregroundStyle(.secondary)
+            Button {
+                self.preview = nil
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(repo, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+                        Text(preview.range).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "pencil")
+                }.multilineTextAlignment(.leading)
+            }.accessibilityHint("Change source or dates")
             if preview.incomplete {
                 Label("Partial coverage. Other changes may exist.", systemImage: "exclamationmark.circle")
             }
-            Button("Change source or dates") { self.preview = nil }
+        } header: {
+            if store.sourceTour { Text("Fictional tour") }
+        } footer: {
+            Text(
+                "Your next message in " + store.channel.name
+                    + " will send OpenAI the repository, time range and selected dates, titles and short IDs."
+            )
         }
         if preview.rows.isEmpty {
             Section { Text("GitHub returned no commits for this period on the default branch.") }
