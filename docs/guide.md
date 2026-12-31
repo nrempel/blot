@@ -66,7 +66,8 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 - Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
 - In **Channel brief → From Calendar**, select titles and start times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
-- Tap **Prepare** to draft a question about one follow-up. With several open, choose **Plan together** and select the ones to prioritize. Review the draft before sending.
+- Tap **Prepare** to draft a question about one follow-up. The brief groups open items under **Overdue**, **Next 24 hours** and **Later**.
+- For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
 
 ## Review or share a result

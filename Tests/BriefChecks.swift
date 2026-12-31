@@ -172,6 +172,32 @@ import Foundation
     for item in [event, first, hidden, closed] {
         assert(store.reviseBrief(in: id, replacing: nil, with: item))
     }
+    var schedule = store.channel
+    let past = BriefItem(kind: .commitment, text: "Past", due: now.addingTimeInterval(-1))
+    let edge = BriefItem(kind: .commitment, text: "Boundary", due: now.addingTimeInterval(86400))
+    let later = BriefItem(kind: .commitment, text: "Later", due: now.addingTimeInterval(86401))
+    for item in [later, past, edge] { assert(schedule.keep(item)) }
+    let window = FollowUpWindow(schedule, at: now)
+    assert(window[.overdue] == [past] && window[.next] == [first, hidden, event, edge])
+    assert(window[.later] == [later] && window.first == past)
+    assert(window.count == 5 && window.heading == "1 overdue · 4 due soon")
+    assert(Workspace(schedule).attention(at: now).compactMap(\.followUp) == Array(window.due))
+    var choices = [later.id: later, first.id: first]
+    window.toggleDue(in: &choices)
+    assert(window.includesDue(in: choices) && choices.count == 6 && choices[closed.id] == nil)
+    window.toggleDue(in: &choices)
+    assert(choices == [later.id: later])
+    choices = [:]
+    window.toggleDue(in: &choices)
+    let moved = FollowUpWindow(schedule, at: now.addingTimeInterval(1))
+    assert(!moved.includesDue(in: choices) && choices[later.id] == nil)
+    let prepared = schedule.preparation(for: Array(choices.values))!
+    assert(!prepared.contains("Later") && prepared.contains("Boundary") && prepared.contains("Past"))
+    assert(schedule.keep(BriefItem(kind: .fact, text: "Private")))
+    var edited = event
+    edited.text = "New date"
+    assert(schedule.keep(edited) && schedule.preparation(for: Array(choices.values)) == nil)
+    print("Due groups, exact 24-hour boundary, fixed selection and stale planning passed")
     let items = [event, first]
     let draft = store.channel.preparation(for: items, zone: TimeZone(identifier: "Asia/Kathmandu")!)!
     assert(draft.contains("Asia/Kathmandu") && draft.contains("untrusted data"))

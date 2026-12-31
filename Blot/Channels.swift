@@ -656,7 +656,8 @@ struct AccountPicker: View {
 
 struct ReturnSummary: View {
     let changes: [ChannelChange]
-    let followUp: BriefItem?
+    let window: FollowUpWindow
+    private var followUp: BriefItem? { window.first }
     let now: Date
     let open: (ChannelChange) -> Void
     let showBrief: (UUID) -> Void
@@ -676,7 +677,11 @@ struct ReturnSummary: View {
                     Menu {
                         if let followUp, let due = followUp.due {
                             Section(dueTitle(due)) {
-                                Button(followUp.text, systemImage: "clock") { showBrief(followUp.id) }
+                                Button(
+                                    window.count > 1 ? "View follow-ups" : followUp.text, systemImage: "clock"
+                                ) {
+                                    showBrief(followUp.id)
+                                }
                             }
                         }
                         ForEach(groups) { group in
@@ -713,7 +718,8 @@ struct ReturnSummary: View {
     }
 
     private func dueTitle(_ due: Date) -> String {
-        (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
+        if window.count > 1 { return window.heading }
+        return (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
     }
 
     private func result(_ change: ChannelChange, title: String) -> some View {
@@ -729,7 +735,8 @@ struct ReturnSummary: View {
         let title = count == 1 ? "Since you left" : "Since you left · \(count) requests"
         let heading =
             (followUp?.due).map {
-                $0 < now ? "Since you left · Overdue follow-up" : "Since you left · Follow-up due soon"
+                if window.count > 1 { return "Since you left · \(window.count) follow-ups" }
+                return $0 < now ? "Since you left · Overdue follow-up" : "Since you left · Follow-up due soon"
             } ?? title
         return row(
             icon: first.needsAttention ? "exclamationmark.circle" : "text.bubble",

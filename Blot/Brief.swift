@@ -66,6 +66,59 @@ struct ChannelDraft: Identifiable, Equatable {
     let text: String
 }
 
+/// One rolling window for the conversation, brief and planning selection.
+/// The device evaluates it locally. No dates are shared by viewing it.
+struct FollowUpWindow {
+    enum Period: String, CaseIterable, Identifiable {
+        case overdue = "Overdue"
+        case next = "Next 24 hours"
+        case later = "Later"
+        var id: Self { self }
+    }
+
+    static func horizon(from now: Date) -> Date { now.addingTimeInterval(86400) }
+
+    let all: [BriefItem]
+    let overdue: [BriefItem]
+    let next: [BriefItem]
+    let later: [BriefItem]
+    var due: ArraySlice<BriefItem> { all.prefix(count) }
+    var first: BriefItem? { overdue.first ?? next.first }
+    var count: Int { overdue.count + next.count }
+
+    init(_ channel: Channel, at now: Date) {
+        let items = channel.upcoming
+        all = items
+        let horizon = Self.horizon(from: now)
+        overdue = items.filter { ($0.due ?? .distantFuture) < now }
+        next = items.filter { (now...horizon).contains($0.due ?? .distantFuture) }
+        later = items.filter { ($0.due ?? .distantFuture) > horizon }
+    }
+
+    func includesDue(in choices: [UUID: BriefItem]) -> Bool {
+        count > 0 && due.allSatisfy { choices[$0.id] == $0 }
+    }
+
+    func toggleDue(in choices: inout [UUID: BriefItem]) {
+        let remove = includesDue(in: choices)
+        for item in due { choices[item.id] = remove ? nil : item }
+    }
+
+    subscript(period: Period) -> [BriefItem] {
+        switch period {
+        case .overdue: return overdue
+        case .next: return next
+        case .later: return later
+        }
+    }
+
+    var heading: String {
+        if overdue.isEmpty { return "\(count) due in the next 24 hours" }
+        if next.isEmpty { return "\(count) overdue" }
+        return "\(overdue.count) overdue · \(next.count) due soon"
+    }
+}
+
 extension Channel {
     var movableDraft: ChannelDraft? {
         guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true,
@@ -90,10 +143,7 @@ extension Channel {
         }
     }
     func attention(at now: Date) -> BriefItem? {
-        guard let item = upcoming.first, let due = item.due, due <= now.addingTimeInterval(86400) else {
-            return nil
-        }
-        return item
+        FollowUpWindow(self, at: now).first
     }
 
     var sharedBrief: [BriefItem] { brief.filter { $0.shared && !$0.done } }

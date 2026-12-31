@@ -524,3 +524,9 @@ Linux scripts/test.sh and strict Swift formatting passed. The new test supplies 
 [Run 52987055035](https://github.com/nrempel/blot/actions/runs/52987055035) used Xcode 26.6. The Release app compiled and the real draft survived relaunch. The signed-out test failed at BlotUITests.swift line 309 because no accessible Safari web view appeared during its initial wait. Only the controller creation marker was recorded. There was no confirmed initial load, failure, redirect, login prompt or dismissal. No credentials were supplied and no screenshot tour ran.
 
 The test previously stopped looking in Blot after 20 seconds and checked the Safari service state only once before deciding whether to wait there. It now checks both trees during a shared one-minute window, distinguishes an inaccessible page from an initial load error and still requires a recognizable prompt and successful dismissal. Local parsing, lint and redacted log tests passed. This test change has not been run on a Mac. Budget the next native check with other changes. An interactive device remains necessary to prove authorization.
+
+## Plan a busy day in a channel
+
+Revisited 07-finance from [the saved simulator review](https://github.com/nrempel/blot/actions/runs/52959252085). Keep one conversation row and show how many follow-ups are overdue or due within 24 hours. The brief separates those groups from later dates. Plan together can select due items in one tap while preserving later manual choices. The selection only changes on a tap. Preparing a draft rechecks the selected records and sends nothing.
+
+Linux scripts/test.sh, strict formatting and project checks passed. Covered exact time boundaries, overdue and completed items, agreement with Needs you, preserving a fixed selection as time advances, a later manual choice, and rejection after an edit. Native layout and VoiceOver remain on the [combined device checklist](device-checks.md#plan-the-next-day). No hosted simulator run.

@@ -167,7 +167,7 @@ struct Conversation: View {
                         TimelineView(.everyMinute) { timeline in
                             let changes = channel.changes
                             ReturnSummary(
-                                changes: changes, followUp: channel.attention(at: timeline.date),
+                                changes: changes, window: FollowUpWindow(channel, at: timeline.date),
                                 now: timeline.date
                             ) { change in
                                 guard change.matches(store.channel) else {
@@ -425,7 +425,8 @@ struct Conversation: View {
     }
 
     private func opening(at now: Date) -> some View {
-        let next = channel.attention(at: now)
+        let window = FollowUpWindow(channel, at: now)
+        let next = window.first
         let remit = channel.sharedBrief.first(where: { $0.kind == .remit })?.text
         return VStack(alignment: .leading, spacing: 12) {
             InkCompanion(writing: focused, upcoming: next != nil)
@@ -433,8 +434,10 @@ struct Conversation: View {
                 .padding(.leading, -6).padding(.top, focused ? -24 : 0).padding(.bottom, focused ? 0 : 8)
             if !focused, let item = next, let due = item.due {
                 Text(
-                    (due < now ? "Overdue" : "Coming up") + " · "
-                        + due.formatted(.relative(presentation: .named))
+                    window.count > 1
+                        ? window.heading
+                        : (due < now ? "Overdue" : "Coming up") + " · "
+                            + due.formatted(.relative(presentation: .named))
                 )
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(

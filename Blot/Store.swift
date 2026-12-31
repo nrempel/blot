@@ -273,7 +273,7 @@ final class Store: ObservableObject {
     func actOnFollowUp(_ row: AttentionItem, action: FollowUpAction, now: Date = .now) throws {
         guard case .followUp(let id, let key, let due) = row.id,
             let item = row.followUp, item.id == key, item.due == due, item.kind == .commitment,
-            !item.done, due <= now.addingTimeInterval(86400),
+            !item.done, due <= FollowUpWindow.horizon(from: now),
             let index = state.channels.firstIndex(where: { $0.id == id }),
             state.channels[index].name == row.channel,
             let position = state.channels[index].brief.firstIndex(of: item)

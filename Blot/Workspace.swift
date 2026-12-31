@@ -1164,7 +1164,7 @@ struct AttentionItem: Identifiable {
                 }
                 return worker.phase == .blocked || worker.phase == .paused
             case .followUp(_, let id, let due):
-                return due <= now.addingTimeInterval(86400)
+                return due <= FollowUpWindow.horizon(from: now)
                     && channel.brief.contains {
                         $0.id == id && !$0.done && $0.due == due
                     }
@@ -1243,7 +1243,7 @@ extension Workspace {
                 }
             }
             for item in channel.brief where !item.done {
-                guard let due = item.due, due <= now.addingTimeInterval(86400) else { continue }
+                guard let due = item.due, due <= FollowUpWindow.horizon(from: now) else { continue }
                 result.append(
                     AttentionItem(
                         id: .followUp(channel: channel.id, item: item.id, due: due), channel: channel.name,
