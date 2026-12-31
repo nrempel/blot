@@ -80,7 +80,9 @@ Schedule an alert on a follow-up. Edit its due date while the alert is delivered
 
 ## One result alert
 
-Use a sufficiently long request with independent review. Expand it, choose **Alert me in other channels** and inspect the explanation before granting permission. Switch to another channel in Blot and keep the app open. Expect one generic banner after the last task ends, even for a pair of workers. Check a blocked response and a successful response separately. Tap through and verify the originating request opens with both results.
+Use a sufficiently long request with independent review. Expand it, choose **Alert me in other channels** and inspect the explanation before granting permission. Switch to another channel in Blot and keep the app open. Expect one generic banner after the last task ends, even for a pair of workers. Check a blocked response and a successful response separately. Leave a draft in the second channel. Tap the banner. If one worker is blocked, expect its thread, even when the primary worker succeeded. Otherwise check that a partial result takes priority over a complete answer. When both succeed, expect the primary answer. Go back and check that the assignment is expanded, the sibling update remains in **Since you left** and the draft in the other channel is intact.
+
+Repeat after a cold launch. Before tapping a delivered alert, revise its lead worker or close the empty blocked request. The tap should now open the expanded assignment. Check that it never sends another request or marks a replacement reply as read.
 
 Repeat with permission denied, by returning to the original channel before completion, cancelling the alert, muting results, modifying a worker and backgrounding the app. Check that no result banner appears in these cases. Verify a scheduled reminder for the same request survives the result alert and that deleting the request clears both. Test tapping while a saved answer’s follow-up sheet or file exporter is open. Dismissing the sheet should consume the latest pending tap once.
 

@@ -24,7 +24,7 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 
 A revision stops receiving the old answer on this iPhone. The old request may still count toward usage. Other tasks continue. If a task has its own draft, open it to resume that draft first. If the task finished while you were choosing, tap **Reply** on the result. For a draft with new attachments, send a new question instead.
 
-To get one notification while working in another channel, expand a running assignment and choose **Alert me in other channels**. Confirm and allow notifications if prompted. For two workers, the alert waits until both have ended. Keep Blot open. To change your mind, choose **Cancel result alert** before the task ends.
+To get one notification while working in another channel, expand a running assignment and choose **Alert me in other channels**. Confirm and allow notifications if prompted. For two workers, the alert waits until both have ended. Keep Blot open. Tap the alert to go straight to the thread that needs a decision, then use Back to see both results. If neither needs a decision, Blot opens a partial result first or the main answer when both succeeded. If you already retried the task, the alert opens the original assignment. To change your mind, choose **Cancel result alert** before the task ends.
 
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
 

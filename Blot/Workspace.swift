@@ -1260,22 +1260,41 @@ extension Workspace {
     }
 }
 
+/// Local result alerts add an opaque attempt ID. Calendar reminders and
+/// previously delivered alerts continue to open the whole request.
+struct ReminderTap: Equatable {
+    let id: UUID
+    let attempt: UUID?
+
+    init?(identifier: String, attempt: String? = nil) {
+        if let reminder = UUID(uuidString: identifier) {
+            id = reminder
+            self.attempt = nil
+        } else if let turn = ResultAlert.Notice.target(identifier) {
+            id = turn
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+        } else {
+            return nil
+        }
+    }
+}
+
 /// Remember the most recent explicit tap. Never queue up a series of jumps
 /// when the user finishes editing. Nested presentations release independently.
 struct ReminderNavigation {
-    private var pending: UUID?
+    private var pending: ReminderTap?
     private var presentations = Set<UUID>()
 
-    var ready: UUID? { presentations.isEmpty ? pending : nil }
+    var ready: ReminderTap? { presentations.isEmpty ? pending : nil }
 
-    mutating func receive(_ id: UUID) { pending = id }
+    mutating func receive(_ tap: ReminderTap) { pending = tap }
 
     mutating func setPresented(_ presented: Bool, for id: UUID) {
         if presented { presentations.insert(id) } else { presentations.remove(id) }
     }
 
-    mutating func consume(_ id: UUID) -> Bool {
-        guard ready == id else { return false }
+    mutating func consume(_ tap: ReminderTap) -> Bool {
+        guard ready == tap else { return false }
         pending = nil
         return true
     }
@@ -1318,6 +1337,15 @@ struct ChannelReminder: Identifiable {
 }
 
 extension Channel {
+    /// Never substitute a replacement attempt for the one that sent the alert.
+    func resultThread(for tap: ReminderTap) -> WorkerRoute? {
+        guard let attempt = tap.attempt, let turn = turns.first(where: { $0.id == tap.id }),
+            let worker = turn.workers.first(where: { $0.generation == attempt }),
+            [.finished, .partial, .blocked].contains(worker.phase)
+        else { return nil }
+        return WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
+    }
+
     /// Resolve the system's opaque IDs against this channel only. Never store
     /// prompts in the notification center or show another account's requests.
     func reminderTarget(_ key: UUID, prompt: String, due: Date?) -> Bool {
@@ -1376,6 +1404,7 @@ struct ResultAlert: Identifiable, Equatable {
 
     struct Notice: Equatable {
         let turn: UUID
+        let attempt: UUID
         let needsReview: Bool
         var identifier: String { "result." + turn.uuidString }
         var message: String {
@@ -1403,8 +1432,11 @@ struct ResultAlert: Identifiable, Equatable {
             !workers.contains(where: { [.stopped, .paused, .closed].contains($0.phase) })
         else { return .quiet }
         if workers.contains(where: { $0.phase == .running }) { return .waiting }
-        guard workspace.selected != channel else { return .quiet }
-        return .deliver(Notice(turn: id, needsReview: workers.contains { $0.phase != .finished }))
+        guard workspace.selected != channel,
+            let lead = workers.first(where: { $0.phase == .blocked })
+                ?? workers.first(where: { $0.phase == .partial }) ?? workers.first
+        else { return .quiet }
+        return .deliver(Notice(turn: id, attempt: lead.generation, needsReview: lead.phase != .finished))
     }
 }
 

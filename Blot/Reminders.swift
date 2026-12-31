@@ -23,11 +23,11 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
             completionHandler()
             return
         }
-        let identifier = response.notification.request.identifier
+        let request = response.notification.request
+        let tap = ReminderTap(
+            identifier: request.identifier, attempt: request.content.userInfo["attempt"] as? String)
         DispatchQueue.main.async {
-            if let id = UUID(uuidString: identifier) ?? ResultAlert.Notice.target(identifier) {
-                self.navigation.receive(id)
-            }
+            if let tap { self.navigation.receive(tap) }
             completionHandler()
         }
     }
@@ -42,6 +42,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     static func post(_ notice: ResultAlert.Notice) async throws {
         let content = UNMutableNotificationContent()
         content.body = notice.message
+        content.userInfo = ["attempt": notice.attempt.uuidString]
         try await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: notice.identifier, content: content, trigger: nil))
     }

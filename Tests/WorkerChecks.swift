@@ -842,6 +842,17 @@ extension WorkerChecks {
                 && UUID(uuidString: notice.identifier) == nil)
         assert(store.state.reminderDestination(notice.turn) == .request(channel: original))
         assert(store.resultAlerts.isEmpty)
+        let firstTap = ReminderTap(identifier: notice.identifier, attempt: notice.attempt.uuidString)!
+        let home = store.state.channels[0]
+        let route = home.resultThread(for: firstTap)!
+        assert(route.worker == home.turns[0].workers[0].id)
+        assert(other.resultThread(for: firstTap) == nil)
+        assert(home.resultThread(for: ReminderTap(identifier: notice.identifier)!) == nil)
+        var revised = home
+        revised.setReply("New direction", for: route.worker)
+        assert(revised.revise(route.worker) != nil)
+        revised.turns[0].workers[0].phase = .finished
+        assert(revised.resultThread(for: firstTap) == nil)
         let stayed = try await start("Stay")
         await store.enableResultAlert(stayed) { true }
         Responses.finish("Stay", "Here")
@@ -863,12 +874,35 @@ extension WorkerChecks {
         Responses.finish("Mute", "No alert")
         try await Responses.waitFor { store.state.channels[0].runningCount == 0 }
         assert(delivered.count == 1)
-        let blocked = try await start("Unavailable")
+        let blocked = try await start("Unavailable", parallel: true)
         await store.enableResultAlert(blocked) { true }
         store.open(other.id)
-        Responses.calls.removeValue(forKey: "Unavailable")!.continuation.resume(throwing: Problem.interrupted)
+        store.channel.draft = "Keep this"
+        Responses.finish("Unavailable", "Completed")
+        Responses.calls.removeValue(forKey: "Unavailable-review")!.continuation.resume(
+            throwing: Problem.interrupted)
         try await Responses.waitFor { delivered.count == 2 }
         assert(delivered[1].needsReview && delivered[1].turn == blocked.id)
+        let tap = ReminderTap(identifier: delivered[1].identifier, attempt: delivered[1].attempt.uuidString)!
+        assert(store.save())
+        let reopened = Store(localFolder: folder)
+        assert(reopened.state.reminderDestination(tap.id) == .request(channel: original))
+        reopened.open(original)
+        let target = reopened.channel.resultThread(for: tap)!
+        assert(target.worker == reopened.channel.turns.last!.workers[1].id)
+        assert(
+            reopened.channel.resultThread(
+                for: ReminderTap(identifier: notice.identifier, attempt: delivered[1].attempt.uuidString)!)
+                == nil)
+        reopened.readThread(target)
+        let decision = target.resolve(in: reopened.channel)!
+        assert(decision.phase == .blocked && reopened.channel.blocked?.id == decision.id)
+        assert(reopened.channel.changes.contains { $0.route.turn == tap.id && $0.id != decision.id })
+        assert(reopened.state.channels[1].draft == "Keep this")
+        reopened.resolve(decision, in: tap.id)
+        assert(reopened.channel.resultThread(for: tap) == nil)
+        assert(reopened.state.reminderDestination(tap.id) == .request(channel: original))
+        print("Result taps prioritize the blocked worker and preserve sibling replies, decisions and drafts")
         let paused = try await start("Pause")
         await store.enableResultAlert(paused) { true }
         store.open(other.id)

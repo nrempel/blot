@@ -52,7 +52,7 @@ To erase an entire local conversation, open the channel title and choose **Clear
 
 ## Result alerts
 
-Blot stays quiet by default. **Alert me in other channels** asks for permission to show a single local notification about the current assignment. It uses an opaque identifier and a generic message. The system receives no channel name, request or answer text. Tapping the notification opens the request in the active account. Blot sends no remote push.
+Blot stays quiet by default. **Alert me in other channels** asks for permission to show a single local notification about the current assignment. It uses random identifiers for the request and the specific attempt, plus a generic message. The system receives no channel name, request or answer text. Blot checks the active account and current request before opening the matching thread. Blot sends no remote push.
 
 The choice lasts for the current attempts while Blot stays open. Changing the request, stopping a selected task, muting results, signing out or leaving the app cancels it. Blot stays quiet if you are in the originating channel when the last task finishes. The alert is separate from any scheduled reminder.
 
