@@ -1,4 +1,4 @@
-"""Run from repository root. Python 3.10+, Xcode 16+ for image export."""
+"""Run from repository root. Python 3.10+, Xcode 26+ for image export."""
 import argparse
 import base64
 import json
@@ -14,7 +14,7 @@ import uuid
 
 ROOT = Path(".tours")
 API = "https://api.appstoreconnect.apple.com/v1/"
-STEPS = ("01-channels", "02-conversation", "03-evidence", "04-decision")
+STEPS = ("01-thread", "02-reply", "03-general", "04-suggestion", "05-permission", "06-selection", "07-finance", "08-design", "09-attention", "10-version", "11-create", "12-compare", "13-channels")
 
 
 def token():
@@ -125,11 +125,23 @@ def main():
         out = ROOT/str(uuid.uuid4())
         out.mkdir(parents=True)
         bundle = out/"Blot.xcresult"
-        subprocess.run(["xcodebuild","test","-project","Blot.xcodeproj","-scheme","Blot",
-                        "-destination","platform=iOS Simulator,id="+args.local,
-                        "-resultBundlePath",str(bundle),"CODE_SIGNING_ALLOWED=NO"],check=True)
-        export(bundle,out)
-        print("Screenshots",out)
+        test = subprocess.run([
+            "xcodebuild", "test", "-project", "Blot.xcodeproj", "-scheme", "Blot",
+            "-destination", "platform=iOS Simulator,id=" + args.local,
+            "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
+            "CODE_SIGNING_ALLOWED=NO",
+        ])
+        # Preserve explicitly named fictional captures on a late test failure.
+        # A partial export must never turn a failed test into a passing tour.
+        if bundle.exists():
+            try:
+                export(bundle, out)
+            finally:
+                test.check_returncode()
+        else:
+            test.check_returncode()
+            raise RuntimeError("No simulator result bundle")
+        print("Screenshots", out)
     elif re.fullmatch("[0-9a-f]{40}", args.sha or ""):
         run_cloud(args)
     else:

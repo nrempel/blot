@@ -4,7 +4,9 @@
 
 Blot is a free, open-source personal assistant. You talk to the same assistant across channels. You can leave a task, change its direction, and pick it up later without retelling the story.
 
-This is the intended experience. The [current build](README.md#try-the-interface) demonstrates four screens with fictional data. The [architecture](ARCHITECTURE.md) covers what still needs to be proven.
+A channel can take on any role the user describes. Its name is for navigation. The user defines what to look after, the decisions to respect, when to take initiative and where to ask first. Carry these responsibilities across tasks without requiring a template or guessing a profession from a name. The role never grants access to an account or permission to act.
+
+This is the intended experience. The [current build](README.md#development-status) implements part of this experience. See [verification notes](docs/progress.md). The [architecture](ARCHITECTURE.md) covers what still needs to be proven.
 
 See the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
 

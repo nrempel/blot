@@ -1,0 +1,62 @@
+# Release checks on an iPhone
+
+Use a signed Debug build with a clean container and an eligible test account. Disable the tour and screen recording. Use fictional text and public data. Record only the revision, OS version, pass/fail, error category and any limitation. Never copy the callback URL, account identifiers, response bodies, private logs or Keychain contents into an issue.
+
+## Before sending
+
+1. Draft a question, open **Continue with ChatGPT**, cancel the explanation, then cancel the browser on a second attempt. Check the draft after each and after a force quit.
+2. Complete sign-in. Verify the browser returns to the foreground app on the exact IPv4 loopback port. If Safari or a suspended app cannot finish the callback, record the OS and the step and stop the live test. Do not substitute a custom scheme or pasted code.
+3. Decline plan usage. Confirm there are no model requests. Explicitly enable it later and check the plan disclosure and account-specific model picker. Verify reauthorization binds to the same account and workspace.
+4. Choose **ChatGPT accounts** from the menu. Start a second registration, cancel, and check the first workspace. Finish with another account or workspace. Verify independent drafts, differently numbered entries even for matching emails, no cross-account search and a freshly loaded model catalog. Switch back while work is active. Verify the interruption and check that late output never reaches the new account. Sign out, then reauthorize the same registration.
+5. Sign out a saved, inactive account by its number. Confirm the current stream continues. Relaunch, verify the other registration is signed out and return to its original history through a fresh authorization.
+6. Repeat sign-in on a second device and verify a separate host registration. Sign out on one and confirm independence.
+
+## A role of your own
+
+1. Describe a responsibility in your own words, including a decision to respect and when to ask first. Move the draft to a new channel with a neutral name. Make it the role and leave **Use in replies** off. Check that it stays local after relaunch.
+2. Enable it for replies. Ask for a plan that conflicts with the saved decision. Check whether Blot notices, asks before proceeding and makes no claims of background work. Repeat in another channel without sharing any context. No details from the first channel should appear.
+3. Add a due follow-up. Verify **Prepare** gives you an editable question and leaves an existing draft intact. Mark the item done and check that the prompt disappears from **Needs you**. Remove the role, start a fresh task with recent context off and verify the request excludes it.
+
+## Foreground work
+
+- Ask for a streamed explanation. Confirm incremental text appears and successful completion requires the terminal event. Stop reception halfway and confirm the partial answer survives switching channels. Edit a copy without sending. Verify the original remains intact.
+- Ask Blot to use its UTC clock and give the current time. Expand the assignment. Check the UTC reading and follow-up completion, then reopen the thread after relaunch. With local breakpoints, confirm one validated function call followed by its matching output and one completed response. A plausible answer alone cannot establish tool use.
+- Choose an independent review. Correct only one worker while both run. Ask an unrelated question. Verify three independent requests and an unchanged second worker. Try lock, termination, a dropped network and a long reply while reading history.
+- Revisit after token expiry with two requests. Verify one refresh, an atomic replacement and restart with the replacement grant. Revoke in ChatGPT. Confirm inference stops on a terminal refresh error. Check a limited account without intentionally consuming a full allowance. No paid fallback.
+- Include public commits for a known project. Compare dates and links against the default branch. Try nonexistent and rate-limited sources. Disconnect during retrieval and confirm no further data is sent. Read-only investigation must never cause a write.
+
+## Local behavior
+
+Tap the ink character with and without Reduce Motion. Expect a wink or a hop respectively, light feedback when enabled and no effect on the draft. With Reduce Transparency on, scroll long text under both composers and verify contrast. Test the largest text size with a long channel name. Check that VoiceOver announces the channel once, skips decorative stamps and names the actual worker state.
+
+Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and VoiceOver. Check that titles wrap, the keyboard leaves the last action reachable, reply targets are announced and streaming does not interrupt reading. Schedule one reminder, deny permission once, then allow it in Settings. Check generic notification content while locked and exact navigation after relaunch. Change to a weekly reminder. Verify the weekday, time zone, next delivery and removal after relaunch. Open **Reminders** under the channel title, verify ordering and time zones, edit a reminder, let a one-time reminder fire with the list open, then remove a weekly one. Confirm the list refreshes when returning from notification settings. Switch accounts before tapping a reminder and check that no content crosses workspaces. Verify clearing its channel and opening a stale notification. No reminder should dispatch a request.
+
+## Domain briefs
+
+- In Finance, type “Remind me to check my renewal tomorrow at noon” and use **Keep in brief**. Inspect the suggested time, cancel, then save. Set a generic alert. Change the due time and check that the old alert is gone. Prepare while a draft already exists and confirm it remains unchanged.
+- In Design, send a fictional request mentioning an upcoming critique. Check the proposed date and dismiss the suggestion. Verify that Finance details are absent. Save a design decision, enable it in replies, then disable it. Inspect outgoing context with a local breakpoint.
+- In the Design brief choose **From Calendar**. Test denial and recovery. Use two isolated test calendars with distinct events. Check only timed upcoming events on the selected calendar appear. Cancel review. Select three events, remove one, review and save. Verify only the two chosen titles and start times survive relaunch, with sharing off. Use Plan together to make an editable draft from both. Confirm no automatic send. Background the picker, change an event and revoke permission. Verify stale selections cannot be saved and that no Calendar events changed.
+
+## Returning from a reminder
+
+Tap a reminder while editing a brief entry from an assignment. Finish or cancel the edit. Confirm the original change survives if saved and only then does the reminder open its destination. Repeat with an attachment review and a sign-in sheet. Declining a review must never send the message. A completed or deleted follow-up should leave the current thread visible. A reminder in another workspace should leave that workspace closed. Try a reminder for an archived channel and confirm it opens the intended item without starting work.
+
+## Review continuity
+
+In the same channel, finish two public commit reviews for the same repository with a gap between them. Open Public GitHub and verify **Review missed period** names the missing interval. Preview it, cancel and reopen. Confirm the gap is still offered. Exclude one commit or interrupt the answer and confirm the start stays put. Complete the whole interval, reopen and check **Since last complete review** picks up at the end of the later review.
+
+Try a busy repository. On a partial result, check the date range under **Preview earlier half**. Stop the read or go offline and verify the current selection stays intact. Retry and confirm a successful preview replaces the selection only inside the sheet. Cancel and confirm the original draft and attachments survive. No preview should send a model request.
+
+## Alerts during editing
+
+Schedule an alert on a follow-up. Edit its due date while the alert is delivered and tap the banner before saving. Confirm the editor stays open, then save. The old tap should report an unavailable item. Check the new date in the brief, add a new alert, relaunch, and confirm tapping the new notification opens the correct entry. Repeat with completion and reopening. A completed entry should be identified as complete until reopened, after which its old notification should no longer navigate.
+
+## One result alert
+
+Use a sufficiently long request with independent review. Expand it, choose **Alert me in other channels** and inspect the explanation before granting permission. Switch to another channel in Blot and keep the app open. Expect one generic banner after the last task ends, even for a pair of workers. Check a blocked response and a successful response separately. Tap through and verify the originating request opens with both results.
+
+Repeat with permission denied, by returning to the original channel before completion, cancelling the alert, muting results, modifying a worker and backgrounding the app. Check that no result banner appears in these cases. Verify a scheduled reminder for the same request survives the result alert and that deleting the request clears both. Test tapping while a saved answer’s follow-up sheet or file exporter is open. Dismissing the sheet should consume the latest pending tap once.
+
+## Review while work continues
+
+Start a long answer with a text attachment while another question is still running. Reply to the attached task and expand **Messages in this request**. Check the visible messages, enabled brief entries, writing preference, saved file and selected model. Let both answers progress. Verify the preview remains fixed, cancel and check the draft. Open the sheet again to see the updated text. Confirm once and check that later text is retained in the previous version in Work and results. Repeat with a paused comparison and confirm each selected answer remains a separate opt-in.

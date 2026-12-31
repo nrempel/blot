@@ -1,0 +1,358 @@
+# Blot development log
+
+## Baseline c4f9f0a
+
+Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspected all four [baseline captures](https://github.com/nrempel/blot/actions/runs/52924021517). Keep full-width native conversation. Replace the disabled composer, inert destinations and unrequested publication with concurrent work, explicit routing and evidence.
+
+## Verification gates
+
+- Checked the official [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) contracts. Physical iPhone, eligible account and real consent unavailable here. Test callback, denied scope, rotation, revocation, stream, tool and allowance on device before release.
+- Verified [anonymous GitHub commits](https://docs.github.com/en/rest/commits/commits#list-commits) on the public project. Use a narrow direct public read, avoiding an OAuth registration or broader account permissions. Private accounts and MCP remain separate work.
+- Linux workspace. Use Swift for portable tests and the existing GitHub simulator workflow for a batched visual review. Leave distribution and Xcode Cloud disabled.
+
+## Implementation through 34f0ef1
+
+- Added local protected archive, channel switching, launch recovery, source evidence and cancellable foreground streams. One actor owns the ChatGPT registration. One reply generation owns each worker. Targeted revisions replace only that generation. Backgrounding cancels local work.
+- Swift 6.1.2 on Linux passed scripts/test.sh. Compiled and invoked PublicHistory.fetch against nrempel/blot on 2026-12-31. Twelve commits returned for the preceding seven days, with the first link matching c4f9f0a. No model or user credentials used. No private GitHub or analytics connection.
+- [First simulator batch](https://github.com/nrempel/blot/actions/runs/52934811897). Review the keyboard, routing, switcher and partial result. Follow-up changes handle revoked refresh grants, disabled plan access and limits.
+
+## First visual review
+
+34f0ef1 passed the iPhone tour. Inspected all four exports. First image showed a usable keyboard and unnecessarily dim send control. In the second the keyboard clipped the other worker. Channel state was distinguishable in the third. Fourth repeated the expired grant and crowded the bottom edge. Next batch includes targeted scrolling, clearer send contrast, compact result controls, a work index, attachment preview, independent parallel review and an isolated consent-cancellation/relaunch test.
+
+## Second visual review
+
+[dd4bdd7 simulator run](https://github.com/nrempel/blot/actions/runs/52935641982) passed the isolated draft/consent test and the tour. Inspected all four exports. Send contrast and routing visibility improved. Both workers fit above the keyboard. The blocked state appears once and the recovery action clears the composer. The restored result was too close to the leading edge. Move padding inside each scroll target in the next batch.
+
+## Recovery and channel management
+
+Added the work index, optional second review, protected text attachment preview, editable copies, channel archive and deletion, a native app icon and a [one-time local reminder](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app). The next simulator review uses dark appearance and walks through the reminder preview without permission or scheduling. See [device checks](device-checks.md) for the release protocol.
+
+## Dark appearance and release status
+
+[65b0766 simulator run](https://github.com/nrempel/blot/actions/runs/52936770839) passed both UI tests with zero failures on iPhone 17 Pro, iOS 26.4.1, Xcode 26.6. Reviewed every [dark capture](screenshots/dark.jpg) against the [light tour](screenshots/light.jpg). The result now has the expected leading margin. The send state, reply destination and both worker controls are visible above the keyboard. Secondary text and the top edge of the scrolled prompt deserve another check with increased contrast and larger text on a small device. Reminder preview and channel isolation passed after the final screenshot. These are fictional fixtures.
+
+Portable checks passed with Swift 6.1.2 on Linux, including callback and stream error parsing, late-event rejection, archive integrity, permission denial, two-worker corrections, attachment isolation, partial GitHub pages and cancellation. The public Swift GitHub fetch returned 12 commits on the live seven-day check. OpenAI's public discovery metadata matched the configured issuer, authorization and token endpoints, signing keys and algorithm. No signed-in requests were made. No distribution or Xcode Cloud jobs ran.
+
+### Resume here
+
+1. Run the [device protocol](device-checks.md). First prove the foreground loopback return, refresh, live stream and UTC tool with explicit consent. Verify interruption, sign-out and upstream revocation. The simulator test cancels the local consent prompt before the real browser opens.
+2. Test a public GitHub investigation end to end with a model. Review [registration and SDK constraints](providers.md) before private access. Test denial, isolation and revocation with real accounts. The implementation supports a single ChatGPT registration, anonymous public commit titles and local files.
+3. Check VoiceOver, accessibility sizes, Reduce Motion, lock and reminder delivery on hardware. Profile the whole-workspace JSON checkpoint approach with long transcripts before scaling history.
+4. Remaining product work includes automatic source suggestions, authenticated connectors and account switching, cross-channel scope controls, durable specialist memory, a share extension, optional sync, voice and separately authorized remote execution. No writes, scheduled inference, browser control or background workers are enabled. The app is a development build.
+
+## Long history checkpoints
+
+Swift 6.1.2, optimized Linux build, 12 channels of 250 turns with 2 KB answers. Five whole-workspace checkpoints of a 7.1 MB history took 69–131 ms each. The new immutable 32-turn pages took 264 ms to publish initially, followed by 1.5–4.1 ms per draft checkpoint over four samples. These are local development measurements, not iPhone performance claims.
+
+A serial writer now coalesces autosaves off the main thread. Explicit checkpoints wait for earlier writes before replacing the index. Migration reads the original single-file archive and replaces it only after staging all pages. Portable tests cover migration, corruption, orphan cleanup, a failed commit, stale writes and deletion. Long histories still load into memory on startup. Measure cold launch and memory on hardware.
+
+## Public review before sign-in
+
+Source suggestions come from explicit GitHub links and channel-bound repositories. Verify the proposed local day, then inspect the exact UTC window and individual commit titles. Only selected evidence is attached. Preview and exclusion work before sign-in. Updated Swift live check returned 12 commits without truncation for Dec 24–31 UTC, 2026. Private repository access and model synthesis remain unverified.
+
+The offline inference suite now exercises the same request builder and stream loop used on iPhone, including model filtering, an empty-argument clock call, a second authenticated request with the matching output, terminal events and pre-stream failures. These tests use local fixtures. They do not prove login or provider acceptance.
+
+## Explicit earlier answers
+
+3db89c1 adds local search, one-time answer excerpts and links back to a specific revision. Result sharing starts disabled. Selection does not carry source instructions or credentials. Permission withdrawal, a revised answer or a stale reference prevent sending. Portable isolation and revocation tests passed. This UI landed after the public source tour was dispatched and needs native review at a later major milestone.
+
+Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug compile, about 7 seconds on this Linux guest) and manual local Xcode checks when available. Run hosted screenshots only when necessary. Do not spend a run on individual styling changes.
+
+## Source review simulator evidence
+
+[14bb1bb](https://github.com/nrempel/blot/actions/runs/52939436659) ran on Xcode 26.6, iOS 26.4.1, iPhone 17 Pro. Three tests passed with no failures in 227 seconds of test time. The whole run took about ten minutes. All four [fictional captures](screenshots/sources.jpg) were inspected. The first-launch ink mark and suggested source work above the keyboard. The permission screen clearly separates preview from sending. The raw timestamps and bottom panel crowded the third commit. Local follow-up uses a date interval, groups the time and repository together, and moves disclosure into the scrolling list.
+
+Since the hosted build, local checks cover the request loop, opt-in cross-channel selection, source-linked preferences, concurrent store cancellation, and stale Stop commands. Preference text is sent as user context. A stale Stop no longer cancels the replacement task. No further runner was dispatched for these changes. Recheck them on the next substantial native milestone. First unresolved release gate remains the real-device test in [device checks](device-checks.md).
+
+## Account workspace separation
+
+The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
+
+Local tests exercised the real store with two temporary archive roots and test account objects. They verified denied switching, a mismatched owner, draft restoration and late output after switching. The native account picker, actual Safari callbacks, Keychain enumeration, refresh and live plan access have not been exercised on a device. No additional Mac run for this change.
+
+## Session reliability
+
+A shared coordinator serializes renewal across account handles. A sign-out during rotation prevents callers from using the replacement and revokes it with bounded backoff. Browser callbacks check the current sign-in attempt again after suspension. Local tests exercised twenty concurrent callers, cancellation, expired grants, loss of plan scope, temporary failures, sign-out during rotation and unsuccessful revocation. These use isolated storage and transport closures. Apple Keychain and real issuer behavior still require [device checks](device-checks.md).
+
+## Local stop commands
+
+Standalone requests such as “stop that” are handled on the phone. A direct reply addresses one worker. Ambiguous requests offer a choice with assignment numbers, roles and prompt excerpts. Selection checks the current channel, task and generation before cancellation. The local store tests passed for ambiguous commands, old choices, scoped cancellation during suspension and ordinary sentences beginning with “stop”. Native dialog presentation awaits the next batched review.
+
+## Draft destinations and correction order
+
+Switching reply targets now parks each unsent message locally. Sending, stopping or clearing a worker reply returns to the channel draft. The most recent available prior answer stays beside its original instruction even if revisions were cancelled before any text arrived. Unknown positions in legacy archives are left unassigned. The local tests switched between two workers, serialized and restored their drafts, and verified request order after three corrections. The existing UI test now checks draft restoration on send. No hosted run requested.
+
+## Direct worker threads
+
+Tap a worker title in the expanded card to inspect the original request, attachments, evidence, prior revisions and latest result. The native thread composer uses the same stored reply as the channel. It can dispatch without borrowing another draft or file. Returning to the channel keeps the original card in place. The local tests cover independent task progress, stale selections, cancellation, interrupted earlier answers and a second draft with an attachment. Tests also caught and corrected a fixture assumption that the worker role was always first in the request.
+
+The batched simulator tour now covers the thread before and after typing, returning to a different channel draft, and the four source screens. Physical-device plan consent and live tool verification remain open.
+
+## Returning to a channel
+
+Local checks cover persisted references to results completed in another channel, interruptions on relaunch, and priority for unresolved requests. The summary resolves live task IDs, so edits discard outdated entries and dismissal leaves the actual decision alone. This UI follows the worker thread batch and is pending a future native review.
+
+## Plan usage recovery
+
+Plan limits and temporary availability failures persist with the affected account. Model catalog loading cannot lift a pause. Only an explicit resume permits future sends. Blot never infers a reset time. Local tests forced a limit during a worker request, reopened the same workspace, verified draft retention and resumed without resending. A separate stream test paused between the clock request and result and confirmed no second model request. The [official recovery guide](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) links to [ChatGPT usage](https://chatgpt.com/settings/usage). Native presentation and a real account limit remain unverified.
+
+## Weekly reminders
+
+The [Apple calendar trigger](https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger) supports scheduled local alerts. Weekly reminders retain the chosen time zone and use a weekday and wall time. They have no authority to start model requests or read a service. Local calendar tests passed for one-time delivery components and a Friday morning across the Pacific daylight saving boundary. iOS delivery, editing and removal still require [device checks](device-checks.md).
+
+## Inline public evidence
+
+The live anonymous GitHub check returned 12 commits from the nrempel/blot default branch over the seven-day window ending 31 December 2026, with complete pagination. The test used no ChatGPT credentials. For finished text, Blot links a matching short or full commit ID only if exactly one selected commit matches and its destination agrees with the reviewed repository and full ID. Offline tests covered collisions, changed destinations, Unicode text and model-supplied Markdown. Live synthesis and native presentation are still pending.
+
+## Worker thread simulator evidence
+
+[9c9847d](https://github.com/nrempel/blot/actions/runs/52943071985) passed all three UI tests on Xcode 26.6, iPhone 17 Pro, iOS 26.4.1. The job took 10 minutes 15 seconds. Tests ran for 204 seconds. The first suite started over six minutes after the job began. The runner reported capacity constraints.
+
+All six fictional images were inspected at phone size. The [worker thread](screenshots/thread.jpg) retains the request, scoped correction and answer above the open keyboard. Back restored the independent channel draft. The status “Finished 7 sec” was ambiguous. A local follow-up replaces elapsed time with a timestamp. The [source review](screenshots/review.jpg) shows all three titles above the attachment action after the earlier date and disclosure changes. General and the inline suggestion fit without clipping.
+
+The return summary, persistent plan pauses, weekly reminder options, citation links, explicit coding keys and timestamp change came after this build. The local suite and strict Swift formatting checks cover the branch. Native review of those additions is deferred to a future substantial batch. A fictional tour cannot establish device authentication, notification delivery or entitlement to live inference.
+
+## Selective local deletion
+
+Deletion now saves a single replacement snapshot before cancelling affected work or clearing reminders. Tests covered failure during the save, deletion with a targeted reply active, parked drafts, linked work in another channel, late output and preservation of unrelated work across restart. A stale quote stays visibly unavailable until the user replaces or removes it. Clear and delete use the same path. Local tests passed. Native confirmation and reminder removal are pending device review.
+
+## Associated pull requests
+
+The public GitHub adapter now supports an optional association lookup for an explicitly selected commit. Each result can be removed before sending. Unknown IDs receive no inline link. Failure and pagination are distinct from a successful empty result. Anonymous live reads returned twelve Blot commits and no associated pull request for the newest, then verified that [swiftlang/swift commit 6228f66](https://github.com/swiftlang/swift/commit/6228f6664b2322eb531f7f50b416650618600585) is associated with merged PR 95757. Offline tests cover body and URL exclusion, redaction, removal, HTTP errors, persistence and partial coverage. This UI needs native review with the next substantial batch.
+
+## Reusing a saved source
+
+Targeted replies that would resend an attached file or GitHub evidence now show the saved material and destination before dispatch, including from the dedicated thread. One-time confirmation checks the registration, selected model, assignment generation, evidence and draft. Dismissal or backgrounding discards consent and leaves the draft. Local checks covered a changed message, account mismatch, interrupted review, duplicate confirmation and independent parent draft preservation. Device presentation remains unverified.
+
+## File picker continuity
+
+Each file selection is bound to a single operation. Navigation, retirement, deletion, dispatch and cancellation invalidate an unfinished import. File reads are bounded and check for an extra byte so an oversized file is rejected rather than silently shortened. A second import cannot replace an existing attachment. Temporary-file tests covered both sides of the 32 KB limit and a switch during a read. Security-scoped document provider access still needs an iPhone.
+
+## Recent conversation context
+
+Channels can omit prior exchanges or disable automatic history entirely. The local preview and the request builder use the same six-turn window. An exclusion never reaches further back to replace omitted content. Explicit replies keep their own instructions and prior answer. Authorization is checked again after token renewal and before tool follow-up. Local tests include old archive defaults, persistence, exclusion, revalidation and direct replies. Native visual verification is deferred to the next batch.
+
+## Verifiable clock action
+
+A validated local clock request now records the UTC reading against its original instruction before a second inference request. The expanded task and thread distinguish the local read from completion of the follow-up. A failed local save prevents the next request. The portable stream test compares the recorded instant with the exact submitted tool output. Store tests cover completed and interrupted receipts on relaunch. These tests use isolated responses. They do not prove model tool support on the user’s plan.
+
+## Conversation hierarchy
+
+Ordinary completed answers use a direct reply and copy row, with additional controls behind the ellipsis. Copy is explicit and local to this iPhone. Multi-worker results lead with the main answer, then preview the secondary finding with a link to its thread. Worker counts reflect actual local phases. Closing an empty request now records Closed, while keeping an interrupted answer records Partial result. The resolution checks the generation and saves before publishing. Local state tests passed. A future native batch should inspect the two presentation paths and larger text.
+
+## Scoped retry
+
+Interrupted local attempts can be reviewed and retried as a new request for one worker. The retry sheet explains uncertain prior delivery and plan usage. There is no automatic retry. An explicitly selected earlier answer must be selected anew. Tests covered cancellation, duplicate confirmation, partial output, clock receipt, worker identity, independent sibling completion, draft preservation and relaunch. Native presentation is pending the next batched review.
+
+## Channel responsibilities and follow-ups
+
+Added a per-account, per-channel brief for responsibilities, decisions, notes, procedures and dated commitments. A draft starting with “Remember”, “We decided”, “Look after”, “Remind me to” or “Keep track of” offers local capture before sending. Review detected dates. Saved requests link to their original. The earliest open item within 24 hours surfaces in conversation and Needs you. Prepare creates an editable draft and protects existing work. Optional iOS alerts open the owning channel brief. No provider monitoring, automatic inference or account access.
+
+Local Swift tests cover draft preservation, timing, opt-in scope, context withdrawal during work, stale edits, completion, restart, reopening and erasure. The extended simulator tour exercises fictional Finance and Design channels. Native results pending.
+
+## Local suggestions from conversation
+
+After an ordinary request, Blot can suggest a follow-up for a single future date alongside an English commitment cue. Recognition uses the original prompt at submission time. Excluded inputs include attachments, selected answers and repository reviews. No alert, saved entry or new request follows without a user action. Portable tests inject dates to check ambiguity, past dates, negative cues, source deletion and adoption. Apple date detection and layout of the suggestion await native verification. Shared dates now use UTC without broadcasting the device time zone in unrelated requests.
+
+## Calendar into a channel
+
+Implemented a one-time EventKit import for an upcoming timed event. Choose a calendar and confirm one title and time before copying. Calendar access is separate from plan authorization. The copy is local by default, labeled and treated as untrusted if shared. Portable tests pass for time bounds, canceled and all-day exclusions, title handling and default privacy. EventKit permission and live reads remain unverified. The earlier simulator batch predates this change.
+
+## A role in the user’s own words
+
+The user clarified that domain names belong in examples and tests only. A free-form draft in any language can become a channel responsibility using the composer menu. Use in replies remains explicit. There is no role directory or name-based routing. Removed the English topic gate on possible dates. This supersedes the earlier cue requirement. Added a portable test with a French role unrelated to the channel name and a dated request with no English trigger words. The test verifies assembled input, not model behavior or Apple date recognition.
+
+## Safer handoff into the brief
+
+A new channel opens a free-form role editor directly. Draft capture keeps its original channel and text through the review. A notification points to the specific follow-up within a long brief. Restore rejects malformed entries, dangling links and ambiguous notification destinations. Added a duplicate-ID restore check. Portable suite and lint pass.
+
+## Channel brief simulator review
+
+[Batch 52947860769](https://github.com/nrempel/blot/actions/runs/52947860769) tested d660d59 on an iPhone 17 Pro simulator running iOS 26.4.1, Xcode 26.6. All four tests passed in 248 seconds. Total job time was 9 minutes 36 seconds. Inspected all eight images at phone width.
+
+- The worker thread keeps the answer and recipient visible above the open keyboard. The signed-out composer, repository suggestion and source selection fit. The selection count matches the two checked rows.
+- The [fictional brief and follow-up](screenshots/brief.jpg) show the saved decision, local note and due time with room to spare. The speech bubble alone did not clearly indicate sharing. A generic greeting competed with the upcoming commitment on an empty channel.
+- Following review, label shared entries and lead an empty conversation with its urgent follow-up and a Prepare action. Portable checks cover no-send preparation, existing drafts, stale items and completion. Defer further screenshots to a substantial milestone.
+
+Later commits including free-form draft roles, date suggestions, EventKit import and the visual adjustments have local checks only. The simulator used no real accounts. Physical-device authorization, streaming, notifications and real Calendar access are unverified.
+
+## Finding the next decision
+
+Needs you now lists each blocked or interrupted worker and every open follow-up through the next 24 hours. Includes archived channels and resolves IDs against the current workspace before navigation. The thread can close an empty request or keep partial work. Mute result updates suppresses future routine badges and summaries while preserving work, pending decisions and explicit reminders. Portable tests cover priority, archived work, multiple items, restoration, muting and changes between selection and opening. No new hosted tour for this change.
+
+## Work and results
+
+Search the current channel by request, follow-up or answer, including retained revisions and interrupted attempts. The review screen previews one plain-text version and optional citations before Files or sharing. Older archives keep unknown status where metadata was missing. The separate answer picker still only offers current finished answers and now orders them by update time. Tests cover revision order, preserved dates, interrupted status, source selection, local-only versions and decoding older metadata. Native review and Files remain pending.
+
+## Local Safari callback check
+
+Added an isolated Debug UI check that opens SFSafariViewController, follows an HTTP redirect on the iPhone IPv4 loopback listener, and expects a refused grant with the draft intact. No ChatGPT connection, credentials, authorization code or token exchange. Completion now waits for Safari dismissal before presenting a result. A repeated ready signal cannot replace a pending attempt. Portable checks pass. The local transport check is separate from the required physical iPhone sign-in.
+
+## Fast checks without a Mac
+
+The portable suite now reads the OpenStep project via Foundation and resolves actual source and resource membership. Verified the app and UI test targets, privacy manifest, asset catalog and Calendar usage descriptions on Linux. Manual Debug type checking also passed for portable sources. The new Linux workflow uses the offline test path on pull requests and main without Apple signing, provider credentials or live calls. Workflow execution remains unverified until a matching event.
+
+## Simulator build recovery
+
+[Run 52950459585](https://github.com/nrempel/blot/actions/runs/52950459585) stopped in compilation at the channel settings form on 6111237. No UI tests ran. Split the view builder by purpose and moved work history above context controls. Start simulator boot alongside compilation, preserve named captures on late failures and check both artifact filters for double-digit steps. No change to Xcode Cloud dispatch or distribution.
+
+## Connection recovery
+
+Checked the official [error contract](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery). Distinguish invalid user context, unsupported routes, unsupported options and grant restrictions. Retain filtered diagnostics only for the latest model failure in memory. Portable transport tests cover structured errors, admission detail, streaming errors, parameter allowlisting and request ID validation. Native disclosure presentation remains unverified.
+
+## Retry an expired first authorization
+
+The [sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) distinguishes an invalid code grant from a revoked refresh token. On a rejected first code, keep only the issued public client ID in memory for the next sign-in on that installation and registration. Generate a new state, nonce and verifier. Never install credentials or label an identity from an unverified callback. Existing registrations keep their verified identity checks. Portable tests verify one-use recovery, no credential writes, slot separation and sign-out invalidation. Real code rejection and identity checks require device testing.
+
+## Channel transition recovery
+
+[Run 52950872361](https://github.com/nrempel/blot/actions/runs/52950872361) on b26d641 compiled. Four of five UI tests passed, including the local Safari denial redirect and draft restoration. Inspected all seven exported images. The keyboard leaves the worker reply legible, GitHub review shows the chosen count and disclosure, and the channel brief separates reminders from shared context. The next role was unavailable to the test after switching away from a prepared draft. No image of that state was exported, so the precise cause remains uncertain. Render the opening independently of lazy message rows, key it by channel, scroll partially obscured test rows into view and verify the role label, destination and returning draft. Preserve the named test image before asserting its content. Portable suite and strict format checks passed.
+
+## Steering privacy
+
+A targeted correction or retry used to look back six requests from the original task even if those exchanges were too old for Review recent context. Intersect that window with the current preview at dispatch. Keep the task's own instructions and earlier answer separate. The portable suite covers older retries, steering mid-history, exclusions, and a second job advancing the preview without disturbing an active stream. Strict formatting passed.
+
+## Unavailable local storage
+
+Use a read error to distinguish an absent workspace from an inaccessible one. If pages survive without an index, preserve them and stop startup. Show a retry screen instead of accepting unsavable drafts. Retry reads only the existing account archive and starts no inference. Portable checks exercise a missing index with three pages, corrupted data, unchanged bytes after failed saves and reopening a restored draft. Physical device file protection and the recovery screen still require Apple checks.
+
+## Verified channel round trip
+
+[Simulator run 52952808211](https://github.com/nrempel/blot/actions/runs/52952808211) at 50ef86d passed all five tests on iPhone 17 Pro, iOS 26.4.1, Xcode 26.6. Total job time 16m15s, UI tests 344s. The local Safari denial redirect preserved the draft. No real plan grant, exchange, paid request or device access was involved.
+
+Inspected all ten named captures at phone size. In 01–02 the dark thread kept the reply target and last answer visible with the keyboard up. In 03–06 the inline suggestion stayed above the draft, review distinguished the public read from sending to OpenAI and the count matched the selections. In [07–08](screenshots/brief.jpg) the role and upcoming item belonged to the new channel, and the previous draft returned only after switching back. In [09–10](screenshots/results.jpg) the filter put blocked work ahead of follow-ups, and version review kept the export separate from the prompt. The timestamp wrapped awkwardly. A subsequent change shows just the time for today and numeric dates on other days. The updated timestamp, steering preview limit and storage recovery postdate this simulator build. Batch their native checks with the next milestone. Verify VoiceOver and accessibility sizes on device.
+
+## Start a channel from a thought
+
+Move a plain draft into a new named channel or keep it there as a free-form role. Inclusion in model requests is a separate, default-off choice. The store checks the exact source, draft, destination name and absence of attachments or targeting immediately before committing both channels. A failed checkpoint leaves the draft in place. Existing work stays with its original channel. Verified stale moves, duplicate names, prior connection isolation, role limits, opt-in and relaunch in portable tests. Extended the cancellation walkthrough for the next native batch. No additional runner requested.
+
+## Compare earlier answers across channels
+
+A request can now include up to four individually reviewed excerpts. The cap bounds additional input and fits the selection in a compact list. Numbering reflects attachment order. Source names and links remain local, and both independent workers receive the same selected excerpts. Recheck every grant before dispatch and after waiting for a token. A changed selection blocks sending without consuming the draft. Revoking the third source stopped both active workers in the portable suite, including late callbacks. Also verified ordered excerpts, excluded metadata, truncation, duplicate rejection, individual removal and relaunch. The updated native picker and live model citations await verification.
+
+## Channel reminders
+
+Added a management list for pending one-time and weekly local alerts, scoped to the selected channel. Resolve prompts only on the device. Recheck the target before requesting notification permission and after the system prompt. Revisit the system schedule after edits, foregrounding and the next trigger. Portable tests passed for chronological order, expiry, unknown and out-of-scope IDs, changed or completed follow-ups and daylight saving transitions. Actual scheduling, delivery and the list UI remain device checks. This does not authorize automatic work.
+
+## Verify streamed answers before completion
+
+Checked OpenAI’s [streaming guide](https://developers.openai.com/api/docs/guides/streaming-responses), [event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events) and plan preview restrictions. A finished text part alone never completes a request. Compare visible deltas with the completed assistant message or refusal, append only an exact missing suffix and reject inconsistent output before executing a function. Keep partial text on failure. Portable tests passed for a normal clock exchange, missing final deltas, joined emoji, refusals, missing fields, divergent text and incomplete output. Live plan responses still need device validation.
+
+## Ink and deployment
+
+Apple lists [iOS 27](https://support.apple.com/en-us/100100) as current. Set the floor to iOS 26 in both configurations for the requested one-version lookback. Xcode 26 is the minimum, and [Apple's support table](https://developer.apple.com/xcode/system-requirements/) lists Xcode 27 for the newer SDK. The [design notes](../Design/README.md) cover the responsive ink character, channel stamps, state transitions and accessible alternatives. The portable suite checks target membership and deployment. Apple compilation, motion, glass contrast and device feedback remain separate checks.
+
+## Channel creation and comparison review
+
+[Run 52956660926](https://github.com/nrempel/blot/actions/runs/52956660926) at `5fc5528` passed six tests in a 15m27s job on iPhone 17 Pro, iOS 26.4.1. Inspected all twelve fictional captures. Creation explains what moves and shows the role switch off. Removing a numbered answer preserved the remaining selection and draft. Reply keyboard clearance looked good. The comparison sheet still looked like standard text despite the launch argument. Apply a SwiftUI accessibility size floor in the Debug comparison tour and review again alongside the new ink work. Safari exercised denial only.
+
+## Keep a role distinct from notes
+
+Encode shared background as individual typed entries with only the kind, text and optional UTC date. An embedded line in a note cannot add another entry. Calendar titles carry an explicit untrusted source label, including when preparing an editable draft. These labels guide the model. Permission checks stay in Blot. The portable suite covers multiline text, quoted field names, copied Calendar events, completed items and a user-defined role in French. Live model behavior is pending.
+
+## Combined visual checks to keep open
+
+Reviewed twelve relevant Apple design topics and linked them in the [design guide](../Design/README.md). After the ink build started, changed the welcome actions to bordered controls, moved glass to Jump to Latest, increased hit regions for removing attachments and replies, and limited composer growth at accessibility sizes. Portable checks and formatting passed. At the next combined review check those changes on a compact phone, especially with the keyboard up. Check Reduce Motion, Increase Contrast, Reduce Transparency, haptics and VoiceOver on device. Keep hosted tours exceptional.
+
+## Ink simulator review
+
+[Run 52959252085](https://github.com/nrempel/blot/actions/runs/52959252085) at `acac454` built with Xcode 26.6 on iPhone 17 Pro, iOS 26.4.1. The job took 18m23s. Five of six tests passed, including the ink tap, answer selection, denial callback, domain brief and worker thread. All thirteen fictional images exported and were inspected at phone size. No device authorization or model call took place.
+
+- [01–02](screenshots/thread.jpg) leave the last answer and named destination visible with the keyboard open. [03–06](screenshots/review.jpg) show the smaller ink character looking toward the draft and a readable selection count. Check the muted placeholder over busy content on device.
+- [07–08](screenshots/brief.jpg) separate the role from the next decision. [09–10](screenshots/results.jpg) keep the channel names beside the stamps and the answer version above the reviewed text. Saving and sharing are disabled in the tour.
+- [11–13](screenshots/channels.jpg) show an unfocused name field, comparison at apparently standard size and a truncated date in the switcher. The creation test lost keyboard focus before typing Launch. Added default focus and a keyboard wait, moved the debug size override onto the presented picker and put relative time first in switcher previews. The unfiltered list scrolls behind the search field. Check reachability on a compact device.
+
+Portable tests, formatting, diff and link checks passed after the edits. The focus fix, larger sheet text and post-capture material and layout changes await native verification. Reuse these images until a combined review is needed. No automatic rerun.
+
+## Recover an interrupted comparison
+
+Retry a single original comparison only after the user reselects every numbered excerpt. Recheck the ordered content, grants, request, account and model before dispatch. Revalidate permissions after waiting for access. Never carry the approval to another attempt. A correction still uses its own context without reattaching the original excerpts. Portable checks passed for omitted and extra selections, changed content, replaced grants, duplicate confirmation, saved partial output, unrelated draft preservation and relaunch. Check the new switches, disclosure groups and send button with VoiceOver during the next combined review. No hosted run.
+
+## Repeat an investigation
+
+Checked the [GitHub commit parameters](https://docs.github.com/en/rest/commits/commits#list-commits). Retain the actual second-resolution query window with each review, separate from the localized display range. Offer a manual continuation for the bound project with one second of overlap. Skip incomplete coverage and legacy snapshots without bounds. GitHub commit times can precede the time a commit reaches the default branch. A time range cannot guarantee detection of late pushes or rewritten history. Choose an earlier date to widen the check.
+
+Portable tests covered the exact follow-up query, relaunch, incomplete and empty results, disconnection, other projects and future dates. The anonymous adapter returned 12 commits from nrempel/blot and verified merged Swift PR 95757. The new native toggle and date disclosure await visual review. No hosted run.
+
+## Reminder navigation and local verification
+
+Only a default notification tap requests navigation. Wait for the conversation’s editors, file selection, authentication and review sheets to close. Resolve the opaque ID against the active account before changing the visible thread. A completed, converted, removed or unavailable follow-up leaves the current channel in place. The portable suite checked archived items, draft preservation, completion, conversion to a note, deletion and account isolation. The assignment editors now present from the conversation. Check actual notification delivery, timing with sheets and navigation on device.
+
+Optional live checks now run after the Swift fixtures. Verified an offline exit with status 1 and a short diagnostic, then a successful live run with both public GitHub checks. No secrets or crash report needed.
+
+## Reach active workers from Channels
+
+When workers are running, expand **Working** to find their requests together, including in archived channels. Each row carries its task status and routes to one worker. The number and time distinguish requests with identical wording. Tapping during completion still opens the finished result. A replacement generation or removed channel invalidates the route. The list is local, does not send context, and stays separate from Needs you. The portable suite passed for grouping, independent completion, stale routes, archived work, mute and relaunch. Check disclosure expansion, VoiceOver labels and Back navigation during the next combined native review.
+
+## Stop one assignment
+
+Added a group action only when multiple workers are running under the same request. Show the request and task names before stopping local reception. A finished sibling keeps its result. A new active attempt invalidates the confirmation, and unrelated work continues. Commit stopped state together, preserve partial text and fence late callbacks. Portable tests exercised four concurrent streams, a replacement, both stop paths, unrelated drafts and relaunch. Verify the dialog and the distinction between stopping one task and stopping the group on iPhone.
+
+## Plan several follow-ups together
+
+The brief offers **Plan together** when at least two follow-ups are open. The person chooses the entries to copy into a dated, editable question about priorities, conflicts and next steps. No automatic dispatch or change to standing permission. The store resolves exact entries again before writing a single durable draft. Portable checks passed for time zones, chronological order, untrusted Calendar text, missing, edited and completed entries, existing drafts, attachments, channel isolation and relaunch. The new selection view, glass action and long draft need a compact-phone and VoiceOver check. No hosted tour.
+
+## Review multiple Calendar events
+
+Choose events from a single calendar, review the destination, account, titles and times, and save them locally in one transaction. Re-read the selected calendar and verify access and the reviewed fields before saving. Match only title and start time. No persistent event identifier, background updates or permission to write events. The portable suite passed for changed, missing, duplicate and already-started events, exclusion, wrong destination, persistence and onward planning. EventKit prompts, revocation, app backgrounding, list selection and VoiceOver require native checks. No hosted run.
+
+## Identity and plan permission
+
+Rechecked OpenAI’s [sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), [sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [token](https://developers.openai.com/siwc/token-sharing-open-source/token-reference), [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) references. A verified identity without plan scope stays visible with plan usage off. Reauthorization requires a tap. Browser refusal before exchange leaves the prior session alone. Tests cover omitted and reduced scope, disabled discovery, no inference, draft preservation, later grant and sign-out. Real consent, Keychain persistence and two-account switching still require an eligible account on a physical iPhone.
+
+## Revocation across interruption
+
+Before waiting for renewal or revocation, persist a disabled record with the secret restricted to revocation. A concurrent rotation can only replace that secret. Clean up after the bounded revocation attempts and warn on unconfirmed remote sign-out. On reopening the account, finish pending revocation without obtaining access. Portable checks covered termination and restoration of the pending record, concurrent callers, replacement handoff, backoff and offline cleanup. Device verification still needs Keychain locking and process termination during a real sign-out. If the process dies after remote rotation and before delivery of the replacement, only the previous secret is available locally. Check connected apps in ChatGPT to confirm removal.
+
+## Sign out without opening another workspace
+
+The account list offers a separate sign-out action for inactive saved sessions. Confirm the account number and label, then check the local owner and registration state again. This also supports removing an identity-only session without granting plan access. Disable account selection while refreshing the list or switching workspaces. Portable tests passed for active-slot refusal, changed owner with matching label and number, repeated confirmation and retained registration. The two-account UI and actual revocation remain device checks.
+
+## Browser and token requests
+
+The portable checks now exercise the app’s authorization URL, token grants and revocation requests with local responses. They check initial and returning registration, prompt and hint selection, a fresh state, nonce and verifier, exact loopback URI reuse, callback binding, form escaping, expiry, grant errors and the destination of the revocation secret. The full portable suite and Swift formatting passed. CryptoKit challenge generation, signature verification, browser handoff, Keychain and live provider behavior still need the [device checks](device-checks.md). No hosted tour was started.
+
+## Superseded sign-in
+
+The conversation and account picker share a single pending browser attempt through Sessions. Only its intended account can claim it, once. Starting a new attempt or signing out during verification prevents an older result from installing credentials. Local tests paused verification and exercised competing attempts, duplicate delivery, wrong slot, a different verified subject with the same email, an existing registration, sign-out and successful return to the original history. The full portable suite and formatting passed. These tests use controlled identity results. Safari and Apple signature verification remain device checks.
+
+## Account switch recovery
+
+When an exchange succeeds but local history cannot open, refresh the picker and reserve a new slot for adding an account. If the list cannot reload, hide stale actions until it can be read. Check plan access again after opening history and before stopping current work. Tests passed for an unreadable destination archive and loss of access during the owner check. Both leave the current draft, running worker and workspace selection intact. Inspect the saved list after a failed switch on iPhone.
+
+## Catch up on missed public reviews
+
+Join complete windows in time order for the same channel and repository. Offer the earliest gap before continuing to now, with one second of overlap at reviewed boundaries. Partial reads can be narrowed to the earlier half with another explicit tap. The full portable suite and formatting passed, including gap repair after relaunch, incomplete coverage, out-of-order reviews and the minimum split interval. No background access was added. Check the new labels, selection and cancellation on iPhone using the review continuity walkthrough.
+
+## Source coverage in work history
+
+Work and results shows a searchable summary for attached public GitHub reads. Inspect the review period above the text to share. A complete empty read, partial coverage and unknown legacy coverage have separate labels, independent of the answer status. Cancelled or failed previews stay transient. The full local suite and formatting passed. Anonymous live checks returned 12 commits from nrempel/blot and verified the merged swiftlang/swift pull request #95757. No model request or hosted tour ran. Check wrapping for long repository names at accessibility sizes in the next combined review.
+
+## Follow up on an answer
+
+Expand a request and use Keep in brief, or open a completed version in Work and results. Select a passage, review the text and date, and save a local follow-up. Saving rechecks the channel, request, worker, version and text. The copy cannot become a standing role. It stays private by default and remains marked as quoted material after editing or deleting its original request. Local checks passed for incomplete and changed answers, long Unicode passages, draft preservation, opt-in context, source removal and relaunch. Include the passage picker and editor in the next combined Dynamic Type and VoiceOver review.
+
+## README and user guide
+
+Inspected the six existing simulator composites from acac454. The README opens with the ink character, targeted reply and Needs you, then illustrates the channel brief and links to an expandable gallery. Moved detailed controls and recovery steps to the [user guide](guide.md). Rendered both documents locally as GitHub-flavored Markdown and checked image paths, alt text and section anchors. The project checks now cover HTML image and link paths as well as Markdown. No new hosted run.
+
+## Follow-up alert identity
+
+An edited deadline or reopened follow-up gets a fresh alert target. Its original brief link stays stable. Existing alerts keep working until that change. Completion can still explain that a task is done. A delayed tap cannot open the replacement schedule, even after the original date is restored. Recheck after iOS accepts a notification so deletion during scheduling cannot leave a repeating alert. The portable suite and Swift formatting passed for revision changes, archive restoration, reminder lists, opaque ID isolation and stale taps. Actual system delivery and removal still need iPhone testing.
+
+## Nested reminder navigation
+
+Assignment confirmation dialogs, preference edits and saved-answer follow-up and export screens defer notification navigation. The latest explicit tap is consumed once, after every presentation releases its own token. Local tests exercised multiple taps, duplicate dismissal and out-of-order release. Swift formatting and the portable suite passed. Verify the actual sheet lifecycle by tapping a reminder during a worker thread’s Make a follow-up flow on iPhone.
+
+## One result alert across channels
+
+Expanded active assignments offer one opt-in local alert. Checked Apple’s [notification request initializer](https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init%28identifier%3Acontent%3Atrigger%3A%29) for immediate delivery. Wait for the selected attempts to end and save, check the current channel and mute state, then hand iOS a generic notification with a separate identifier from any reminder. The choice lives only in memory. The portable suite and formatting passed for denial, stale permission, grouped completion, blocked results, muting, interruption and relaunch. Actual presentation and notification delivery remain [device checks](device-checks.md).
+
+## Review the context that will be sent
+
+Saved-material replies and retries now preview the actual thread messages, enabled brief entries and writing preference. The request uses the context from the moment the sheet opened. Late text still appears in local revision history. Recheck included text and permissions at confirmation and when accessing a grant for each model round. The portable suite and Swift formatting passed, including new tests for concurrent output, context withdrawal, unreviewed additions, same-generation edits and draft preservation. The expanded sheet and live review during streaming remain device checks.
+
+## Review a draft before sending
+
+The composer’s optional review shows the account, model, message, attachments and enabled channel context. Exclude recent messages, the writing preference or individual brief entries for this send. Both independent workers use the same choices. The portable suite and strict formatting passed for cancellation, stale attachment or model, changed context, two concurrent workers, duplicate confirmation and restoration of normal defaults on the next question. Check Dynamic Type, VoiceOver and the Cancel path on iPhone.

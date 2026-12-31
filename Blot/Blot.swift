@@ -1,79 +1,798 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct BlotApp: App {
+    @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
+    @StateObject private var hub = WorkspaceHub()
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
-        WindowGroup { Channels().tint(.primary) }
+        WindowGroup {
+            let store = hub.current
+            if store.historyAvailable {
+                Conversation().id(store.account.slot)
+                    .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
+                        .primary
+                    )
+                    .preferredColorScheme(
+                        store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
+                    )
+                    .task(id: store.account.slot) { await store.loadAccount() }
+                    .onChange(of: phase) { _, value in
+                        if value == .background {
+                            store.interrupt()
+                        } else if value == .inactive {
+                            store.save()
+                        }
+                    }
+            } else {
+                HistoryRecovery(hub: hub)
+            }
+        }
     }
 }
 
-struct Channels: View {
-    private var touring: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("--tour")
-        #else
-        return false
-        #endif
-    }
+private struct HistoryRecovery: View {
+    let hub: WorkspaceHub
+    @State private var failed = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                if touring {
-                    Section("Pinned") {
-                        NavigationLink { TourConversation() } label: {
-                            Label("Studio", systemImage: "paintpalette")
-                        }.accessibilityIdentifier("studio")
-                        Label("Travel", systemImage: "airplane")
-                        Label("Personal", systemImage: "person")
+        ContentUnavailableView {
+            Label("History unavailable", systemImage: "lock.doc")
+        } description: {
+            Text(
+                "Blot couldn’t read your conversations. Unlock this iPhone and try again. Your saved files won’t be replaced."
+            )
+        } actions: {
+            Button("Try again") { failed = !hub.reopenHistory() }
+                .buttonStyle(.bordered).tint(.primary)
+        }
+        .alert("Still unable to open history", isPresented: $failed) {
+            Button("OK") {}
+        } message: {
+            Text("Keep Blot installed to preserve the files. Restart your iPhone and try again.")
+        }
+    }
+}
+
+struct Conversation: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var reminders: ReminderDelegate
+    @StateObject private var login = Login()
+    @State private var channels = false
+    @State private var movingDraft: ChannelDraft?
+    @State private var attentionTarget: AttentionItem.Target?
+    @State private var accounts = false
+    @State private var details = false
+    @State private var brief = false
+    private struct Capture: Identifiable {
+        let channel: UUID
+        let draft: String?
+        let item: BriefItem
+        var id: UUID { item.id }
+    }
+    @State private var capture: Capture?
+    @State private var answerCapture: AnswerCapture?
+    @State private var reminderItem: UUID?
+    @State private var reminderRequest: Turn?
+    @State private var consent = false
+    @State private var enableAfterDetails = false
+    @State private var resume = false
+    @State private var importing = false
+    @State private var selectionID: UUID?
+    @State private var preview = false
+    @State private var reviewSource = false
+    @State private var stopOptions = [StopOption]()
+    @State private var choosingResult = false
+    @State private var declined: [UUID: String] = [:]
+    @State private var expanded = Set<UUID>()
+    @State private var position: UUID?
+    @State private var atEnd = true
+    @State private var path = [WorkerRoute]()
+    @State private var destination: UUID?
+    @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var channel: Channel { store.channel }
+    private var ready: Bool { store.tour || (!store.suspended && !store.model.isEmpty) }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            timeline
+                .navigationDestination(for: WorkerRoute.self) { route in
+                    WorkerThread(route: route) {
+                        if store.identityMismatch {
+                            accounts = true
+                        } else if store.label == nil {
+                            consent = true
+                        } else if store.suspended {
+                            resume = true
+                        } else {
+                            store.discover()
+                        }
                     }
-                } else {
-                    ContentUnavailableView("Blot", systemImage: "drop.fill",
-                        description: Text("This development build has no connected assistant."))
+                }
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            focused = false
+                            channels = true
+                        } label: {
+                            Label("Channels", systemImage: "sidebar.left")
+                        }.accessibilityIdentifier("channels")
+                    }
+                    ToolbarItem(placement: .principal) {
+                        Button {
+                            details = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                if channel.id != store.state.channels.first?.id {
+                                    ChannelSeal(id: channel.id, name: channel.name, size: 25)
+                                }
+                                Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
+                                    .headline
+                                ).lineLimit(
+                                    1)
+                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
+                                    .secondary)
+                            }
+                        }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
+                            "details")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Channel brief", systemImage: "bookmark") { brief = true }
+                            Button("Channel details", systemImage: "slider.horizontal.3") { details = true }
+                            if store.canSwitch {
+                                Button("ChatGPT accounts", systemImage: "person.crop.circle") {
+                                    accounts = true
+                                }
+                            }
+                            if !store.models.isEmpty {
+                                Picker("Model", selection: $store.model) {
+                                    ForEach(store.models) { Text($0.displayName).tag($0.slug) }
+                                }
+                            }
+                        } label: {
+                            Label("Options", systemImage: "ellipsis")
+                        }
+                    }
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        if !focused, !channel.turns.isEmpty, !channel.upcoming.isEmpty {
+                            TimelineView(.everyMinute) { timeline in
+                                if let item = channel.attention(at: timeline.date), let due = item.due {
+                                    Button {
+                                        brief = true
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "clock")
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(
+                                                    (due < timeline.date ? "Overdue" : "Coming up") + " · "
+                                                        + due.formatted(.relative(presentation: .named))
+                                                )
+                                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                                Text(item.text).font(.subheadline.weight(.medium)).lineLimit(
+                                                    2
+                                                ).multilineTextAlignment(.leading)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.right").font(.caption.bold())
+                                                .foregroundStyle(.secondary)
+                                        }.padding(.horizontal, 20).padding(.vertical, 10).background(
+                                            .regularMaterial)
+                                    }.accessibilityIdentifier("due")
+                                }
+                            }
+                        }
+                        ReturnSummary(changes: channel.changes) { route in
+                            focused = false
+                            path.append(route)
+                        } dismiss: {
+                            store.channel.updates = nil
+                            store.save()
+                        }
+                    }
+                }
+                .safeAreaBar(edge: .bottom, spacing: 0) { composer }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 30).onEnded { drag in
+                        if drag.startLocation.x < 28 && drag.translation.width > 65 { channels = true }
+                    })
+        }
+        .onChange(of: readyReminder, initial: true) { _, id in
+            if let id { openReminder(id) }
+        }
+        .confirmationDialog(
+            "Which task should stop?",
+            isPresented: Binding(
+                get: { !stopOptions.isEmpty }, set: { if !$0 { stopOptions = [] } }
+            ), titleVisibility: .visible, presenting: stopOptions
+        ) { options in
+            ForEach(options) { option in
+                Button(option.label) { store.confirmStop(option) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            _ in
+            Text("Blot will stop receiving that answer on this iPhone. Usage may still count.")
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
+            guard let id = selectionID else { return }
+            selectionID = nil
+            Task {
+                if await store.attachFile(id, read: { try await Passage.read(result.get()) }) {
+                    preview = true
                 }
             }
-            .navigationTitle("Channels")
         }
+        .sheet(isPresented: $preview) {
+            if let passage = channel.passage {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(
+                                "On send, this text goes to OpenAI with your message in " + channel.name + "."
+                            )
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            Divider()
+                            Text(passage.text).textSelection(.enabled)
+                        }.padding()
+                    }
+                    .navigationTitle(passage.name).navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Remove") {
+                                store.channel.passage = nil
+                                preview = false
+                            }
+                        }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = false } }
+                    }
+                }
+            }
+        }
+        .sheet(
+            item: Binding(get: { store.draftReview }, set: { if $0 == nil { store.dismissDraftReview() } })
+        ) {
+            DraftReviewSheet(review: $0)
+        }
+        .sheet(item: Binding(get: { store.pendingReview }, set: { if $0 == nil { store.dismissReview() } })) {
+            review in
+            ReplyReviewSheet(review: review)
+        }
+        .sheet(isPresented: $choosingResult) {
+            #if DEBUG
+                if store.tour && ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
+                    ResultPicker(channel: store.channel).dynamicTypeSize(.accessibility1)
+                } else {
+                    ResultPicker(channel: store.channel)
+                }
+            #else
+                ResultPicker(channel: store.channel)
+            #endif
+        }
+        .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
+        .sheet(isPresented: $accounts) { AccountPicker() }
+        .sheet(isPresented: $channels, onDismiss: openAttention) { Channels(selection: $attentionTarget) }
+        .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
+            ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
+        }
+        .sheet(item: $capture) { selection in
+            BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
+        }
+        .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
+        .sheet(item: $reminderRequest) { request in
+            ReminderSheet(
+                id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
+        }
+        .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
+        .sheet(
+            isPresented: $details,
+            onDismiss: {
+                if enableAfterDetails {
+                    enableAfterDetails = false
+                    consent = true
+                }
+            }
+        ) {
+            Details(destination: $destination, enablePlan: $enableAfterDetails)
+        }
+        .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+        .alert("Resume plan requests?", isPresented: $resume) {
+            Button("Resume") { store.resumePlan() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+            )
+        }
+        .alert("Use your ChatGPT plan?", isPresented: $consent) {
+            Button("Continue") {
+                login.start(store.account) { result in
+                    switch result {
+                    case .success:
+                        if !UserDefaults.standard.bool(forKey: "planAcknowledged") {
+                            store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
+                            UserDefaults.standard.set(true, forKey: "planAcknowledged")
+                        }
+                        Task { await store.loadAccount() }
+                    case .failure(let error):
+                        if !(error is CancellationError) {
+                            let problem = error as? Problem
+                            store.issue = problem?.message ?? "Sign-in failed. Try again."
+                            if problem?.recovery == .consent {
+                                Task { await store.loadAccount() }
+                            }
+                        }
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference, brief entries enabled for replies and any selected evidence. Signing in won’t send your draft."
+            )
+        }
+        .alert(
+            "Blot", isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })
+        ) {
+            Button("OK") { store.issue = nil }
+        } message: {
+            Text(store.issue ?? "")
+        }
+    }
+
+    // A notification tap must not discard a half-written brief, interrupt
+    // sign-in or dismiss an approval. Keep the ID until navigation is free.
+    private var readyReminder: UUID? {
+        guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
+            !channels, attentionTarget == nil, !accounts, !details, !brief,
+            capture == nil, answerCapture == nil, movingDraft == nil, reminderRequest == nil, !choosingResult,
+            !preview,
+            !reviewSource,
+            !importing, !store.readingFile, !login.busy, !consent, !resume, stopOptions.isEmpty,
+            store.pendingReview == nil, store.draftReview == nil, store.issue == nil
+        else { return nil }
+        return id
+    }
+
+    private func openReminder(_ id: UUID) {
+        guard reminders.navigation.consume(id) else { return }
+        switch store.state.reminderDestination(id) {
+        case .completed:
+            store.issue = "That follow-up is already complete."
+        case .unavailable:
+            store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
+        case .followUp(let channelID, let item):
+            focused = false
+            path.removeAll()
+            store.open(channelID)
+            reminderItem = item
+            brief = true
+        case .request(let channelID):
+            focused = false
+            path.removeAll()
+            store.open(channelID)
+            store.channel.anchor = id
+            destination = id
+        }
+    }
+
+    private func openAttention() {
+        guard let target = attentionTarget else { return }
+        attentionTarget = nil
+        guard target.available(in: store.state, now: .now) else {
+            store.issue = "This item changed. Open Channels to see its current status."
+            return
+        }
+        store.open(target.channelID)
+        switch target {
+        case .task(let route, _), .active(let route, _):
+            expanded.insert(route.turn)
+            store.channel.anchor = route.turn
+            path = [route]
+        case .followUp(_, let id, _):
+            reminderItem = id
+            brief = true
+        }
+    }
+
+    private func opening(at now: Date) -> some View {
+        let next = channel.attention(at: now)
+        let remit = channel.sharedBrief.first(where: { $0.kind == .remit })?.text
+        return VStack(alignment: .leading, spacing: 12) {
+            InkCompanion(writing: focused, upcoming: next != nil)
+                .scaleEffect(focused ? 0.76 : 1, anchor: .bottomLeading)
+                .padding(.leading, -6).padding(.top, focused ? -24 : 0).padding(.bottom, focused ? 0 : 8)
+            if !focused, let item = next, let due = item.due {
+                Text(
+                    (due < now ? "Overdue" : "Coming up") + " · "
+                        + due.formatted(.relative(presentation: .named))
+                )
+                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(
+                    horizontal: false, vertical: true
+                ).lineLimit(5)
+                if let remit {
+                    Text(remit).foregroundStyle(.secondary).lineSpacing(3).lineLimit(4)
+                        .accessibilityIdentifier("channel-role")
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) { openingActions(item) }
+                    VStack(alignment: .leading) { openingActions(item) }
+                }
+            } else {
+                Text("What’s on your *mind?*").font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .fixedSize(
+                        horizontal: false, vertical: true)
+                if !focused {
+                    Text(remit ?? "Bring me a question, a loose end or the beginning of a plan.")
+                        .font(.body).foregroundStyle(.secondary).lineSpacing(3).lineLimit(5).fixedSize(
+                            horizontal: false, vertical: true)
+                    Button(channel.brief.isEmpty ? "Give Blot a role" : "Open brief", systemImage: "bookmark")
+                    {
+                        if channel.brief.isEmpty {
+                            capture = Capture(
+                                channel: channel.id, draft: nil, item: BriefItem(kind: .remit, text: ""))
+                        } else {
+                            brief = true
+                        }
+                    }.buttonStyle(.bordered).controlSize(.large).padding(.top, 6)
+                }
+            }
+        }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 26).padding(.top, focused ? 0 : 54)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: focused)
+    }
+
+    @ViewBuilder private func openingActions(_ item: BriefItem) -> some View {
+        if channel.emptyComposer && !store.readingFile {
+            Button("Prepare", systemImage: "text.badge.plus") {
+                if store.prepare(item) { focused = true }
+            }.buttonStyle(.borderedProminent).controlSize(.large).tint(.primary).accessibilityHint(
+                "Draft a question for review")
+        }
+        Button("Open brief", systemImage: "bookmark") { brief = true }
+            .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("due")
+    }
+
+    private var timeline: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                if channel.turns.isEmpty {
+                    TimelineView(.everyMinute) { time in
+                        opening(at: time.date)
+                    }.padding(.vertical, 16).id(channel.id)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 26) {
+                        ForEach(channel.turns) { turn in
+                            Assignment(
+                                turn: turn,
+                                keep: { item in
+                                    focused = false
+                                    capture = Capture(channel: channel.id, draft: nil, item: item)
+                                },
+                                followUp: { selection in
+                                    focused = false
+                                    answerCapture = selection
+                                },
+                                remind: {
+                                    focused = false
+                                    reminderRequest = turn
+                                },
+                                showSource: { link in
+                                    guard store.state.reviewed(link, in: channel.id) != nil else { return }
+                                    store.open(link.channel)
+                                    destination = link.turn
+                                },
+                                edit: { worker in
+                                    if store.channel.editCopy(worker.id) {
+                                        store.save()
+                                        focused = true
+                                    } else {
+                                        store.issue = "Finish your draft first. It hasn’t been replaced."
+                                    }
+                                },
+                                expanded: Binding(
+                                    get: { expanded.contains(turn.id) },
+                                    set: { open in
+                                        withAnimation(reduceMotion ? nil : .snappy) {
+                                            if open {
+                                                expanded.insert(turn.id)
+                                            } else {
+                                                expanded.remove(turn.id)
+                                            }
+                                        }
+                                    })
+                            ) { worker in
+                                guard
+                                    channel.passage == nil && !channel.includeSource
+                                        && channel.reference == nil
+                                        && channel.parallelReview != true
+                                else {
+                                    store.issue =
+                                        "Remove the draft source before replying. Replies use the original evidence."
+                                    return
+                                }
+                                store.channel.address(worker.id)
+                                focused = true
+                            }
+                            .padding(.horizontal, 20)
+                            .id(turn.id)
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                            .onAppear { atEnd = true }
+                            .onDisappear { atEnd = false }
+                    }.scrollTargetLayout().padding(.vertical, 16)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollPosition(id: $position, anchor: .top)
+            .onChange(of: position) { _, id in
+                if let id, channel.turns.contains(where: { $0.id == id }) { store.channel.anchor = id }
+            }
+            .onChange(of: channel.id, initial: true) { _, _ in
+                focused = false
+                position = channel.anchor ?? channel.turns.last?.id
+            }
+            .onChange(of: destination) { _, id in
+                guard let id else { return }
+                expanded.insert(id)
+                reader.scrollTo(id, anchor: .top)
+                destination = nil
+            }
+            .onChange(of: channel.target) { _, target in
+                guard let target,
+                    let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } })
+                else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                    reader.scrollTo(turn.id, anchor: .bottom)
+                }
+            }
+            .onChange(of: channel.turns.count) { old, new in
+                if new > old && focused { reader.scrollTo("end", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atEnd && !channel.turns.isEmpty {
+                    Button {
+                        reader.scrollTo("end", anchor: .bottom)
+                    } label: {
+                        Image(systemName: "arrow.down")
+                    }.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+                        .accessibilityLabel("Jump to latest").padding(.trailing)
+                }
+            }
+        }
+    }
+
+    private var canSend: Bool {
+        if channel.requestsStop { return true }
+        return !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
+            && !store.loading && !store.readingFile
+    }
+
+    private var composer: some View {
+        VStack(spacing: 10) {
+            if !ready {
+                if store.loading || login.busy {
+                    ProgressView("Connecting…")
+                } else if store.identityMismatch {
+                    Button("Choose another account") { accounts = true }
+                } else if store.label == nil {
+                    Button {
+                        focused = false
+                        consent = true
+                    } label: {
+                        Text(store.accountStatus.action).font(.headline)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14)
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .background(Color(uiColor: .label), in: Capsule())
+                    }.buttonStyle(.plain).accessibilityIdentifier("signin")
+                } else {
+                    if let reason = store.state.planPause {
+                        PlanNotice(reason: reason) { resume = true }
+                    } else {
+                        Button("Reload ChatGPT models") { store.discover() }
+                    }
+                }
+            }
+            if let item = channel.capture {
+                Button("Keep in brief · " + item.kind.rawValue, systemImage: "bookmark") {
+                    focused = false
+                    capture = Capture(channel: channel.id, draft: channel.draft, item: item)
+                }.font(.subheadline.weight(.medium)).accessibilityIdentifier("keep-draft")
+            }
+            if store.readingFile {
+                HStack {
+                    ProgressView("Reading file…")
+                    Spacer()
+                    Button("Cancel") { store.cancelFileSelection() }
+                }.font(.subheadline).padding(.horizontal, 8)
+            }
+            if let passage = channel.passage {
+                HStack {
+                    Button(passage.name, systemImage: "doc.text") { preview = true }.lineLimit(1)
+                    Spacer()
+                    Button {
+                        store.channel.passage = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Remove attachment")
+                }.font(.subheadline).padding(.horizontal, 8)
+            }
+            if !channel.references.isEmpty {
+                Button {
+                    focused = false
+                    choosingResult = true
+                } label: {
+                    HStack {
+                        let sources = channel.references.compactMap {
+                            store.state.reviewed($0, in: channel.id)
+                        }
+                        if sources.count != channel.references.count {
+                            Label("Review unavailable answers", systemImage: "exclamationmark.circle")
+                        } else {
+                            Label(
+                                sources.count == 1
+                                    ? "Answer from " + (sources.first?.channelName ?? "")
+                                    : String(sources.count) + " earlier answers", systemImage: "text.quote")
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.lineLimit(2).contentShape(Rectangle())
+                }.font(.subheadline).padding(.horizontal, 8)
+                    .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
+                        "attached-answers")
+            }
+            if channel.parallelReview == true {
+                Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {
+                    store.channel.parallelReview = nil
+                }.font(.subheadline).accessibilityHint("Remove the second worker")
+            }
+            if let recipient = channel.recipient {
+                HStack {
+                    Label("Reply to " + recipient.title, systemImage: "arrowshape.turn.up.left.fill")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Button {
+                        store.channel.address(nil)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Clear reply")
+                }.padding(.horizontal, 8)
+            } else if let snapshot = channel.selection {
+                HStack {
+                    Button(
+                        snapshot.repo + " · " + String(snapshot.items.count) + " commits",
+                        systemImage: "doc.text"
+                    ) {
+                        reviewSource = true
+                    }.lineLimit(2).accessibilityIdentifier("selection")
+                    Spacer()
+                    Button {
+                        declined[channel.id] = snapshot.repo
+                        store.channel.selection = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Remove commits")
+                }.font(.subheadline).padding(.horizontal, 8)
+            } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
+                HStack {
+                    Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {
+                        focused = false
+                        reviewSource = true
+                    }.accessibilityIdentifier("suggested-source")
+                    Spacer()
+                    Button("Later") { declined[channel.id] = repo }
+                }.font(.subheadline).padding(.horizontal, 8)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if !store.tour {
+                    Menu {
+                        if store.canReviewDraft {
+                            Button("Review before sending", systemImage: "text.magnifyingglass") {
+                                focused = false
+                                store.reviewDraft()
+                            }
+                        }
+                        if let role = channel.draftRole {
+                            Button("Use draft as channel role", systemImage: "bookmark") {
+                                focused = false
+                                capture = Capture(channel: channel.id, draft: channel.draft, item: role)
+                            }
+                        }
+                        if !store.readingFile, let draft = channel.movableDraft {
+                            Button("New channel from draft", systemImage: "square.and.pencil") {
+                                focused = false
+                                movingDraft = draft
+                            }
+                        }
+                        Button("Earlier answer", systemImage: "text.quote") {
+                            focused = false
+                            choosingResult = true
+                        }.disabled(channel.target != nil)
+                        Button("Attach text file", systemImage: "doc") {
+                            selectionID = store.beginFileSelection()
+                            importing = selectionID != nil
+                        }.disabled(channel.target != nil || channel.passage != nil || store.readingFile)
+                        Button("Add independent review", systemImage: "person.2") {
+                            store.channel.parallelReview = true
+                        }
+                        .disabled(channel.target != nil || channel.includeSource)
+                        Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
+                            focused = false
+                            reviewSource = true
+                        }.disabled(channel.target != nil || channel.parallelReview == true)
+                    } label: {
+                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+                    }.accessibilityLabel("Connections and context")
+                }
+                TextField(
+                    channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
+                    text: $store.channel.draft, axis: .vertical
+                )
+                .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
+                    .vertical, 12
+                )
+                .padding(.leading, store.tour ? 14 : 0).accessibilityIdentifier("draft")
+                Button {
+                    if channel.requestsStop {
+                        let options = channel.stopOptions
+                        if options.count > 1 { stopOptions = options } else { store.submit() }
+                    } else if store.identityMismatch {
+                        accounts = true
+                    } else if ready {
+                        store.submit()
+                        declined[channel.id] = nil
+                    } else if store.label == nil {
+                        consent = true
+                    } else if store.suspended {
+                        resume = true
+                    } else {
+                        store.discover()
+                    }
+                } label: {
+                    Image(systemName: channel.requestsStop ? "stop.fill" : "arrow.up").font(.headline.bold())
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
+                            width: 44, height: 44
+                        ).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(
+                    channel.requestsStop
+                        ? "Stop task"
+                        : (ready ? "Send" : store.accountStatus.action)
+                ).accessibilityIdentifier("send")
+                    .disabled(!canSend)
+            }
+            .padding(5).modifier(WritingSurface())
+        }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 }
 
-private struct TourConversation: View {
-    @State private var expanded = false
-    @State private var held = false
-
+struct PlanNotice: View {
+    let reason: PlanPause
+    let resume: () -> Void
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("SCREENSHOT TOUR").font(.caption2.bold()).tracking(2).foregroundStyle(.secondary)
-                Text("Check the trial funnel. Keep pricing as is.")
-                    .padding().background(.mint.opacity(0.18), in: RoundedRectangle(cornerRadius: 20))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                Image(systemName: "drop.fill").font(.title2)
-                Text("I checked the checkout flow. The first tap selects a plan. It takes a second tap to start the trial.")
-                DisclosureGroup(isExpanded: $expanded) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Divider()
-                        Label("Checkout reviewed", systemImage: "checkmark.circle")
-                        Label("8 tests passed", systemImage: "checkmark.circle")
-                        Text("2 files changed • Pricing unchanged").foregroundStyle(.secondary)
-                    }.font(.subheadline)
-                } label: {
-                    Text("Review changes").bold()
-                }.padding().background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
-                if held {
-                    Text("On hold. No pull request opened.")
-                } else {
-                    Text("Open a pull request?")
-                    Button("Hold off") { held = true }
-                        .buttonStyle(.borderedProminent).tint(.indigo)
-                }
-            }.padding(20)
-        }
-        .navigationTitle("Studio").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            Label("Message Blot", systemImage: "plus").foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding().background(.thinMaterial, in: Capsule()).padding(.horizontal)
-        }
+        VStack(spacing: 6) {
+            Text(reason == .limit ? "Plan limit reached" : "Plan availability unknown")
+                .font(.subheadline.weight(.semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) { actions }
+                VStack { actions }
+            }.font(.subheadline)
+        }.frame(maxWidth: .infinity)
+    }
+    @ViewBuilder private var actions: some View {
+        Link("ChatGPT usage", destination: PlanPause.usage).underline()
+        Button("Resume requests…", action: resume)
     }
 }

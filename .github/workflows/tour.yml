@@ -42,10 +42,10 @@ jobs:
         with:
           name: blot-tour-${{ github.sha }}
           path: |
-            .tours/*/*/0*.png
-            .tours/*/*/0*.jpg
-            .tours/*/*/0*.jpeg
-            .tours/*/*/0*.heic
+            .tours/*/*/[0-9][0-9]-*.png
+            .tours/*/*/[0-9][0-9]-*.jpg
+            .tours/*/*/[0-9][0-9]-*.jpeg
+            .tours/*/*/[0-9][0-9]-*.heic
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

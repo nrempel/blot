@@ -1,0 +1,623 @@
+import Foundation
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+enum PlanPause: String, Codable {
+    case limit, unavailable
+    static let usage = URL(string: "https://chatgpt.com/settings/usage")!
+}
+
+struct Problem: LocalizedError {
+    enum Recovery: Equatable {
+        case none, login, consent, declined, interrupted
+        case pause(PlanPause)
+    }
+    var diagnostic: RequestDiagnostic?
+    let recovery: Recovery
+    let message: String
+    init(_ message: String, recovery: Recovery = .none) {
+        self.message = message
+        self.recovery = recovery
+    }
+    var errorDescription: String? { message }
+    static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
+    static let limit = Problem(
+        "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
+    static let interrupted = Problem(
+        "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
+    static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
+    static let unconfirmedSignOut = Problem(
+        "Signed out locally. Couldn’t confirm revocation. Disconnect Blot in ChatGPT Settings.")
+    static let planOff = Problem(
+        "You’re signed in. ChatGPT plan usage is off. Enable it when you’re ready to send.",
+        recovery: .consent)
+    static let denied = Problem(
+        "ChatGPT plan access wasn’t granted. Your draft is saved.", recovery: .declined)
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 300
+        return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+struct Attempt {
+    let generation: UUID?
+    let registration: String?
+    let savedClient: String?
+    let host: String
+    let state = UUID().uuidString
+    let nonce = UUID().uuidString
+    let verifier = UUID().uuidString + UUID().uuidString
+    let redirect: String
+    let askAgain: Bool
+    let identityHint: String?
+
+    func validate() throws {
+        guard let port = URLComponents(string: redirect)?.port, (1...65535).contains(port),
+            redirect == "http://127.0.0.1:\(port)/auth/callback", !host.isEmpty,
+            savedClient == nil || savedClient == registration,
+            registration != "", registration != "dynamic_agent_client"
+        else { throw Problem.invalid }
+    }
+
+    func authorization(challenge: String) throws -> URL {
+        try validate()
+        var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
+        var fields = [
+            "client_id": registration ?? "dynamic_agent_client", "ext_agent_host_id": host,
+            "response_type": "code", "redirect_uri": redirect, "state": state, "nonce": nonce,
+            "resource": "https://api.openai.com/v1", "code_challenge_method": "S256",
+            "code_challenge": challenge,
+            "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+        ]
+        if registration == nil { fields["agent_name_hint"] = "Blot" }
+        if askAgain { fields["prompt"] = "consent" }
+        if savedClient != nil, let identityHint { fields["id_token_hint"] = identityHint }
+        url.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let result = url.url else { throw Problem.invalid }
+        return result
+    }
+}
+
+struct ExpiredCode: Error {}
+
+enum TokenExchange {
+    case authorization(Attempt, Callback)
+    case refresh(client: String, secret: String)
+
+    func perform(
+        using read: (URLRequest) async throws -> (Data, URLResponse) = {
+            try await NoRedirect.session.data(for: $0)
+        }
+    ) async throws -> Tokens {
+        var fields = ["resource": "https://api.openai.com/v1"]
+        switch self {
+        case .authorization(let attempt, let callback):
+            try attempt.validate()
+            guard attempt.state == callback.state,
+                attempt.registration == nil || attempt.registration == callback.client
+            else { throw Problem.invalid }
+            fields["grant_type"] = "authorization_code"
+            fields["client_id"] = callback.client
+            fields["code"] = callback.code
+            fields["code_verifier"] = attempt.verifier
+            fields["redirect_uri"] = attempt.redirect
+        case .refresh(let client, let secret):
+            guard !client.isEmpty, client != "dynamic_agent_client", !secret.isEmpty else {
+                throw Problem.invalid
+            }
+            fields["grant_type"] = "refresh_token"
+            fields["client_id"] = client
+            fields["refresh_token"] = secret
+        }
+        let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
+        let (data, response) = try await read(Self.form(url, fields))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let nested = envelope?["error"] as? [String: Any]
+            let code = envelope?["error"] as? String ?? nested?["code"] as? String
+            if code == "invalid_grant", case .authorization = self {
+                throw ExpiredCode()
+            }
+            if let reason = AccessFailure.classify(
+                code: code, status: (response as? HTTPURLResponse)?.statusCode)
+            {
+                throw reason
+            }
+            throw Problem("Couldn’t renew authorization. Try signing in again.")
+        }
+        var result = try JSONDecoder().decode(Tokens.self, from: data)
+        result.saved = Date()
+        guard result.tokenType.lowercased() == "bearer", !result.accessToken.isEmpty,
+            result.expiresIn.isFinite, result.expiresIn > 0
+        else {
+            throw Problem.invalid
+        }
+        return result
+    }
+
+    static func form(_ url: URL, _ fields: [String: String], timeout: TimeInterval = 60)
+        -> URLRequest
+    {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(
+            fields.map { key, value in
+                key + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+            }.joined(separator: "&").utf8)
+        return request
+    }
+}
+
+extension Tokens {
+    static func revoke(
+        client: String, refresh: String, using read: (URLRequest) async throws -> (Data, URLResponse)
+    ) async throws {
+        let discovery = URL(string: "https://auth.openai.com/.well-known/openid-configuration")!
+        let (data, response) = try await read(URLRequest(url: discovery, timeoutInterval: 8))
+        try Sessions.checkStatus((response as? HTTPURLResponse)?.statusCode)
+        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
+            url.scheme == "https", url.host == "auth.openai.com", url.port == nil, url.user == nil,
+            url.password == nil
+        else { throw Problem.invalid }
+        let request = TokenExchange.form(
+            url,
+            [
+                "client_id": client, "token": refresh, "token_type_hint": "refresh_token",
+            ], timeout: 8)
+        let (_, result) = try await read(request)
+        try Sessions.checkStatus((result as? HTTPURLResponse)?.statusCode)
+    }
+}
+
+struct Callback {
+    fileprivate let state: String
+    let code: String
+    let client: String
+
+    init(_ path: String, state: String, registered: String?) throws {
+        guard path.hasPrefix("/auth/callback?"), let parts = URLComponents(string: path),
+            parts.fragment == nil, let items = parts.queryItems,
+            Set(items.map(\.name)).count == items.count
+        else { throw Problem.invalid }
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        guard value("state") == state else { throw Problem.invalid }
+        guard !items.contains(where: { $0.name == "error" }) else { throw Problem.denied }
+        guard let code = value("code"), !code.isEmpty,
+            let client = value("client_id") ?? registered, !client.isEmpty,
+            client != "dynamic_agent_client", registered == nil || registered == client
+        else {
+            throw Problem.invalid
+        }
+        self.state = state
+        self.code = code
+        self.client = client
+    }
+}
+
+/// Ephemeral support information. Never include arbitrary detail or message text.
+struct RequestDiagnostic: Equatable {
+    enum Shape: String { case empty, detail, structured, stream, unknown }
+    let status: Int?
+    let shape: Shape
+    let code: String?
+    let parameter: String?
+    let requestID: String?
+
+    init(status: Int?, shape: Shape, code: String?, parameter: String?, requestID: String? = nil) {
+        self.status = status
+        self.shape = shape
+        self.code = AccessFailure.classify(code: code) == nil ? nil : code
+        self.parameter = parameter.flatMap {
+            ["model", "tools", "tool_choice", "service_tier", "input", "instructions", "stream", "store"]
+                .contains($0) ? $0 : nil
+        }
+        self.requestID = Self.safeID(requestID)
+    }
+
+    private static func safeID(_ value: String?) -> String? {
+        guard let value, value.hasPrefix("req_"), (5...128).contains(value.utf8.count),
+            value.utf8.allSatisfy({
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+                    || $0 == 95
+            })
+        else { return nil }
+        return value
+    }
+
+    func identified(by response: URLResponse) -> Self {
+        let http = response as? HTTPURLResponse
+        return Self(
+            status: http?.statusCode, shape: shape, code: code, parameter: parameter,
+            requestID: http?.value(forHTTPHeaderField: "x-request-id"))
+    }
+
+    var summary: String {
+        var lines = [status.map { "HTTP " + String($0) + " · " + shape.rawValue } ?? shape.rawValue]
+        if let code { lines.append(code) }
+        if let parameter { lines.append("Parameter · " + parameter) }
+        if let requestID { lines.append("Request ID · " + requestID) }
+        return lines.joined(separator: "\n")
+    }
+}
+
+struct StreamEvent: Decodable {
+    struct Response: Decodable {
+        struct Failure: Decodable { let code, param: String? }
+        let error: Failure?
+    }
+    let type: String
+    let delta: String?
+    let response: Response?
+    let code, param: String?
+
+    enum Action: Equatable {
+        case append(String)
+        case complete, ignore
+    }
+    static func read(_ line: String) throws -> Action {
+        guard line.hasPrefix("data:") else { return .ignore }
+        let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
+        switch value.type {
+        case "response.output_text.delta", "response.refusal.delta":
+            guard let delta = value.delta else { throw Problem.interrupted }
+            return delta.isEmpty ? .ignore : .append(delta)
+        case "response.completed": return .complete
+        case "response.failed", "error", "response.incomplete":
+            let code = value.response?.error?.code ?? value.code
+            var problem = AccessFailure.classify(code: code)?.problem ?? Problem.interrupted
+            problem.diagnostic = RequestDiagnostic(
+                status: nil, shape: .stream, code: code,
+                parameter: value.response?.error?.param ?? value.param)
+            throw problem
+        default: return .ignore
+        }
+    }
+}
+
+/// Only a completed response may fill in a missing tail. A mismatch must
+/// leave the visible partial answer intact and must never authorize a tool.
+struct StreamCompletion {
+    let output: [[String: Any]]
+    let tail: String
+
+    init(line: String, received: String) throws {
+        guard
+            let event = try JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
+                as? [String: Any],
+            let response = event["response"] as? [String: Any],
+            response["status"] == nil || response["status"] as? String == "completed",
+            response["error"] == nil || response["error"] is NSNull,
+            let items = response["output"] as? [[String: Any]]
+        else { throw Problem.interrupted }
+        var text = ""
+        for item in items {
+            guard let kind = item["type"] as? String else { throw Problem.interrupted }
+            if kind == "reasoning" { continue }
+            guard item["status"] == nil || item["status"] as? String == "completed" else {
+                throw Problem.interrupted
+            }
+            if kind == "function_call" { continue }
+            guard kind == "message", item["role"] as? String == "assistant",
+                let parts = item["content"] as? [[String: Any]]
+            else { throw Problem.interrupted }
+            for part in parts {
+                switch part["type"] as? String {
+                case "output_text":
+                    guard let value = part["text"] as? String else { throw Problem.interrupted }
+                    text += value
+                case "refusal":
+                    guard let value = part["refusal"] as? String else { throw Problem.interrupted }
+                    text += value
+                default: throw Problem.interrupted
+                }
+            }
+        }
+        // Token boundaries can split a composed character. Compare bytes,
+        // not grapheme counts, to preserve combining marks and joined emoji.
+        guard text.utf8.starts(with: received.utf8) else { throw Problem.interrupted }
+        tail = String(decoding: text.utf8.dropFirst(received.utf8.count), as: UTF8.self)
+        output = items
+    }
+}
+
+struct PublicHistory {
+    struct Commit: Decodable {
+        struct Detail: Decodable {
+            struct Stamp: Decodable { let date: String? }
+            let message: String
+            let committer: Stamp?
+        }
+        let sha: String
+        let commit: Detail
+    }
+    let repo: String
+    let until: Date
+    let since: Date
+
+    // Match GitHub's second-resolution query, even when the phone clock has fractions.
+    var window: DateInterval {
+        DateInterval(
+            start: Date(timeIntervalSince1970: since.timeIntervalSince1970.rounded(.down)),
+            end: Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.down)))
+    }
+
+    /// Narrow a capped preview from the oldest boundary. Leave room to move
+    /// past the one-second overlap when continuing a prior review.
+    static func earlierHalf(_ repo: String, window: DateInterval) -> PublicHistory? {
+        guard window.duration >= 4 else { return nil }
+        let midpoint = window.start.addingTimeInterval((window.duration / 2).rounded(.down))
+        return try? PublicHistory(repo, since: window.start, until: midpoint)
+    }
+
+    static func continuing(_ repo: String, from end: Date, now: Date = .now) throws -> PublicHistory {
+        guard end <= now else { throw Problem("The saved review is in the future. Check the date.") }
+        return try PublicHistory(repo, since: end.addingTimeInterval(-1), until: now)
+    }
+
+    init(_ repo: String, since: Date? = nil, until: Date = Date()) throws {
+        let start = since ?? until.addingTimeInterval(-7 * 86400)
+        guard start < until else { throw Problem("Choose a date before the end of this review.") }
+        guard repo.wholeMatch(of: #/[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9_.-]{1,100}/#) != nil,
+            !repo.hasSuffix("/."), !repo.hasSuffix("/..")
+        else {
+            throw Problem("Use a public GitHub address like owner/project.")
+        }
+        self.repo = repo
+        self.until = until
+        self.since = start
+    }
+
+    /// Never fetch a suggested URL. Only the validated owner/name is used on our fixed API origin.
+    static func suggestedRepos(in text: String) -> [String] {
+        var results = [String]()
+        for token in text.split(whereSeparator: { $0.isWhitespace }) {
+            let raw = token.trimmingCharacters(in: CharacterSet(charactersIn: "().,;<>[]!?"))
+            guard let url = URLComponents(string: raw), url.scheme?.lowercased() == "https",
+                url.host?.lowercased() == "github.com", url.user == nil, url.password == nil, url.port == nil
+            else { continue }
+            let path = url.percentEncodedPath.split(separator: "/")
+            guard path.count >= 2 else { continue }
+            var repo = String(path[0]) + "/" + String(path[1])
+            if repo.hasSuffix(".git") { repo.removeLast(4) }
+            guard (try? PublicHistory(repo)) != nil,
+                !results.contains(where: { $0.caseInsensitiveCompare(repo) == .orderedSame })
+            else { continue }
+            results.append(repo)
+        }
+        return results
+    }
+
+    static func suggestedStart(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let words = text.lowercased().split(whereSeparator: { !$0.isLetter })
+        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        if let since = words.lastIndex(of: "since"), words.indices.contains(since + 1),
+            let weekday = days.firstIndex(of: String(words[since + 1]))
+        {
+            var distance = (calendar.component(.weekday, from: now) - 1 - weekday + 7) % 7
+            if distance == 0 { distance = 7 }
+            if let day = calendar.date(byAdding: .day, value: -distance, to: now) {
+                return calendar.startOfDay(for: day)
+            }
+        }
+        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: -7, to: now) ?? now)
+    }
+
+    var range: String {
+        let interval = DateIntervalFormatter()
+        interval.locale = .current
+        interval.timeZone = TimeZone(secondsFromGMT: 0)
+        interval.dateStyle = .medium
+        interval.timeStyle = .short
+        return interval.string(from: since, to: until) + " UTC"
+    }
+
+    private static func title(_ message: String) -> String {
+        let first = String(message.prefix(160).prefix { !$0.isNewline })
+        return first.replacingOccurrences(
+            of: #"(?i)(github_pat_|gh[pousr]_|sk-|bearer |password|token|secret|api[_-]?key).*"#,
+            with: "[redacted]", options: .regularExpression)
+    }
+
+    func decode(_ data: Data) throws -> [Evidence] {
+        try JSONDecoder().decode([Commit].self, from: data).map { item in
+            guard item.sha.count == 40, item.sha.allSatisfy({ $0.isHexDigit }),
+                let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)")
+            else {
+                throw Problem("Invalid commit information.")
+            }
+            let title = Self.title(item.commit.message)
+            let committed = item.commit.committer?.date.flatMap { ISO8601DateFormatter().date(from: $0) }
+            return Evidence(id: item.sha, title: title, url: url, committed: committed)
+        }
+    }
+
+    typealias Read = (URLRequest) async throws -> (Data, URLResponse)
+
+    struct Result {
+        let rows: [Evidence]
+        let incomplete: Bool
+    }
+
+    func read(using read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> Result {
+        var results = [Evidence]()
+        for page in 1...2 {
+            try Task.checkCancellation()
+            var parts = URLComponents(string: "https://api.github.com/repos/\(repo)/commits")!
+            let iso = ISO8601DateFormatter()
+            parts.queryItems = [
+                URLQueryItem(name: "since", value: iso.string(from: window.start)),
+                URLQueryItem(name: "until", value: iso.string(from: window.end)),
+                URLQueryItem(name: "per_page", value: "20"),
+                URLQueryItem(name: "page", value: String(page)),
+            ]
+            var request = URLRequest(url: parts.url!)
+            request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
+            do {
+                let (data, response) = try await read(request)
+                try Task.checkCancellation()
+                switch (response as? HTTPURLResponse)?.statusCode {
+                case 200: break
+                case 403, 429: throw Problem("GitHub limited access. Try later or paste changes.")
+                default: throw Problem("Can’t read this public repository. Check the name or paste changes.")
+                }
+                let rows = try decode(data)
+                for row in rows where !results.contains(where: { $0.id == row.id }) { results.append(row) }
+                if rows.count < 20 { return Result(rows: results, incomplete: false) }
+            } catch {
+                try Task.checkCancellation()
+                if results.isEmpty { throw error }
+                break
+            }
+        }
+        return Result(rows: results, incomplete: true)
+    }
+}
+
+enum AccessFailure: Error, Equatable {
+    case revoked, limit, unavailable, restricted, unsupported, configuration, permission, identity, route
+
+    static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
+        switch code {
+        case "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+            "refresh_token_invalidated", "refresh_token_reused":
+            return .revoked
+        case "subscription_sharing_usage_limit_exceeded": return .limit
+        case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
+            return .unavailable
+        case "subscription_sharing_unsupported_capability": return .unsupported
+        case "subscription_sharing_user_not_eligible": return .restricted
+        case "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
+            return .permission
+        case "subscription_sharing_invalid_user": return .identity
+        case "subscription_sharing_route_not_supported": return .route
+        case "invalid_client": return .configuration
+        default:
+            switch status {
+            case 403: return .restricted
+            case 429: return .limit
+            case 503: return .unavailable
+            default: return nil
+            }
+        }
+    }
+
+    var problem: Problem {
+        switch self {
+        case .revoked: return .login
+        case .limit: return .limit
+        case .unavailable:
+            return Problem(
+                "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
+        case .restricted: return Problem("This account, workspace or region doesn’t allow this request.")
+        case .unsupported:
+            return Problem(
+                "This request includes an unsupported option. Review the selected model and tools.")
+        case .permission:
+            return Problem(
+                "ChatGPT didn’t authorize this operation. Check the selected workspace and plan permissions.")
+        case .identity:
+            return Problem(
+                "ChatGPT couldn’t verify this workspace. Check the selected account and its access.")
+        case .route:
+            return Problem("This version of Blot used an unsupported OpenAI route. Check for an app update.")
+        case .configuration:
+            return Problem("OpenAI didn’t accept this app registration. Check for an app update.")
+        }
+    }
+}
+
+struct Grant {
+    static func permitsInference(_ scope: String) -> Bool {
+        let scopes = Set(scope.split(separator: " "))
+        return scopes.contains("chatgpt.tokens.use.direct") && scopes.contains("resource.invoke")
+    }
+}
+
+/// Only the device clock may be called. Every other tool, parameter or second call fails closed.
+struct ClockCall {
+    let id: String
+
+    init?(output: [[String: Any]], round: Int) throws {
+        let calls = output.filter { $0["type"] as? String == "function_call" }
+        if calls.isEmpty { return nil }
+        guard round == 0, calls.count == 1, let call = calls.first,
+            call["namespace"] as? String == "blot", call["name"] as? String == "utc_now",
+            let id = call["call_id"] as? String, !id.isEmpty, let args = call["arguments"] as? String,
+            let object = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any],
+            object.isEmpty
+        else { throw Problem("Unsupported tool request. Nothing was executed.") }
+        self.id = id
+    }
+
+    func result(now: Date) -> [String: String] {
+        ["type": "function_call_output", "call_id": id, "output": ISO8601DateFormatter().string(from: now)]
+    }
+}
+
+extension PublicHistory {
+    private struct PullRecord: Decodable {
+        let number: Int
+        let title: String
+        let state: String
+        let mergedAt: String?
+        enum CodingKeys: String, CodingKey {
+            case number, title, state
+            case mergedAt = "merged_at"
+        }
+    }
+
+    /// One explicit lookup for one reviewed commit. Provider-supplied URLs,
+    /// descriptions, author profiles and branch metadata are never retained.
+    func pulls(for commit: Evidence, using read: Read = { try await NoRedirect.session.data(for: $0) })
+        async throws -> PullReview
+    {
+        try Task.checkCancellation()
+        guard commit.id.utf8.count == 40, commit.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+            commit.url.absoluteString == "https://github.com/\(repo)/commit/\(commit.id)",
+            let url = URL(
+                string: "https://api.github.com/repos/\(repo)/commits/\(commit.id)/pulls?per_page=10")
+        else { throw Problem("Choose a commit from this repository.") }
+        var request = URLRequest(url: url)
+        request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await read(request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw Problem("Couldn’t check linked pull requests. Your commit selection is unchanged.")
+        }
+        let rows = try JSONDecoder().decode([PullRecord].self, from: data)
+        var items = [PullReview.Item]()
+        for row in rows.prefix(10) {
+            guard row.number > 0, row.state == "open" || row.state == "closed",
+                !items.contains(where: { $0.id == row.number }),
+                let link = URL(string: "https://github.com/\(repo)/pull/\(row.number)")
+            else { throw Problem("GitHub returned an invalid pull request.") }
+            items.append(
+                .init(
+                    id: row.number, title: Self.title(row.title),
+                    status: row.mergedAt == nil ? row.state : "merged", url: link))
+        }
+        let more = http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true
+        return PullReview(items: items, limited: more || rows.count > 10)
+    }
+}

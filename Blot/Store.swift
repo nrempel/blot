@@ -1,0 +1,1160 @@
+import Foundation
+
+#if canImport(Combine)
+    import Combine
+#endif
+
+/// Held only while the saved material is on screen. No durable send authorization.
+struct ReplyReview: Identifiable {
+    let id = UUID()
+    let route: WorkerRoute
+    let original: Worker
+    let retry: Bool
+    let excerpts: [ResultSummary]
+
+    func accepts(_ selected: Set<UUID>) -> Bool {
+        selected == Set(excerpts.map(\.id))
+    }
+    let message: String
+    let account: String
+    let owner: UUID?
+    let model: String
+    let snapshot: Channel
+    let planned: Worker
+    var channel: String { snapshot.name }
+
+    // Preview the same thread and earlier exchanges used by the transport.
+    // Separate controls already disclose files, repository data and quotations.
+    var conversation: [[String: String]] {
+        snapshot.context(for: planned, includingEvidence: false)
+    }
+
+    func validate(in workspace: Workspace) throws {
+        try workspace.checkContext(for: planned, from: snapshot)
+        guard try workspace.quotes(for: planned, in: snapshot.id) == excerpts else {
+            throw Problem("A selected answer changed. Review the request again.")
+        }
+    }
+}
+
+/// A draft review is a one-use view of a channel. Choices can only remove
+/// context. The channel itself keeps its current settings and live results.
+struct DraftReview: Identifiable {
+    struct Choices {
+        var omitHistory = false
+        var omitPreference = false
+        var excluded = Set<UUID>()
+    }
+
+    let id = UUID()
+    let snapshot: Channel
+    let account: String
+    let owner: UUID?
+    let model: String
+    let excerpts: [ResultSummary]
+
+    var history: [Worker] { snapshot.recentExchanges() }
+
+    func scope(_ choices: Choices) -> Channel {
+        var scope = snapshot
+        if choices.omitHistory { scope.recentMessages = false }
+        if choices.omitPreference { scope.setPreference("") }
+        scope.savedItems = snapshot.sharedBrief.filter { !choices.excluded.contains($0.id) }
+        return scope
+    }
+
+    func matches(_ channel: Channel) -> Bool {
+        channel.id == snapshot.id && channel.name == snapshot.name && channel.target == nil
+            && channel.draft == snapshot.draft && channel.parallelReview == snapshot.parallelReview
+            && channel.passage == snapshot.passage && channel.selection == snapshot.selection
+            && channel.references == snapshot.references && channel.validReferences
+    }
+}
+
+@MainActor
+final class Store: ObservableObject {
+    @Published var state: Workspace
+    @Published var issue: String?
+    @Published private(set) var lastFailure: (generation: UUID, diagnostic: RequestDiagnostic)?
+    @Published private(set) var pendingReview: ReplyReview?
+    @Published private(set) var draftReview: DraftReview?
+    @Published private(set) var readingFile = false
+    private var fileSelection: UUID?
+    @Published var accountStatus = AccountStatus.signedOut
+    var label: String? { accountStatus.planLabel }
+    @Published var models = [Model]()
+    @Published var model = ""
+    var suspended: Bool { state.planPause != nil }
+    @Published private(set) var identityMismatch = false
+    @Published var loading = false
+    let account: Account
+    let tour: Bool
+    private let archive: Archive?
+    private var testingDrafts = false
+    var sourceTour: Bool {
+        #if DEBUG
+            return testingDrafts && ProcessInfo.processInfo.arguments.contains("--source-tour")
+        #else
+            return false
+        #endif
+    }
+    @Published private(set) var resultAlerts = [UUID: ResultAlert]()
+    var postResult: (ResultAlert.Notice) async throws -> Void = { notice in
+        #if os(iOS)
+            try await ReminderDelegate.post(notice)
+        #endif
+    }
+
+    func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
+        guard !tour, !sourceTour, alert.canEnable(in: state), resultAlerts[alert.id] == nil else { return }
+        do {
+            let allowed = try await authorize()
+            guard !Task.isCancelled, alert.canEnable(in: state) else { return }
+            guard allowed else {
+                issue = "To receive result alerts, allow notifications for Blot in Settings."
+                return
+            }
+            resultAlerts[alert.id] = alert
+        } catch {
+            issue = "Couldn’t enable result alerts. Check notification settings."
+        }
+    }
+
+    func cancelResultAlert(_ id: UUID) {
+        resultAlerts[id] = nil
+    }
+
+    func muteResults(_ muted: Bool) {
+        channel.muteResults = muted
+        if muted { resultAlerts = resultAlerts.filter { $0.value.channel != state.selected } }
+        save()
+    }
+
+    private func cancelAlerts(for workers: Set<UUID>) {
+        guard !resultAlerts.isEmpty else { return }
+        resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
+    }
+
+    private func checkAlert(after worker: Worker, saved: Bool) async {
+        guard let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation })
+        else { return }
+        let outcome = alert.outcome(in: state)
+        guard outcome != .waiting else { return }
+        resultAlerts[alert.id] = nil
+        guard saved, case .deliver(let notice) = outcome else { return }
+        do {
+            try await postResult(notice)
+        } catch {
+            issue = "Couldn’t deliver a result alert. Check Channels for updates."
+        }
+    }
+
+    private var jobs = [UUID: Task<Void, Never>]()
+    private var pendingSave: Task<Void, Never>?
+    private var writing = false
+    private var dirty = false
+    private var checkpoint: UInt64 = 0
+    private var catalogTask: Task<Void, Never>?
+    private var locked = false
+
+    init(localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false) {
+        self.account = account
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--tour") {
+                tour = true
+                archive = nil
+                state = .example
+                return
+            }
+        #endif
+        tour = false
+        var folder =
+            localFolder
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "Local")
+        #if DEBUG
+            if let key = ProcessInfo.processInfo.environment["BLOT_UI_TEST"], let id = UUID(uuidString: key) {
+                folder = FileManager.default.temporaryDirectory.appending(path: id.uuidString)
+                testingDrafts = true
+            }
+        #endif
+        folder = account.slot.folder(in: folder)
+        let disk = Archive(file: folder.appending(path: "workspace.json"))
+        archive = disk
+        do { state = try disk.load(allowNew: !recovering) } catch {
+            state = Workspace()
+            locked = true
+        }
+    }
+
+    var channel: Channel {
+        get { state.channels.first { $0.id == state.selected } ?? state.channels[0] }
+        set {
+            guard let i = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
+            state.channels[i] = newValue
+            scheduleSave()
+        }
+    }
+
+    private func scheduleSave() {
+        guard !locked, let archive else { return }
+        dirty = true
+        guard !writing, pendingSave == nil else { return }
+        pendingSave = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            pendingSave = nil
+            dirty = false
+            writing = true
+            let revision = checkpoint
+            archive.enqueue(state) { [weak self] success in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.writing = false
+                    if !success && self.checkpoint == revision {
+                        self.issue = "Changes couldn’t be saved. Check available storage."
+                    }
+                    if self.dirty { self.scheduleSave() }
+                }
+            }
+        }
+    }
+
+    @discardableResult func save() -> Bool { checkpointState(state) }
+
+    private func checkpointState(_ candidate: Workspace) -> Bool {
+        checkpoint &+= 1
+        dirty = false
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard !locked else { return false }
+        do {
+            try archive?.save(candidate)
+            return true
+        } catch {
+            issue = "Changes couldn’t be saved. Check available storage."
+            return false
+        }
+    }
+
+    func prepare(_ item: BriefItem) -> Bool {
+        prepare([item], in: channel.id)
+    }
+
+    func prepare(_ items: [BriefItem], in id: UUID) -> Bool {
+        guard state.selected == id, channel.emptyComposer, !readingFile, pendingReview == nil,
+            let index = state.channels.firstIndex(where: { $0.id == id }),
+            let text = channel.preparation(for: items)
+        else { return false }
+        var next = state
+        next.channels[index].draft = text
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
+    func saveCalendarBatch(_ batch: CalendarBatch, current: [CalendarMoment], now: Date = .now) throws {
+        guard !tour, !sourceTour, !locked, batch.channel == state.selected,
+            let index = state.channels.firstIndex(where: { $0.id == batch.channel })
+        else { throw Problem("Choose events in the current channel again.") }
+        let copies = try batch.copies(in: channel, current: current, now: now)
+        var next = state
+        next.channels[index].savedItems = copies + channel.brief
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save these events. Check available storage.")
+        }
+        state = next
+    }
+
+    func dismissFollowUp(_ source: UUID) {
+        guard let index = channel.turns.firstIndex(where: { $0.id == source }) else { return }
+        channel.turns[index].suggestedDate = nil
+        save()
+    }
+
+    func reviseBrief(
+        in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil,
+        answer: AnswerCapture? = nil
+    ) -> Bool {
+        guard state.selected == id, let index = state.channels.firstIndex(where: { $0.id == id }),
+            let key = old?.id ?? value?.id, channel.brief.first(where: { $0.id == key }) == old
+        else { return false }
+        if let answer {
+            guard old == nil, draft == nil, value?.answerCopy == true, value?.source == answer.route.turn,
+                answer.available(in: channel)
+            else { return false }
+        } else if let value, value.answerCopy != old?.answerCopy {
+            return false
+        }
+        var next = state
+        if let draft {
+            guard channel.draft == draft, channel.draftRole != nil, value != nil else { return false }
+            next.channels[index].draft = ""
+        }
+        if var value {
+            value.inheritReminder(from: old)
+            guard value.id == key, next.channels[index].keep(value) else { return false }
+            if let source = value.source,
+                let turn = next.channels[index].turns.firstIndex(where: { $0.id == source })
+            {
+                next.channels[index].turns[turn].suggestedDate = nil
+            }
+        } else {
+            next.channels[index].savedItems?.removeAll { $0.id == key }
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        #if os(iOS)
+            if !tour, let old, old.due != nil, value?.done == true || value?.due != old.due {
+                ReminderDelegate.clear([old.reminderID])
+            }
+        #endif
+        return true
+    }
+
+    func beginFileSelection() -> UUID? {
+        guard channel.target == nil, channel.passage == nil, !readingFile else { return nil }
+        let id = UUID()
+        fileSelection = id
+        return id
+    }
+
+    func cancelFileSelection() {
+        fileSelection = nil
+        readingFile = false
+    }
+
+    func attachFile(_ id: UUID, read: () async throws -> Passage) async -> Bool {
+        guard fileSelection == id, !readingFile else { return false }
+        let origin = channel.id
+        readingFile = true
+        defer { if fileSelection == id { cancelFileSelection() } }
+        do {
+            let file = try await read()
+            guard !Task.isCancelled, fileSelection == id, channel.id == origin,
+                channel.target == nil, channel.passage == nil
+            else { return false }
+            channel.passage = file
+            return true
+        } catch {
+            if fileSelection == id && !Task.isCancelled {
+                issue = (error as? Problem)?.message ?? "Couldn’t read that file. Choose it again in Files."
+            }
+            return false
+        }
+    }
+
+    /// Move only the exact reviewed text, atomically with selecting the new channel.
+    func createChannel(
+        named name: String, moving draft: ChannelDraft? = nil, asRole: Bool = false, shared: Bool = false
+    ) -> Bool {
+        guard state.availableName(name), !locked, pendingReview == nil else { return false }
+        var created = Channel(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        var next = state
+        if let draft {
+            guard !readingFile, channel.movableDraft == draft,
+                let index = next.channels.firstIndex(where: { $0.id == draft.id })
+            else { return false }
+            if asRole {
+                guard var role = channel.draftRole else { return false }
+                role.shared = shared
+                guard created.keep(role) else { return false }
+            } else {
+                created.draft = draft.text
+            }
+            next.channels[index].draft = ""
+        } else if asRole || shared {
+            return false
+        }
+        next.channels.append(created)
+        next.open(created.id)
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        cancelFileSelection()
+        state = next
+        return true
+    }
+
+    func open(_ id: UUID) {
+        cancelFileSelection()
+        pendingReview = nil
+        draftReview = nil
+        state.open(id)
+        save()
+    }
+
+    var canSwitch: Bool { !locked && !tour && !testingDrafts && !loading }
+    var historyAvailable: Bool { !locked }
+
+    func retire() -> Bool {
+        cancelFileSelection()
+        catalogTask?.cancel()
+        return interrupt()
+    }
+
+    func validateOwner() async throws {
+        let owner = try await account.owner()
+        guard state.owner == nil || state.owner == owner else {
+            identityMismatch = true
+            throw Problem(
+                "The saved account for this history is unavailable. Choose another workspace in ChatGPT accounts. No messages will be sent."
+            )
+        }
+        if state.owner == nil, let owner {
+            state.owner = owner
+            guard save() else { throw Problem("Couldn’t bind this workspace to its account.") }
+        }
+        identityMismatch = false
+    }
+
+    func loadAccount() async {
+        guard !locked && !tour && !testingDrafts else { return }
+        loading = true
+        do {
+            try await validateOwner()
+            accountStatus = try await account.status()
+            loading = false
+            if label == nil {
+                models = []
+                model = ""
+            } else if !suspended {
+                discover()
+            }
+        } catch {
+            loading = false
+            model = ""
+            models = []
+            accountStatus = .signedOut
+            issue = (error as? Problem)?.message ?? "Couldn’t open Keychain. Unlock and reopen Blot."
+        }
+    }
+
+    /// User initiated only. Loading models cannot verify remaining plan usage.
+    func resumePlan() {
+        guard suspended, !loading, !identityMismatch, label != nil else { return }
+        let pause = state.planPause
+        state.planPause = nil
+        guard save() else {
+            state.planPause = pause
+            return
+        }
+        if model.isEmpty { discover() }
+    }
+
+    func discover() {
+        guard !suspended, !identityMismatch, label != nil else { return }
+        catalogTask?.cancel()
+        loading = true
+        catalogTask = Task {
+            do {
+                let list = try await Inference(account: account).catalog()
+                try Task.checkCancellation()
+                models = list
+                model = list[0].slug
+            } catch {
+                if Task.isCancelled { return }
+                handle(error)
+                let problem = error as? Problem
+                let diagnostic = problem?.diagnostic.map { "\n\n" + $0.summary } ?? ""
+                issue = (problem?.message ?? "Couldn’t load models. Check your connection.") + diagnostic
+            }
+            loading = false
+        }
+    }
+
+    private func handle(_ error: Error) {
+        guard let failure = error as? Problem else { return }
+        switch failure.recovery {
+        case .pause(let reason):
+            if state.planPause != .limit { state.planPause = reason }
+            save()
+        case .login, .consent:
+            model = ""
+            models = []
+            if failure.recovery == .consent, let identity = accountStatus.identity {
+                accountStatus = .planOff(identity)
+            } else {
+                accountStatus = .signedOut
+            }
+        default: break
+        }
+    }
+
+    func disconnect() {
+        interrupt()
+        catalogTask?.cancel()
+        models = []
+        model = ""
+        loading = true
+        Task {
+            do {
+                try await account.disconnect()
+                accountStatus = .signedOut
+            } catch {
+                do {
+                    accountStatus = try await account.status()
+                    issue =
+                        accountStatus == .signedOut
+                        ? Problem.unconfirmedSignOut.message
+                        : "Couldn’t clear Keychain. Try signing out again."
+                } catch {
+                    issue = "Couldn’t verify sign-out. Unlock this iPhone and try again."
+                }
+            }
+            loading = false
+        }
+    }
+
+    @discardableResult func interrupt() -> Bool {
+        pendingReview = nil
+        draftReview = nil
+        lastFailure = nil
+        resultAlerts.removeAll()
+        for job in jobs.values { job.cancel() }
+        jobs.removeAll()
+        for i in state.channels.indices { state.channels[i].pauseRunning() }
+        return save()
+    }
+
+    func stop(_ worker: Worker) {
+        stopReceiving([worker])
+    }
+
+    func stop(_ scope: AssignmentStop) {
+        guard let remaining = scope.remaining(in: channel) else {
+            issue = "The active tasks changed. Check the request again. Nothing was stopped."
+            return
+        }
+        guard !remaining.isEmpty else {
+            issue = "No tasks are still running for this request."
+            return
+        }
+        stopReceiving(remaining)
+    }
+
+    private func stopReceiving(_ workers: [Worker]) {
+        var next = state
+        var cancelled = [UUID]()
+        for worker in workers {
+            let current = next.update(worker.id, generation: worker.generation) {
+                $0.phase = .stopped
+                $0.note = "Stopped receiving on this iPhone. Usage may still count."
+            }
+            if current { cancelled.append(worker.id) }
+        }
+        guard !cancelled.isEmpty else { return }
+        state = next
+        cancelAlerts(for: Set(cancelled))
+        for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
+        save()
+    }
+
+    enum Erasure {
+        case request(UUID)
+        case clear
+        case delete
+    }
+
+    /// Publish one durable snapshot before cancelling streams or removing reminders.
+    /// On a storage failure the old channel, active jobs and drafts are still intact.
+    func erase(_ scope: Erasure, in channelID: UUID) -> Bool {
+        guard !tour, !locked, state.selected == channelID,
+            let index = state.channels.firstIndex(where: { $0.id == channelID })
+        else { return false }
+        let original = state.channels[index]
+        var next = state
+        let removed: [Turn]
+        switch scope {
+        case .request(let id):
+            guard let turn = original.turns.first(where: { $0.id == id }) else { return false }
+            removed = [turn]
+            next.channels[index].removeRequest(id)
+        case .clear:
+            removed = original.turns
+            next.channels[index] = Channel(
+                id: original.id, name: original.name,
+                pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived,
+                muteResults: original.muteResults)
+        case .delete:
+            guard index != 0 else { return false }
+            removed = original.turns
+            next.remove(channelID)
+        }
+
+        let deleted = Set(removed.map(\.id))
+        var cancelled = Set(removed.flatMap(\.workers).map(\.id))
+        // A draft reference must stay visibly invalid. Removing it silently
+        // would allow an unrelated send without the user's chosen evidence.
+        let dependents = next.channels.flatMap(\.workers).filter { worker in
+            worker.phase == .running
+                && worker.references.contains {
+                    $0.channel == channelID && deleted.contains($0.turn)
+                }
+        }
+        for worker in dependents {
+            next.update(worker.id, generation: worker.generation) {
+                $0.phase = .stopped
+                $0.note = "Source removed. Stopped receiving on this iPhone. Usage may still count."
+            }
+            cancelled.insert(worker.id)
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        pendingReview = nil
+        draftReview = nil
+        cancelFileSelection()
+        state = next
+        lastFailure = nil
+        cancelAlerts(for: Set(cancelled))
+        for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
+        #if os(iOS)
+            let retained = Set(next.channels.first { $0.id == channelID }?.brief.map(\.reminderID) ?? [])
+            ReminderDelegate.clear(
+                Array(deleted) + original.brief.map(\.reminderID).filter { !retained.contains($0) },
+                includingResults: true)
+        #endif
+        return true
+    }
+
+    func detachSource() {
+        pendingReview = nil
+        draftReview = nil
+        for worker in channel.workers where worker.repo != nil && worker.phase == .running { stop(worker) }
+        channel.repo = nil
+        channel.selection = nil
+        save()
+    }
+
+    func setContext(_ enabled: Bool, for turn: UUID? = nil) {
+        var updated = state
+        guard let index = updated.channels.firstIndex(where: { $0.id == state.selected }) else { return }
+        if let turn {
+            guard let position = updated.channels[index].turns.firstIndex(where: { $0.id == turn }) else {
+                return
+            }
+            updated.channels[index].turns[position].omitFromContext = !enabled
+        } else {
+            updated.channels[index].recentMessages = enabled
+        }
+        guard checkpointState(updated) else {
+            scheduleSave()
+            return
+        }
+        state = updated
+    }
+
+    func selectAnswer(_ link: ResultLink, in destination: UUID, adding: Bool) -> Bool {
+        guard destination == channel.id, channel.target == nil,
+            let index = state.channels.firstIndex(where: { $0.id == destination })
+        else { return false }
+        var links = channel.references
+        if adding {
+            guard links.count < ResultLink.limit, !links.contains(where: { $0.id == link.id }),
+                state.reviewed(link, in: destination) != nil
+            else { return false }
+            links.append(link)
+        } else {
+            guard let i = links.firstIndex(of: link) else { return false }
+            links.remove(at: i)
+        }
+        var next = state
+        next.channels[index].references = links
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
+    func setSharing(_ enabled: Bool) {
+        let origin = channel.id
+        if enabled == (channel.sharingGrant != nil) { return }
+        channel.sharingGrant = enabled ? UUID() : nil
+        if !enabled {
+            for target in state.channels where target.id != origin {
+                for worker in target.workers
+                where worker.phase == .running && worker.references.contains(where: { $0.channel == origin })
+                {
+                    stop(worker)
+                }
+            }
+        }
+        save()
+    }
+
+    func resolve(_ worker: Worker, in turn: UUID) {
+        var candidate = state
+        guard let index = candidate.channels.firstIndex(where: { $0.id == state.selected }),
+            candidate.channels[index].resolve(worker, in: turn)
+        else { return }
+        guard checkpointState(candidate) else {
+            scheduleSave()
+            return
+        }
+        state = candidate
+    }
+
+    func confirmStop(_ option: StopOption) {
+        guard channel.id == option.channel, channel.requestsStop,
+            channel.target == nil || channel.target == option.worker,
+            let worker = channel.workers.first(where: { $0.id == option.worker }),
+            worker.generation == option.generation, worker.phase == .running
+        else {
+            issue = "That task is no longer running as selected. Nothing was stopped."
+            return
+        }
+        channel.draft = ""
+        channel.address(nil)
+        stop(worker)
+    }
+
+    var canRequest: Bool {
+        tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil)
+    }
+
+    func submitReply(_ route: WorkerRoute, generation: UUID) {
+        guard let current = route.resolve(in: channel), current.generation == generation else {
+            issue = "This task changed. Review the latest answer before replying."
+            return
+        }
+        if Channel.isStop(channel.reply(to: current.id)) {
+            guard current.phase == .running else {
+                issue = "That task is no longer running."
+                return
+            }
+            channel.setReply("", for: current.id)
+            if channel.target == current.id { channel.address(nil) }
+            stop(current)
+            return
+        }
+        guard canRequest else { return }
+        if current.passage != nil || current.repo != nil {
+            guard let label else { return }
+            var preview = channel
+            guard let planned = preview.revise(current.id) else { return }
+            pendingReview = ReplyReview(
+                route: route, original: current, retry: false, excerpts: [],
+                message: channel.reply(to: current.id),
+                account: label, owner: state.owner, model: model, snapshot: channel, planned: planned)
+        } else {
+            dispatchRevision(current.id)
+        }
+    }
+
+    func reviewRetry(_ worker: Worker, in turn: UUID) {
+        let route = WorkerRoute(channel: channel.id, turn: turn, worker: worker.id)
+        guard !tour, canRequest, let label, worker.canRetry,
+            route.resolve(in: channel) == worker
+        else { return }
+        guard let excerpts = try? state.quotes(for: worker, in: route.channel) else {
+            issue = "An earlier answer changed or is no longer shared. Use Edit copy to choose answers again."
+            return
+        }
+        var preview = channel
+        guard let planned = preview.retry(worker, in: turn) else { return }
+        pendingReview = ReplyReview(
+            route: route, original: worker, retry: true, excerpts: excerpts,
+            message: worker.contextRequest, account: label, owner: state.owner,
+            model: model, snapshot: channel, planned: planned)
+    }
+
+    func dismissReview() { pendingReview = nil }
+
+    func confirmReview(_ id: UUID, selected: Set<UUID> = []) {
+        guard let review = pendingReview, review.id == id else { return }
+        pendingReview = nil
+        let source = review.original
+        guard review.accepts(selected) else {
+            issue = "Review and select each earlier answer again. Nothing was sent."
+            return
+        }
+        do {
+            try review.validate(in: state)
+        } catch {
+            issue = "Context changed. Review the request again. Nothing was sent."
+            return
+        }
+        guard canRequest, label == review.account, state.owner == review.owner,
+            model == review.model, channel.name == review.channel,
+            let current = review.route.resolve(in: channel),
+            current.generation == source.generation, current.instructions == source.instructions,
+            current.passage == source.passage, current.repo == source.repo,
+            current.evidence == source.evidence, current.coverage == source.coverage,
+            review.retry ? current == source : channel.reply(to: current.id) == review.message
+        else {
+            issue = "The request or account changed. Review your reply again before sending."
+            return
+        }
+        if review.retry {
+            var next = channel
+            guard let retry = next.retry(current, in: review.route.turn) else { return }
+            dispatch([retry], in: next, review: review)
+        } else {
+            dispatchRevision(current.id, review: review)
+        }
+    }
+
+    private func dispatchRevision(_ id: UUID, review: ReplyReview? = nil) {
+        var next = channel
+        guard let revised = next.revise(id) else { return }
+        dispatch([revised], in: next, review: review)
+    }
+
+    var canReviewDraft: Bool {
+        !tour && !sourceTour && !readingFile && canRequest && channel.target == nil
+            && !channel.requestsStop && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && pendingReview == nil && draftReview == nil
+    }
+
+    func reviewDraft() {
+        guard canReviewDraft, let label else { return }
+        let sources = channel.references.compactMap { state.reviewed($0, in: channel.id) }
+        guard channel.validReferences, sources.count == channel.references.count else {
+            issue = "Check the selected answers before reviewing this draft."
+            return
+        }
+        draftReview = DraftReview(
+            snapshot: channel, account: label, owner: state.owner,
+            model: model, excerpts: sources)
+    }
+
+    func dismissDraftReview() { draftReview = nil }
+
+    func confirmDraft(_ id: UUID, choices: DraftReview.Choices) {
+        guard let review = draftReview, review.id == id else { return }
+        draftReview = nil
+        guard canReviewDraft, review.matches(channel), label == review.account,
+            state.owner == review.owner, model == review.model
+        else {
+            issue = "The draft or account changed. Review it again. Nothing was sent."
+            return
+        }
+        sendDraft(review: review, choices: choices)
+    }
+
+    func submit() {
+        guard draftReview == nil else { return }
+        if channel.requestsStop {
+            let options = channel.stopOptions
+            if options.count == 1 {
+                confirmStop(options[0])
+            } else if options.isEmpty {
+                issue =
+                    channel.target == nil
+                    ? "Nothing is running in this channel." : "That task is no longer running."
+            } else {
+                issue = "Choose a task to stop."
+            }
+            return
+        }
+        guard canRequest else { return }
+        if let target = channel.target {
+            guard let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } }),
+                let worker = channel.recipient, channel.passage == nil, channel.reference == nil,
+                !channel.includeSource, channel.parallelReview != true
+            else { return }
+            let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: target)
+            submitReply(route, generation: worker.generation)
+            return
+        }
+        sendDraft()
+    }
+
+    private func sendDraft(review: DraftReview? = nil, choices: DraftReview.Choices = .init()) {
+        guard channel.validReferences,
+            channel.references.allSatisfy({ state.reviewed($0, in: channel.id) != nil })
+        else {
+            issue = "A selected answer changed or is no longer shared. Review it again or remove it."
+            return
+        }
+        var next = channel
+        guard let worker = next.submit(), let assignment = next.turns.last else { return }
+        let scope = review?.scope(choices)
+        if let scope, let review {
+            do {
+                try state.checkContext(for: worker, from: scope)
+                guard try state.quotes(for: worker, in: channel.id) == review.excerpts else {
+                    throw Problem.invalid
+                }
+            } catch {
+                issue = "Context changed. Review your draft again. Nothing was sent."
+                return
+            }
+        }
+        #if os(iOS)
+            if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
+        #endif
+        dispatch(assignment.workers, in: next, draftScope: scope)
+    }
+
+    private func dispatch(
+        _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil
+    ) {
+        let before = channel
+        channel = next
+        guard save() else {
+            channel = before
+            return
+        }
+        cancelFileSelection()
+        cancelAlerts(for: Set(workers.map(\.id)))
+        for worker in workers { run(worker, in: draftScope ?? next, review: review) }
+    }
+
+    private func run(_ worker: Worker, in next: Channel, review: ReplyReview?) {
+        jobs[worker.id]?.cancel()
+        #if DEBUG
+            if tour {
+                finishExample(worker)
+                return
+            }
+        #endif
+        let selectedModel = model
+        // Keep late output in local revision history. Only the text available
+        // when the sheet opened may be included in the reviewed request.
+        let scope = review?.snapshot ?? next
+        let requestWorker = review?.planned ?? worker
+        jobs[worker.id] = Task {
+            @MainActor func change(_ edit: (inout Worker) -> Void) {
+                if self.state.update(worker.id, generation: worker.generation, edit) { self.scheduleSave() }
+            }
+            do {
+                try Task.checkCancellation()
+                guard worker.repo == nil || !worker.coverage.isEmpty else {
+                    throw Problem(
+                        "This request has no saved evidence. Edit a copy and review the source again.")
+                }
+                try review?.validate(in: state)
+                let input = try state.input(for: requestWorker, in: scope)
+                change { $0.note = "Waiting for ChatGPT" }
+                let grant = CheckedGrant(account: account) { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    if let reason = self.state.planPause {
+                        throw reason == .limit ? Problem.limit : AccessFailure.unavailable.problem
+                    }
+                    guard self.label != nil, !self.identityMismatch else { throw Problem.login }
+                    if let review {
+                        try review.validate(in: self.state)
+                    } else {
+                        try self.state.checkContext(for: worker, from: scope)
+                    }
+                }
+                try await Inference(account: grant).stream(
+                    model: selectedModel, input: input,
+                    preference: scope.preference,
+                    observedClock: { date in
+                        try Task.checkCancellation()
+                        guard
+                            self.state.update(
+                                worker.id, generation: worker.generation, { $0.recordClock(date) })
+                        else { throw CancellationError() }
+                        guard self.save() else {
+                            throw Problem("Couldn’t save the clock reading. No follow-up request was sent.")
+                        }
+                    },
+                    deliver: { text in
+                        change {
+                            $0.note = "Writing"
+                            $0.answer += text
+                        }
+                    })
+                change {
+                    $0.completeClockResponse()
+                    $0.phase =
+                        (worker.limitedCoverage ?? worker.coverage.contains("Partial")) ? .partial : .finished
+                    $0.note = selectedModel
+                }
+            } catch {
+                if Task.isCancelled { return }
+                handle(error)
+                if let diagnostic = (error as? Problem)?.diagnostic {
+                    lastFailure = (worker.generation, diagnostic)
+                }
+                change {
+                    $0.phase = .blocked
+                    let recovery = (error as? Problem)?.recovery
+                    $0.retryable =
+                        error is URLError || recovery == .interrupted
+                        || recovery == .pause(.limit) || recovery == .pause(.unavailable)
+                    $0.note = (error as? Problem)?.message ?? "Connection interrupted. Delivery is uncertain."
+                }
+            }
+            if !Task.isCancelled {
+                jobs[worker.id] = nil
+                let saved = save()
+                await checkAlert(after: worker, saved: saved)
+            }
+        }
+    }
+}
+
+#if DEBUG
+    extension Workspace {
+        static var example: Workspace {
+            let prompt = "Why are fewer people starting trials? Just investigate."
+            let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
+            let funnel = Worker(
+                title: "Funnel comparison", instructions: [prompt], note: "Checking trial starts")
+            var studio = Channel(name: "Studio", pinned: true)
+            studio.turns = [Turn(prompt: prompt, workers: [review, funnel])]
+            var personal = Channel(name: "Personal", unread: true)
+            personal.turns = [
+                Turn(
+                    prompt: "Library hours?",
+                    workers: [
+                        Worker(
+                            title: "Library", instructions: ["Library hours?"], phase: .finished,
+                            answer: "The library closes at six today.")
+                    ])
+            ]
+            var result = Workspace()
+            result.channels += [studio, personal, Channel(name: "Travel", draft: "Book the early train")]
+            if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
+                var plan = Workspace()
+                plan.channels[0].draft = "Where do these plans overlap?"
+                for (name, question, answer) in [
+                    ("Field notes", "When is the survey?", "We’re counting shorebirds on Saturday at 7 AM."),
+                    ("Friends", "What did we decide?", "Meet at the ferry at 8 AM on Saturday."),
+                    ("Travel", "How long is the crossing?", "The crossing takes 25 minutes."),
+                ] {
+                    var source = Channel(name: name, sharingGrant: UUID())
+                    let worker = Worker(
+                        title: question, instructions: [question], phase: .finished, answer: answer)
+                    let turn = Turn(prompt: question, workers: [worker])
+                    source.turns = [turn]
+                    plan.channels.append(source)
+                    if plan.channels[0].references.count < 2 {
+                        plan.channels[0].references.append(
+                            ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
+                    }
+                }
+                return plan
+            }
+            if ProcessInfo.processInfo.arguments.contains("--brief-tour") {
+                var finance = Channel(name: "Finance")
+                finance.savedItems = [
+                    BriefItem(
+                        kind: .remit, text: "Keep me ahead of renewals and flag avoidable costs.",
+                        shared: true),
+                    BriefItem(
+                        kind: .commitment, text: "Decide whether to renew the annual studio lease",
+                        due: Date.now.addingTimeInterval(10800)),
+                    BriefItem(
+                        kind: .decision, text: "Keep three months of expenses in reserve.", shared: true),
+                    BriefItem(kind: .fact, text: "The landlord offered a monthly option."),
+                ]
+                var design = Channel(name: "Design")
+                design.savedItems = [
+                    BriefItem(
+                        kind: .remit, text: "Keep our visual direction consistent across the app.",
+                        shared: true),
+                    BriefItem(
+                        kind: .commitment, text: "Review the first-run experience",
+                        due: Date.now.addingTimeInterval(3600)),
+                    BriefItem(
+                        kind: .decision, text: "Use one ink color and let typography carry the hierarchy.",
+                        shared: true),
+                ]
+                let question = "Draft a note to the landlord about the lease."
+                let answer = Worker(
+                    title: "Lease options",
+                    instructions: [question, "Keep it short. Ask about the monthly option first."],
+                    updated: .now, phase: .finished,
+                    answer:
+                        "Hi Alex,\n\nCould you confirm the monthly rate for the studio and how much notice you’d need if we move out? I’d also like to compare it with the annual renewal before deciding.\n\nThanks!",
+                    previous: ["Hi Alex, could we discuss the renewal terms for the studio?"],
+                    revisions: [
+                        RevisionStamp(
+                            offset: 0, generation: UUID(), updated: Date.now.addingTimeInterval(-3600),
+                            phase: .finished)
+                    ])
+                finance.turns = [Turn(prompt: question, workers: [answer])]
+                result.channels[1].turns[0].workers[1].phase = .blocked
+                result.channels[1].turns[0].workers[1].note =
+                    "Trial figures are missing. Keep the partial findings?"
+                result.channels += [finance, design]
+                result.open(finance.id)
+                return result
+            }
+            result.open(studio.id)
+            return result
+        }
+    }
+
+    extension Store {
+        func finishExample(_ worker: Worker) {
+            state.update(worker.id, generation: worker.generation) {
+                $0.phase = .finished
+                $0.note = "Review complete"
+                $0.coverage = "Jun 12–19 · Pacific time"
+                $0.answer =
+                    "On Friday, iOS added a second tap to start a trial. I couldn’t verify whether trial starts fell."
+                $0.evidence = [
+                    Evidence(
+                        id: "example", title: "Checkout · Plan selection",
+                        url: URL(string: "https://example.org")!)
+                ]
+            }
+            if let funnel = channel.workers.first(where: { $0.title == "Funnel comparison" }) {
+                state.update(funnel.id, generation: funnel.generation) {
+                    $0.phase = .blocked
+                    $0.note = "Analytics access expired"
+                }
+            }
+        }
+    }
+#endif
+
+/// Switch the entire workspace together. In-flight callbacks retain the old Store
+/// and cannot mutate or read the replacement session.
+@MainActor final class WorkspaceHub: ObservableObject {
+    @Published private(set) var current: Store
+    private let defaults: UserDefaults
+    private let root: URL?
+    private static let key = "activeLocalAccount"
+
+    init(defaults: UserDefaults = .standard, root: URL? = nil) {
+        self.defaults = defaults
+        self.root = root
+        let slot = AccountSlot(id: defaults.string(forKey: Self.key).flatMap { UUID(uuidString: $0) })
+        current = Store(localFolder: root, account: Account(slot: slot))
+    }
+
+    func reopenHistory() -> Bool {
+        guard !current.historyAvailable else { return true }
+        let restored = Store(localFolder: root, account: current.account, recovering: true)
+        guard restored.historyAvailable else { return false }
+        current = restored
+        return true
+    }
+
+    func activate(_ candidate: Account) async throws {
+        let previous = current
+        guard previous.canSwitch, candidate.slot != previous.account.slot,
+            try await candidate.status().planLabel != nil, !Task.isCancelled,
+            previous === current, previous.canSwitch
+        else { throw Problem.login }
+        let next = Store(localFolder: root, account: candidate)
+        guard next.historyAvailable else { throw Problem("Couldn’t open this account’s local history.") }
+        try await next.validateOwner()
+        // Reading history and validating its owner both leave time for sign-out.
+        guard try await candidate.status().planLabel != nil, previous === current,
+            previous.canSwitch, !Task.isCancelled
+        else { throw Problem.login }
+        guard previous.retire() else { throw Problem("Couldn’t save the current workspace. Check storage.") }
+        defaults.set(candidate.slot.key, forKey: Self.key)
+        current = next
+    }
+}

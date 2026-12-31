@@ -1,0 +1,575 @@
+import SwiftUI
+
+struct SourceReview: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var repo: String
+    @State private var since: Date
+    @State private var continuingFrom: Channel.ReviewContinuation?
+    private var lastCheck: Channel.ReviewContinuation? {
+        store.channel.nextReview(for: repo, now: .now)
+    }
+    @State private var selection: Set<String>
+    @State private var preview: Preview?
+    @State private var problem: String?
+    @State private var request: PublicHistory?
+    @State private var lookup: Lookup?
+
+    private struct Lookup: Identifiable {
+        let id = UUID()
+        let repo: String
+        let commit: Evidence
+    }
+    @FocusState private var editing: Bool
+    private let channelID: UUID
+
+    private struct Preview {
+        var rows: [Evidence]
+        let range: String
+        let window: DateInterval?
+        let incomplete: Bool
+    }
+
+    init(channel: Channel) {
+        channelID = channel.id
+        _repo = State(initialValue: channel.selection?.repo ?? channel.suggestedRepo ?? channel.repo ?? "")
+        _since = State(
+            initialValue: channel.selection?.window?.start ?? PublicHistory.suggestedStart(channel.draft))
+        _selection = State(initialValue: Set(channel.selection?.items.map(\.id) ?? []))
+        if let saved = channel.selection {
+            _preview = State(
+                initialValue: Preview(
+                    rows: saved.items, range: saved.range, window: saved.window,
+                    incomplete: saved.incompleteCommits ?? saved.limited))
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let preview {
+                    if request != nil {
+                        Section {
+                            ProgressView("Reading earlier commits…")
+                            Button("Stop") { request = nil }
+                        }
+                    }
+                    evidence(preview).disabled(request != nil)
+                    if !store.sourceTour && !preview.rows.isEmpty {
+                        pullRequests(preview).disabled(request != nil)
+                    }
+                    if let problem { Text(problem).font(.subheadline) }
+                } else {
+                    Section {
+                        TextField("GitHub link or owner/project", text: $repo)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($editing)
+                            .accessibilityIdentifier("public-repo")
+                        if let lastCheck {
+                            Toggle(
+                                isOn: Binding(
+                                    get: { continuingFrom == lastCheck },
+                                    set: { continuingFrom = $0 ? lastCheck : nil }
+                                )
+                            ) {
+                                if let next = lastCheck.nextReviewedStart {
+                                    Text("Review missed period")
+                                    Text(lastCheck.through.formatted() + " – " + next.formatted())
+                                } else {
+                                    Text("Since last complete review")
+                                    Text(
+                                        lastCheck.through,
+                                        format: .dateTime.year().month().day().hour().minute().second())
+                                }
+                            }
+                        }
+                        if continuingFrom == nil || continuingFrom != lastCheck {
+                            DatePicker(
+                                "Since", selection: $since, in: ...Date.now, displayedComponents: .date)
+                        }
+                    } header: {
+                        Text(store.sourceTour ? "Fictional tour · Public repository" : "Public repository")
+                    } footer: {
+                        Text(
+                            (continuingFrom == nil || continuingFrom != lastCheck
+                                ? "From midnight in " + TimeZone.current.identifier + " until now."
+                                : "Time shown in " + TimeZone.current.identifier
+                                    + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
+                                + " GitHub receives the repository name and dates. No account is used."
+                        )
+                    }.disabled(request != nil)
+                    Section {
+                        if request != nil {
+                            HStack {
+                                ProgressView()
+                                Text("Reading public commits…")
+                            }
+                            Button("Stop") { request = nil }
+                        } else {
+                            Button("Preview commits", systemImage: "doc.text.magnifyingglass") {
+                                editing = false
+                                problem = nil
+                                do {
+                                    let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let links = PublicHistory.suggestedRepos(in: text)
+                                    let input = links.count == 1 ? links[0] : text
+                                    if let continuingFrom {
+                                        guard continuingFrom == lastCheck else {
+                                            self.continuingFrom = nil
+                                            throw Problem(
+                                                "The previous review changed. Check the dates again.")
+                                        }
+                                        request = try continuingFrom.history(input)
+                                    } else {
+                                        request = try PublicHistory(
+                                            input, since: Calendar.current.startOfDay(for: since))
+                                    }
+                                } catch { problem = error.localizedDescription }
+                            }.disabled(repo.isEmpty).accessibilityIdentifier("preview-commits")
+                        }
+                    } footer: {
+                        Text(
+                            "Read up to 40 commit titles on the default branch. Previewing stays on this iPhone. Choose what to include before sending."
+                        )
+                    }
+                    if let problem {
+                        Section {
+                            Text(problem)
+                            Button("Use pasted changes instead") {
+                                store.channel.selection = nil
+                                store.save()
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(preview == nil ? "Public GitHub" : "Review commits")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let preview {
+                    VStack(spacing: 12) {
+                        Button {
+                            attach(preview)
+                        } label: {
+                            Text(
+                                preview.rows.isEmpty
+                                    ? "Attach empty result" : "Attach selection (\(selection.count))"
+                            )
+                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .background(Color(uiColor: .label), in: Capsule())
+                        }.buttonStyle(.plain)
+                            .disabled(
+                                request != nil || lookup != nil
+                                    || (!preview.rows.isEmpty && selection.isEmpty)
+                            )
+                            .accessibilityIdentifier("attach-commits")
+                    }.padding().background(.bar)
+                }
+            }
+            .task(id: request?.until) {
+                guard let current = request else { return }
+                do {
+                    let result = try await fetch(current)
+                    try Task.checkCancellation()
+                    guard request?.until == current.until else { return }
+                    repo = current.repo
+                    selection = Set(result.rows.map(\.id))
+                    preview = Preview(
+                        rows: result.rows, range: current.range, window: current.window,
+                        incomplete: result.incomplete)
+                } catch {
+                    guard !Task.isCancelled, request?.until == current.until else { return }
+                    problem =
+                        (error as? Problem)?.message
+                        ?? "Couldn’t finish the read. Check your connection or paste the changes."
+                }
+                request = nil
+            }
+            .task(id: lookup?.id) {
+                guard let current = lookup else { return }
+                let pulls: PullReview
+                do {
+                    pulls = try await PublicHistory(current.repo).pulls(for: current.commit)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    pulls = PullReview(items: [], limited: true, unavailable: true)
+                }
+                guard !Task.isCancelled, lookup?.id == current.id, store.channel.id == channelID,
+                    current.repo == repo, selection.contains(current.commit.id),
+                    let index = preview?.rows.firstIndex(where: { $0.id == current.commit.id })
+                else { return }
+                preview?.rows[index].pulls = pulls
+                lookup = nil
+            }
+            .onChange(of: repo) { _, _ in continuingFrom = nil }
+            .onChange(of: store.channel.id) { _, id in
+                if id != channelID {
+                    lookup = nil
+                    request = nil
+                    dismiss()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func evidence(_ preview: Preview) -> some View {
+        Section {
+            Button {
+                self.lookup = nil
+                self.preview = nil
+                self.problem = nil
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(repo, systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+                        Text(preview.range).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "pencil")
+                }.multilineTextAlignment(.leading)
+            }.accessibilityHint("Change source or dates")
+            if preview.incomplete {
+                Label("Partial coverage. Other changes may exist.", systemImage: "exclamationmark.circle")
+                if let window = preview.window, let shorter = PublicHistory.earlierHalf(repo, window: window)
+                {
+                    Button {
+                        problem = nil
+                        request = shorter
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Preview earlier half")
+                            Text(shorter.range).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }.disabled(lookup != nil)
+                    Text(
+                        "GitHub receives the repository and these dates. A new preview replaces your selection and linked pull requests here."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            if store.sourceTour { Text("Fictional tour") }
+        } footer: {
+            Text(
+                "Your next message in " + store.channel.name
+                    + " will send OpenAI the repository, time range and selected dates, titles and short IDs."
+            )
+        }
+        if preview.rows.isEmpty {
+            Section { Text("GitHub returned no commits for this period on the default branch.") }
+        } else {
+            Section("Default branch") {
+                ForEach(preview.rows) { row in
+                    HStack(alignment: .top, spacing: 12) {
+                        Button {
+                            if !selection.insert(row.id).inserted {
+                                if lookup?.commit.id == row.id { lookup = nil }
+                                selection.remove(row.id)
+                            }
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(
+                                    systemName: selection.contains(row.id)
+                                        ? "checkmark.circle.fill" : "circle")
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(row.title.isEmpty ? "Untitled commit" : row.title)
+                                    HStack {
+                                        Text(String(row.id.prefix(8))).monospaced()
+                                        if let date = row.committed { Text(date, style: .date) }
+                                    }.font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }.contentShape(Rectangle()).multilineTextAlignment(.leading)
+                        }.buttonStyle(.plain)
+                            .accessibilityValue(selection.contains(row.id) ? "Included" : "Excluded")
+                            .accessibilityIdentifier("include-" + String(row.id.prefix(8)))
+                        Link(destination: row.url) {
+                            Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel(
+                            "Open commit " + String(row.id.prefix(8)))
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func pullRequests(_ snapshot: Preview) -> some View {
+        let selected = snapshot.rows.filter { selection.contains($0.id) }
+        if !selected.isEmpty {
+            Section {
+                if let lookup {
+                    HStack {
+                        ProgressView()
+                        Text("Checking " + String(lookup.commit.id.prefix(8)) + "…")
+                        Spacer()
+                        Button("Stop") { self.lookup = nil }
+                    }
+                } else {
+                    Menu {
+                        ForEach(selected) { row in
+                            Button(String(row.id.prefix(8)) + " · " + row.title) {
+                                lookup = Lookup(repo: repo, commit: row)
+                            }
+                        }
+                    } label: {
+                        Label("Check linked pull requests", systemImage: "arrow.triangle.branch")
+                    }
+                }
+                ForEach(selected) { row in
+                    if let pulls = row.pulls {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(String(row.id.prefix(8)) + " · " + pulls.summary)
+                                .font(.subheadline.weight(.medium))
+                            PullLinks(review: pulls)
+                            Button("Remove lookup") {
+                                if lookup?.commit.id == row.id { lookup = nil }
+                                if let i = preview?.rows.firstIndex(where: { $0.id == row.id }) {
+                                    preview?.rows[i].pulls = nil
+                                }
+                            }.buttonStyle(.borderless).font(.subheadline)
+                        }
+                    }
+                }
+            } footer: {
+                Text(
+                    "Choose a selected commit to send its ID to GitHub. Each lookup includes up to 10 pull request numbers, titles and statuses in your next message to OpenAI. Remove a lookup to leave it out."
+                )
+            }
+        }
+    }
+
+    private func fetch(_ source: PublicHistory) async throws -> PublicHistory.Result {
+        #if DEBUG
+            if store.sourceTour {
+                let examples = [
+                    ("a839f024", "Move plan selection to the first tap"),
+                    ("b735aac0", "Refresh internal test snapshots"),
+                    ("ceb280c3", "Clarify the trial start button on iOS"),
+                ]
+                return PublicHistory.Result(
+                    rows: examples.map { item in
+                        Evidence(id: item.0, title: item.1, url: URL(string: "https://example.org")!)
+                    }, incomplete: false)
+            }
+        #endif
+        return try await source.read()
+    }
+
+    private func attach(_ preview: Preview) {
+        guard store.channel.id == channelID, store.channel.target == nil,
+            store.channel.parallelReview != true
+        else { return }
+        do {
+            let snapshot = try SourceSelection(
+                repo: repo, rows: preview.rows, selected: selection,
+                range: preview.range, incomplete: preview.incomplete, window: preview.window)
+            if let existing = store.channel.repo, existing != repo { store.detachSource() }
+            store.channel.repo = repo
+            store.channel.selection = snapshot
+            if store.save() { dismiss() }
+        } catch { problem = error.localizedDescription }
+    }
+}
+
+struct ResultPicker: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var matches: [ResultLink]?
+    @State private var failure = false
+    let channelID: UUID
+
+    init(channel: Channel) { channelID = channel.id }
+
+    private var selected: [ResultLink] { store.channel.references }
+
+    @ViewBuilder private var attached: some View {
+        if !selected.isEmpty {
+            Section {
+                ForEach(Array(selected.enumerated()), id: \.element.id) { index, link in
+                    HStack {
+                        if let result = store.state.reviewed(link, in: channelID) {
+                            NavigationLink(value: link) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Answer " + String(index + 1) + " · " + result.channelName)
+                                        .font(.subheadline.weight(.medium))
+                                    Text(result.excerpt).lineLimit(2).foregroundStyle(.secondary)
+                                }
+                            }
+                        } else {
+                            Label(
+                                "Answer " + String(index + 1) + " unavailable",
+                                systemImage: "exclamationmark.circle")
+                            Spacer()
+                        }
+                        Button {
+                            failure = !store.selectAnswer(link, in: channelID, adding: false)
+                        } label: {
+                            Image(systemName: "minus.circle").frame(width: 44, height: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel("Remove answer " + String(index + 1))
+                            .accessibilityIdentifier("remove-answer-" + String(index + 1))
+                    }
+                }
+            } header: {
+                Text("Attached to " + store.channel.name + (store.tour ? " · Tour" : ""))
+            } footer: {
+                Text(
+                    "Your next message includes the selected excerpts in this order. Remove unavailable answers before sending."
+                )
+            }
+        }
+    }
+
+    @ViewBuilder private var candidates: some View {
+        if selected.count < ResultLink.limit {
+            if let matches {
+                let available = matches.filter { !selected.contains($0) }
+                if available.isEmpty {
+                    ContentUnavailableView(
+                        query.isEmpty ? "No more answers" : "No matches", systemImage: "text.quote",
+                        description: Text(
+                            "Finished answers appear here. To include another channel, open its title and turn on Allow result selection."
+                        )
+                    ).listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        ForEach(available) { link in
+                            if let result = store.state.reviewed(link, in: channelID) {
+                                NavigationLink(value: link) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        heading(result)
+                                        Text(result.title).font(.headline).lineLimit(2)
+                                        Text(result.excerpt).foregroundStyle(.secondary).lineLimit(3)
+                                    }.padding(.vertical, 5)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Choose up to " + String(ResultLink.limit))
+                    } footer: {
+                        Text("Showing up to 60 recent matches from this channel and channels you’ve allowed.")
+                    }
+                }
+            } else {
+                ProgressView("Finding answers…")
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                attached
+                candidates
+            }.navigationTitle("Earlier answers")
+                .searchable(text: $query, prompt: "Search answers and requests")
+                .task(id: query) {
+                    if !query.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+                    guard !Task.isCancelled else { return }
+                    let snapshot = store.state
+                    let search = query
+                    let destination = channelID
+                    let task = Task.detached(priority: .userInitiated) {
+                        snapshot.results(in: destination, matching: search)
+                    }
+                    let found = await withTaskCancellationHandler(
+                        operation: { await task.value }, onCancel: { task.cancel() })
+                    if !Task.isCancelled { matches = found.map(\.link) }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+                .navigationDestination(for: ResultLink.self) { link in
+                    if let result = store.state.reviewed(link, in: channelID) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                heading(result)
+                                Text(result.title).font(.title2.bold())
+                                Divider()
+                                Text(result.excerpt).lineSpacing(3).textSelection(.enabled)
+                                if result.truncated {
+                                    Text("Only the first 6,000 characters are included.").font(.footnote)
+                                }
+                            }.padding(20)
+                        }
+                        .navigationTitle("Review answer").navigationBarTitleDisplayMode(.inline)
+                        .safeAreaInset(edge: .bottom) {
+                            VStack(spacing: 12) {
+                                let included = selected.contains(link)
+                                Text(
+                                    "When you send in " + store.channel.name
+                                        + ", OpenAI receives the selected answer text. This selection only includes the excerpt above."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                                Button {
+                                    if store.selectAnswer(link, in: channelID, adding: !included) {
+                                        dismiss()
+                                    } else {
+                                        failure = true
+                                    }
+                                } label: {
+                                    Text(
+                                        included
+                                            ? "Remove answer" : "Attach answer " + String(selected.count + 1)
+                                    ).font(.headline)
+                                        .frame(maxWidth: .infinity).padding(.vertical, 14)
+                                        .foregroundStyle(Color(uiColor: .systemBackground))
+                                        .background(Color(uiColor: .label), in: Capsule())
+                                }.buttonStyle(.plain)
+                            }.padding().background(.bar)
+                        }
+                    } else {
+                        ContentUnavailableView(
+                            "Answer unavailable", systemImage: "text.quote",
+                            description: Text(
+                                "The source was revised, removed or made private. Choose a new answer."))
+                    }
+                }
+        }
+        .alert("Couldn’t update the selection", isPresented: $failure) {
+            Button("OK") {}
+        } message: {
+            Text("Check access to the answer and available storage. Your draft is unchanged.")
+        }
+        .onChange(of: store.channel.id) { _, id in if id != channelID { dismiss() } }
+    }
+
+    private func heading(_ result: ResultSummary) -> some View {
+        HStack {
+            Label(result.channelName, systemImage: "number")
+            Spacer()
+            Text(result.date, style: .date)
+        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+    }
+}
+
+struct PullLinks: View {
+    let review: PullReview
+    var body: some View {
+        ForEach(review.items) { pull in
+            Link(destination: pull.url) {
+                Label(pull.label, systemImage: "arrow.up.right")
+            }.buttonStyle(.borderless)
+        }
+    }
+}
+
+struct CommitLinks: View {
+    let item: Evidence
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Link(destination: item.url) {
+                Label(String(item.id.prefix(8)) + " · " + item.title, systemImage: "arrow.up.right")
+            }
+            if let pulls = item.pulls {
+                Text(pulls.summary).foregroundStyle(.secondary)
+                PullLinks(review: pulls)
+            }
+        }
+    }
+}

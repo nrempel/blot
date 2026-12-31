@@ -1,0 +1,390 @@
+import Foundation
+
+struct Tokens: Codable, Equatable {
+    let accessToken: String
+    let refreshToken: String?
+    let idToken: String?
+    let expiresIn: Double
+    let tokenType: String
+    let scope: String?
+    var saved: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case refreshToken = "refresh_token"
+        case idToken = "id_token"
+        case expiresIn = "expires_in"
+        case tokenType = "token_type"
+        case scope, saved
+    }
+
+}
+
+enum AccountStatus: Equatable {
+    case signedOut
+    case planOff(String)
+    case enabled(String)
+
+    var planLabel: String? {
+        if case .enabled(let label) = self { return label }
+        return nil
+    }
+
+    var identity: String? {
+        switch self {
+        case .signedOut: return nil
+        case .planOff(let label), .enabled(let label): return label
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .signedOut: return "Signed out"
+        case .planOff: return "Plan usage off"
+        case .enabled: return "Saved"
+        }
+    }
+
+    var action: String {
+        switch self {
+        case .signedOut: return "Continue with ChatGPT"
+        case .planOff: return "Enable ChatGPT plan"
+        case .enabled: return "Check plan access"
+        }
+    }
+}
+
+struct Registration: Codable {
+    var host = "urn:uuid:" + UUID().uuidString.lowercased()
+    var client: String?
+    var subject: String?
+    var label: String?
+    var tokens: Tokens?
+    var scope = ""
+    var hint: String?
+    var needsConsent: Bool?
+    // Only used to end a session when identity was verified without a plan grant.
+    var revocationOnly: String?
+    // An interrupted sign-out may only resume revocation. This field can
+    // never be used for authentication, refresh or account selection.
+    var pendingRevocation: String?
+
+    var status: AccountStatus {
+        guard pendingRevocation == nil, let label, subject != nil, client != nil else { return .signedOut }
+        if needsConsent == true, hint != nil { return .planOff(label) }
+        guard needsConsent != true, tokens != nil, Grant.permitsInference(scope) else { return .signedOut }
+        return .enabled(label)
+    }
+
+    var partition: UUID?
+    var owner: UUID?
+    var number: Int?
+
+    var slot: AccountSlot { AccountSlot(id: partition) }
+
+    mutating func clearSession() {
+        tokens = nil
+        hint = nil
+        revocationOnly = nil
+        pendingRevocation = nil
+        scope = ""
+    }
+}
+
+/// A display snapshot with no OAuth identifiers or secrets.
+struct SavedAccount: Identifiable, Equatable {
+    let id: AccountSlot
+    let label: String
+    let number: Int
+    let status: AccountStatus
+    let cleanupPending: Bool
+    private let owner: UUID?
+
+    init?(_ registration: Registration) {
+        guard registration.client != nil, let label = registration.label else { return nil }
+        id = registration.slot
+        self.label = label
+        number = registration.number ?? 1
+        status = registration.status
+        owner = registration.owner
+        cleanupPending = registration.pendingRevocation != nil
+    }
+}
+
+/// A single coordinator across workspace switches serializes rotation per registration.
+/// The synchronous storage boundary keeps each read-modify-write in one actor turn.
+actor Sessions {
+    private let load: (AccountSlot) throws -> Registration
+    private let save: (Registration) throws -> Void
+    private let refresh: (String, String) async throws -> Tokens
+    private let revoke: (String, String) async throws -> Void
+    private let delay: (UInt64) async throws -> Void
+    private var renewals = [AccountSlot: Task<String?, Error>]()
+    private var signingOut = Set<AccountSlot>()
+    // A rejected first code may already have allocated a public client ID.
+    // Retain only that ID for one new consent attempt, never the code or verifier.
+    private var retryRegistration: (slot: AccountSlot, host: String, client: String)?
+
+    // Blot presents one browser at a time. A newer presentation supersedes even
+    // an exchange that is already waiting for a signature check.
+    private var authorization: (slot: AccountSlot, state: String, exchanging: Bool)?
+
+    func begin(_ slot: AccountSlot, redirect: String) throws -> Attempt {
+        try requireIdle(slot)
+        let record = try load(slot)
+        let attempt = Attempt(
+            generation: generations[slot],
+            registration: try beginRegistration(record), savedClient: record.client, host: record.host,
+            redirect: redirect,
+            askAgain: record.needsConsent == true, identityHint: record.hint)
+        try attempt.validate()
+        authorization = (slot, attempt.state, false)
+        return attempt
+    }
+
+    func finish(
+        _ slot: AccountSlot, _ attempt: Attempt, _ callback: Callback,
+        exchange: (TokenExchange) async throws -> Tokens,
+        verify: (String, String, String) async throws -> (subject: String, email: String?),
+        saved: () throws -> [Registration]
+    ) async throws
+        -> String
+    {
+        try Task.checkCancellation()
+        try requireIdle(slot)
+        guard authorization?.slot == slot, authorization?.state == attempt.state,
+            authorization?.exchanging == false, attempt.generation == generations[slot]
+        else { throw Problem.invalid }
+        authorization?.exchanging = true
+        defer {
+            if authorization?.state == attempt.state { authorization = nil }
+        }
+        let result: Tokens
+        do {
+            result = try await exchange(.authorization(attempt, callback))
+        } catch is ExpiredCode {
+            try Task.checkCancellation()
+            guard authorization?.state == attempt.state else { throw Problem.invalid }
+            try codeRejected(
+                slot: slot, host: attempt.host, client: callback.client, generation: attempt.generation)
+            throw Problem(
+                "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved.")
+        } catch let failure as AccessFailure {
+            throw failure.problem
+        }
+        try Task.checkCancellation()
+        guard authorization?.state == attempt.state, let jwt = result.idToken, !jwt.isEmpty else {
+            throw Problem.invalid
+        }
+        let user = try await verify(jwt, callback.client, attempt.nonce)
+        try Task.checkCancellation()
+        var record = try load(slot)
+        try requireIdle(slot)
+        guard authorization?.state == attempt.state, attempt.generation == generations[slot],
+            record.client == attempt.savedClient,
+            record.host == attempt.host,
+            record.subject == nil || record.subject == user.subject
+        else { throw Problem.invalid }
+        let registrations = try saved()
+        guard !registrations.contains(where: { $0.client == callback.client && $0.slot != slot }) else {
+            throw Problem("This workspace is already saved. Choose its existing account.")
+        }
+        if record.number == nil {
+            record.number = slot == .primary ? 1 : 1 + (registrations.compactMap(\.number).max() ?? 1)
+        }
+        if record.owner == nil { record.owner = UUID() }
+        record.client = callback.client
+        record.subject = user.subject
+        record.label = user.email ?? "ChatGPT"
+        record.hint = jwt
+        record.scope = ""
+        try install(result, into: record)
+        return record.label ?? "ChatGPT"
+    }
+
+    func beginRegistration(_ record: Registration) throws -> String? {
+        try requireIdle(record.slot)
+        guard record.pendingRevocation == nil else { throw Problem.login }
+        defer { retryRegistration = nil }
+        if let client = record.client { return client }
+        guard let retry = retryRegistration, retry.slot == record.slot, retry.host == record.host else {
+            return nil
+        }
+        return retry.client
+    }
+
+    func codeRejected(slot: AccountSlot, host: String, client: String, generation: UUID?) throws {
+        try requireIdle(slot)
+        guard generation == generations[slot] else { throw Problem.invalid }
+        let record = try load(slot)
+        guard record.host == host, record.client == nil || record.client == client,
+            !client.isEmpty, client != "dynamic_agent_client"
+        else { throw Problem.invalid }
+        if record.client == nil {
+            retryRegistration = (slot, host, client)
+        }
+    }
+    private(set) var generations = [AccountSlot: UUID]()
+
+    init(
+        load: @escaping (AccountSlot) throws -> Registration,
+        save: @escaping (Registration) throws -> Void,
+        refresh: @escaping (String, String) async throws -> Tokens,
+        revoke: @escaping (String, String) async throws -> Void,
+        delay: @escaping (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) {
+        self.load = load
+        self.save = save
+        self.refresh = refresh
+        self.revoke = revoke
+        self.delay = delay
+    }
+
+    func requireIdle(_ slot: AccountSlot) throws {
+        guard !signingOut.contains(slot), renewals[slot] == nil else {
+            throw Problem("Account update in progress. Try again in a moment.")
+        }
+    }
+
+    func install(_ next: Tokens, into registration: Registration) throws {
+        guard registration.pendingRevocation == nil else { throw Problem.login }
+        var record = registration
+        record.scope = next.scope ?? record.scope
+        let authorized = Grant.permitsInference(record.scope)
+        record.needsConsent = !authorized
+        guard authorized else {
+            // Preserve the verified subject and ID hint for explicit reauthorization.
+            // Never put the identity-only access token into the inference path.
+            record.tokens = nil
+            record.revocationOnly = next.refreshToken.flatMap { $0.isEmpty ? nil : $0 }
+            try save(record)
+            throw Problem.planOff
+        }
+        guard next.refreshToken?.isEmpty == false else {
+            record.clearSession()
+            try save(record)
+            throw Problem.login
+        }
+        record.revocationOnly = nil
+        record.tokens = next
+        try save(record)
+    }
+
+    func access(_ slot: AccountSlot) async throws -> String {
+        try Task.checkCancellation()
+        guard !signingOut.contains(slot) else { throw Problem.login }
+        let generation = generations[slot]
+        let task: Task<String?, Error>
+        if let existing = renewals[slot] {
+            task = existing
+        } else {
+            let record = try load(slot)
+            guard record.status.planLabel != nil, let tokens = record.tokens,
+                let client = record.client, let secret = tokens.refreshToken, !secret.isEmpty
+            else { throw Problem.login }
+            if let saved = tokens.saved,
+                saved.addingTimeInterval(tokens.expiresIn) > Date().addingTimeInterval(30)
+            {
+                return tokens.accessToken
+            }
+            task = Task {
+                defer { renewals[slot] = nil }
+                let next: Tokens
+                do {
+                    next = try await refresh(client, secret)
+                } catch let failure as AccessFailure {
+                    if failure == .revoked {
+                        var current = try load(slot)
+                        if current.tokens == tokens && current.client == client {
+                            current.clearSession()
+                            try save(current)
+                        }
+                    }
+                    throw failure.problem
+                }
+                // A replacement issued after sign-out belongs only to the
+                // revocation path. Never reinstall it as an active session.
+                if signingOut.contains(slot) { return next.refreshToken }
+                let current = try load(slot)
+                guard current.tokens == tokens, current.client == client else { throw Problem.login }
+                try install(next, into: current)
+                return nil
+            }
+            renewals[slot] = task
+        }
+        _ = try await task.value
+        try Task.checkCancellation()
+        guard generation == generations[slot], !signingOut.contains(slot),
+            let token = try load(slot).tokens
+        else { throw Problem.login }
+        return token.accessToken
+    }
+
+    static func checkStatus(_ status: Int?) throws {
+        if let status, (500...599).contains(status) { throw URLError(.badServerResponse) }
+        guard status == 200 else { throw Problem.invalid }
+    }
+
+    func status(_ slot: AccountSlot) async throws -> AccountStatus {
+        guard !signingOut.contains(slot) else { return .signedOut }
+        let record = try load(slot)
+        guard record.pendingRevocation != nil else { return record.status }
+        try await disconnect(slot)
+        return .signedOut
+    }
+
+    func disconnectSaved(_ profile: SavedAccount, excluding active: AccountSlot) async throws {
+        guard profile.id != active, profile.status != .signedOut || profile.cleanupPending,
+            try SavedAccount(load(profile.id)) == profile
+        else {
+            throw Problem("This account changed. Check the account list again.")
+        }
+        try await disconnect(profile.id)
+    }
+
+    func disconnect(_ slot: AccountSlot) async throws {
+        guard signingOut.insert(slot).inserted else { throw Problem.login }
+        defer { signingOut.remove(slot) }
+        generations[slot] = UUID()
+        if authorization?.slot == slot { authorization = nil }
+        if retryRegistration?.slot == slot { retryRegistration = nil }
+        var record = try load(slot)
+        if record.pendingRevocation == nil {
+            let secret = record.tokens?.refreshToken ?? record.revocationOnly
+            record.clearSession()
+            record.pendingRevocation = secret
+            try save(record)
+        }
+        if let task = renewals[slot], case .success(let replacement?) = await task.result,
+            !replacement.isEmpty
+        {
+            record.pendingRevocation = replacement
+            // A temporary Keychain failure must not prevent remote revocation.
+            // The final credential cleanup below still requires a successful write.
+            try? save(record)
+        }
+        guard let secret = record.pendingRevocation else { return }
+        let confirmed: Bool
+        do {
+            guard let client = record.client else { throw Problem.invalid }
+            try await endSession(client: client, secret: secret)
+            confirmed = true
+        } catch {
+            confirmed = false
+        }
+        record.pendingRevocation = nil
+        try save(record)
+        if !confirmed { throw Problem.unconfirmedSignOut }
+    }
+
+    private func endSession(client: String, secret: String) async throws {
+        for attempt in 0...2 {
+            do {
+                try await revoke(client, secret)
+                return
+            } catch let error as URLError where attempt < 2 && error.code != .cancelled {
+                try await delay(attempt == 0 ? 500_000_000 : 1_500_000_000)
+            }
+        }
+    }
+}

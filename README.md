@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nrempel/blot/tree/blot-conversation">Development build</a> ·
-  <a href="#try-it-in-xcode">Try the demo</a> ·
-  <a href="https://github.com/nrempel/blot/blob/blot-conversation/docs/guide.md">User guide</a> ·
-  <a href="LICENSE">MIT License</a>
+  <a href="#run-locally">Try the demo</a> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="#development-status">Project status</a> ·
+  <a href="#contribute">Contribute</a>
 </p>
 
-![Blot on iPhone. Start a conversation, narrow an investigation to iOS, and find a blocked task and an upcoming decision in Needs you.](docs/screenshots/ink.jpg)
+![Blot on iPhone. Start a conversation, narrow a checkout investigation to iOS, and find a blocked task and an upcoming decision in Needs you.](docs/screenshots/ink.jpg)
 
 <p align="center">
-  <em>Fictional iPhone simulator screens from the <a href="https://github.com/nrempel/blot/tree/acac4548eb8aae9dbf2a8cd3a34d71b9a58d9411">SwiftUI development build</a>.</em>
+  <em>Native SwiftUI · iOS 26+ · Open source under the <a href="LICENSE">MIT License</a></em>
 </p>
 
 ## Give a channel a job in your own words
@@ -35,8 +35,8 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 ## Keep talking while work is underway
 
 - **Get a second opinion.** Add an independent review to run two requests side by side. Reply to one worker without losing your draft for the channel.
-- **Bring the evidence.** Preview public GitHub changes, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into your next message.
-- **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from an answer into a private follow-up, or set a reminder to revisit a request.
+- **Bring the evidence.** Preview public GitHub changes, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
+- **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a private follow-up, or set a reminder to revisit the request.
 
 <details>
 <summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>
@@ -63,26 +63,40 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 </details>
 
-## Try it in Xcode
+*All screenshots use fictional data from the [iPhone simulator tour](https://github.com/nrempel/blot/tree/acac4548eb8aae9dbf2a8cd3a34d71b9a58d9411). The current build includes changes since that capture.*
 
-**Blot is in early development.** The default branch contains the original interface prototype. The screenshots and features above come from [blot-conversation](https://github.com/nrempel/blot/tree/blot-conversation). To explore that build, use Xcode 26 or newer and an iOS 26+ simulator.
+## Development status
+
+**Blot is in early development.** You can try the interface without an account. The ChatGPT integration uses OpenAI’s open-source preview. Sign-in on a physical iPhone and live inference still need end-to-end verification.
+
+| | How it works |
+| --- | --- |
+| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
+| **Your time** | Work runs in the foreground. Reminders open the relevant request when tapped. They never start a worker automatically. |
+
+[Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md)
+
+## Run locally
+
+Use a Mac with **Xcode 26 or newer**. Blot has no third-party package dependencies.
 
 ```sh
-git clone --branch blot-conversation https://github.com/nrempel/blot.git
+git clone https://github.com/nrempel/blot.git
 cd blot
 open Blot.xcodeproj
 ```
 
 1. Select the **Blot** scheme and an iPhone simulator.
-2. Open **Product → Scheme → Edit Scheme → Run → Arguments**. Add `--tour` under **Arguments Passed On Launch**.
-3. Press **⌘R**. The fictional demo runs in memory without a sign-in or live provider calls. Disable `--tour` to return to your own workspace.
+2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
+3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
 
-## Development status
-
-The development build stores history locally and credentials in Keychain. Sending requires explicit permission to use your eligible ChatGPT plan. Device sign-in and live inference still need end-to-end verification. Local work pauses in the background. Scheduled reminders never start a worker automatically.
-
-[Privacy and recovery](https://github.com/nrempel/blot/blob/blot-conversation/docs/privacy.md) · [Provider support](https://github.com/nrempel/blot/blob/blot-conversation/docs/providers.md) · [Verification log](https://github.com/nrempel/blot/blob/blot-conversation/docs/progress.md)
+For a physical iPhone, choose your development team and a unique bundle identifier in **Signing & Capabilities**.
 
 ## Contribute
 
-Read the [product walkthrough](PRODUCT.md), [architecture notes](ARCHITECTURE.md) and [contributor instructions](AGENTS.md). Include reproduction steps and checks with proposed changes. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.
+Start with the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
+
+Run `scripts/test.sh` with Swift 6 and Python 3.10+ on Linux or macOS. The default suite runs offline. Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request.
+
+Run affected native tests in Xcode. For visual changes, see the [simulator review guide](docs/tours.md). Include reproduction steps, checks and remaining gaps in pull requests. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.

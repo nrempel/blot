@@ -1,31 +1,256 @@
 import XCTest
 
 final class BlotUITests: XCTestCase {
-    @MainActor
-    func testScreenshotTour() {
+    @MainActor private func capture(_ name: String, after element: XCUIElement) {
+        let found = element.waitForExistence(timeout: 12)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "BlotTour-" + name
+        image.lifetime = .keepAlways
+        add(image)
+        XCTAssertTrue(found, "Missing expected content in " + name)
+    }
+
+    @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Review the launch")
+        app.buttons["signin"].tap()
+        let cancel = app.alerts.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+        app.buttons["channels"].tap()
+        let general = app.buttons["channel-General"]
+        XCTAssertTrue(general.waitForExistence(timeout: 5))
+        general.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+        app.buttons["Connections and context"].tap()
+        let move = app.buttons["New channel from draft"]
+        XCTAssertTrue(move.waitForExistence(timeout: 8))
+        move.tap()
+        let name = app.textFields["new-channel-name"]
+        capture("11-create", after: name)
+        let keyboard = app.keyboards.firstMatch
+        if !keyboard.waitForExistence(timeout: 3) {
+            name.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        }
+        name.typeText("Launch")
+        app.buttons["Create"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["details"].label.contains("Launch"))
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+        XCTAssertTrue(app.buttons["signin"].exists)
+        app.buttons["channels"].tap()
+        XCTAssertTrue(general.waitForExistence(timeout: 8))
+        general.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(draft.value as? String, "Review the launch")
+    }
+
+    @MainActor func testSafariLoopbackDenial() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["--check-loopback-denial", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Save this draft")
+        app.buttons["signin"].tap()
+        let proceed = app.alerts.buttons["Continue"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 8))
+        proceed.tap()
+        let denied = app.alerts.staticTexts["ChatGPT plan access wasn’t granted. Your draft is saved."]
+        XCTAssertTrue(denied.waitForExistence(timeout: 25))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["signin"].waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.value as? String, "Save this draft")
+    }
+
+    @MainActor func testScreenshotTour() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--dark-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        func capture(_ name: String, after element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 12))
-            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            image.name = "BlotTour-" + name
-            image.lifetime = .keepAlways
-            add(image)
-        }
-
-        let studio = app.buttons["studio"]
-        capture("01-channels", after: studio)
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("General question")
+        XCTAssertTrue(app.buttons["assignment"].waitForExistence(timeout: 5))
+        app.buttons["assignment"].tap()
+        let reply = app.buttons["reply-Checkout review"]
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        XCTAssertTrue(app.buttons["Clear reply"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["send"].isEnabled)
+        draft.tap()
+        draft.typeText("Only look at iOS")
+        app.buttons["send"].tap()
+        XCTAssertEqual(draft.value as? String, "General question")
+        XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Clear reply"].exists)
+        let thread = app.descendants(matching: .any).matching(identifier: "thread-Checkout review").firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 8))
+        if !thread.isHittable { app.swipeDown() }
+        thread.tap()
+        let replyDraft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
+        capture("01-thread", after: replyDraft)
+        replyDraft.tap()
+        replyDraft.typeText("What changed?")
+        capture("02-reply", after: app.buttons["thread-send"])
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.value as? String, "General question")
+        app.buttons["channels"].tap()
+        let studio = app.buttons["channel-Studio"]
+        XCTAssertTrue(studio.waitForExistence(timeout: 5))
         studio.tap()
-        let details = app.buttons["Review changes"]
-        capture("02-conversation", after: details)
+        let keep = app.buttons["Use current findings"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 8))
+        if !keep.isHittable { app.swipeUp() }
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        XCTAssertFalse(keep.exists)
+        XCTAssertFalse(app.buttons["Open PR"].exists)
+        let reminder = app.buttons["reminder"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 5))
+        if !reminder.isHittable { app.swipeUp() }
+        reminder.tap()
+        XCTAssertTrue(app.staticTexts["preview-only"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Set reminder"].exists)
+        app.buttons["Close"].tap()
+        app.buttons["channels"].tap()
+        let travel = app.buttons["channel-Travel"]
+        XCTAssertTrue(travel.waitForExistence(timeout: 5))
+        travel.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "Book the early train")
+        XCTAssertFalse(app.buttons["assignment"].exists)
+    }
+
+    @MainActor func testPublicReviewTour() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["--source-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        capture("03-general", after: app.buttons["signin"])
+        app.buttons["ink-companion"].tap()
+        XCTAssertFalse(app.buttons["assignment"].exists)
+        draft.tap()
+        draft.typeText("What changed since Friday? https://github.com/studio/ios")
+        let suggestion = app.buttons["suggested-source"]
+        capture("04-suggestion", after: suggestion)
+        suggestion.tap()
+        let preview = app.buttons["preview-commits"]
+        capture("05-permission", after: preview)
+        preview.tap()
+        let item = app.buttons["include-b735aac0"]
+        XCTAssertTrue(item.waitForExistence(timeout: 8))
+        if !item.isHittable { app.swipeUp() }
+        item.tap()
+        let attach = app.buttons["attach-commits"]
+        XCTAssertTrue(attach.waitForExistence(timeout: 5))
+        XCTAssertTrue(attach.label.contains("2"))
+        capture("06-selection", after: attach)
+        attach.tap()
+        let selection = app.buttons["selection"]
+        XCTAssertTrue(selection.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(selection.waitForExistence(timeout: 12))
+        selection.tap()
+        XCTAssertTrue(app.buttons["include-a839f024"].waitForExistence(timeout: 5))
+        XCTAssertFalse(item.exists)
+        XCTAssertFalse(app.buttons["assignment"].exists)
+    }
+
+    @MainActor func testDomainBrief() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let due = app.buttons["due"]
+        XCTAssertTrue(due.waitForExistence(timeout: 12))
+        due.tap()
+        let prepare = app.buttons["prepare"]
+        capture("07-finance", after: prepare)
+        prepare.tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
+        app.buttons["channels"].tap()
+        let design = app.buttons["channel-Design"]
+        capture("13-channels", after: design)
+        if !design.isHittable || design.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
+        design.tap()
+        let role = app.staticTexts["channel-role"]
+        capture("08-design", after: role)
+        XCTAssertTrue(app.buttons["details"].label.contains("Design"))
+        XCTAssertEqual(role.label, "Keep our visual direction consistent across the app.")
+        XCTAssertFalse((draft.value as? String)?.contains("studio lease") == true)
+        due.tap()
+        let complete = app.buttons["Complete"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 8))
+        complete.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(due.waitForNonExistence(timeout: 8))
+        app.buttons["channels"].tap()
+        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let followUp = app.buttons["attention-Finance"]
+        capture("09-attention", after: followUp)
+        followUp.tap()
+        XCTAssertTrue(prepare.waitForExistence(timeout: 8))
+        app.buttons["Done"].tap()
+        XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
-        capture("03-evidence", after: app.staticTexts["8 tests passed"])
-        let hold = app.buttons["Hold off"]
-        if !hold.isHittable { app.swipeUp() }
-        hold.tap()
-        capture("04-decision", after: app.staticTexts["On hold. No pull request opened."])
+        let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
+        if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+        XCTAssertTrue(history.waitForExistence(timeout: 8))
+        history.tap()
+        let answer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 8))
+        answer.tap()
+        capture("10-version", after: app.staticTexts["Text to save or share"])
+    }
+
+    @MainActor func testCombinedAnswers() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--comparison-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let review = app.buttons["attached-answers"]
+        XCTAssertTrue(review.waitForExistence(timeout: 12))
+        review.tap()
+        let remove = app.buttons["remove-answer-1"]
+        capture("12-compare", after: remove)
+        remove.tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        XCTAssertTrue(review.label.contains("Friends"))
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
+        XCTAssertFalse(app.buttons["assignment"].exists)
     }
 }

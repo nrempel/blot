@@ -1,0 +1,89 @@
+# What leaves the phone
+
+## Briefs and Calendar
+
+Saved responsibilities, decisions, procedures, notes and follow-ups belong to one channel on this iPhone. Up to 12 active entries can have **Use in replies** enabled. These entries go to OpenAI on each request in that channel, including worker replies, separately from the recent history setting. Completion, forgetting or disabling that option stops future automatic inclusion. A request or response can separately contain the same text. Removing a request unlinks its saved entries. Clear the channel to remove both.
+
+**Plan together** copies the selected open follow-ups and their due dates into a draft in the current channel, including any you explicitly select with **Use in replies** off. Check the draft before sending. This leaves your standing choices and reminders unchanged. Other enabled brief entries and recent context follow their usual settings. A prepared draft is a separate copy. Editing or forgetting a follow-up later does not erase text already in a draft or conversation.
+
+Selecting **Prepare** copies the follow-up into a draft even if automatic inclusion is off. Review it before sending. Choosing **Keep in brief** instead of Send saves text locally. Suggestions about a date in a sent request use on-device recognition. A suggestion creates no alert and doesn’t invoke another model.
+
+**From Calendar** asks for iOS Full Access when you choose to browse. The system permission includes writes and covers all calendars. Blot lists available calendars and reads events for just the one selected, over seven days. It has no Calendar write path. You select one or more events, then review the destination and the exact titles and start times. Blot checks the selection against the same calendar again before saving all of the follow-ups together. Each copy starts with Use in replies off. Calendar names, accounts, notes, guests, links and locations are excluded from the copy. Check the title for sensitive text. Saved copies don’t stay in sync. Revoke the app permission in Settings under Privacy & Security → Calendars. Forget the item separately to erase the copy.
+
+## ChatGPT
+
+A verified sign-in without plan permission shows **Plan usage off**. Blot retains the verified identity hint and, if supplied, a refresh token only for sign-out in the device Keychain. It discards the access token. No catalog or inference request is available until you explicitly enable the plan. Declining in the browser before token exchange leaves the existing account unchanged.
+
+An explicit sign-in opens OpenAI in Safari over the app. Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It validates the attempt, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A separate device-only Keychain item holds each registration and its session. Registrations share an installation host identifier. Concurrent workers share a single rotation. Only OpenAI receives these credentials.
+
+Use **ChatGPT accounts** in the conversation menu to add a registration or return to a saved one. Account numbers distinguish registrations even when email addresses match. Blot repeats authorization for the selected workspace before switching. A retained identity hint may go only to the OpenAI authorization endpoint. Blot keeps each account’s history and model catalog separate and stops foreground tasks when you switch. The last active local slot is saved in app preferences. The sign-out button beside another saved account can end that session without switching to it. Signing out leaves local history visible on this iPhone, so use the device lock and clear sensitive history before sharing the device.
+
+An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
+
+A text attachment is copied into the draft (up to 32 KB). Review the preview and remove any sensitive content before sending. A targeted reply asks you to review the saved file before sending its text again. Dismissing the review leaves the draft in place. New questions do not automatically attach the original file, but previous answers may quote it.
+
+Sign-in does not send a draft. Model discovery happens after authorization and at launch for a saved session. When sending, the selected model receives the prompt, channel writing preference and completed exchanges from up to six preceding turns in the same channel by default. Replies also include the worker instructions and latest available answer excerpt. The model may request the current UTC time through a local read-only tool. Blot saves the reading alongside its instruction before sending the time to OpenAI in a second inference round. The assignment and thread show whether that response completed.
+
+Requests set `store: false`. This is a protocol setting, not a guarantee of zero provider retention. Review the terms for your ChatGPT workspace before sending sensitive data.
+
+## GitHub
+
+Pasting a GitHub URL suggests the owner and repository locally. Blot also suggests a saved repository for some questions about changes. Check the suggested start day before tapping **Preview commits**. The start is local midnight, and the result shows the exact UTC window. Preview sends the repository name and dates to api.github.com without account credentials. The phone reads up to two pages of 20 commits from the default branch. Links open GitHub separately.
+
+**Check linked pull requests** sends one chosen commit ID and the project name to GitHub. For each lookup Blot keeps up to ten public pull request numbers, statuses and first-line titles, with links built on the phone. It discards descriptions, authors and branch details. The selected titles, numbers, statuses and any coverage warning go to OpenAI on send. **Remove lookup** leaves that information out. Excluding a commit also excludes its lookup.
+
+**Attach selection** saves the reviewed lookup information and the chosen commit IDs, dates, links and first lines (up to 160 characters), the repository and the coverage window. Deselect sensitive titles even though some credential patterns are filtered. No model call happens at this stage. On send, OpenAI receives the short IDs, dates and titles, the repository, and the coverage window. A targeted revision asks you to confirm the saved evidence again, including after disconnection. It never refreshes that evidence automatically. Start a new preview to refresh the data. Ordinary follow-ups can see earlier completed answers, which may quote commit titles.
+
+For a fresh preview of the same public project, **Since last complete review** uses the end of continuous coverage from completed checks in this channel. If a later check skipped a period, **Review missed period** offers the gap first. It starts one second earlier so a change at the exact boundary can appear again. An empty result can count when the request finishes. Skipped titles, partial coverage and interrupted checks never advance the time. Older snapshots without exact timestamps cannot supply a starting point. You can always pick a date instead. No background reads occur.
+
+Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
+
+## Storage and interruption
+
+The versioned workspace lives under Application Support with complete file protection and backup exclusion. Changes coalesce briefly while typing or streaming. Sending checkpoints first. If the index is unreadable or missing while pages remain, Blot holds back account loading and the composer. Unlock the device and choose **Try again**. Recovery requires an existing readable archive. Keep Blot installed to preserve its files. Relaunch marks unfinished work interrupted. No automatic retries, scheduled model work, iCloud sync, third-party analytics or push notifications.
+
+Signing out stops local jobs and immediately disables the session. Only the token needed to revoke access stays in Keychain until the revocation attempts finish. If iOS closes the app, opening that registration resumes cleanup. Blot retains the verified registration to support reauthorization of the same account. If upstream revocation cannot be confirmed, disconnect the application in ChatGPT settings. Sign-out leaves the transcript on the phone. To erase a single assignment, expand it and choose **Delete request**. The phone removes the original request, revisions, worker drafts, evidence and local reminder. Blot stops local work for that request and active tasks directly linked to it. Unsent references become unavailable. Separately saved preferences remain and can be forgotten from the channel title. Other answers and exports may still contain quotations. Deletion cannot recall information already sent to a service.
+
+To erase an entire local conversation, open the channel title and choose **Clear channel**.
+
+## Result alerts
+
+Blot stays quiet by default. **Alert me in other channels** asks for permission to show a single local notification about the current assignment. It uses an opaque identifier and a generic message. The system receives no channel name, request or answer text. Tapping the notification opens the request in the active account. Blot sends no remote push.
+
+The choice lasts for the current attempts while Blot stays open. Changing the request, stopping a selected task, muting results, signing out or leaving the app cancels it. Blot stays quiet if you are in the originating channel when the last task finishes. The alert is separate from any scheduled reminder.
+
+## Local reminders
+
+After work stops, expand the result and choose **Remind me to revisit**. Choose a one-time alert or a weekday and time in the displayed time zone. Confirm to request iOS notification permission. Weekly reminders repeat until removed. One local notification per assignment can be changed or removed there. **Reminders** under the channel title reads pending notification dates from iOS and matches opaque identifiers to local requests and open follow-ups in that channel. Opening the list does not request permission. An upcoming date shows the schedule, not a guarantee of delivery. A scheduled alert contains a random identifier and generic text. Changing a follow-up deadline or reopening a completed item invalidates the previous alert target. Tapping opens that assignment in the active workspace. A reminder from another account cannot switch accounts. No inference, GitHub read or periodic check happens on the timer. Archiving preserves reminders. Clearing or deleting a channel removes its pending and delivered reminders.
+
+## Recent context
+
+**+ → Review before sending** lets you withhold recent messages, individual enabled brief entries or the writing preference from a new question. Changes affect this send only, including its second worker if selected. They leave the standing settings alone. Follow-up replies, retries and later questions use the channel settings again. The message and answer are still saved in the channel and can become part of recent history. Check attachments and messages for copies of omitted text.
+
+Open the channel title and choose **Review recent context** to inspect the instructions and answer excerpts available for a new question. Exclude an exchange to leave it out of automatic history without deleting the transcript. The six-request window stays fixed when you exclude something. Each included answer is limited to its first 6,000 characters. For replies and retries, automatic history is limited to requests in that preview that precede the selected task. An older task outside the preview gets no automatic history. Other answers may still quote earlier material.
+
+For replies that reuse a file or GitHub snapshot and for retries, expand **Messages in this request** on the review sheet. The sheet also lists enabled brief entries and the writing preference when present. Blot uses the context available when you opened the sheet. Text that streams in later stays in local history and is excluded from this send. If you withdraw an included entry, exclude a message or replace a referenced answer, the old review cannot authorize the changed request. Cancel and open the review again to include newer context.
+
+Turn off **Include recent messages** to leave all earlier exchanges out of new questions. This setting survives clearing the channel. An explicit reply still sends its own thread. Manually selected results, attachments and writing preferences have separate controls. Changes cannot remove information already sent. Blot rechecks the selected context before another inference round.
+
+## Earlier answers
+
+Use **+ → Earlier answer** to search completed answers locally. By default this search stays in the destination channel. To make another channel available, open its title and turn on **Allow result selection**. The picker can then show its requests and finished answers. This setting is separate from storage location. All history stays local until you send or share.
+
+Review each answer before attaching it. The draft keeps references to up to four specific revisions. The first 6,000 characters of each selected answer are quoted in order in the next request, with a truncation notice when applicable. Open the selection above the composer to check numbering after a removal. Blot sends the numbers and excerpts. Source channel names stay local unless they appear in the text itself. Selecting an answer does not attach the original prompt, source files, credentials, or other messages from the source channel. Answers can contain quotations from those materials. A targeted correction can use the new answer but does not automatically attach the original quote again.
+
+For an interrupted comparison, **Review retry** shows the original numbered excerpts. All switches start off. Select each excerpt and confirm once to start a new request for that worker. Blot checks the exact revisions and current grants again. These selections expire when you leave the review. To replace or omit an answer, use **Edit copy** and choose sources again.
+
+Revision, removal or withdrawal of permission invalidates a pending selection and blocks the entire send until you review and remove or replace that answer. Restoring permission requires a fresh selection. Withdrawing permission stops local reception of dependent work in other channels. Already sent requests cannot be recalled. Clear the destination channel separately to erase its responses.
+
+## Writing preferences
+
+After a targeted correction, expand the assignment to review the latest instruction as a possible writing preference. It is only saved when you choose **Save**. This replaces the prior preference for that channel and links to the original assignment. Use **Undo** there or edit or forget the preference under the channel title. The preference is passed as user context. Forgetting it does not delete the correction or earlier answers from history.
+
+## Reviewing results
+
+**Work and results** searches the current channel on this device. Select a version to see the exact text for Files or the system share sheet. Unfinished output carries a status label. Instructions, attachments, the channel brief and other answers are excluded from this export, though an answer may quote them. Turning on sources adds the evidence window, titles, links and pull request statuses. Review for sensitive content. Any saved or shared copies are outside Blot’s control. **Share transcript** is a separate action that includes channel prompts and current answers.
+
+## Request details
+
+For a failed model request, the worker thread can show the latest failure’s HTTP status, response category, recognized error code, supported parameter name and a validated request ID when available. These details stay in memory and clear on interruption or erasure. A catalog error can show similar details in an alert. Blot does not append arbitrary server messages, request IDs or diagnostic bodies to chat history. Keep support information out of public issues.

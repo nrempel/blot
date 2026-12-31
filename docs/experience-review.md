@@ -1,14 +1,20 @@
 # Blot experience review
 
+## Current evidence
+
+[Reviewed simulator captures](../README.md) and the [verification log](progress.md) track the working app. The simulator tests cover a draft through cancellation and relaunch, a reply to one worker with the general draft intact, and returning to blocked work. They use fictional data. Live steering, actual consent, device notifications and suspension remain [device checks](device-checks.md).
+
+## Original baseline
+
 Review baseline [beb3083](https://github.com/nrempel/blot/tree/beb30833dddd62ec56e09d1f7d2c061e7dcdf999). This is a walkthrough of the SwiftUI source, [four simulator captures](https://github.com/nrempel/blot/actions/runs/52924021517), UI test and product specification. Findings below are design judgments. No interviews, live provider calls or physical-device tests were performed. The captures are temporary GitHub artifacts. The [fixture](../Blot/Blot.swift) and [tour test](../BlotUITests/BlotUITests.swift) document the baseline.
 
-**The deciding moment is the second message.** Can someone change one part of an investigation, ask an unrelated question and return to an answer that reflects the correction? The tour currently starts after the work is done. Make that interaction visible before adding more integrations.
+**The deciding moment is the second message.** Can someone change one part of an investigation, ask an unrelated question and return to an answer that reflects the correction? The original tour started after the work is done. Make that interaction visible before adding more integrations.
 
 ## What to keep
 
 The full-width conversation is easy to read. One inline disclosure keeps supporting detail close to the answer. The channel list is familiar and the absence of bottom tabs gives the conversation room. Keep these. Spend the next design pass on a working composer, clear destinations and evidence.
 
-## Observed gaps in the current build
+## Observed gaps at the baseline
 
 | Priority and surface | Observation | Change and acceptance check |
 | --- | --- | --- |
@@ -19,7 +25,7 @@ The full-width conversation is easy to read. One inline disclosure keeps support
 | Delegation milestone · Activity | No visible work in progress, named source of a finding or way to steer a worker. | From one compact card, target one of two workers, see the exact scope of a stop, and return to the same scroll position. |
 | Write milestone · Decision | The only reply to “Open a pull request?” is “Hold off.” The last two screenshots differ chiefly by one line. | Use a separate decision flow. Review the actual diff, destination, account and title. Let the person approve once, revise or decline. A resolved card becomes a receipt. |
 
-The current screenshots do not show a keyboard, long replies, dark mode, larger text or VoiceOver. Treat those as untested. A passing screenshot export only establishes that the fixture ran.
+The baseline screenshots do not show a keyboard, long replies, dark mode, larger text or VoiceOver. Treat those as untested. A passing screenshot export only establishes that the fixture ran.
 
 ## The next walkthrough
 
@@ -47,9 +53,9 @@ Use fictional data and preserve the user's wording. Test the steps in sequence, 
 | A channel with active work is archived | Explain the effect before archiving. Keep outstanding decisions reachable. Deletion and stopping recurring work require distinct choices. |
 | A user cannot see colour, use gestures or hear audio | Offer visible equivalents. Read worker, assignment, state and action scope together. Avoid announcing every streamed token. Support text equivalents for spoken instructions. |
 
-## Review at the next major visual milestone
+## Combined review when needed
 
-Batch the main run into four distinct images. Use the existing [tour guide](tours.md). Change the XCTest step names and exporter expectations together if the story changes. Do not trigger hosted builds for this document.
+Start with the existing captures. Check these four moments together when the underlying flows change. Use the existing [tour guide](tours.md). Change the XCTest step names and exporter expectations together if the story changes. Do not trigger hosted builds for this document.
 
 1. Conversation with the keyboard open, a real draft and a compact running assignment.
 2. Expanded assignment with two distinguishable workers and one targeted correction.

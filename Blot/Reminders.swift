@@ -1,0 +1,401 @@
+import SwiftUI
+import UserNotifications
+
+/// A local nudge has no credentials, automatic run or conversation text.
+final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate,
+    ObservableObject
+{
+    @Published var navigation = ReminderNavigation()
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+            completionHandler()
+            return
+        }
+        let identifier = response.notification.request.identifier
+        DispatchQueue.main.async {
+            if let id = UUID(uuidString: identifier) ?? ResultAlert.Notice.target(identifier) {
+                self.navigation.receive(id)
+            }
+            completionHandler()
+        }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list])
+    }
+
+    static func post(_ notice: ResultAlert.Notice) async throws {
+        let content = UNMutableNotificationContent()
+        content.body = notice.message
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: nil))
+    }
+
+    static func clear(_ ids: [UUID], includingResults: Bool = false) {
+        var identifiers = ids.map(\.uuidString)
+        if includingResults { identifiers += ids.map { "result." + $0.uuidString } }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+}
+
+/// Dialogs owned by a row or a pushed screen are invisible to the root
+/// navigation stack. Hold a separate token for each visible presentation.
+private struct ReminderDeferral: ViewModifier {
+    @EnvironmentObject private var reminders: ReminderDelegate
+    @State private var id = UUID()
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if active { reminders.navigation.setPresented(true, for: id) }
+            }
+            .onChange(of: active) { _, value in
+                reminders.navigation.setPresented(value, for: id)
+            }
+            .onDisappear {
+                if active { reminders.navigation.setPresented(false, for: id) }
+            }
+    }
+}
+
+extension View {
+    func deferReminderNavigation(while active: Bool) -> some View {
+        modifier(ReminderDeferral(active: active))
+    }
+}
+
+struct ReminderSheet: View {
+    @EnvironmentObject private var store: Store
+    private let due: Date?
+    private var available: Bool {
+        !previewOnly && !store.tour && !store.sourceTour
+            && store.channel.reminderTarget(id, prompt: prompt, due: due)
+    }
+    let id: UUID
+    let prompt: String
+
+    init(id: UUID, prompt: String, channel: String, previewOnly: Bool, initial: Date? = nil) {
+        due = initial
+        self.id = id
+        self.prompt = prompt
+        self.channel = channel
+        self.previewOnly = previewOnly
+        _date = State(
+            initialValue: max(initial ?? Date.now.addingTimeInterval(3600), Date.now.addingTimeInterval(60)))
+    }
+    let channel: String
+    let previewOnly: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var date = Date().addingTimeInterval(3600)
+    @State private var weekly = false
+    @State private var zone = TimeZone.current
+    @State private var day: Int?
+    @State private var existing: Date?
+    @State private var issue: String?
+    @State private var saving = false
+    @State private var loading = true
+
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.locale = .current
+        value.timeZone = zone
+        return value
+    }
+
+    private var trigger: UNCalendarNotificationTrigger {
+        var parts = ReminderSchedule(date: date, weekly: weekly, zone: zone).components
+        if weekly, let day { parts.weekday = day }
+        return UNCalendarNotificationTrigger(dateMatching: parts, repeats: weekly)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(channel) {
+                    Text(prompt)
+                    Text(
+                        "Only a reminder. Open Blot to review the result or ask again. Nothing runs automatically."
+                    )
+                    .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Section {
+                    Picker("Repeat", selection: $weekly) {
+                        Text("Once").tag(false)
+                        Text("Weekly").tag(true)
+                    }.pickerStyle(.segmented)
+                    if weekly {
+                        Picker(
+                            "Every",
+                            selection: Binding(
+                                get: { day ?? calendar.component(.weekday, from: date) },
+                                set: { day = $0 }
+                            )
+                        ) {
+                            ForEach(0..<7, id: \.self) { offset in
+                                let index = (calendar.firstWeekday - 1 + offset) % 7
+                                Text(calendar.weekdaySymbols[index]).tag(index + 1)
+                            }
+                        }
+                        DatePicker("At", selection: $date, displayedComponents: .hourAndMinute)
+                            .environment(\.timeZone, zone)
+                        if let next = trigger.nextTriggerDate() {
+                            LabeledContent("Next reminder") {
+                                Text(next, format: .dateTime.weekday().month().day().hour().minute())
+                                    .environment(\.timeZone, zone)
+                            }
+                        }
+                    } else {
+                        DatePicker("Remind me", selection: $date, in: Date.now...)
+                            .environment(\.timeZone, zone)
+                    }
+                    Text(zone.identifier).foregroundStyle(.secondary)
+                } footer: {
+                    Text("On this iPhone, the notification says “Open Blot to revisit a request.”")
+                }
+                .disabled(loading || saving)
+                Section {
+                    if previewOnly {
+                        Text("Tour preview. Reminders are off.").accessibilityIdentifier("preview-only")
+                    } else {
+                        Button(existing == nil ? "Set reminder" : "Update reminder") {
+                            saving = true
+                            Task { await schedule() }
+                        }.disabled(loading || saving || trigger.nextTriggerDate() == nil)
+                    }
+                    if let existing {
+                        HStack {
+                            Text("Currently scheduled")
+                            Spacer()
+                            Text(existing, format: .dateTime.month().day().hour().minute())
+                                .environment(\.timeZone, zone)
+                        }
+                        Button("Remove reminder", role: .destructive) {
+                            guard available else {
+                                issue = "This item changed. Reopen the reminder."
+                                return
+                            }
+                            ReminderDelegate.clear([id])
+                            dismiss()
+                        }.disabled(saving)
+                    }
+                    if let issue { Text(issue).foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle("Remind me").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Close") { dismiss() }.disabled(saving) }
+            .interactiveDismissDisabled(saving)
+            .task {
+                defer { loading = false }
+                guard available else { return }
+                let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+                if let request = requests.first(where: { $0.identifier == id.uuidString }),
+                    let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                    let scheduled = trigger.nextTriggerDate()
+                {
+                    date = scheduled
+                    weekly = trigger.repeats
+                    if weekly {
+                        day = trigger.dateComponents.weekday
+                        zone = trigger.dateComponents.timeZone ?? .current
+                    }
+                    existing = scheduled
+                }
+            }
+        }
+    }
+
+    @MainActor private func schedule() async {
+        defer { saving = false }
+        guard available else {
+            issue = "This item changed. Reopen the reminder."
+            return
+        }
+        let center = UNUserNotificationCenter.current()
+        do {
+            guard try await center.requestAuthorization(options: [.alert]) else {
+                issue = "To receive reminders, allow notifications for Blot in Settings."
+                return
+            }
+            guard available else {
+                issue = "This item changed. Reopen the reminder."
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.body = "Open Blot to revisit a request."
+            let requestTrigger = trigger
+            guard requestTrigger.nextTriggerDate() != nil else {
+                issue = "Choose a future minute."
+                return
+            }
+            try await center.add(
+                UNNotificationRequest(
+                    identifier: id.uuidString, content: content, trigger: requestTrigger))
+            // Completion or deletion may have cleared an earlier request while
+            // iOS was still accepting this one. Never leave an orphaned repeat.
+            switch store.state.reminderDestination(id) {
+            case .completed, .unavailable:
+                ReminderDelegate.clear([id])
+                issue = "This item changed. The reminder was removed."
+            case .request, .followUp:
+                dismiss()
+            }
+        } catch { issue = "Couldn’t schedule this reminder. Check notification settings." }
+    }
+}
+
+struct ChannelReminders: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.scenePhase) private var phase
+    @State private var editing: ChannelReminder?
+    @State private var pending: [PendingReminder]?
+    @State private var disabled = false
+    @State private var revision = UUID()
+
+    var body: some View {
+        List {
+            if disabled {
+                Label("Notifications are off for Blot in Settings.", systemImage: "bell.slash")
+            }
+            if let pending {
+                let rows = store.channel.reminders(pending, now: .now)
+                if rows.isEmpty {
+                    ContentUnavailableView(
+                        "No upcoming reminders", systemImage: "bell",
+                        description: Text(
+                            "Set an alert on a follow-up in the channel brief or expand a completed request to revisit it later."
+                        )
+                    ).listRowBackground(Color.clear)
+                } else {
+                    ForEach(rows) { row in
+                        Button {
+                            editing = row
+                        } label: {
+                            reminder(row)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Text("Reminders only open a request or follow-up when you tap. Nothing runs automatically.")
+                    .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+            } else {
+                ProgressView("Checking this iPhone…")
+            }
+        }
+        .navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $editing, onDismiss: { revision = UUID() }) { item in
+            ReminderSheet(
+                id: item.id, prompt: item.prompt, channel: store.channel.name,
+                previewOnly: false, initial: item.due)
+        }
+        .onChange(of: phase) { _, next in if next == .active { revision = UUID() } }
+        .task(id: revision) {
+            await refresh()
+            while !Task.isCancelled, let first = pending?.map({ $0.schedule.date }).min() {
+                // Once an alert fires, ask iOS for the next occurrence of weekly alerts.
+                let wait = max(1, min(86400, first.timeIntervalSinceNow + 1))
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                await refresh()
+            }
+        }
+        .refreshable { await refresh() }
+    }
+
+    private func reminder(_ row: ChannelReminder) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Label(
+                    row.schedule.weekly ? "Weekly" : "Once",
+                    systemImage: row.schedule.weekly ? "repeat" : "bell"
+                )
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(row.prompt).font(.body.weight(.medium)).lineLimit(3)
+                Text(row.schedule.date, format: .dateTime.weekday().month().day().hour().minute())
+                    .environment(\.timeZone, row.schedule.zone)
+                Text(row.schedule.zone.identifier).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+        }.multilineTextAlignment(.leading).padding(.vertical, 12).contentShape(Rectangle())
+            .accessibilityElement(children: .combine).accessibilityHint("Change or remove reminder")
+    }
+
+    @MainActor private func refresh() async {
+        guard !store.tour && !store.sourceTour else { return }
+        let marker = revision
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let requests = await center.pendingNotificationRequests()
+        guard !Task.isCancelled, marker == revision else { return }
+        disabled = settings.authorizationStatus == .denied
+        pending = requests.compactMap { request in
+            guard let id = UUID(uuidString: request.identifier),
+                let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                let next = trigger.nextTriggerDate()
+            else { return nil }
+            let zone = trigger.repeats ? (trigger.dateComponents.timeZone ?? .current) : TimeZone.current
+            return PendingReminder(
+                id: id, schedule: ReminderSchedule(date: next, weekly: trigger.repeats, zone: zone))
+        }
+    }
+}
+
+/// The notification is optional and scoped to this set of running attempts.
+struct ResultAlertButton: View {
+    @EnvironmentObject private var store: Store
+    let turn: Turn
+    @State private var confirming: ResultAlert?
+    @State private var requesting = false
+
+    var body: some View {
+        if store.resultAlerts[turn.id] != nil {
+            Button("Cancel result alert", systemImage: "bell.slash") {
+                store.cancelResultAlert(turn.id)
+            }
+        } else if let alert = ResultAlert(channel: store.channel, turn: turn) {
+            Button("Alert me in other channels", systemImage: "bell") {
+                confirming = alert
+            }
+            .disabled(requesting)
+            .deferReminderNavigation(while: confirming != nil || requesting)
+            .alert(
+                "Alert when this request ends?",
+                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                presenting: confirming
+            ) { selection in
+                Button("Allow one alert") {
+                    requesting = true
+                    Task {
+                        defer { requesting = false }
+                        await store.enableResultAlert(selection) {
+                            try await UNUserNotificationCenter.current().requestAuthorization(options: [
+                                .alert
+                            ])
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(
+                    "If you switch channels, Blot can show one notification when these tasks finish or need attention. It hides the details. Keep Blot open. Leaving the app pauses work and cancels this alert."
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,491 @@
+import Foundation
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+enum SessionChecks {
+    static let scope = "resource.invoke chatgpt.tokens.use.direct"
+    static func tokens(_ name: String, scope: String? = nil) -> Tokens {
+        Tokens(
+            accessToken: name, refreshToken: "rotate-" + name, idToken: nil,
+            expiresIn: name == "old" ? 5 : 3600, tokenType: "bearer", scope: scope, saved: Date())
+    }
+
+    // Storage closures run synchronously on Sessions. Inspect only after tasks have joined.
+    private final class Storage {
+        var record = Registration(
+            client: "issued", subject: "profile", label: "Example", tokens: tokens("old"), scope: scope,
+            hint: "hint")
+        var saves = 0
+        func make(
+            refresh: @escaping (String, String) async throws -> Tokens,
+            revoke: @escaping (String, String) async throws -> Void = { _, _ in fatalError() },
+            delay: @escaping (UInt64) async throws -> Void = { _ in fatalError() }
+        ) -> Sessions {
+            Sessions(
+                load: { _ in self.record },
+                save: {
+                    self.record = $0
+                    self.saves += 1
+                },
+                refresh: refresh, revoke: revoke, delay: delay)
+        }
+    }
+
+    private actor Gate {
+        var requests = 0
+        var suspended: CheckedContinuation<Void, Never>?
+        var attempts = [String]()
+        var waits = [UInt64]()
+        func refresh(_ client: String, _ secret: String) async -> Tokens {
+            assert(client == "issued" && secret == "rotate-old")
+            requests += 1
+            await withCheckedContinuation { suspended = $0 }
+            return tokens("new")
+        }
+        func pause() async {
+            await withCheckedContinuation { suspended = $0 }
+        }
+        func wait() async {
+            while suspended == nil { await Task.yield() }
+        }
+        func release() {
+            suspended!.resume()
+            suspended = nil
+        }
+        func revoke(_ client: String, _ secret: String) throws {
+            assert(client == "issued")
+            attempts.append(secret)
+            if attempts.count == 1 { throw URLError(.networkConnectionLost) }
+            try Sessions.checkStatus(attempts.count == 2 ? 503 : 200)
+        }
+        func pause(_ duration: UInt64) { waits.append(duration) }
+        func verify() {
+            assert(attempts == Array(repeating: "rotate-new", count: 3))
+            assert(waits == [500_000_000, 1_500_000_000])
+        }
+    }
+
+    private static func checkOAuthRequests() async throws {
+        let host = Registration().host
+        func attempt(_ redirect: String, returning: Bool = false) -> Attempt {
+            let client = returning ? "issued" : nil
+            return Attempt(
+                generation: nil, registration: client, savedClient: client, host: host,
+                redirect: redirect, askAgain: returning, identityHint: "saved.hint")
+        }
+        let first = attempt("http://127.0.0.1:1455/auth/callback")
+        let next = attempt("http://127.0.0.1:54321/auth/callback", returning: true)
+        assert(first.state != next.state && first.nonce != next.nonce && first.verifier != next.verifier)
+        func fields(_ parts: URLComponents) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: parts.queryItems!.map { ($0.name, $0.value!) })
+        }
+        for flow in [first, next] {
+            let url = try flow.authorization(challenge: "fixture")
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            let values = fields(parts)
+            parts.query = nil
+            assert(parts.string == "https://auth.openai.com/api/accounts/authorize")
+            var expected = [
+                "client_id": flow.registration ?? "dynamic_agent_client",
+                "ext_agent_host_id": host, "response_type": "code",
+                "redirect_uri": flow.redirect, "state": flow.state, "nonce": flow.nonce,
+                "resource": "https://api.openai.com/v1", "code_challenge_method": "S256",
+                "code_challenge": "fixture",
+                "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+            ]
+            if flow.registration == nil {
+                expected["agent_name_hint"] = "Blot"
+            } else {
+                expected["id_token_hint"] = "saved.hint"
+                expected["prompt"] = "consent"
+            }
+            assert(values == expected)
+        }
+        for uri in [
+            "http://localhost:1455/auth/callback", "http://127.0.0.1:0/auth/callback",
+            first.redirect + "?extra=1", "http://127.0.0.1:1455/callback",
+        ] {
+            do {
+                _ = try attempt(uri).authorization(challenge: "fixture")
+                fatalError()
+            } catch is Problem {}
+        }
+        let callback = try Callback(
+            "/auth/callback?state=\(first.state)&code=A%2BB%26key%3D%25&client_id=issued",
+            state: first.state, registered: nil)
+        do {
+            _ = try await TokenExchange.authorization(next, callback).perform { _ in fatalError() }
+            fatalError()
+        } catch is Problem {}
+        func response(_ request: URLRequest, _ status: Int, _ body: String) -> (Data, URLResponse) {
+            (
+                Data(body.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let endpoint = "https://auth.openai.com/oauth/revoke"
+        for address in [
+            endpoint, "https://auth.openai.com@example.com/revoke",
+            "https://auth.openai.com:443/revoke", "http://auth.openai.com/revoke",
+            "https://example.com/revoke",
+        ] {
+            var calls = 0
+            do {
+                try await Tokens.revoke(client: "issued", refresh: "x+y&z=") { request in
+                    calls += 1
+                    assert(request.timeoutInterval == 8)
+                    if calls == 1 {
+                        assert(
+                            request.url?.absoluteString
+                                == "https://auth.openai.com/.well-known/openid-configuration")
+                        assert(request.httpMethod == "GET" && request.httpBody == nil)
+                        return response(request, 200, #"{"revocation_endpoint":"\#(address)"}"#)
+                    }
+                    assert(address == endpoint && request.url?.absoluteString == endpoint)
+                    assert(request.httpMethod == "POST")
+                    var parts = URLComponents()
+                    parts.percentEncodedQuery = String(decoding: request.httpBody!, as: UTF8.self)
+                    assert(
+                        fields(parts) == [
+                            "client_id": "issued", "token": "x+y&z=", "token_type_hint": "refresh_token",
+                        ])
+                    return response(request, 200, "")
+                }
+                assert(address == endpoint && calls == 2)
+            } catch is Problem {
+                assert(address != endpoint && calls == 1)
+            }
+        }
+        let initial = TokenExchange.authorization(first, callback)
+        let renewal = TokenExchange.refresh(client: "issued", secret: "x+y&z=")
+        for exchange in [initial, renewal] {
+            let tokens = try await exchange.perform { request in
+                assert(request.url?.absoluteString == "https://auth.openai.com/api/accounts/oauth/token")
+                assert(request.httpMethod == "POST")
+                assert(
+                    request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
+                var parts = URLComponents()
+                parts.percentEncodedQuery = String(decoding: request.httpBody!, as: UTF8.self)
+                var expected = ["client_id": "issued", "resource": "https://api.openai.com/v1"]
+                switch exchange {
+                case .authorization:
+                    expected["grant_type"] = "authorization_code"
+                    expected["redirect_uri"] = first.redirect
+                    expected["code_verifier"] = first.verifier
+                    expected["code"] = "A+B&key=%"
+                case .refresh:
+                    expected["grant_type"] = "refresh_token"
+                    expected["refresh_token"] = "x+y&z="
+                }
+                assert(fields(parts) == expected)
+                return response(
+                    request, 200, #"{"access_token":"fixture","token_type":"Bearer","expires_in":3600}"#)
+            }
+            assert(tokens.saved != nil && tokens.accessToken == "fixture")
+            do {
+                _ = try await exchange.perform { response($0, 400, #"{"error":"invalid_grant"}"#) }
+                fatalError()
+            } catch is ExpiredCode {
+                guard case .authorization = exchange else { fatalError() }
+            } catch AccessFailure.revoked {
+                guard case .refresh = exchange else { fatalError() }
+            }
+        }
+        do {
+            _ = try await renewal.perform {
+                response($0, 401, #"{"error":{"code":"invalid_refresh_token"}}"#)
+            }
+            fatalError()
+        } catch AccessFailure.revoked {}
+        do {
+            _ = try await renewal.perform {
+                response($0, 200, #"{"access_token":"fixture","token_type":"Bearer","expires_in":0}"#)
+            }
+            fatalError()
+        } catch is Problem {}
+    }
+
+    private static func checkAuthorizationLifetime() async throws {
+        let redirect = "http://127.0.0.1:5467/auth/callback"
+        let storage = Storage()
+        storage.record = Registration()
+        let sessions = storage.make(refresh: { _, _ in fatalError() }, revoke: { _, _ in })
+        func callback(_ attempt: Attempt) throws -> Callback {
+            try Callback(
+                "/auth/callback?state=\(attempt.state)&code=fixture&client_id=issued",
+                state: attempt.state, registered: attempt.registration)
+        }
+        let grant = Tokens(
+            accessToken: "fixture", refreshToken: "rotate", idToken: "identity",
+            expiresIn: 3600, tokenType: "Bearer", scope: scope, saved: Date())
+        func finish(
+            _ attempt: Attempt, pausing gate: Gate? = nil, subject: String = "original",
+            saved: [Registration] = []
+        ) async throws -> String {
+            try await sessions.finish(
+                .primary, attempt, callback(attempt),
+                exchange: { _ in grant },
+                verify: { jwt, client, nonce in
+                    assert(jwt == "identity" && client == "issued" && nonce == attempt.nonce)
+                    if let gate { await gate.pause() }
+                    return (subject, "same@example.org")
+                }, saved: { saved })
+        }
+        func rejectBeforeExchange(_ attempt: Attempt, slot: AccountSlot = .primary) async throws {
+            do {
+                _ = try await sessions.finish(
+                    slot, attempt, callback(attempt),
+                    exchange: { _ in fatalError() }, verify: { _, _, _ in fatalError() },
+                    saved: { fatalError() })
+                fatalError()
+            } catch is Problem {}
+        }
+        let first = try await sessions.begin(.primary, redirect: redirect)
+        try await rejectBeforeExchange(first, slot: AccountSlot(id: UUID()))
+        let gate = Gate()
+        let earlier = Task { try await finish(first, pausing: gate) }
+        await gate.wait()
+        try await rejectBeforeExchange(first)
+        let second = try await sessions.begin(.primary, redirect: redirect)
+        await gate.release()
+        do {
+            _ = try await earlier.value
+            fatalError()
+        } catch is Problem {}
+        assert(storage.saves == 0)
+        let name = try await finish(second)
+        assert(name == "same@example.org" && storage.record.status == .enabled(name))
+        try await rejectBeforeExchange(second)
+        let owner = storage.record.owner
+        assert(owner != nil && storage.record.number == 1)
+        let switched = try await sessions.begin(.primary, redirect: redirect)
+        assert(switched.registration == "issued" && switched.identityHint == "identity")
+        do {
+            _ = try await finish(switched, subject: "another")
+            fatalError()
+        } catch is Problem {}
+        let duplicate = try await sessions.begin(.primary, redirect: redirect)
+        do {
+            _ = try await finish(duplicate, saved: [Registration(client: "issued", partition: UUID())])
+            fatalError()
+        } catch is Problem {}
+        assert(storage.saves == 1 && storage.record.subject == "original" && storage.record.owner == owner)
+        let pending = try await sessions.begin(.primary, redirect: redirect)
+        let late = Task { try await finish(pending, pausing: gate) }
+        await gate.wait()
+        try await sessions.disconnect(.primary)
+        await gate.release()
+        do {
+            _ = try await late.value
+            fatalError()
+        } catch is Problem {}
+        assert(storage.record.status == .signedOut && storage.record.hint == nil)
+        let fresh = try await sessions.begin(.primary, redirect: redirect)
+        assert(fresh.registration == "issued" && fresh.identityHint == nil)
+        _ = try await finish(fresh)
+        assert(storage.record.owner == owner && storage.record.status == .enabled(name))
+        print("Sign-in rejects duplicate, superseded, cross-account and post-sign-out results")
+    }
+
+    static func run() async throws {
+        try await checkAuthorizationLifetime()
+        try await checkOAuthRequests()
+        let encoded = Data(
+            #"{"access_token":"old","refresh_token":"rotate-old","id_token":"sample","expires_in":5,"token_type":"bearer","scope":"openid","saved":0}"#
+                .utf8)
+        let legacy = try JSONDecoder().decode(Tokens.self, from: encoded)
+        assert(legacy.idToken == "sample" && legacy.refreshToken == "rotate-old")
+        let serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as! NSDictionary
+        let original = try JSONSerialization.jsonObject(with: encoded) as! NSDictionary
+        assert(serialized == original)
+        let pendingClient = Storage()
+        pendingClient.record = Registration()
+        let trial = pendingClient.make(refresh: { _, _ in fatalError() })
+        let host = pendingClient.record.host
+        try await trial.codeRejected(slot: .primary, host: host, client: "issued", generation: nil)
+        let retry = try await trial.beginRegistration(pendingClient.record)
+        let after = try await trial.beginRegistration(pendingClient.record)
+        assert(retry == "issued" && after == nil && pendingClient.saves == 0)
+        try await trial.codeRejected(slot: .primary, host: host, client: "issued", generation: nil)
+        let other = try await trial.beginRegistration(Registration(host: host, partition: UUID()))
+        assert(other == nil)
+        try await trial.disconnect(.primary)
+        do {
+            try await trial.codeRejected(slot: .primary, host: host, client: "old", generation: nil)
+            fatalError()
+        } catch is Problem {}
+        print("Rejected code retains the issued client once in memory for the same registration only")
+        let storage = Storage()
+        let gate = Gate()
+        let sessions = storage.make(refresh: gate.refresh)
+        let workers = (0..<20).map { _ in Task { try await sessions.access(.primary) } }
+        await gate.wait()
+        workers[0].cancel()
+        await gate.release()
+        do {
+            _ = try await workers[0].value
+            fatalError()
+        } catch is CancellationError {}
+        for worker in workers.dropFirst() {
+            let result = try await worker.value
+            assert(result == "new")
+        }
+        let count = await gate.requests
+        assert(count == 1 && storage.saves == 1 && storage.record.scope == scope)
+
+        let race = Storage()
+        let second = Gate()
+        let active = race.make(
+            refresh: second.refresh, revoke: { try await second.revoke($0, $1) },
+            delay: { await second.pause($0) })
+        let pending = Task { try await active.access(.primary) }
+        await second.wait()
+        let disconnect = Task { try await active.disconnect(.primary) }
+        while await active.generations[.primary] == nil { await Task.yield() }
+        do {
+            _ = try await active.access(.primary)
+            fatalError()
+        } catch is Problem {}
+        assert(race.record.status == .signedOut && race.record.pendingRevocation == "rotate-old")
+        assert(race.record.tokens == nil && race.record.hint == nil)
+        await second.release()
+        do {
+            _ = try await pending.value
+            fatalError()
+        } catch is Problem {}
+        try await disconnect.value
+        await second.verify()
+        assert(race.record.pendingRevocation == nil)
+        assert(race.record.client == "issued" && race.record.tokens == nil && race.record.hint == nil)
+        do {
+            _ = try await active.access(.primary)
+            fatalError()
+        } catch is Problem {}
+
+        for failure in [AccessFailure.revoked, .unavailable, .limit] {
+            let test = Storage()
+            let coordinator = test.make(refresh: { _, _ in throw failure })
+            do {
+                _ = try await coordinator.access(.primary)
+                fatalError()
+            } catch let error as Problem { assert(error.message == failure.problem.message) }
+            assert((test.record.tokens == nil) == (failure == .revoked))
+            assert(test.record.client == "issued")
+        }
+
+        let identityOnly = Storage()
+        identityOnly.record.tokens = nil
+        identityOnly.record.scope = ""
+        let signIn = identityOnly.make(refresh: { _, _ in fatalError() })
+        let response = Tokens(
+            accessToken: "identity-only", refreshToken: nil, idToken: "hint",
+            expiresIn: 300, tokenType: "bearer", scope: "openid", saved: Date())
+        do {
+            try await signIn.install(response, into: identityOnly.record)
+            fatalError("Identity alone unlocked plan usage")
+        } catch let error as Problem { assert(error.recovery == .consent) }
+        assert(identityOnly.record.status == .planOff("Example") && identityOnly.record.tokens == nil)
+        assert(Problem.denied.recovery == .declined)
+        try await signIn.disconnect(.primary)
+        assert(identityOnly.record.status == .signedOut)
+
+        let restricted = Storage()
+        let denied = restricted.make(
+            refresh: { _, _ in tokens("new", scope: "openid") },
+            revoke: { client, secret in
+                assert(client == "issued" && secret == "rotate-new")
+            })
+        do {
+            _ = try await denied.access(.primary)
+            fatalError()
+        } catch let error as Problem { assert(error.message == Problem.planOff.message) }
+        assert(restricted.record.needsConsent == true && restricted.record.tokens == nil)
+
+        let stored = try JSONDecoder().decode(
+            Registration.self, from: JSONEncoder().encode(restricted.record))
+        assert(stored.status == .planOff("Example") && stored.hint == "hint")
+        assert(stored.status.planLabel == nil && stored.revocationOnly == "rotate-new")
+        do {
+            _ = try await denied.access(.primary)
+            fatalError("Identity-only grant used for inference")
+        } catch is Problem {}
+        try await denied.disconnect(.primary)
+        assert(restricted.record.status == .signedOut && restricted.record.revocationOnly == nil)
+        assert(restricted.record.hint == nil && restricted.record.client == "issued")
+        let upgrade = Storage()
+        upgrade.record = stored
+        let reauthorized = upgrade.make(refresh: { _, _ in fatalError() })
+        try await reauthorized.install(tokens("approved", scope: scope), into: stored)
+        assert(upgrade.record.status == .enabled("Example") && upgrade.record.revocationOnly == nil)
+        let approved = try await reauthorized.access(.primary)
+        assert(approved == "approved")
+        print("Identity-only sign-in, denied access, protected revocation and explicit plan grant passed")
+
+        let offline = Storage()
+        let unconfirmed = offline.make(
+            refresh: { _, _ in fatalError() }, revoke: { _, _ in try Sessions.checkStatus(400) })
+        do {
+            try await unconfirmed.disconnect(.primary)
+            fatalError()
+        } catch is Problem {}
+        assert(
+            offline.record.tokens == nil && offline.record.hint == nil
+                && offline.record.pendingRevocation == nil)
+        let saved = Storage()
+        saved.record.partition = UUID()
+        saved.record.owner = UUID()
+        saved.record.number = 2
+        let profile = SavedAccount(saved.record)!
+        let otherAccount = saved.make(
+            refresh: { _, _ in fatalError() },
+            revoke: { client, secret in assert(client == "issued" && secret == "rotate-old") })
+        do {
+            try await otherAccount.disconnectSaved(profile, excluding: profile.id)
+            fatalError("Inactive account flow touched current account")
+        } catch is Problem {}
+        saved.record.owner = UUID()
+        do {
+            try await otherAccount.disconnectSaved(profile, excluding: .primary)
+            fatalError("Stale account with same email and number signed out")
+        } catch is Problem {}
+        assert(saved.saves == 0)
+        let reviewed = SavedAccount(saved.record)!
+        try await otherAccount.disconnectSaved(reviewed, excluding: .primary)
+        assert(
+            saved.record.status == .signedOut && saved.record.number == 2 && saved.record.client == "issued")
+        do {
+            try await otherAccount.disconnectSaved(reviewed, excluding: .primary)
+            fatalError("Reused account confirmation")
+        } catch is Problem {}
+        print("Saved-account sign-out rejects the active slot, replaced profile and duplicate confirmation")
+
+        let interrupted = Storage()
+        interrupted.record.clearSession()
+        interrupted.record.pendingRevocation = "pending"
+        let bytes = try JSONEncoder().encode(interrupted.record)
+        interrupted.record = try JSONDecoder().decode(Registration.self, from: bytes)
+        let resumed = interrupted.make(
+            refresh: { _, _ in fatalError("pending refresh used") },
+            revoke: { client, secret in
+                assert(secret == "pending" && client == "issued")
+                assert(
+                    interrupted.record.pendingRevocation == secret && interrupted.record.status == .signedOut)
+            })
+        do {
+            _ = try await resumed.access(.primary)
+            fatalError("Recovered a pending session as active")
+        } catch is Problem {}
+        do {
+            _ = try await resumed.beginRegistration(interrupted.record)
+            fatalError("Began sign-in over pending revocation")
+        } catch is Problem {}
+        let status = try await resumed.status(.primary)
+        assert(status == .signedOut && interrupted.record.pendingRevocation == nil && interrupted.saves == 1)
+        let again = try await resumed.status(.primary)
+        assert(again == .signedOut && interrupted.saves == 1)
+        print("Interrupted sign-out resumes revocation once without restoring access")
+        print("Concurrent credential rotation, cancellation, scope loss, retry and sign-out race passed")
+    }
+}

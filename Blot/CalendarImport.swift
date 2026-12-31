@@ -1,0 +1,266 @@
+import EventKit
+import SwiftUI
+
+private struct CalendarChoice: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let account: String
+
+    init(_ calendar: EKCalendar) {
+        id = calendar.calendarIdentifier
+        title = calendar.title
+        account = calendar.source.title
+    }
+}
+
+/// All EventKit objects and synchronous enumeration stay on this actor.
+private actor CalendarReader {
+    private let events = EKEventStore()
+
+    func calendars() async throws -> [CalendarChoice] {
+        if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
+            _ = try await events.requestFullAccessToEvents()
+        }
+        try checkAccess()
+        return events.calendars(for: .event).map(CalendarChoice.init).sorted { $0.title < $1.title }
+    }
+
+    private func checkAccess() throws {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+            throw Problem(
+                "To browse events, allow Full Access for Blot in Settings under Privacy & Security → Calendars."
+            )
+        }
+    }
+
+    func read(_ choice: CalendarChoice) throws -> [CalendarMoment] {
+        try checkAccess()
+        guard let calendar = events.calendar(withIdentifier: choice.id), CalendarChoice(calendar) == choice
+        else {
+            throw Problem("The calendar changed. Choose it again.")
+        }
+        let now = Date()
+        guard let end = Calendar.current.date(byAdding: .day, value: 7, to: now) else {
+            throw Problem("Date unavailable.")
+        }
+        let predicate = events.predicateForEvents(withStart: now, end: end, calendars: [calendar])
+        let rows = events.events(matching: predicate).compactMap { event -> CalendarMoment? in
+            guard event.calendar?.calendarIdentifier == choice.id else { return nil }
+            return CalendarMoment(
+                title: event.title, start: event.startDate, now: now, end: end, allDay: event.isAllDay,
+                cancelled: event.status == .canceled)
+        }
+        try checkAccess()
+        return rows.sorted { $0.start < $1.start }
+    }
+}
+
+struct CalendarImport: View {
+    let channelID: UUID
+    @EnvironmentObject private var store: Store
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scene
+    @State private var reader = CalendarReader()
+    @State private var calendars: [CalendarChoice]?
+    @State private var choice: CalendarChoice?
+    @State private var rows = [CalendarMoment]()
+    @State private var selected = Set<UUID>()
+    @State private var review: CalendarBatch?
+    @State private var issue: String?
+    @State private var loading = false
+    @State private var revision = UUID()
+
+    var body: some View {
+        List {
+            if loading {
+                ProgressView("Opening Calendar…")
+            } else if let review, let choice {
+                Section {
+                    Text(choice.account + " · " + choice.title).foregroundStyle(.secondary)
+                    ForEach(review.events) { event in
+                        eventDetails(event)
+                    }
+                } header: {
+                    Text("Copy to " + store.channel.name + "?")
+                } footer: {
+                    Text(
+                        "Only titles and start times are copied. They stay on your iPhone unless you include them in a request. Calendar changes won’t update these copies."
+                    )
+                }
+                Button("Change selection") { self.review = nil }
+            } else if let choice {
+                Section(choice.account + " · " + choice.title) {
+                    Button("Choose another calendar") {
+                        self.choice = nil
+                        selected = []
+                        rows = []
+                    }
+                }
+                Section("Timed events · Next 7 days") {
+                    if rows.isEmpty { Text("No upcoming timed events to import.") }
+                    let upcoming = store.channel.upcoming
+                    ForEach(rows) { event in
+                        eventRow(event, upcoming: upcoming)
+                    }
+                }
+            } else if let calendars {
+                Section("Choose one calendar") {
+                    if calendars.isEmpty { Text("No calendars available.") }
+                    ForEach(calendars) { calendar in
+                        Button {
+                            load(calendar)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(calendar.title)
+                                Text(calendar.account).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Section {
+                    Text("Choose upcoming events to prepare for in " + store.channel.name + ".")
+                    Text(
+                        "Apple requires Full Access to read events. This also grants write permission. Blot never changes Calendar."
+                    )
+                    Text(
+                        "Choose one calendar to preview timed events over the next seven days. Nothing goes to OpenAI here."
+                    )
+                    Button("Choose calendar") { load(nil) }
+                } footer: {
+                    Text("You can revoke access in Settings. Delete saved copies separately in the brief.")
+                }
+            }
+            if let issue { Text(issue).foregroundStyle(.secondary) }
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                Button("Open Settings") { openURL(url) }
+            }
+        }
+        .safeAreaBar(edge: .bottom) {
+            if !loading, let choice, !selected.isEmpty {
+                Button {
+                    if let review {
+                        save(review, choice: choice)
+                    } else {
+                        guard let batch = CalendarBatch(channel: channelID, rows: rows, selected: selected)
+                        else {
+                            reset()
+                            issue = "This selection changed. Choose your events again."
+                            return
+                        }
+                        review = batch
+                    }
+                } label: {
+                    Text(
+                        (review == nil ? "Review selection" : "Save to brief") + " · "
+                            + String(selected.count)
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+                .padding(.horizontal).padding(.vertical, 8)
+            }
+        }
+        .navigationTitle("From Calendar").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: scene) { _, phase in if phase == .background { reset() } }
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
+            if calendars != nil || choice != nil {
+                reset()
+                issue = "Calendar changed. Choose your events again."
+            }
+        }
+        .onDisappear { reset() }
+    }
+
+    private func reset() {
+        revision = UUID()
+        calendars = nil
+        choice = nil
+        rows = []
+        review = nil
+        selected = []
+        loading = false
+        reader = CalendarReader()
+    }
+
+    private func load(_ selected: CalendarChoice?) {
+        let key = revision
+        issue = nil
+        loading = true
+        Task {
+            defer { if key == revision { loading = false } }
+            do {
+                if let selected {
+                    let result = try await reader.read(selected)
+                    guard key == revision else { return }
+                    rows = result
+                    choice = selected
+                } else {
+                    let result = try await reader.calendars()
+                    guard key == revision else { return }
+                    calendars = result
+                }
+            } catch {
+                guard key == revision else { return }
+                reset()
+                issue =
+                    (error as? Problem)?.message ?? "Calendar couldn’t be opened. Check access in Settings."
+            }
+        }
+    }
+
+    private func eventRow(_ event: CalendarMoment, upcoming: [BriefItem]) -> some View {
+        let included = selected.contains(event.id)
+        let saved = upcoming.contains {
+            $0.text == event.title && $0.due == event.start
+        }
+        return Button {
+            if !selected.insert(event.id).inserted { selected.remove(event.id) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(
+                    systemName: saved
+                        ? "bookmark.fill" : (included ? "checkmark.circle.fill" : "circle")
+                )
+                .accessibilityHidden(true)
+                VStack(alignment: .leading) {
+                    eventDetails(event)
+                    if saved { Text("In brief").font(.caption) }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .disabled(saved)
+        .accessibilityAddTraits(included ? .isSelected : [])
+    }
+
+    private func eventDetails(_ event: CalendarMoment) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(event.title).multilineTextAlignment(.leading)
+            Text(event.start, format: .dateTime.weekday().month().day().hour().minute().timeZone())
+                .font(.subheadline).foregroundStyle(.secondary)
+        }.padding(.vertical, 4)
+    }
+
+    private func save(_ batch: CalendarBatch, choice: CalendarChoice) {
+        guard !loading else { return }
+        let key = revision
+        loading = true
+        issue = nil
+        Task {
+            do {
+                let refreshed = try await reader.read(choice)
+                guard revision == key, self.choice == choice else { return }
+                guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+                    throw Problem("Check Calendar access and choose events again.")
+                }
+                try store.saveCalendarBatch(batch, current: refreshed)
+                dismiss()
+            } catch {
+                guard revision == key else { return }
+                reset()
+                issue = (error as? Problem)?.message ?? "Check Calendar access and try again."
+            }
+        }
+    }
+}

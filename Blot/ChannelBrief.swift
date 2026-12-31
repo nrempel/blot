@@ -1,0 +1,392 @@
+import SwiftUI
+
+struct BriefEditor: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let channelID: UUID
+    let original: BriefItem?
+    let draft: String?
+    let answer: AnswerCapture?
+    @State private var item: BriefItem
+    @State private var date: Date
+    @State private var failed = false
+    @State private var forgetting = false
+
+    init(
+        channelID: UUID, item: BriefItem, editing: Bool = false, draft: String? = nil,
+        answer: AnswerCapture? = nil
+    ) {
+        self.channelID = channelID
+        original = editing ? item : nil
+        self.draft = draft
+        self.answer = answer
+        _item = State(initialValue: item)
+        let dates = item.answerCopy == true ? [] : BriefItem.dates(in: item.text)
+        let detected = dates.count == 1 ? dates.first : nil
+        _date = State(initialValue: item.due ?? detected ?? Date.now.addingTimeInterval(86400))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Keep as", selection: $item.kind) {
+                        ForEach(
+                            BriefItem.Kind.allCases.filter { item.answerCopy != true || $0 != .remit },
+                            id: \.self
+                        ) { kind in Text(kind.rawValue).tag(kind) }
+                    }
+                    TextField(
+                        item.kind == .remit ? "What should Blot look after?" : "What matters?",
+                        text: $item.text, axis: .vertical
+                    )
+                    .lineLimit(3...10).accessibilityIdentifier("brief-text")
+                    if item.text.count > 600 { Text("Use up to 600 characters.").font(.caption) }
+                    if item.kind == .commitment {
+                        DatePicker("Due", selection: $date)
+                        Toggle("Completed", isOn: $item.done)
+                    }
+                } footer: {
+                    if item.kind == .remit {
+                        Text(
+                            "Describe the role in your own words. What matters, what should Blot watch for, and when should it ask you?"
+                        )
+                    } else if item.kind == .commitment {
+                        Text(
+                            "Check the date and time. Blot highlights this a day ahead. Set an optional alert in the brief. Changing the date or completing this removes its alert."
+                        )
+                    }
+                }
+                if item.answerCopy == true {
+                    Label(
+                        "From an answer · Check the wording and any dates before saving.",
+                        systemImage: "text.quote"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Toggle("Use in replies", isOn: $item.shared)
+                } footer: {
+                    Text(
+                        item.shared
+                            ? "OpenAI receives this with requests in this channel until you turn it off, complete it or forget it. Up to 12 active items."
+                            : (item.kind == .remit
+                                ? "Turn on Use in replies for Blot to take this role when you send a message. Otherwise this is a private note."
+                                : "This entry stays on this iPhone. Earlier messages have separate history settings.")
+                    )
+                }
+                if original != nil {
+                    Button("Forget", role: .destructive) { forgetting = true }
+                }
+            }
+            .navigationTitle(store.channel.name + " brief").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        var saved = item
+                        saved.text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        saved.due = item.kind == .commitment ? date : nil
+                        saved.done = saved.due != nil && item.done
+                        commit(saved)
+                    }.disabled(
+                        item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || item.text.count > 600)
+                }
+            }
+            .confirmationDialog(
+                "Forget this entry and remove its alerts? Messages and previously shared data remain.",
+                isPresented: $forgetting, titleVisibility: .visible
+            ) {
+                Button("Forget", role: .destructive) { commit(nil) }
+            }
+            .alert("Couldn’t update the brief", isPresented: $failed) {
+                Button("OK") {}
+            } message: {
+                Text(
+                    "Check the original entry and available storage. Up to 12 entries can be used in replies."
+                )
+            }
+        }
+    }
+
+    private func commit(_ value: BriefItem?) {
+        if store.reviseBrief(
+            in: channelID, replacing: original, with: value, consuming: draft, answer: answer)
+        {
+            dismiss()
+        } else {
+            failed = true
+        }
+    }
+}
+
+struct ChannelBrief: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @Binding var destination: UUID?
+    let reminderItem: UUID?
+    @State private var editing: BriefItem?
+    @State private var alert: BriefItem?
+    @State private var busy = false
+    @State private var failed = false
+    private var channel: Channel { store.channel }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { reader in
+                List {
+                    let focus = channel.brief.filter { $0.kind == .remit }
+                    Section {
+                        if focus.isEmpty {
+                            Button("What should Blot look after?", systemImage: "plus") {
+                                editing = BriefItem(kind: .remit, text: "")
+                            }
+                        }
+                        ForEach(focus) { item in entry(item) }
+                    }
+                    if !channel.upcoming.isEmpty {
+                        Section("Coming up") {
+                            if channel.upcoming.count > 1 {
+                                NavigationLink {
+                                    PlanFollowUps(channelID: channel.id) { dismiss() }
+                                } label: {
+                                    Label("Plan together", systemImage: "list.number")
+                                }
+                            }
+                            ForEach(channel.upcoming) { item in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    entry(item)
+                                    HStack(spacing: 18) {
+                                        Button("Prepare", systemImage: "text.badge.plus") {
+                                            guard store.prepare(item) else {
+                                                if !store.channel.emptyComposer || store.readingFile {
+                                                    busy = true
+                                                } else {
+                                                    failed = true
+                                                }
+                                                return
+                                            }
+                                            dismiss()
+                                        }.accessibilityIdentifier("prepare")
+                                        Spacer()
+                                        Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
+                                            .iconOnly
+                                        ).frame(minWidth: 44, minHeight: 44)
+                                        Button("Complete", systemImage: "checkmark.circle") {
+                                            var updated = item
+                                            updated.done = true
+                                            failed = !store.reviseBrief(
+                                                in: channel.id, replacing: item, with: updated)
+                                        }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                    }.font(.subheadline.weight(.medium))
+                                }.padding(.vertical, 4).id(item.id)
+                            }
+                        }
+                    }
+                    let notes = channel.brief.filter {
+                        $0.kind == .decision || $0.kind == .procedure || $0.kind == .fact
+                    }
+                    if !notes.isEmpty {
+                        Section("Worth remembering") { ForEach(notes) { item in entry(item) } }
+                    }
+                    let finished = channel.brief.filter(\.done)
+                    if !finished.isEmpty {
+                        DisclosureGroup("Completed · " + String(finished.count)) {
+                            ForEach(finished) { item in entry(item) }
+                        }
+                    }
+                    Section {
+                        if !store.tour && !store.sourceTour {
+                            NavigationLink {
+                                CalendarImport(channelID: channel.id)
+                            } label: {
+                                Label("From Calendar", systemImage: "calendar")
+                            }
+                        }
+                        Button("Add to brief", systemImage: "plus") {
+                            editing = BriefItem(kind: .fact, text: "")
+                        }
+                    } footer: {
+                        Text(
+                            "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send."
+                        )
+                    }
+                }
+                .buttonStyle(.borderless)
+                .onChange(of: reminderItem, initial: true) { _, id in
+                    if let id { reader.scrollTo(id, anchor: .center) }
+                }
+            }
+            .navigationTitle(channel.name + (store.tour ? " · Tour" : " brief"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(item: $editing) { item in
+                BriefEditor(channelID: channel.id, item: item, editing: channel.brief.contains(item))
+            }
+            .sheet(item: $alert) { item in
+                ReminderSheet(
+                    id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
+                    initial: item.due)
+            }
+            .alert("Finish your current draft first", isPresented: $busy) { Button("OK") {} }
+            .alert("Couldn’t save the change", isPresented: $failed) { Button("OK") {} }
+        }
+    }
+
+    private func entry(_ item: BriefItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                editing = item
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        if let date = item.due {
+                            Text(
+                                date.formatted(.relative(presentation: .named)) + " · "
+                                    + date.formatted(date: .abbreviated, time: .shortened))
+                        } else {
+                            Text(item.kind.rawValue)
+                        }
+                        Spacer()
+                        if item.shared && !item.done {
+                            Label("In replies", systemImage: "bubble.left")
+                        }
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(item.text).multilineTextAlignment(.leading).fixedSize(
+                        horizontal: false, vertical: true)
+                }.padding(.vertical, 4).contentShape(Rectangle())
+            }
+            if item.calendarCopy == true {
+                Label("Calendar copy · No sync", systemImage: "calendar").font(.caption).foregroundStyle(
+                    .secondary)
+            }
+            if item.answerCopy == true {
+                Label("From an answer", systemImage: "text.quote").font(.caption).foregroundStyle(.secondary)
+            }
+            if let id = item.source {
+                Button("Original request", systemImage: "arrow.up.left") {
+                    destination = id
+                    dismiss()
+                }.font(.caption)
+            }
+        }
+    }
+}
+
+private struct PlanFollowUps: View {
+    @EnvironmentObject private var store: Store
+    let channelID: UUID
+    let closeBrief: () -> Void
+    @State private var choices = [UUID: BriefItem]()
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(store.channel.upcoming) { item in
+                    Button {
+                        if choices[item.id] == item {
+                            choices[item.id] = nil
+                        } else {
+                            choices[item.id] = item
+                        }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Image(systemName: choices[item.id] == item ? "checkmark.circle.fill" : "circle")
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.text)
+                                if let due = item.due {
+                                    Text(due, format: .dateTime.year().month().day().hour().minute())
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                if item.calendarCopy == true {
+                                    Label("Calendar copy", systemImage: "calendar").font(.caption)
+                                }
+                            }
+                        }.multilineTextAlignment(.leading).padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.accessibilityAddTraits(choices[item.id] == item ? .isSelected : [])
+                }
+            } header: {
+                Text(store.channel.name)
+            } footer: {
+                Text(
+                    "Choose at least two. Blot copies their text and dates into your draft, even when Use in replies is off. Review before sending."
+                )
+            }
+        }
+        .navigationTitle("Plan together")
+        .safeAreaBar(edge: .bottom) {
+            Button {
+                guard choices.count >= 2, store.prepare(Array(choices.values), in: channelID) else {
+                    failed = true
+                    return
+                }
+                closeBrief()
+            } label: {
+                Text(choices.isEmpty ? "Prepare draft" : "Prepare draft · " + String(choices.count))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+            .disabled(choices.count < 2 || !store.channel.emptyComposer || store.readingFile)
+            .padding(.horizontal).padding(.vertical, 8)
+        }
+        .safeAreaInset(edge: .top) {
+            if !store.channel.emptyComposer || store.readingFile {
+                Text("Finish your current draft first.").font(.subheadline).padding(.vertical, 8)
+            }
+        }
+        .alert("Couldn’t prepare this draft", isPresented: $failed) {
+            Button("OK") { choices = [:] }
+        } message: {
+            Text("Check the follow-ups and your drafts, then choose again.")
+        }
+    }
+}
+
+struct AnswerCaptureSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let capture: AnswerCapture
+    private let excerpts: [String]
+    @State private var entry: BriefItem?
+
+    init(capture: AnswerCapture) {
+        self.capture = capture
+        let excerpts = capture.excerpts
+        self.excerpts = excerpts
+        _entry = State(initialValue: excerpts.count == 1 ? capture.entry(excerpts[0]) : nil)
+    }
+
+    var body: some View {
+        if let entry {
+            BriefEditor(channelID: capture.route.channel, item: entry, answer: capture)
+        } else {
+            NavigationStack {
+                List {
+                    Section {
+                        ForEach(excerpts.indices, id: \.self) { index in
+                            Button {
+                                entry = capture.entry(excerpts[index])
+                            } label: {
+                                Text(excerpts[index]).multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    } header: {
+                        Text("Choose a passage to edit before saving.")
+                    }
+                }
+                .navigationTitle("Make a follow-up")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                }
+            }
+        }
+    }
+}

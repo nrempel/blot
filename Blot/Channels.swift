@@ -1,0 +1,786 @@
+import SwiftUI
+
+struct Channels: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var name = ""
+    @State private var creating = false
+    @State private var needs = false
+    @State private var showArchive = false
+    @Binding var selection: AttentionItem.Target?
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.everyMinute) { time in
+                let sidebar = store.state.sidebar(at: time.date)
+                let items = sidebar.attention
+                let first = Dictionary(grouping: items, by: { $0.id.channelID }).compactMapValues { $0.first }
+                let visible = store.state.channels.filter {
+                    query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
+                }.sorted { left, right in
+                    let lhs = first[left.id]?.kind.rawValue ?? Int.max
+                    let rhs = first[right.id]?.kind.rawValue ?? Int.max
+                    if lhs != rhs { return lhs < rhs }
+                    if left.unread != right.unread { return left.unread }
+                    return left.visited > right.visited
+                }
+                List {
+                    if store.tour {
+                        Text("FICTIONAL TOUR").font(.caption2.bold()).tracking(1.6).foregroundStyle(
+                            .secondary)
+                    }
+                    if needs || !items.isEmpty {
+                        Toggle("Needs you · " + String(items.count), isOn: $needs).accessibilityIdentifier(
+                            "needs-you")
+                    }
+                    if needs {
+                        attentionRows(items)
+                    } else {
+                        if query.isEmpty && !sidebar.active.isEmpty {
+                            activeWork(sidebar.active)
+                        }
+                        let home = store.state.channels.first?.id
+                        let normal = visible.filter { $0.archived != true && $0.id != home }
+                        group("", visible.filter { $0.id == home }, first)
+                        group("Pinned", normal.filter(\.pinned), first)
+                        group("Recent", normal.filter { !$0.pinned }, first)
+                        let archived = visible.filter { $0.archived == true }
+                        if !archived.isEmpty {
+                            if !query.isEmpty || showArchive {
+                                group("Archived", archived, first)
+                            } else {
+                                Button("Show archive", systemImage: "archivebox") { showArchive = true }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Channels").searchable(
+                text: $query, prompt: needs ? "Find a request or channel" : "Find a channel"
+            )
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New channel", systemImage: "square.and.pencil") { creating = true }
+                }
+            }
+            .alert("New channel", isPresented: $creating) {
+                TextField("Name", text: $name)
+                Button("Create") {
+                    if store.createChannel(named: name) { dismiss() }
+                }.disabled(!store.state.availableName(name))
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+    }
+
+    private func activeWork(_ assignments: [ActiveAssignment]) -> some View {
+        let count = assignments.reduce(0) { $0 + $1.tasks.count }
+        return DisclosureGroup {
+            ForEach(assignments) { assignment in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(assignment.label)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(assignment.prompt).font(.body.weight(.medium)).lineLimit(2)
+                    ForEach(assignment.tasks) { task in
+                        Button {
+                            selection = task.id
+                            dismiss()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if let name = task.name { Text(name).fontWeight(.medium) }
+                                    Text(task.status).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                    .secondary)
+                            }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(
+                                [assignment.label, assignment.prompt, task.name, task.status]
+                                    .compactMap { $0 }.joined(separator: ", ")
+                            )
+                            .accessibilityHint("Open this thread")
+                    }
+                }.multilineTextAlignment(.leading).padding(.vertical, 5)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                WorkingInk()
+                Text("Working · " + String(count))
+            }
+        }
+    }
+
+    @ViewBuilder private func attentionRows(_ items: [AttentionItem]) -> some View {
+        let matches = items.filter {
+            query.isEmpty || $0.channel.localizedCaseInsensitiveContains(query)
+                || $0.title.localizedCaseInsensitiveContains(query)
+        }
+        if matches.isEmpty {
+            Text(query.isEmpty ? "You’re caught up." : "No matching requests or follow-ups.").foregroundStyle(
+                .secondary)
+        }
+        ForEach(matches) { item in
+            Button {
+                selection = item.id
+                dismiss()
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        ChannelSeal(id: item.id.channelID, name: item.channel, size: 26)
+                        Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    Text(item.title).font(.body.weight(.medium)).lineLimit(2)
+                    Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
+                    maxWidth: .infinity, alignment: .leading
+                ).contentShape(Rectangle())
+            }.accessibilityIdentifier("attention-" + item.channel)
+        }
+    }
+
+    private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {
+        guard let item else { return channel.preview }
+        switch item.kind {
+        case .paused, .blocked: return item.detail
+        case .upcoming, .overdue:
+            return item.date.formatted(.relative(presentation: .named)) + " · " + item.title
+        }
+    }
+
+    private func status(_ kind: AttentionItem.Kind) -> String {
+        switch kind {
+        case .blocked: return "Blocked"
+        case .paused: return "Interrupted"
+        case .overdue: return "Overdue"
+        case .upcoming: return "Coming up"
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ channels: [Channel], _ first: [UUID: AttentionItem])
+        -> some View
+    {
+        if !channels.isEmpty {
+            Section(title) {
+                ForEach(channels) { channel in
+                    Button {
+                        store.open(channel.id)
+                        if case .task(let route, _)? = first[channel.id]?.id {
+                            store.channel.anchor = route.turn
+                        }
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 14) {
+                            if channel.id == store.state.channels.first?.id {
+                                Ink().scaleEffect(1.45).frame(width: 36, height: 36)
+                            } else {
+                                ChannelSeal(id: channel.id, name: channel.name)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(channel.name).font(.headline)
+                                Text(preview(channel, first[channel.id])).font(
+                                    .subheadline
+                                ).foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            if first[channel.id] != nil {
+                                Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
+                                    "Needs you")
+                            } else if channel.unread {
+                                Circle().frame(width: 9, height: 9).accessibilityLabel("Unread")
+                            } else if channel.id == store.state.selected {
+                                Image(systemName: "checkmark")
+                            }
+                        }.padding(.vertical, 6).multilineTextAlignment(.leading)
+                    }.accessibilityIdentifier("channel-" + channel.name)
+                        .accessibilityAddTraits(channel.id == store.state.selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+struct Details: View {
+    @Binding var destination: UUID?
+    @Binding var enablePlan: Bool
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var source = false
+    @State private var signOut = false
+    @State private var erasureChannel: UUID?
+    @State private var clear = false
+    @State private var rename = false
+    @State private var newName = ""
+    @State private var archive = false
+    @State private var remove = false
+    private var home: Bool { store.channel.id == store.state.channels.first?.id }
+
+    @ViewBuilder private var channelSettings: some View {
+        if !home {
+            Button("Rename channel") {
+                newName = store.channel.name
+                rename = true
+            }
+            if store.channel.archived == true {
+                Button("Restore to recent") {
+                    store.channel.archived = false
+                    store.save()
+                }
+            } else {
+                Toggle("Pin channel", isOn: $store.channel.pinned)
+                Button("Archive channel") { archive = true }
+            }
+        }
+    }
+
+    @ViewBuilder private var notifications: some View {
+        Toggle(
+            "Mute result updates",
+            isOn: Binding<Bool>(
+                get: { store.channel.muteResults == true },
+                set: { store.muteResults($0) })
+        )
+        .accessibilityHint(
+            "Quiet results stay in the conversation. Decisions and scheduled reminders still appear."
+        )
+        if store.channel.muteResults == true {
+            Text(
+                "Results stay in this channel without a new badge, summary or result alert. Decisions and scheduled reminders still appear."
+            ).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var preferenceSettings: some View {
+        TextField(
+            "Writing preference for this channel",
+            text: Binding(
+                get: { store.channel.preference }, set: { store.channel.setPreference($0) }),
+            axis: .vertical)
+        if let source = store.channel.preferenceSource {
+            Button("View original correction", systemImage: "arrow.turn.up.left") {
+                destination = source
+                dismiss()
+            }
+        }
+        if !store.channel.preference.isEmpty {
+            Button("Forget preference") {
+                store.channel.setPreference("")
+                store.save()
+            }
+        }
+    }
+
+    @ViewBuilder private var contextSettings: some View {
+        Section {
+            Toggle(
+                "Include recent messages",
+                isOn: Binding(
+                    get: { store.channel.usesRecentMessages }, set: { store.setContext($0) }))
+            if store.channel.usesRecentMessages && !store.channel.turns.isEmpty {
+                NavigationLink("Review recent context") { ContextReview() }
+            }
+        } footer: {
+            Text(
+                "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences, enabled brief entries and attachments still apply."
+            )
+        }
+        Section {
+            Toggle(
+                "Allow result selection",
+                isOn: Binding(
+                    get: { store.channel.sharingGrant != nil }, set: store.setSharing))
+        } footer: {
+            Text(
+                "When enabled, you can find finished answers here from another channel. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
+            )
+        }
+    }
+
+    @ViewBuilder private var history: some View {
+        if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
+            Section {
+                if !store.channel.turns.isEmpty {
+                    NavigationLink("Work and results") {
+                        WorkHistory { id in
+                            destination = id
+                            dismiss()
+                        }
+                    }.accessibilityIdentifier("work-history")
+                }
+                if !store.tour && !store.sourceTour {
+                    NavigationLink("Reminders") { ChannelReminders() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var connections: some View {
+        if !store.tour {
+            Section {
+                Button(
+                    store.channel.repo ?? "Review public commits",
+                    systemImage: "point.3.connected.trianglepath.dotted"
+                ) {
+                    source = true
+                }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
+                if store.channel.repo != nil {
+                    Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
+                }
+            } header: {
+                Text("Connections · Public GitHub")
+            } footer: {
+                Text(
+                    "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
+                )
+            }
+            if let identity = store.accountStatus.identity {
+                Section("ChatGPT") {
+                    Text(identity)
+                    if case .planOff = store.accountStatus {
+                        Text("Signed in · Plan usage off").foregroundStyle(.secondary)
+                        Button("Enable ChatGPT plan") {
+                            enablePlan = true
+                            dismiss()
+                        }.disabled(store.loading)
+                    } else {
+                        Link("ChatGPT usage", destination: PlanPause.usage)
+                    }
+                    Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var localStorage: some View {
+        Section("On this iPhone") {
+            if !store.channel.turns.isEmpty && !store.tour && !store.sourceTour {
+                ShareLink(
+                    "Share transcript",
+                    item: store.channel.turns.map { turn in
+                        turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
+                    }.joined(separator: "\n\n"))
+            }
+            Button("Clear channel", role: .destructive) {
+                erasureChannel = store.channel.id
+                clear = true
+            }
+            if !home {
+                Button("Delete channel", role: .destructive) {
+                    erasureChannel = store.channel.id
+                    remove = true
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Channel") {
+                    channelSettings
+                    notifications
+                    preferenceSettings
+                }
+                history
+                contextSettings
+                connections
+                localStorage
+            }
+            .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .sheet(isPresented: $source) { SourceReview(channel: store.channel) }
+            .alert("Rename channel", isPresented: $rename) {
+                TextField("Name", text: $newName)
+                Button("Save") {
+                    store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    store.save()
+                }.disabled(!store.state.availableName(newName, excluding: store.channel.id))
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog(
+                "Archive this channel? Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
+                isPresented: $archive, titleVisibility: .visible
+            ) {
+                Button("Archive") {
+                    store.channel.archived = true
+                    store.channel.pinned = false
+                    store.open(store.state.channels[0].id)
+                    dismiss()
+                }
+            }
+            .confirmationDialog(
+                "Delete " + store.channel.name + "? This stops " + String(store.channel.runningCount)
+                    + " active tasks and erases local history, drafts, brief entries and reminders. Data already sent to other services remains.",
+                isPresented: $remove, titleVisibility: .visible
+            ) {
+                Button("Delete channel", role: .destructive) {
+                    if let erasureChannel, store.erase(.delete, in: erasureChannel) { dismiss() }
+                }
+            }
+            .confirmationDialog(
+                "Stop all local work and sign out? Local history remains.", isPresented: $signOut,
+                titleVisibility: .visible
+            ) {
+                Button("Sign out", role: .destructive) {
+                    store.disconnect()
+                    dismiss()
+                }
+            }
+            .confirmationDialog(
+                "Stop local work and erase this channel’s messages, drafts, evidence, brief and preferences? This won’t remove data already sent to services.",
+                isPresented: $clear, titleVisibility: .visible
+            ) {
+                Button("Clear channel", role: .destructive) {
+                    if let erasureChannel, store.erase(.clear, in: erasureChannel) { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+struct AccountPicker: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var hub: WorkspaceHub
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var login = Login()
+    @State private var saved = [SavedAccount]()
+    @State private var loading = true
+    @State private var newAccount = AccountSlot(id: UUID())
+    @State private var pending: AccountSlot?
+    @State private var signingOut: SavedAccount?
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if loading || login.busy { ProgressView("Checking accounts…") }
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+                if !saved.isEmpty {
+                    Section("On this iPhone") {
+                        ForEach(saved) { profile in accountRow(profile) }
+                    }
+                    Section {
+                        Button("Add ChatGPT account", systemImage: "person.badge.plus") {
+                            pending = newAccount
+                        }.disabled(login.busy || loading)
+                    } footer: {
+                        Text(
+                            "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work."
+                        )
+                    }
+                } else if !loading && problem == nil {
+                    Text(
+                        "Continue with ChatGPT in your conversation first. You can then add another account here."
+                    )
+                }
+            }
+            .navigationTitle("ChatGPT accounts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() }.disabled(login.busy || loading) }
+            .interactiveDismissDisabled(login.busy || loading)
+            .task {
+                await reloadProfiles()
+                loading = false
+            }
+            .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+            .confirmationDialog(
+                "Sign out of this saved account?",
+                isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
+                titleVisibility: .visible, presenting: signingOut
+            ) { profile in
+                Button("Sign out of Account \(profile.number)", role: .destructive) { disconnect(profile) }
+                Button("Cancel", role: .cancel) {}
+            } message: { profile in
+                Text(
+                    profile.label + " · Account " + String(profile.number)
+                        + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+            }
+            .alert(
+                "Switch after sign-in?",
+                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                presenting: pending
+            ) { slot in
+                Button("Continue with ChatGPT") { start(slot) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(
+                    "After authorization, this iPhone will pause current tasks and open a separate workspace. New requests use the selected ChatGPT plan. Nothing in this workspace will be sent to that account."
+                )
+            }
+        }
+    }
+
+    private func accountRow(_ profile: SavedAccount) -> some View {
+        let current = profile.id == store.account.slot
+        return HStack(spacing: 8) {
+            Button {
+                pending = profile.id
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(profile.label).font(.headline)
+                    Text(
+                        "Account \(profile.number) · "
+                            + (profile.cleanupPending ? "Sign-out pending" : profile.status.summary)
+                    )
+                    .font(.subheadline).foregroundStyle(.secondary)
+                }.multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(current)
+            if current {
+                Image(systemName: "checkmark").accessibilityLabel("Current account")
+            } else if profile.status != .signedOut || profile.cleanupPending {
+                Button {
+                    signingOut = profile
+                } label: {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.borderless).accessibilityLabel("Sign out of Account \(profile.number)")
+            }
+        }.disabled(login.busy || loading)
+    }
+
+    private func reloadProfiles() async {
+        do {
+            saved = try await store.account.profiles()
+            if saved.contains(where: { $0.id == newAccount }) {
+                newAccount = AccountSlot(id: UUID())
+            }
+        } catch {
+            // An exchange may have succeeded before Keychain became unavailable.
+            // Never offer a potentially registered slot as a fresh account.
+            saved = []
+            problem = [problem, "Unlock this iPhone and reopen accounts to check which sign-ins were saved."]
+                .compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
+    private func disconnect(_ profile: SavedAccount) {
+        guard !loading, !login.busy, profile.id != store.account.slot else { return }
+        loading = true
+        problem = nil
+        Task {
+            defer { loading = false }
+            do {
+                try await store.account.disconnectSaved(profile)
+            } catch {
+                problem = (error as? Problem)?.message ?? "Check Keychain access and try signing out again."
+            }
+            await reloadProfiles()
+        }
+    }
+
+    private func start(_ slot: AccountSlot) {
+        guard !login.busy, !loading else { return }
+        problem = nil
+        let candidate = Account(slot: slot)
+        login.start(candidate) { result in
+            loading = true
+            Task {
+                defer { loading = false }
+                do {
+                    _ = try result.get()
+                    try await hub.activate(candidate)
+                    hub.current.issue =
+                        "You’re using the selected ChatGPT plan. Manage usage in ChatGPT settings."
+                } catch {
+                    if !(error is CancellationError) {
+                        problem =
+                            (error as? Problem)?.message
+                            ?? "Couldn’t switch accounts. Your workspace is unchanged."
+                    }
+                    await reloadProfiles()
+                }
+            }
+        }
+    }
+}
+
+struct ReturnSummary: View {
+    let changes: [ChannelChange]
+    let open: (WorkerRoute) -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        if let first = changes.first {
+            HStack(spacing: 8) {
+                if changes.count == 1 {
+                    Button {
+                        open(first.route)
+                    } label: {
+                        headline(first)
+                    }
+                } else {
+                    Menu {
+                        ForEach(changes) { change in
+                            Button {
+                                open(change.route)
+                            } label: {
+                                Label(
+                                    change.label,
+                                    systemImage: change.needsAttention
+                                        ? "exclamationmark.circle" : "text.bubble")
+                                Text(change.summary)
+                            }
+                        }
+                    } label: {
+                        headline(first)
+                    }
+                }
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Dismiss summary").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
+            .background(.regularMaterial)
+        }
+    }
+
+    private func headline(_ first: ChannelChange) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: first.needsAttention ? "exclamationmark.circle" : "text.bubble")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(changes.count == 1 ? "Since you left" : "Since you left · " + String(changes.count))
+                    .font(.subheadline.weight(.semibold))
+                Text(first.summary.isEmpty ? first.label : first.summary)
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: changes.count > 1 ? "chevron.down" : "chevron.right")
+                .font(.caption.bold()).foregroundStyle(.secondary)
+        }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+private struct ContextReview: View {
+    @EnvironmentObject private var store: Store
+    private var window: [Turn] {
+        store.channel.contextWindow().filter { $0.workers.contains(where: \.isConversationContext) }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Text(
+                    "For a new question now, Blot can include the exchanges selected below. This list changes as tasks finish. Replies use the window before their original request."
+                )
+                Text(
+                    "Excluding an exchange keeps its transcript and explicit sharing options. Later answers may quote it."
+                )
+            }.font(.subheadline).foregroundStyle(.secondary)
+            if window.isEmpty {
+                Text("No finished answers in the last six requests.").foregroundStyle(.secondary)
+            }
+            ForEach(window.reversed()) { turn in
+                Section {
+                    Toggle(
+                        isOn: Binding(
+                            get: { turn.omitFromContext != true },
+                            set: { store.setContext($0, for: turn.id) })
+                    ) {
+                        Text(turn.prompt).lineLimit(3)
+                    }
+                    ForEach(turn.workers.filter(\.isConversationContext)) { worker in
+                        DisclosureGroup(turn.workers.count == 1 ? "Review exchange" : worker.title) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(worker.contextRequest).textSelection(.enabled)
+                                Divider()
+                                Text(worker.contextAnswer).textSelection(.enabled)
+                                if worker.answer != worker.contextAnswer {
+                                    Text("Only the first 6,000 characters are included.").font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }.padding(.vertical, 8)
+                        }
+                    }
+                } header: {
+                    Text(turn.date.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
+        }.navigationTitle("Recent context").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ChannelFromDraft: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let draft: ChannelDraft
+    @State private var name = ""
+    @FocusState private var naming: Bool
+    @State private var role = false
+    @State private var shared = false
+    @State private var failed = false
+
+    private var tooLong: Bool {
+        draft.text.trimmingCharacters(in: .whitespacesAndNewlines).count > 600
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Channel name", text: $name)
+                        .focused($naming).submitLabel(.done)
+                        .accessibilityIdentifier("new-channel-name")
+                    if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !store.state.availableName(name)
+                    {
+                        Text("A channel already uses this name.").font(.footnote)
+                    }
+                }
+                Section {
+                    Text(draft.text).textSelection(.enabled)
+                } header: {
+                    Text("Draft from " + store.channel.name)
+                } footer: {
+                    Text(
+                        "Only this text moves. Conversations, connections and preferences stay here. Nothing is sent."
+                    )
+                }
+                Section {
+                    Toggle("Make this the channel role", isOn: $role).disabled(tooLong)
+                    if role { Toggle("Use in replies", isOn: $shared) }
+                } footer: {
+                    if tooLong {
+                        Text("To use this text as a role, shorten the draft to 600 characters or fewer.")
+                    } else if role {
+                        Text(
+                            shared
+                                ? "OpenAI receives this role with each request in the new channel until you turn it off or forget it."
+                                : "This role stays in the channel brief on this iPhone. Turn on Use in replies to apply it to requests."
+                        )
+                    } else {
+                        Text("You can edit the draft in the new channel before sending.")
+                    }
+                }
+            }
+            .navigationTitle("New channel").navigationBarTitleDisplayMode(.inline)
+            .defaultFocus($naming, true)
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        if store.createChannel(
+                            named: name, moving: draft, asRole: role, shared: role && shared)
+                        {
+                            dismiss()
+                        } else {
+                            failed = true
+                        }
+                    }.disabled(!store.state.availableName(name))
+                }
+            }
+            .alert("Couldn’t move this draft", isPresented: $failed) {
+                Button("Close") { dismiss() }
+            } message: {
+                Text("Check the original draft and available storage. Nothing moved.")
+            }
+        }
+    }
+}

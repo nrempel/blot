@@ -1,6 +1,6 @@
 # How Blot should work
 
-Start with the [product experience](PRODUCT.md). These are implementation decisions and verification gates. The current app is a SwiftUI tour.
+Start with the [product experience](PRODUCT.md). These are implementation decisions and verification gates. See [progress](docs/progress.md) for implementation status and open verification gates.
 
 ## Responsibilities
 

@@ -1,0 +1,540 @@
+import SwiftUI
+
+/// Resolve the live worker on every render. The navigation stack retains IDs only.
+struct WorkerThread: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let route: WorkerRoute
+    let connect: () -> Void
+
+    private var draft: Binding<String> {
+        Binding(
+            get: { store.channel.reply(to: route.worker) },
+            set: { text in
+                guard route.resolve(in: store.channel) != nil else { return }
+                store.channel.setReply(text, for: route.worker)
+            })
+    }
+
+    var body: some View {
+        if let worker = route.resolve(in: store.channel) {
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        ForEach(Array(worker.instructions.enumerated()), id: \.offset) { index, instruction in
+                            Text(instruction)
+                                .textSelection(.enabled)
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .background(
+                                    Color(uiColor: .secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 21)
+                                )
+                                .padding(.leading, 30)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .id(index)
+                            if index == 0 { evidence(worker) }
+                            ForEach((worker.attempts ?? []).filter { $0.instruction == index }) { attempt in
+                                DisclosureGroup {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        if let updated = attempt.updated {
+                                            Text(updated.formatted()).font(.caption).foregroundStyle(
+                                                .secondary)
+                                        }
+                                        Text(attempt.note).font(.subheadline).foregroundStyle(.secondary)
+                                        if let reading = attempt.reading {
+                                            ClockReceipt(reading: reading, waiting: false)
+                                        }
+                                        if !attempt.answer.isEmpty {
+                                            Text(attempt.answer).textSelection(.enabled)
+                                        }
+                                    }.padding(.vertical, 8)
+                                } label: {
+                                    Label(
+                                        "Earlier attempt · " + attempt.phase.rawValue,
+                                        systemImage: "clock.arrow.circlepath"
+                                    )
+                                    .font(.subheadline)
+                                }
+                            }
+                            if let reading = worker.readings?.first(where: { $0.instruction == index }) {
+                                ClockReceipt(
+                                    reading: reading,
+                                    waiting: worker.phase == .running
+                                        && index == worker.instructions.count - 1)
+                            }
+                            if let previous = worker.answer(beforeRevisionAt: index) {
+                                answer(previous, title: "Earlier answer", worker: worker)
+                            }
+                        }
+                        if !worker.answer.isEmpty {
+                            answer(worker.answer, title: worker.title, worker: worker)
+                        }
+                        status(worker)
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 16)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: worker.instructions.count, initial: true) { _, count in
+                    guard count > 1 else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        reader.scrollTo(count - 1, anchor: .top)
+                    }
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(worker.title).font(.headline)
+                        Text(store.channel.name + (store.tour ? " · Tour" : "")).font(.caption)
+                            .foregroundStyle(.secondary)
+                    }.lineLimit(1).accessibilityElement(children: .combine)
+                }
+                if worker.phase == .running {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
+                            .accessibilityLabel("Stop " + worker.title)
+                    }
+                } else if !store.tour && !worker.savedAnswers.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            AnswerReview(route: route, initial: worker.savedAnswers.first?.id, open: nil)
+                        } label: {
+                            Label("Review and export", systemImage: "doc.text")
+                        }
+                    }
+                }
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) { composer(worker) }
+        } else {
+            ContentUnavailableView("Task unavailable", systemImage: "text.bubble")
+        }
+    }
+
+    private func answer(_ text: String, title: String, worker: Worker) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                Ink(finished: worker.phase == .finished)
+                Text(title).font(.subheadline.weight(.semibold))
+            }.accessibilityAddTraits(.isHeader)
+            ResultText(worker: worker, text: text)
+        }
+    }
+
+    @ViewBuilder private func evidence(_ worker: Worker) -> some View {
+        if let file = worker.passage {
+            DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }.font(.subheadline)
+        }
+        ForEach(Array(worker.references.enumerated()), id: \.element.id) { index, link in
+            if let origin = store.state.reviewed(link, in: route.channel) {
+                Text(
+                    "Answer " + String(index + 1) + " from " + origin.channelName
+                        + " · Included in the first request"
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
+                    .secondary)
+            }
+        }
+        if !worker.evidence.isEmpty || !worker.coverage.isEmpty {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(worker.coverage).foregroundStyle(.secondary)
+                    ForEach(worker.evidence) { item in
+                        if store.tour {
+                            Label(item.title, systemImage: "doc.text")
+                        } else {
+                            CommitLinks(item: item)
+                        }
+                    }
+                }.padding(.top, 6)
+            } label: {
+                Label(worker.repo ?? "Evidence", systemImage: "doc.text")
+            }.font(.subheadline)
+        }
+        if !worker.unplacedAnswers.isEmpty {
+            DisclosureGroup("Earlier answers without a matching instruction") {
+                ForEach(Array(worker.unplacedAnswers.enumerated()), id: \.offset) { _, text in
+                    Text(text).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private func status(_ worker: Worker) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                if worker.phase == .running { ProgressView().controlSize(.small) }
+                if let updated = worker.updated, worker.phase != .running {
+                    let time = updated.formatted(
+                        date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
+                        time: .shortened)
+                    Text(worker.phase.rawValue + " · " + time).bold()
+                } else {
+                    Text(worker.phase.rawValue).bold()
+                }
+            }
+            if !store.tour || worker.phase != .finished { Text(worker.note) }
+            if let failure = store.lastFailure, failure.generation == worker.generation {
+                DisclosureGroup("Request details") {
+                    Text(failure.diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
+            if worker.phase == .blocked || worker.phase == .paused {
+                Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
+                    store.resolve(worker, in: route.turn)
+                }.buttonStyle(.bordered).padding(.top, 6)
+            }
+            if worker.canRetry && store.canRequest && !store.tour {
+                Button("Review retry", systemImage: "arrow.clockwise") {
+                    store.reviewRetry(worker, in: route.turn)
+                }.buttonStyle(.bordered).padding(.top, 6)
+            }
+        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
+    }
+
+    private func composer(_ worker: Worker) -> some View {
+        let stop = Channel.isStop(draft.wrappedValue)
+        let enabled =
+            !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (stop || !store.loading)
+        return VStack(alignment: .leading, spacing: 8) {
+            if !store.canRequest && !stop {
+                if let reason = store.state.planPause, store.label != nil {
+                    PlanNotice(reason: reason, resume: connect)
+                } else {
+                    Button(
+                        store.accountStatus.action, action: connect
+                    )
+                    .font(.subheadline).disabled(store.loading)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Message " + worker.title, text: draft, axis: .vertical)
+                    .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).padding(.vertical, 12).padding(
+                        .leading, 14
+                    )
+                    .accessibilityIdentifier("thread-draft")
+                Button {
+                    if stop || store.canRequest {
+                        store.submitReply(route, generation: worker.generation)
+                    } else {
+                        connect()
+                    }
+                } label: {
+                    Image(systemName: stop ? "stop.fill" : "arrow.up").font(.headline.bold())
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!enabled)
+                    .accessibilityLabel((stop ? "Stop " : "Send to ") + worker.title)
+                    .accessibilityIdentifier("thread-send")
+            }.padding(5).modifier(WritingSurface())
+        }.padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+struct ResultText: View {
+    let worker: Worker
+    let text: String
+
+    var body: some View {
+        Group {
+            if worker.phase == .running || worker.evidence.isEmpty {
+                Text(text)
+            } else {
+                Text(worker.cited(text))
+            }
+        }.lineSpacing(3).textSelection(.enabled)
+    }
+}
+
+struct ReplyReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    let review: ReplyReview
+    @State private var selected = Set<UUID>()
+
+    private var contextReview: some View {
+        Section {
+            DisclosureGroup("Messages in this request") {
+                ForEach(Array(review.conversation.enumerated()), id: \.offset) { _, message in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(
+                            message["role"] == "assistant"
+                                ? "Blot" : (message["role"] == "developer" ? "Worker instructions" : "You")
+                        )
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(message["content"] ?? "").textSelection(.enabled)
+                    }.padding(.vertical, 4)
+                }
+            }
+            if !review.snapshot.sharedBrief.isEmpty {
+                DisclosureGroup("From the channel brief") {
+                    ForEach(review.snapshot.sharedBrief) { item in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.kind.rawValue).font(.caption.weight(.medium)).foregroundStyle(
+                                .secondary)
+                            Text(item.description).textSelection(.enabled)
+                        }.padding(.vertical, 4)
+                    }
+                }
+            }
+            if !review.snapshot.preference.isEmpty {
+                DisclosureGroup("Writing preference") {
+                    Text(review.snapshot.preference).textSelection(.enabled)
+                }
+            }
+        } header: {
+            Text("Conversation context")
+        } footer: {
+            Text(
+                "This preview stays fixed while you review it. New text arriving in the meantime stays out of this request."
+            )
+        }
+    }
+
+    private var answerReview: some View {
+        Section {
+            ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, source in
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(
+                        isOn: Binding(
+                            get: { selected.contains(source.id) },
+                            set: { include in
+                                if include { selected.insert(source.id) } else { selected.remove(source.id) }
+                            }
+                        )
+                    ) {
+                        Text("Answer " + String(index + 1) + " · " + source.channelName)
+                        Text(source.date, format: .dateTime.year().month().day().hour().minute())
+                    }
+                    DisclosureGroup(source.truncated ? "Review excerpt" : "Review answer") {
+                        Text(source.excerpt).textSelection(.enabled)
+                    }
+                    .font(.subheadline)
+                }.padding(.vertical, 4)
+            }
+        } header: {
+            Text("Earlier answers")
+        } footer: {
+            Text(
+                "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy."
+            )
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section((review.retry ? "Retry in " : "Reply in ") + review.channel) {
+                    Text(review.original.title).font(.headline)
+                    Text(review.message).textSelection(.enabled)
+                    if review.retry {
+                        Text(
+                            "The original request may have reached OpenAI and counted toward usage. This starts one new attempt for this task. Other tasks and drafts stay unchanged."
+                        )
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                contextReview
+                if !review.excerpts.isEmpty { answerReview }
+                if let file = review.original.passage {
+                    Section("Saved attachment") {
+                        DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
+                    }
+                }
+                if let repo = review.original.repo {
+                    Section {
+                        Text(review.original.coverage).font(.subheadline).foregroundStyle(.secondary)
+                        ForEach(review.original.evidence) { item in
+                            CommitLinks(item: item)
+                            if let date = item.committed {
+                                Text(date, format: .dateTime.year().month().day().hour().minute())
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } header: {
+                        Text(repo)
+                    } footer: {
+                        Text("Saved snapshot. Blot won’t contact GitHub again.")
+                    }
+                }
+                Section {
+                    LabeledContent("ChatGPT", value: review.account)
+                    LabeledContent("Model", value: review.model)
+                } footer: {
+                    Text(
+                        review.retry
+                            ? "OpenAI receives the reviewed messages, context and selected material. The interrupted output stays on this iPhone."
+                            : "OpenAI receives the reviewed messages, context and saved material. This starts a new request on your plan."
+                    )
+                }
+            }
+            .navigationTitle(review.retry ? "Review retry" : "Reuse saved material?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { store.dismissReview() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    store.confirmReview(review.id, selected: selected)
+                } label: {
+                    Text(review.retry ? "Retry this task" : "Send with saved material").font(.headline)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .background(Color(uiColor: .label), in: Capsule())
+                }.buttonStyle(.plain)
+                    .disabled(!review.accepts(selected))
+                    .opacity(review.accepts(selected) ? 1 : 0.45)
+                    .padding().background(.bar)
+            }
+        }
+    }
+}
+
+struct ClockReceipt: View {
+    let reading: ClockReading
+    let waiting: Bool
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Read device clock").fontWeight(.medium)
+                Text(reading.timestamp).monospacedDigit()
+                if reading.responseCompleted {
+                    Text("Follow-up response received")
+                } else if !waiting {
+                    Text("Follow-up completion unconfirmed")
+                }
+            }
+        } icon: {
+            Image(systemName: "clock")
+        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
+    }
+}
+
+struct DraftReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    let review: DraftReview
+    @State private var choices = DraftReview.Choices()
+    private var channel: Channel { review.snapshot }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Message to " + channel.name) {
+                    Text(channel.draft).textSelection(.enabled)
+                }
+                background
+                attachments
+                Section {
+                    LabeledContent("ChatGPT", value: review.account)
+                    LabeledContent("Model", value: review.model)
+                } footer: {
+                    Text(
+                        channel.parallelReview == true
+                            ? "Both workers receive the same message, attachments and enabled context. The independent review uses a second request on your plan."
+                            : "OpenAI receives your message, attachments and enabled context. Cancel to edit the draft or remove attachments."
+                    )
+                }
+            }
+            .navigationTitle("Review before sending").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { store.dismissDraftReview() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    store.confirmDraft(review.id, choices: choices)
+                } label: {
+                    Text(channel.parallelReview == true ? "Send both requests" : "Send to Blot")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.glassProminent).tint(.primary).padding()
+            }
+        }
+    }
+
+    @ViewBuilder private var background: some View {
+        let history = review.history
+        if !history.isEmpty || !channel.sharedBrief.isEmpty || !channel.preference.isEmpty {
+            Section {
+                if !history.isEmpty {
+                    Toggle(
+                        "Recent messages",
+                        isOn: Binding(
+                            get: { !choices.omitHistory }, set: { choices.omitHistory = !$0 }))
+                    DisclosureGroup("View recent exchanges") {
+                        ForEach(history) { worker in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(worker.contextRequest).fontWeight(.medium)
+                                Text(worker.contextAnswer)
+                            }.textSelection(.enabled).padding(.vertical, 6)
+                        }
+                    }
+                }
+                ForEach(channel.sharedBrief) { item in
+                    Toggle(
+                        isOn: Binding(
+                            get: { !choices.excluded.contains(item.id) },
+                            set: { include in
+                                if include {
+                                    choices.excluded.remove(item.id)
+                                } else {
+                                    choices.excluded.insert(item.id)
+                                }
+                            })
+                    ) {
+                        Text(item.kind.rawValue)
+                        Text(item.description)
+                    }
+                }
+                if !channel.preference.isEmpty {
+                    Toggle(
+                        isOn: Binding(get: { !choices.omitPreference }, set: { choices.omitPreference = !$0 })
+                    ) {
+                        Text("Writing preference")
+                        Text(channel.preference)
+                    }
+                }
+            } header: {
+                Text("Include this time")
+            } footer: {
+                Text(
+                    "These choices apply to this send only. Channel settings stay the same. Earlier messages can contain copies of brief entries."
+                )
+            }
+        }
+    }
+
+    @ViewBuilder private var attachments: some View {
+        if channel.passage != nil || channel.selection != nil || !review.excerpts.isEmpty {
+            Section("Attachments") {
+                if let file = channel.passage {
+                    DisclosureGroup(file.name) { Text(file.text).textSelection(.enabled) }
+                }
+                if let source = channel.selection {
+                    DisclosureGroup(source.repo) {
+                        Text(source.coverage)
+                        ForEach(source.items) { item in
+                            CommitLinks(item: item)
+                            if let date = item.committed {
+                                Text(date, format: .dateTime.year().month().day().hour().minute())
+                            }
+                        }
+                    }
+                }
+                ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, result in
+                    DisclosureGroup("Answer " + String(index + 1) + " · " + result.channelName) {
+                        Text(result.excerpt).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+    }
+}

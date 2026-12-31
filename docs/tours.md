@@ -1,8 +1,12 @@
 # Screenshot tours
 
-Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. A tour is complete only when all four named screenshots exist.
+Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The suite checks cancellation and relaunch, dark worker routing, public source selection and domain briefs. It exports a worker thread, a targeted reply, General, suggestion, permission, commit selection, a Finance brief, a Design follow-up, the Needs you filter, a version preview, channel creation from a draft, answer selection at accessibility size and the channel switcher. A separate isolated test follows a local Safari redirect for denied consent. It never signs in or exchanges credentials. The source test uses --source-tour with an isolated BLOT_UI_TEST workspace and fictional commits. It never contacts a provider. For manual worker review use --tour and optionally --dark-tour. Use --tour --brief-tour for fictional domain examples. Use --tour --comparison-tour for two individually selected fictional answers. A tour is complete only when all thirteen named screenshots exist.
 
-## Default for contributors and Codex
+## Everyday development
+
+Run `scripts/test.sh` and check the [latest reviewed screens](../README.md). On a Mac use Command-B for a native build and run the individual test affected by the change from the Test navigator. Keep a list of outstanding visual questions in [progress](progress.md). Group them for a single review. A full hosted tour can take over fifteen minutes.
+
+## Occasional hosted review
 
 Run [iPhone simulator tour](https://github.com/nrempel/blot/actions/workflows/simulator.yml) on a pushed branch. No Apple credentials are needed. From an authenticated GitHub CLI checkout:
 
@@ -13,11 +17,11 @@ gh run watch RUN_ID --exit-status
 gh run download RUN_ID --dir .tours/review-RUN_ID
 ```
 
-Use the matching run ID in the last two commands. Inspect all four screenshots in order. The workflow also runs when its own definition changes on main. Xcode Cloud below is optional and requires initial Apple setup.
+Use the matching run ID in the last two commands. Inspect all thirteen screenshots in order. The workflow also runs when its own definition changes on main. Xcode Cloud below is optional and requires initial Apple setup.
 
 ## Local
 
-Use Xcode 16+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
+Use Xcode 26+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
 
 ## Maintainer setup
 

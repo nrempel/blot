@@ -1,0 +1,988 @@
+import Foundation
+
+// Only the command-line test executable compiles this file. The iOS target uses Combine,
+// the Keychain account and URLSession. No construction of a live credential is possible here.
+#if !canImport(Combine)
+    protocol ObservableObject: AnyObject {}
+    @propertyWrapper struct Published<Value> {
+        var wrappedValue: Value
+    }
+#endif
+
+actor Account: PlanGrant {
+    nonisolated let slot: AccountSlot
+    init(slot: AccountSlot = .primary) { self.slot = slot }
+    func status() throws -> AccountStatus {
+        if planOff { return .planOff("Fictional") }
+        return slot == .primary || confirmed ? .enabled("Fictional") : .signedOut
+    }
+    private var planOff = false
+    func declinePlan() { planOff = true }
+    private var confirmed = false
+    func confirm() { confirmed = true }
+    private var revokeOnOwnerRead = false
+    func revokeDuringSwitch() { revokeOnOwnerRead = true }
+    func owner() throws -> UUID? {
+        if revokeOnOwnerRead { confirmed = false }
+        return slot.id
+    }
+    func disconnect() throws {}
+    func access() throws -> String { fatalError("Unexpected network request") }
+}
+
+@MainActor
+private enum Responses {
+    struct Pending {
+        let input: [[String: String]]
+        let preference: String
+        let observedClock: @MainActor (Date) throws -> Void
+        let deliver: @MainActor (String) -> Void
+        let continuation: CheckedContinuation<Void, Error>
+    }
+    static var calls = [String: Pending]()
+
+    static func finish(_ name: String, _ text: String) {
+        let pending = calls.removeValue(forKey: name)!
+        pending.deliver(text)
+        pending.continuation.resume()
+    }
+
+    static func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        fatalError("Worker did not reach expected state")
+    }
+}
+
+extension Inference {
+    @MainActor
+    func stream(
+        model: String, input: [[String: String]], preference: String,
+        observedClock: @escaping @MainActor (Date) throws -> Void,
+        deliver: @escaping @MainActor (String) -> Void
+    ) async throws {
+        let key =
+            input.last!["content"]!
+            + (input.contains {
+                $0["role"] == "developer" && $0["content"]?.hasPrefix("Independently") == true
+            } ? "-review" : "")
+        // Deliberately allow late delivery after a cancel to exercise generation fencing.
+        try await withCheckedThrowingContinuation { continuation in
+            precondition(Responses.calls[key] == nil)
+            Responses.calls[key] = .init(
+                input: input, preference: preference, observedClock: observedClock, deliver: deliver,
+                continuation: continuation)
+        }
+        try Task.checkCancellation()
+    }
+}
+
+@MainActor struct WorkerChecks {
+    private static func checkThread(_ store: Store) async throws {
+        store.channel.draft = "Inspect"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let turn = store.channel.turns.last!
+        let primary = turn.workers[0]
+        let other = turn.workers[1]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: primary.id)
+        store.channel.draft = "Unrelated draft"
+        store.channel.passage = try Passage(name: "Private", bytes: Data("Other work".utf8))
+        store.channel.setReply("Review text", for: other.id)
+        Responses.calls["Inspect"]!.deliver("Partial response")
+        store.channel.setReply("Narrow scope", for: primary.id)
+        store.submitReply(route, generation: primary.generation)
+        try await Responses.waitFor { Responses.calls["Narrow scope"] != nil }
+        Responses.finish("Inspect", "Stale text")
+        let current = route.resolve(in: store.channel)!
+        assert(current.previous == ["Partial response"] && current.updated != nil)
+        assert(current.instructions == ["Inspect", "Narrow scope"] && current.passage == nil)
+        assert(store.channel.reply(to: primary.id).isEmpty)
+        assert(store.channel.draft == "Unrelated draft" && store.channel.passage?.text == "Other work")
+        assert(store.channel.reply(to: other.id) == "Review text")
+        store.channel.setReply("Stop that", for: primary.id)
+        store.submitReply(route, generation: primary.generation)
+        assert(route.resolve(in: store.channel)?.phase == .running)
+        store.issue = nil
+        store.submitReply(route, generation: current.generation)
+        Responses.finish("Narrow scope", "Late")
+        Responses.finish("Inspect-review", "Independent")
+        try await Responses.waitFor { store.channel.workers.last?.phase == .finished }
+        assert(route.resolve(in: store.channel)?.phase == .stopped)
+        assert(route.resolve(in: store.channel)?.answer.isEmpty == true)
+        assert(store.channel.workers.last?.answer == "Independent")
+        assert(store.channel.reply(to: other.id) == "Review text")
+        assert(store.channel.passage?.text == "Other work")
+        store.open(store.state.channels[1].id)
+        assert(route.resolve(in: store.channel) == nil)
+        store.submitReply(route, generation: current.generation)
+        assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
+        assert(Responses.calls.isEmpty)
+        print("Thread revisions, sibling continuity, attachment isolation and stale route checks passed")
+    }
+
+    static func run() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        let origin = store.channel.id
+        store.channel.draft = "Check"
+        store.submit()
+        assert(store.channel.turns.isEmpty && store.channel.draft == "Check")
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let first = store.channel.workers[0]
+        let second = store.channel.workers[1]
+        store.channel.draft = "Stop using jargon"
+        assert(!store.channel.requestsStop)
+        store.channel.draft = " Stop that! "
+        let options = store.channel.stopOptions
+        assert(options.count == 2 && options[0].label != options[1].label)
+        store.submit()
+        assert(store.channel.runningCount == 2 && store.channel.turns.count == 1)
+        store.issue = nil
+        store.channel.target = first.id
+        store.channel.draft = "Correction"
+        store.submit()
+        store.channel.draft = "Question"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 4 }
+        store.channel.draft = "stop"
+        store.confirmStop(options[0])
+        assert(store.channel.runningCount == 3 && store.channel.draft == "stop")
+        store.channel.draft = ""
+        store.issue = nil
+        store.stop(first)
+        Responses.finish("Check", "Late event")
+        Responses.finish("Correction", "Accepted")
+        try await Responses.waitFor { store.channel.workers[0].phase == .finished }
+        assert(store.channel.workers[0].answer == "Accepted")
+        assert(store.channel.workers[1].generation == second.generation)
+        let travel = Channel(name: "Travel", draft: "Tickets")
+        store.state.channels.append(travel)
+        store.open(travel.id)
+        let reading = Date()
+        try Responses.calls["Question"]!.observedClock(reading)
+        Responses.finish("Question", "Independent answer")
+        try await Responses.waitFor { store.state.channels[0].unread }
+        assert(store.channel.draft == "Tickets" && store.channel.turns.isEmpty)
+        store.open(origin)
+        store.channel.target = second.id
+        store.channel.draft = "please stop."
+        store.state.planPause = .limit
+        store.submit()
+        store.state.planPause = nil
+        assert(store.channel.emptyComposer && store.channel.turns.count == 2)
+        Responses.finish("Check-review", "Late reviewer")
+        assert(store.channel.workers[1].phase == .stopped && store.channel.workers[1].answer.isEmpty)
+        store.channel.draft = "Interrupted"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Interrupted"] != nil }
+        try Responses.calls["Interrupted"]!.observedClock(Date())
+        Responses.calls["Interrupted"]!.deliver("Partial")
+        store.interrupt()
+        Responses.finish("Interrupted", "Ignored")
+        let next = Store(localFolder: folder)
+        assert(next.channel.workers.last?.answer == "Partial" && next.channel.workers.last?.phase == .paused)
+        assert(next.channel.workers[2].answer == "Independent answer")
+        assert(next.channel.workers[2].readings?.first?.date == reading)
+        assert(next.channel.workers[2].readings?.first?.responseCompleted == true)
+        assert(next.channel.workers.last?.readings?.first?.responseCompleted == false)
+        assert(next.state.channels[1].draft == "Tickets")
+        assert(Responses.calls.isEmpty)
+        try await checkThread(store)
+        let off = Store(localFolder: folder.appendingPathComponent("identity"))
+        await off.account.declinePlan()
+        off.model = "Stale"
+        off.channel.draft = "Save this question"
+        await off.loadAccount()
+        assert(off.accountStatus == .planOff("Fictional") && !off.canRequest && off.model.isEmpty)
+        off.discover()
+        off.submit()
+        assert(!off.loading && off.channel.turns.isEmpty && off.channel.draft == "Save this question")
+        assert(Responses.calls.isEmpty)
+        let limited = Store(localFolder: folder.appendingPathComponent("plan"))
+        limited.accountStatus = .enabled("Fictional")
+        limited.model = "Fixture"
+        limited.channel.draft = "Limit test"
+        limited.submit()
+        try await Responses.waitFor { Responses.calls["Limit test"] != nil }
+        Responses.calls.removeValue(forKey: "Limit test")!.continuation.resume(throwing: Problem.limit)
+        try await Responses.waitFor { limited.suspended }
+        limited.channel.draft = "Unsent"
+        limited.submit()
+        assert(limited.channel.turns.count == 1 && limited.channel.draft == "Unsent")
+        assert(limited.save())
+        let paused = Store(localFolder: folder.appendingPathComponent("plan"))
+        try await paused.validateOwner()
+        await paused.loadAccount()
+        assert(paused.state.planPause == .limit && paused.channel.draft == "Unsent")
+        paused.model = "Fixture"
+        paused.resumePlan()
+        assert(paused.canRequest && paused.channel.turns.count == 1 && Responses.calls.isEmpty)
+        assert(paused.channel.draft == "Unsent" && paused.channel.blocked != nil)
+        print("Limit persists through account reload, explicit resume never replays paused work")
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let hub = WorkspaceHub(defaults: defaults, root: folder)
+        let recoveryFolder = folder.appendingPathComponent("Recovery")
+        try FileManager.default.createDirectory(at: recoveryFolder, withIntermediateDirectories: true)
+        let file = recoveryFolder.appendingPathComponent("workspace.json")
+        let bad = Data("Unreadable".utf8)
+        try bad.write(to: file)
+        let recovery = WorkspaceHub(defaults: defaults, root: recoveryFolder)
+        await recovery.current.loadAccount()
+        assert(
+            !recovery.current.historyAvailable && !recovery.current.save() && recovery.current.label == nil)
+        assert(!recovery.reopenHistory())
+        let preserved = try Data(contentsOf: file)
+        assert(preserved == bad)
+        try FileManager.default.removeItem(at: file)
+        assert(!recovery.reopenHistory())
+        try Archive(file: file).save(Workspace(Channel(name: "Recovered", draft: "My draft")))
+        assert(recovery.reopenHistory() && recovery.current.channel.draft == "My draft")
+        print("Unavailable history prevents login and writes until the existing archive can reopen")
+        let primary = hub.current
+        let candidate = Account(slot: AccountSlot(id: UUID()))
+        do {
+            try await hub.activate(candidate)
+            fatalError("Switched to an unverified account")
+        } catch is Problem {}
+        assert(hub.current === primary)
+        primary.model = "Catalog A"
+        primary.accountStatus = .enabled("Fictional")
+        primary.channel.draft = "Prior request"
+        primary.submit()
+        try await Responses.waitFor { Responses.calls["Prior request"] != nil }
+        primary.channel.draft = "First workspace draft"
+        let revoked = Account(slot: AccountSlot(id: UUID()))
+        await revoked.confirm()
+        await revoked.revokeDuringSwitch()
+        do {
+            try await hub.activate(revoked)
+            fatalError("Opened a workspace after its grant disappeared")
+        } catch is Problem {}
+        let damaged = Account(slot: AccountSlot(id: UUID()))
+        await damaged.confirm()
+        let damagedFolder = damaged.slot.folder(in: folder)
+        try FileManager.default.createDirectory(at: damagedFolder, withIntermediateDirectories: true)
+        let damagedFile = damagedFolder.appendingPathComponent("workspace.json")
+        try bad.write(to: damagedFile)
+        do {
+            try await hub.activate(damaged)
+            fatalError("Opened a workspace with unreadable history")
+        } catch is Problem {}
+        let untouched = try Data(contentsOf: damagedFile)
+        assert(untouched == bad && hub.current === primary)
+        assert(
+            primary.channel.draft == "First workspace draft"
+                && primary.channel.workers.last?.phase == .running)
+        assert(defaults.string(forKey: "activeLocalAccount") == nil)
+        print("Lost access and unreadable history during a switch preserve the active draft and worker")
+        await candidate.confirm()
+        try await hub.activate(candidate)
+        Responses.finish("Prior request", "Delayed reply")
+        assert(hub.current.channel.turns.isEmpty && hub.current.channel.draft.isEmpty)
+        assert(hub.current.state.owner == candidate.slot.id)
+        hub.current.state.owner = UUID()
+        do {
+            try await hub.current.validateOwner()
+            fatalError("Accepted the wrong registration")
+        } catch is Problem { assert(hub.current.identityMismatch) }
+        hub.current.state.owner = candidate.slot.id
+        try await hub.current.validateOwner()
+        assert(hub.current.models.isEmpty && hub.current.model.isEmpty)
+        hub.current.channel.draft = "Second workspace draft"
+        assert(hub.current.save())
+        let relaunched = WorkspaceHub(defaults: defaults, root: folder)
+        assert(relaunched.current.account.slot == candidate.slot)
+        assert(relaunched.current.channel.draft == "Second workspace draft")
+        try await hub.activate(Account())
+        assert(hub.current.channel.draft == "First workspace draft")
+        assert(hub.current.channel.workers.last?.phase == .paused)
+        assert(hub.current.channel.workers.last?.answer.isEmpty == true)
+        print(
+            "Unverified account denial, workspace isolation, late delivery and switching on relaunch passed")
+        print(
+            "Concurrent store, stale stop, reply generation, channel switch, cancellation and relaunch passed"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkErasure() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Fictional")
+        let origin = store.channel.id
+        assert(!store.erase(.delete, in: origin))
+        store.channel.draft = "Remove this request"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        Responses.finish("Remove this request", "First answer")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        let removed = store.channel.turns[0]
+        store.channel.draft = "Unrelated"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Unrelated"] != nil }
+        store.channel.anchor = removed.id
+        store.channel.setPreference("Short", from: removed.id)
+        store.channel.draft = "Parent draft"
+        store.channel.setReply("Never share", for: removed.workers[1].id)
+        store.channel.address(removed.workers[0].id)
+        store.channel.draft = "Unsent correction"
+        store.setSharing(true)
+        let destination = Channel(name: "Other")
+        store.state.channels.append(destination)
+        let quote = store.state.results(in: destination.id, matching: "First answer")[0].link
+        store.open(destination.id)
+        store.channel.reference = quote
+        store.channel.draft = "Use quote"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.keys.contains(where: { $0.contains("First answer") }) }
+        let pending = Responses.calls.keys.first { $0.contains("First answer") }!
+        store.channel.reference = quote
+        store.channel.draft = "Separate draft"
+        assert(!store.erase(.request(removed.id), in: origin))
+        store.open(origin)
+        let saved = store.channel.visited
+        store.channel.visited = Date(timeIntervalSinceReferenceDate: .infinity)
+        assert(!store.erase(.request(removed.id), in: origin))
+        assert(store.channel.draft == "Unsent correction" && store.channel.runningCount == 2)
+        assert(store.state.channels[1].runningCount == 1)
+        store.channel.visited = saved
+        assert(store.erase(.request(removed.id), in: origin))
+        assert(store.channel.turns.count == 1 && store.channel.runningCount == 1)
+        assert(store.channel.draft == "Parent draft" && store.channel.parkedDrafts == nil)
+        assert(store.channel.target == nil && store.channel.anchor == nil)
+        assert(store.channel.preference == "Short" && store.channel.preferenceSource == nil)
+        assert(store.state.channels[1].workers[0].phase == .stopped)
+        Responses.finish(pending, "Late quote")
+        Responses.finish("Remove this request-review", "Late review")
+        Responses.finish("Unrelated", "Keep this")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        let reopened = Store(localFolder: root)
+        assert(reopened.channel.turns.count == 1 && reopened.channel.workers[0].answer == "Keep this")
+        assert(reopened.state.channels[1].workers[0].answer.isEmpty)
+        store.open(destination.id)
+        store.submit()
+        assert(store.channel.draft == "Separate draft" && store.channel.turns.count == 1)
+        store.setContext(false, for: store.channel.turns[0].id)
+        let savedSetting = Store(localFolder: root)
+        assert(savedSetting.channel.turns[0].omitFromContext == true)
+        store.setContext(false)
+        assert(store.erase(.clear, in: destination.id))
+        assert(!store.channel.usesRecentMessages)
+        let cleared = Store(localFolder: root)
+        assert(!cleared.channel.usesRecentMessages)
+        assert(cleared.state.channels[0].usesRecentMessages)
+        assert(store.channel.emptyComposer && store.channel.turns.isEmpty)
+        assert(store.erase(.delete, in: destination.id))
+        assert(store.channel.id == origin && store.state.channels.count == 1)
+        let final = Store(localFolder: root)
+        assert(final.state.channels.count == 1 && final.channel.draft == "Parent draft")
+        assert(Responses.calls.isEmpty)
+        print("Per-request erasure, rollback, invalid quotes, stale delivery and unrelated work passed")
+    }
+}
+
+extension WorkerChecks {
+    static func checkReplyReview() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("A")
+        store.model = "M"
+        store.channel.draft = "Read file"
+        store.channel.passage = try Passage(name: "Example", bytes: Data("Reviewed text".utf8))
+        let worker = store.channel.submit()!
+        store.channel.turns[0].workers[0].phase = .finished
+        let route = WorkerRoute(channel: store.channel.id, turn: store.channel.turns[0].id, worker: worker.id)
+        store.channel.draft = "Keep this separate"
+        store.channel.address(worker.id)
+        store.channel.draft = "First reply"
+        store.submit()
+        let initial = store.pendingReview!
+        assert(initial.original.passage?.text == "Reviewed text" && initial.message == "First reply")
+        store.dismissReview()
+        store.confirmReview(initial.id)
+        assert(store.channel.draft == "First reply" && Responses.calls.isEmpty)
+        store.submit()
+        let edited = store.pendingReview!
+        store.channel.draft = "Changed"
+        store.confirmReview(edited.id)
+        assert(store.channel.draft == "Changed" && store.channel.recipient?.generation == worker.generation)
+        store.channel.address(nil)
+        store.submitReply(route, generation: worker.generation)
+        let switched = store.pendingReview!
+        store.accountStatus = .enabled("B")
+        store.confirmReview(switched.id)
+        assert(store.pendingReview == nil && store.channel.reply(to: worker.id) == "Changed")
+        store.accountStatus = .enabled("A")
+        store.submitReply(route, generation: worker.generation)
+        let backgrounded = store.pendingReview!
+        store.interrupt()
+        store.confirmReview(backgrounded.id)
+        assert(store.pendingReview == nil && store.channel.workers.first?.generation == worker.generation)
+        store.submitReply(route, generation: worker.generation)
+        let allowed = store.pendingReview!
+        store.confirmReview(allowed.id)
+        store.confirmReview(allowed.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let key = Responses.calls.keys.first!
+        assert(key.contains("Reviewed text"))
+        Responses.finish(key, "Answer")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        assert(store.channel.workers.first?.instructions == ["Read file", "Changed"])
+        assert(store.channel.draft == "Keep this separate" && store.pendingReview == nil)
+        print(
+            "One-time saved attachment consent, cancellation, draft changes and background invalidation passed"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkImport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("notes.txt")
+        var data = Data(repeating: 65, count: 32_769)
+        try data.write(to: file)
+        do {
+            _ = try await Passage.read(file)
+            fatalError("Truncated oversized file")
+        } catch is Problem {}
+        data.removeLast()
+        try data.write(to: file)
+        let store = Store(localFolder: root)
+        let first = store.channel.id
+        let picker = store.beginFileSelection()!
+        let other = Channel(name: "Travel", draft: "Unrelated")
+        store.state.channels.append(other)
+        let changed = await store.attachFile(picker) {
+            store.open(other.id)
+            return try await Passage.read(file)
+        }
+        assert(!changed && store.channel.passage == nil && store.channel.draft == "Unrelated")
+        store.open(first)
+        let cancelled = store.beginFileSelection()!
+        store.cancelFileSelection()
+        let stale = await store.attachFile(cancelled) { fatalError("Read a cancelled import") }
+        assert(!stale)
+        let accepted = await store.attachFile(store.beginFileSelection()!) { try await Passage.read(file) }
+        assert(accepted && store.channel.passage?.text.utf8.count == 32_768)
+        assert(!store.readingFile && store.beginFileSelection() == nil)
+        print("File size boundary, cancellation, replacement and destination checks passed")
+    }
+}
+
+extension WorkerChecks {
+    static func checkRetry() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Test")
+        store.channel.parallelReview = true
+        store.channel.draft = "Priorities"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let first = Responses.calls.removeValue(forKey: "Priorities")!
+        first.deliver("Incomplete text")
+        try first.observedClock(Date())
+        first.continuation.resume(throwing: Problem.interrupted)
+        Responses.finish("Priorities-review", "Keep")
+        try await Responses.waitFor { store.channel.blocked != nil && store.channel.runningCount == 0 }
+        let turn = store.channel.turns[0]
+        let failed = turn.workers[0]
+        assert(failed.canRetry)
+        store.channel.draft = "Independent draft"
+        store.channel.setReply("Not part of retry", for: failed.id)
+        store.reviewRetry(failed, in: turn.id)
+        let cancelled = store.pendingReview!
+        assert(cancelled.retry && cancelled.message == "Priorities")
+        store.dismissReview()
+        store.confirmReview(cancelled.id)
+        assert(Responses.calls.isEmpty && store.channel.blocked == failed)
+        store.reviewRetry(failed, in: turn.id)
+        let approved = store.pendingReview!
+        store.confirmReview(approved.id)
+        store.confirmReview(approved.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let retry = store.channel.workers[0]
+        assert(retry.id == failed.id && retry.generation != failed.generation)
+        assert(retry.attempts?.first?.answer == "Incomplete text" && retry.attempts?.first?.reading != nil)
+        assert(!store.channel.context(for: retry).description.contains("Incomplete text"))
+        assert(store.channel.workers[1] == turn.workers[1])
+        assert(
+            store.channel.draft == "Independent draft"
+                && store.channel.reply(to: retry.id) == "Not part of retry")
+        Responses.finish("Priorities", "Recovered")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let reopened = Store(localFolder: root)
+        assert(reopened.channel.workers[0].answer == "Recovered")
+        assert(reopened.channel.workers[0].attempts == retry.attempts)
+        assert(reopened.channel.workers[1].answer == "Keep")
+        assert(!reopened.channel.workers[0].canRetry && Responses.calls.isEmpty)
+        print("One-worker retry, prior output, receipt, sibling and draft preservation passed")
+    }
+}
+
+extension WorkerChecks {
+    static func checkCombinedAnswers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let destination = store.channel.id
+        var links = [ResultLink]()
+        for index in 1...5 {
+            var origin = Channel(name: "Private name \(index)", sharingGrant: UUID())
+            let worker = Worker(
+                title: "Private", instructions: ["Private instruction"], phase: .finished,
+                answer: "Report \(index)" + (index == 1 ? String(repeating: ".", count: 6000) + "Hidden" : "")
+            )
+            origin.turns = [Turn(prompt: "Private request", workers: [worker])]
+            store.state.channels.append(origin)
+            let link = store.state.results(in: destination, matching: "Report \(index)")[0].link
+            links.append(link)
+            assert(store.selectAnswer(link, in: destination, adding: true) == (index <= 4))
+            assert(!store.selectAnswer(link, in: destination, adding: true))
+        }
+        assert(!store.selectAnswer(links[0], in: UUID(), adding: false))
+        let reopened = Store(localFolder: root)
+        assert(reopened.channel.references == Array(links.prefix(4)))
+        assert(reopened.selectAnswer(links[0], in: destination, adding: false))
+        assert(reopened.channel.references == Array(links[1...3]))
+        assert(reopened.selectAnswer(links[1], in: destination, adding: false))
+        assert(reopened.selectAnswer(links[2], in: destination, adding: false))
+        assert(reopened.channel.reference == links[3] && reopened.channel.additionalReferences == nil)
+
+        store.accountStatus = .enabled("Fictional")
+        store.model = "Fixture"
+        store.channel.parallelReview = true
+        store.channel.draft = "Compare"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let snapshot = store.channel
+        assert(snapshot.references.isEmpty && snapshot.workers.count == 2)
+        for worker in snapshot.workers {
+            let messages = try store.state.input(for: worker, in: snapshot)
+            let records = messages.suffix(4).compactMap { $0["content"] }
+            for (offset, record) in records.enumerated() {
+                assert(record.contains("answer \(offset + 1)") && record.contains("Report \(offset + 1)"))
+            }
+            assert(records[0].contains("(excerpt)") && !messages.description.contains("Hidden"))
+            assert(!messages.description.contains("Private"))
+        }
+        let keys = Array(Responses.calls.keys)
+        store.channel.draft = "Hold"
+        assert(store.selectAnswer(links[0], in: destination, adding: true))
+        assert(store.selectAnswer(links[2], in: destination, adding: true))
+        store.open(links[2].channel)
+        store.setSharing(false)
+        assert(store.state.channels[0].workers.allSatisfy { $0.phase == .stopped })
+        for key in keys { Responses.finish(key, "Late result") }
+        store.setSharing(true)
+        store.open(destination)
+        store.submit()
+        assert(store.channel.draft == "Hold" && store.channel.references.count == 2)
+        assert(store.channel.turns.count == 1 && store.channel.workers.allSatisfy { $0.answer.isEmpty })
+        do {
+            try store.state.checkContext(for: snapshot.workers[0], from: snapshot)
+            fatalError("Reused withdrawn third answer")
+        } catch is Problem {}
+        assert(store.selectAnswer(links[2], in: destination, adding: false))
+        assert(store.channel.references == [links[0]])
+        var malformed = store.state
+        malformed.channels[0].additionalReferences = [links[0]]
+        do {
+            try malformed.restore()
+            fatalError("Duplicate answers restored")
+        } catch is CocoaError {}
+        print(
+            "Multi-answer consent, ordering, isolation, truncation, relaunch and concurrent withdrawal passed"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkComparisonRetry() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Fictional")
+        var links = [ResultLink]()
+        for index in 1...2 {
+            var origin = Channel(name: "Private \(index)", sharingGrant: UUID())
+            let answer = Worker(
+                title: "Source", instructions: ["Hidden"], phase: .finished,
+                answer: "Version \(index)")
+            let turn = Turn(prompt: "Hidden", workers: [answer])
+            origin.turns = [turn]
+            store.state.channels.append(origin)
+            links.append(ResultSummary(origin: origin, turn: turn, worker: answer, local: false).link)
+        }
+        var paused = Worker(title: "Compare", instructions: ["Compare"], phase: .paused, answer: "Partial")
+        paused.references = links
+        let turn = Turn(prompt: "Compare", workers: [paused])
+        store.channel.turns = [turn]
+        store.channel.draft = "Other question"
+        let selected = Set(links.map(\.id))
+        for invalid in [Set<UUID>(), [links[0].id], selected.union([UUID()])] {
+            store.reviewRetry(paused, in: turn.id)
+            let review = store.pendingReview!
+            assert(review.excerpts.map(\.link) == links && !review.accepts(invalid))
+            store.confirmReview(review.id, selected: invalid)
+            assert(store.channel.workers.first == paused && Responses.calls.isEmpty)
+        }
+        store.reviewRetry(paused, in: turn.id)
+        let stale = store.pendingReview!
+        store.state.channels[2].turns[0].workers[0].answer = "Unexpected edit"
+        store.confirmReview(stale.id, selected: selected)
+        assert(store.channel.workers.first == paused && Responses.calls.isEmpty)
+        store.state.channels[2].turns[0].workers[0].answer = "Version 2"
+        store.reviewRetry(paused, in: turn.id)
+        let revoked = store.pendingReview!
+        let granted = store.state.channels[2]
+        store.state.channels[2].sharingGrant = UUID()
+        store.confirmReview(revoked.id, selected: selected)
+        store.reviewRetry(paused, in: turn.id)
+        assert(store.pendingReview == nil && store.channel.workers.first == paused && Responses.calls.isEmpty)
+        store.state.channels[2] = granted
+        store.reviewRetry(paused, in: turn.id)
+        let accepted = store.pendingReview!
+        store.confirmReview(accepted.id, selected: selected)
+        store.confirmReview(accepted.id, selected: selected)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let retry = store.channel.workers[0]
+        assert(retry.generation != paused.generation && retry.attempts?.first?.answer == "Partial")
+        let input = try store.state.input(for: retry, in: store.channel)
+        assert(input.count == 3 && input[1]["content"]!.hasSuffix("Version 1"))
+        assert(input[2]["content"]!.hasSuffix("Version 2") && !input.description.contains("Private"))
+        Responses.finish(Responses.calls.keys.first!, "Combined")
+        try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        assert(store.channel.draft == "Other question" && store.channel.workers[0].answer == "Combined")
+        let restored = Store(localFolder: root)
+        assert(restored.pendingReview == nil && restored.channel.workers[0].references == links)
+        print(
+            "Comparison retry requires exact, current, individually reselected excerpts and a single confirmation"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkAssignmentStop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Fictional")
+        let channelID = store.channel.id
+        for prompt in ["First", "Second"] {
+            store.channel.draft = prompt
+            store.channel.parallelReview = true
+            store.submit()
+        }
+        try await Responses.waitFor { Responses.calls.count == 4 }
+        let first = store.channel.turns[0]
+        let second = store.channel.turns[1]
+        let original = AssignmentStop(channel: channelID, turn: first)!
+        let independent = AssignmentStop(channel: channelID, turn: second)!
+        assert(original.remaining(in: Channel(name: "Elsewhere")) == nil)
+        assert(original.names == first.workers.map(\.title))
+        store.channel.draft = "Keep my question"
+        let primary = first.workers[0]
+        let route = WorkerRoute(channel: channelID, turn: first.id, worker: primary.id)
+        store.channel.setReply("Revision", for: primary.id)
+        store.submitReply(route, generation: primary.generation)
+        try await Responses.waitFor { Responses.calls["Revision"] != nil }
+        store.stop(original)
+        assert(store.issue != nil && store.channel.runningCount == 4)
+        store.issue = nil
+        Responses.finish("First", "Replaced")
+        let revised = AssignmentStop(channel: channelID, turn: store.channel.turns[0])!
+        store.channel.setReply("A follow-up", for: primary.id)
+        Responses.calls["Revision"]!.deliver("Half")
+        Responses.calls["First-review"]!.deliver("Also half")
+        store.stop(revised)
+        assert(store.channel.runningCount == 2)
+        assert(store.channel.turns[0].workers.allSatisfy { $0.phase == .stopped })
+        assert(store.channel.turns[0].workers.map(\.answer) == ["Half", "Also half"])
+        Responses.finish("Revision", "Late")
+        Responses.finish("First-review", "Late")
+        Responses.finish("Second", "Already done")
+        try await Responses.waitFor { store.channel.turns[1].workers[0].phase == .finished }
+        assert(AssignmentStop(channel: channelID, turn: store.channel.turns[1]) == nil)
+        store.stop(independent)
+        Responses.finish("Second-review", "Late")
+        assert(store.channel.runningCount == 0)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.turns[1].workers.map(\.phase) == [.finished, .stopped])
+        assert(restored.channel.turns[1].workers.map(\.answer) == ["Already done", ""])
+        assert(restored.channel.turns[0].workers.map(\.answer) == ["Half", "Also half"])
+        assert(
+            restored.channel.draft == "Keep my question"
+                && restored.channel.reply(to: primary.id) == "A follow-up")
+        assert(Responses.calls.isEmpty)
+        print(
+            "Scoped assignment stop, changed generation, completed sibling, late events and draft recovery passed"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkResultAlerts() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Fixture")
+        let original = store.channel.id
+        let other = Channel(name: "Other")
+        store.state.channels.append(other)
+        var delivered = [ResultAlert.Notice]()
+        store.postResult = { delivered.append($0) }
+        func start(_ name: String, parallel: Bool = false) async throws -> ResultAlert {
+            store.open(original)
+            store.channel.draft = name
+            store.channel.parallelReview = parallel
+            store.submit()
+            try await Responses.waitFor { Responses.calls.count == (parallel ? 2 : 1) }
+            return ResultAlert(channel: store.channel, turn: store.channel.turns.last!)!
+        }
+        let result = try await start("Secret prompt", parallel: true)
+        await store.enableResultAlert(result) { false }
+        assert(store.issue != nil && store.resultAlerts.isEmpty)
+        store.issue = nil
+        await store.enableResultAlert(result) { true }
+        assert(store.resultAlerts[result.id] == result)
+        store.open(other.id)
+        Responses.finish("Secret prompt", "Sensitive output")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 1 }
+        assert(result.outcome(in: store.state) == .waiting && delivered.isEmpty)
+        Responses.finish("Secret prompt-review", "Other output")
+        try await Responses.waitFor { delivered.count == 1 }
+        let notice = delivered[0]
+        assert(
+            !notice.needsReview && !notice.message.contains("Secret") && !notice.message.contains("output"))
+        assert(ResultAlert.Notice.target(notice.identifier) == result.id)
+        assert(
+            ResultAlert.Notice.target(result.id.uuidString) == nil
+                && UUID(uuidString: notice.identifier) == nil)
+        assert(store.state.reminderDestination(notice.turn) == .request(channel: original))
+        assert(store.resultAlerts.isEmpty)
+        let stayed = try await start("Stay")
+        await store.enableResultAlert(stayed) { true }
+        Responses.finish("Stay", "Here")
+        try await Responses.waitFor { store.resultAlerts.isEmpty }
+        assert(delivered.count == 1)
+        let changed = try await start("Authorization race")
+        await store.enableResultAlert(changed) {
+            store.stop(store.channel.workers.last!)
+            return true
+        }
+        Responses.finish("Authorization race", "Late")
+        assert(store.resultAlerts.isEmpty)
+        let muted = try await start("Mute")
+        await store.enableResultAlert(muted) { true }
+        store.muteResults(true)
+        assert(store.resultAlerts.isEmpty && !muted.canEnable(in: store.state))
+        store.muteResults(false)
+        store.open(other.id)
+        Responses.finish("Mute", "No alert")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 0 }
+        assert(delivered.count == 1)
+        let blocked = try await start("Unavailable")
+        await store.enableResultAlert(blocked) { true }
+        store.open(other.id)
+        Responses.calls.removeValue(forKey: "Unavailable")!.continuation.resume(throwing: Problem.interrupted)
+        try await Responses.waitFor { delivered.count == 2 }
+        assert(delivered[1].needsReview && delivered[1].turn == blocked.id)
+        let paused = try await start("Pause")
+        await store.enableResultAlert(paused) { true }
+        store.open(other.id)
+        assert(store.interrupt() && store.resultAlerts.isEmpty)
+        Responses.finish("Pause", "Late")
+        let restored = Store(localFolder: folder)
+        assert(restored.resultAlerts.isEmpty && delivered.count == 2)
+        assert(restored.state.channels[0].workers.last?.phase == .paused)
+        print(
+            "Opt-in result alerts, grouped completion, stale permission, muting, blocking and interruption passed"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkReviewedContext() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let prior = Worker(
+            title: "Prior", instructions: ["Earlier question"], phase: .finished,
+            answer: "Approved history")
+        let concurrent = Worker(title: "Another", instructions: ["Separate request"])
+        let target = Worker(
+            title: "File", instructions: ["Inspect"],
+            passage: try Passage(name: "Report", bytes: Data("File text".utf8)), answer: "Opening lines")
+        let turn = Turn(prompt: "Inspect", workers: [target])
+        store.channel.turns = [
+            Turn(prompt: "Earlier question", workers: [prior]),
+            Turn(prompt: "Separate request", workers: [concurrent]), turn,
+        ]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: target.id)
+        let shared = BriefItem(kind: .fact, text: "Approved background", shared: true)
+        store.channel.savedItems = [shared]
+        store.channel.setPreference("Short", from: nil)
+        store.channel.setReply("Narrow scope", for: target.id)
+        func review() -> ReplyReview {
+            store.submitReply(route, generation: target.generation)
+            return store.pendingReview!
+        }
+        let first = review()
+        store.channel.turns[0].omitFromContext = true
+        store.confirmReview(first.id)
+        assert(store.pendingReview == nil && Responses.calls.isEmpty)
+        store.channel.turns[0].omitFromContext = nil
+        let second = review()
+        store.channel.savedItems = nil
+        store.confirmReview(second.id)
+        assert(Responses.calls.isEmpty && store.channel.reply(to: target.id) == "Narrow scope")
+        store.channel.savedItems = [shared]
+        let third = review()
+        store.channel.setPreference("", from: nil)
+        store.confirmReview(third.id)
+        assert(Responses.calls.isEmpty && route.resolve(in: store.channel) == target)
+        let accepted = review()
+        assert(
+            accepted.conversation.compactMap { $0["content"] } == [
+                "Earlier question", "Approved history", "Inspect", "Opening lines", "Narrow scope",
+            ])
+        store.channel.turns[1].workers[0].phase = .finished
+        store.channel.turns[1].workers[0].answer = "Late sibling answer"
+        store.channel.turns[2].workers[0].answer += " and late output"
+        store.channel.savedItems?.append(BriefItem(kind: .fact, text: "New background", shared: true))
+        store.channel.setPreference("New preference", from: nil)
+        store.confirmReview(accepted.id)
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let key = Responses.calls.keys.first!
+        let sent = Responses.calls[key]!
+        assert(sent.preference.isEmpty)
+        let body = sent.input.compactMap { $0["content"] }.joined(separator: "|")
+        assert(body.contains("Approved background") && body.contains("Approved history"))
+        assert(body.contains("Opening lines") && body.contains("File text"))
+        assert(
+            !body.contains("Late sibling") && !body.contains("late output")
+                && !body.contains("New background"))
+        assert(route.resolve(in: store.channel)?.previous.last == "Opening lines and late output")
+        Responses.finish(key, "Reviewed")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        var interrupted = route.resolve(in: store.channel)!
+        interrupted.phase = .paused
+        store.channel.turns[2].workers[0] = interrupted
+        store.reviewRetry(interrupted, in: turn.id)
+        let retry = store.pendingReview!
+        store.channel.turns[0].workers[0].answer = "Changed without a new generation"
+        store.confirmReview(retry.id)
+        assert(Responses.calls.isEmpty && route.resolve(in: store.channel) == interrupted)
+        print(
+            "Reply and retry freeze previewed context, preserve late output locally and reject withdrawn history"
+        )
+    }
+}
+
+extension WorkerChecks {
+    static func checkDraftReview() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let prior = Worker(
+            title: "Earlier", instructions: ["Question"], phase: .finished, answer: "Old history")
+        let other = Worker(title: "Another", instructions: ["Another"])
+        store.channel.turns = [
+            Turn(prompt: "Question", workers: [prior]), Turn(prompt: "Another", workers: [other]),
+        ]
+        let role = BriefItem(kind: .remit, text: "Check assumptions", shared: true)
+        let decision = BriefItem(kind: .decision, text: "Exclude this", shared: true)
+        store.channel.savedItems = [role, decision, BriefItem(kind: .fact, text: "Private")]
+        store.channel.setPreference("Use bullets")
+        store.channel.draft = "Plan"
+        store.channel.parallelReview = true
+        store.channel.passage = try Passage(name: "File", bytes: Data("Only this file".utf8))
+        func review() -> DraftReview {
+            store.reviewDraft()
+            return store.draftReview!
+        }
+        let cancelled = review()
+        store.dismissDraftReview()
+        store.confirmDraft(cancelled.id, choices: .init())
+        assert(store.channel.turns.count == 2 && store.channel.draft == "Plan")
+        let changed = review()
+        store.channel.passage = nil
+        store.confirmDraft(changed.id, choices: .init())
+        assert(store.draftReview == nil && Responses.calls.isEmpty)
+        store.channel.passage = changed.snapshot.passage
+        let switched = review()
+        store.model = "Different"
+        store.confirmDraft(switched.id, choices: .init())
+        assert(Responses.calls.isEmpty && store.channel.draft == "Plan")
+        store.model = "Fixture"
+        let withdrawn = review()
+        store.channel.savedItems?.removeFirst()
+        store.confirmDraft(withdrawn.id, choices: .init())
+        assert(Responses.calls.isEmpty && store.channel.draft == "Plan")
+        store.channel.savedItems = withdrawn.snapshot.savedItems
+        let accepted = review()
+        assert(accepted.history == [prior] && accepted.snapshot.sharedBrief == [role, decision])
+        store.channel.turns[1].workers[0].phase = .finished
+        store.channel.turns[1].workers[0].answer = "Late text"
+        let choices = DraftReview.Choices(omitHistory: true, omitPreference: true, excluded: [decision.id])
+        store.confirmDraft(accepted.id, choices: choices)
+        store.confirmDraft(accepted.id, choices: .init())
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        for key in Array(Responses.calls.keys) {
+            let request = Responses.calls[key]!
+            let sent = request.input.compactMap { $0["content"] }.joined(separator: "|")
+            assert(
+                sent.contains("Check assumptions") && sent.contains("Only this file") && sent.contains("Plan")
+            )
+            assert(!sent.contains("Exclude this") && !sent.contains("Private") && request.preference.isEmpty)
+            assert(!sent.contains("Old history") && !sent.contains("Late text"))
+            Responses.finish(key, "Reviewed")
+        }
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.turns.count == 3 && store.channel.emptyComposer)
+        assert(store.channel.sharedBrief == [role, decision] && store.channel.preference == "Use bullets")
+        store.channel.draft = "Next question"
+        let normal = review()
+        assert(normal.history.contains(prior))
+        store.interrupt()
+        store.confirmDraft(normal.id, choices: .init())
+        assert(store.draftReview == nil && Responses.calls.isEmpty)
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Next question"] != nil }
+        let ordinary = Responses.calls["Next question"]!
+        assert(ordinary.preference == "Use bullets" && ordinary.input.description.contains("Old history"))
+        assert(ordinary.input.description.contains("Exclude this"))
+        Responses.finish("Next question", "Done")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        print(
+            "One-send context controls cover both requests and preserve future defaults, cancellation and stale edits"
+        )
+    }
+}
