@@ -248,6 +248,42 @@ final class Store: ObservableObject {
         }
     }
 
+    enum FollowUpAction { case prepare, complete }
+
+    /// The sidebar can outlive the data it displayed. Commit the reviewed
+    /// item and destination together, without moving any text between channels.
+    func actOnFollowUp(_ row: AttentionItem, action: FollowUpAction, now: Date = .now) throws {
+        guard case .followUp(let id, let key, let due) = row.id,
+            let item = row.followUp, item.id == key, item.due == due, item.kind == .commitment,
+            !item.done, due <= now.addingTimeInterval(86400),
+            let index = state.channels.firstIndex(where: { $0.id == id }),
+            state.channels[index].name == row.channel,
+            let position = state.channels[index].brief.firstIndex(of: item)
+        else { throw Problem("This follow-up changed. Check Needs you again.") }
+
+        var next = state
+        switch action {
+        case .prepare:
+            guard !readingFile, pendingReview == nil, draftReview == nil,
+                next.channels[index].emptyComposer,
+                let draft = next.channels[index].preparation(for: [item])
+            else { throw Problem("Finish the draft in " + row.channel + " first. Nothing changed.") }
+            next.channels[index].draft = draft
+            next.open(id)
+        case .complete:
+            next.channels[index].savedItems?[position].done = true
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save that change. Check available storage.")
+        }
+        state = next
+        if action == .prepare { cancelFileSelection() }
+        #if os(iOS)
+            if action == .complete && !tour { ReminderDelegate.clear([item.reminderID]) }
+        #endif
+    }
+
     func prepare(_ item: BriefItem) -> Bool {
         prepare([item], in: channel.id)
     }

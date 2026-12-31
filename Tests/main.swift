@@ -491,6 +491,7 @@ try checkAnswerCapture()
 try checkPlanning()
 try checkCalendarBatch()
 try checkAttention()
+try checkAttentionActions()
 try checkResults()
 try checkMembership()
 

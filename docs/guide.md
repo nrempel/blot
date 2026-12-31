@@ -46,6 +46,8 @@ For repeat checks, **Since last complete review** picks up where you stopped. **
 
 **Needs you** collects blocked requests, interrupted work and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
 
+For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
+
 - Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
 - In **Channel brief → From Calendar**, select titles and start times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
 - Tap **Prepare** to draft a question about one follow-up. With several open, choose **Plan together** and select the ones to prioritize. Review the draft before sending.

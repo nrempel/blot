@@ -8,6 +8,8 @@ struct Channels: View {
     @State private var creating = false
     @State private var needs = false
     @State private var showArchive = false
+    @State private var completing: AttentionItem?
+    @State private var actionError: String?
     @Binding var selection: AttentionItem.Target?
 
     var body: some View {
@@ -64,6 +66,29 @@ struct Channels: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New channel", systemImage: "square.and.pencil") { creating = true }
                 }
+            }
+            .alert(
+                "Complete follow-up?",
+                isPresented: Binding(
+                    get: { completing != nil }, set: { if !$0 { completing = nil } }
+                ), presenting: completing
+            ) { row in
+                Button("Complete") { apply(.complete, to: row) }
+                Button("Cancel", role: .cancel) {}
+            } message: { row in
+                Text(
+                    row.channel + " · " + row.title
+                        + "\n\nThis moves it to Completed in the brief and removes its Blot alert.")
+            }
+            .alert(
+                "Follow-up unchanged",
+                isPresented: Binding(
+                    get: { actionError != nil }, set: { if !$0 { actionError = nil } }
+                )
+            ) {
+                Button("OK") {}
+            } message: {
+                Text(actionError ?? "")
             }
             .alert("New channel", isPresented: $creating) {
                 TextField("Name", text: $name)
@@ -124,23 +149,51 @@ struct Channels: View {
                 .secondary)
         }
         ForEach(matches) { item in
-            Button {
-                selection = item.id
-                dismiss()
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        ChannelSeal(id: item.id.channelID, name: item.channel, size: 26)
-                        Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            HStack {
+                attentionButton(item)
+                if item.followUp != nil {
+                    Menu {
+                        Button("Prepare in " + item.channel, systemImage: "text.badge.plus") {
+                            apply(.prepare, to: item)
+                        }
+                        Button("Complete…", systemImage: "checkmark.circle") { completing = item }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    Text(item.title).font(.body.weight(.medium)).lineLimit(2)
-                    Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
-                    maxWidth: .infinity, alignment: .leading
-                ).contentShape(Rectangle())
-            }.accessibilityIdentifier("attention-" + item.channel)
+                    .accessibilityLabel("Follow-up actions for " + item.title + " in " + item.channel)
+                    .accessibilityIdentifier("follow-up-actions-" + item.channel)
+                }
+            }
         }
+    }
+
+    private func apply(_ action: Store.FollowUpAction, to row: AttentionItem) {
+        do {
+            try store.actOnFollowUp(row, action: action)
+            if action == .prepare { dismiss() }
+        } catch {
+            actionError = (error as? Problem)?.message ?? "Open the channel brief and try again."
+        }
+    }
+
+    private func attentionButton(_ item: AttentionItem) -> some View {
+        Button {
+            selection = item.id
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    ChannelSeal(id: item.id.channelID, name: item.channel, size: 26)
+                    Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                Text(item.title).font(.body.weight(.medium)).lineLimit(2)
+                Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
+                maxWidth: .infinity, alignment: .leading
+            ).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("attention-" + item.channel)
     }
 
     private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {

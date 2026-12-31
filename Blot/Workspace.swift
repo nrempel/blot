@@ -1030,6 +1030,7 @@ struct AttentionItem: Identifiable {
     let detail: String
     let kind: Kind
     let date: Date
+    var followUp: BriefItem? = nil
 }
 
 struct ActiveAssignment: Identifiable {
@@ -1098,7 +1099,7 @@ extension Workspace {
                         id: .followUp(channel: channel.id, item: item.id, due: due), channel: channel.name,
                         archived: channel.archived == true, title: item.text,
                         detail: due.formatted(date: .abbreviated, time: .shortened),
-                        kind: due < now ? .overdue : .upcoming, date: due))
+                        kind: due < now ? .overdue : .upcoming, date: due, followUp: item))
             }
         }
         result.sort {
