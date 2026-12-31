@@ -7,6 +7,8 @@ struct Channels: View {
     @State private var name = ""
     @State private var creating = false
     @State private var needs = false
+    @State private var showArchive = false
+    private var normal: [Channel] { visible.filter { $0.archived != true } }
 
     private var visible: [Channel] {
         store.state.channels.filter {
@@ -22,8 +24,15 @@ struct Channels: View {
                     Toggle("Needs you", isOn:$needs)
                 }
                 group("", visible.filter { $0.id == store.state.channels.first?.id })
-                group("Pinned", visible.filter { $0.pinned && $0.id != store.state.channels.first?.id })
-                group("Recent", visible.filter { !$0.pinned && $0.id != store.state.channels.first?.id })
+                group("Pinned", normal.filter { $0.pinned && $0.id != store.state.channels.first?.id })
+                group("Recent", normal.filter { !$0.pinned && $0.id != store.state.channels.first?.id })
+                if visible.contains(where: { $0.archived == true }) {
+                    if needs || !query.isEmpty || showArchive {
+                        group("Archived", visible.filter { $0.archived == true })
+                    } else {
+                        Button("Show archive",systemImage:"archivebox") { showArchive = true }
+                    }
+                }
             }
             .navigationTitle("Channels").searchable(text:$query,prompt:"Find a channel")
             .toolbar {
@@ -39,7 +48,7 @@ struct Channels: View {
                     store.state.channels.append(channel)
                     store.open(channel.id)
                     dismiss()
-                }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }.disabled(!store.state.availableName(name))
                 Button("Cancel",role:.cancel) {}
             }
         }
@@ -51,6 +60,7 @@ struct Channels: View {
                 ForEach(channels) { channel in
                     Button {
                         store.open(channel.id)
+                        if let attention = channel.firstAttention { store.channel.anchor = attention }
                         dismiss()
                     } label: {
                         HStack(spacing:14) {
@@ -81,13 +91,24 @@ struct Details: View {
     @State private var invalid = false
     @State private var signOut = false
     @State private var clear = false
+    @State private var rename = false
+    @State private var newName = ""
+    @State private var archive = false
+    @State private var remove = false
+    private var home: Bool { store.channel.id == store.state.channels.first?.id }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Channel") {
-                    if store.channel.id != store.state.channels.first?.id {
-                        Toggle("Pin channel",isOn:$store.channel.pinned)
+                    if !home {
+                        Button("Rename channel") { newName = store.channel.name; rename = true }
+                        if store.channel.archived == true {
+                            Button("Restore to recent") { store.channel.archived = false; store.save() }
+                        } else {
+                            Toggle("Pin channel",isOn:$store.channel.pinned)
+                            Button("Archive channel") { archive = true }
+                        }
                     }
                     TextField("Writing preference for this channel",text:$store.channel.preference, axis:.vertical)
                 }
@@ -140,11 +161,37 @@ struct Details: View {
                         }.joined(separator:"\n\n"))
                     }
                     Button("Clear channel",role:.destructive) { clear = true }
+                    if !home { Button("Delete channel",role:.destructive) { remove = true } }
                 }
             }
             .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .onAppear { repo = store.channel.repo ?? "" }
+            .alert("Rename channel",isPresented:$rename) {
+                TextField("Name",text:$newName)
+                Button("Save") {
+                    store.channel.name = newName.trimmingCharacters(in:.whitespacesAndNewlines)
+                    store.save()
+                }.disabled(!store.state.availableName(newName,excluding:store.channel.id))
+                Button("Cancel",role:.cancel) {}
+            }
+            .confirmationDialog("Archive this channel? Local work continues while Blot is open. Pending requests remain under Needs you.",isPresented:$archive,titleVisibility:.visible) {
+                Button("Archive") {
+                    store.channel.archived = true
+                    store.channel.pinned = false
+                    store.open(store.state.channels[0].id)
+                    dismiss()
+                }
+            }
+            .confirmationDialog("Delete " + store.channel.name + "? This stops " + String(store.channel.runningCount) + " active tasks and erases all local history and drafts. Data already sent to other services remains.",isPresented:$remove,titleVisibility:.visible) {
+                Button("Delete channel",role:.destructive) {
+                    for worker in store.channel.workers where worker.phase == .running { store.stop(worker) }
+                    let id = store.channel.id
+                    store.state.remove(id)
+                    store.save()
+                    dismiss()
+                }
+            }
             .confirmationDialog("Stop all local work and sign out? Local history remains.",isPresented:$signOut,titleVisibility:.visible) {
                 Button("Sign out",role:.destructive) { store.disconnect(); dismiss() }
             }

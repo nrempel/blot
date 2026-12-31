@@ -15,6 +15,13 @@ struct Workspace: Codable {
         guard version == 1, channels.contains(where: { $0.id == selected }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        guard Set(channels.map(\.id)).count == channels.count,
+              channels.allSatisfy({ channel in
+                  let workers = channel.workers
+                  return Set(workers.map(\.id)).count == workers.count &&
+                      workers.allSatisfy { !$0.instructions.isEmpty } &&
+                      (channel.target == nil || channel.recipient != nil)
+              }) else { throw CocoaError(.fileReadCorruptFile) }
         for i in channels.indices {
             channels[i].pauseRunning()
         }
@@ -25,6 +32,19 @@ struct Workspace: Codable {
         selected = id
         channels[i].unread = false
         channels[i].visited = Date()
+    }
+
+    func availableName(_ proposed: String, excluding: UUID? = nil) -> Bool {
+        let clean = proposed.trimmingCharacters(in:.whitespacesAndNewlines)
+        return !clean.isEmpty && !channels.contains {
+            $0.id != excluding && $0.name.localizedCaseInsensitiveCompare(clean) == .orderedSame
+        }
+    }
+
+    mutating func remove(_ id: UUID) {
+        guard let home = channels.first, id != home.id else { return }
+        if selected == id { open(home.id) }
+        channels.removeAll { $0.id == id }
     }
 
     @discardableResult
@@ -49,6 +69,7 @@ struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
     var pinned = false
+    var archived: Bool?
     var visited = Date()
     var unread = false
     var draft = ""
@@ -64,9 +85,15 @@ struct Channel: Codable, Identifiable {
     var workers: [Worker] { turns.flatMap(\.workers) }
     var recipient: Worker? { workers.first { $0.id == target } }
     var blocked: Worker? { workers.first { $0.phase == .blocked } }
+    var runningCount: Int { workers.filter { $0.phase == .running }.count }
+    var firstAttention: UUID? {
+        turns.first { turn in turn.workers.contains { $0.phase == .blocked } }?.id
+    }
     var preview: String {
         if let blocked { return blocked.note }
         if !draft.isEmpty { return "Draft · " + draft }
+        if let passage { return "Draft · " + passage.name }
+        if runningCount > 0 { return "Working · " + (workers.first { $0.phase == .running }?.title ?? name) }
         guard let last = turns.last else { return "Start a conversation" }
         return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
     }

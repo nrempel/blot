@@ -104,3 +104,18 @@ for (key,value) in [("namespace","foreign"),("arguments","{\"write\":true}"),("n
     rejects { _ = try ClockCall(output:[malformed], round:0) }
 }
 print("Clock call authorization and bounded round trip passed")
+var channels = Workspace()
+let original = channels.selected
+assert(!channels.availableName(" general ") && !channels.availableName("  "))
+channels.channels.append(pair)
+channels.open(pair.id)
+channels.channels[1].archived = true
+assert(channels.channels[1].runningCount == 3)
+channels.remove(original)
+assert(channels.channels.count == 2)
+channels.remove(pair.id)
+assert(channels.selected == original && channels.channels.count == 1)
+assert(!channels.update(primary.id,generation:primary.generation) { $0.answer = "late" })
+channels.channels.append(channels.channels[0])
+rejects { try channels.restore() }
+print("Channel archive, deletion and integrity checks passed")
