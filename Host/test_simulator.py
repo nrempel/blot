@@ -37,13 +37,13 @@ class SimulatorLaunch(unittest.TestCase):
                     self.assertEqual(grant["url"], url)
                     if resume:
                         self.assertEqual(grant["id"], key)
-                    self.assertEqual(args, ["simctl", "launch", "phone", "com.nrempel.blot",
+                    self.assertEqual(args, ["simctl", "launch", "phone", "org.example.custom",
                                             "--verify-local-browser"])
                     raise KeyboardInterrupt()
 
                 def install(name):
                     self.assertEqual(name, "Blot Browser")
-                    return ["simctl"], "phone"
+                    return ["simctl"], "phone", "org.example.custom"
 
                 with (patch.object(simulator.sys, "argv", ["simulator.py", *flags]),
                       patch.object(simulator.sys, "platform", "darwin"),

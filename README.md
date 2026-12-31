@@ -91,7 +91,7 @@ open Blot.xcodeproj
 2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
 3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
 
-**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py` from the repository. It opens a dedicated simulator. You sign in yourself in the app. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations.
+**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py` from the repository. It opens a dedicated simulator. You sign in yourself in the app. Add `--verify-session` to observe sign-in and response milestones privately. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations.
 
 For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own reverse DNS identifier. Select the same development team for **Blot** and **BlotShare**. The extension adds `.share` to that identifier. Register [an App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups) named `group.<your bundle identifier>` for both targets and refresh their provisioning profiles. For local development without App Groups, clear **Code Signing Entitlements** on both targets. Sharing then stays unavailable. See [the share check](docs/device-checks.md#share-from-another-app).
 

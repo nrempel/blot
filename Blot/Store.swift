@@ -902,6 +902,9 @@ final class Store: ObservableObject {
                 if !suspended, label != nil, !identityMismatch {
                     models = list
                     model = first.slug
+                    #if targetEnvironment(simulator)
+                        SessionMilestone.modelsLoaded.record()
+                    #endif
                 }
             } catch {
                 if Task.isCancelled { return }

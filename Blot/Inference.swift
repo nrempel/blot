@@ -207,6 +207,9 @@ struct Inference {
                     switch event {
                     case .ignore, .started: continue
                     case .append(let text):
+                        #if targetEnvironment(simulator)
+                            if !wrote && !text.isEmpty { SessionMilestone.textDelta.record() }
+                        #endif
                         received += text
                         buffer += text
                         if !wrote || Date().timeIntervalSince(flushed) > 0.06 {
@@ -241,6 +244,10 @@ struct Inference {
             guard completed else { throw Problem.interrupted.received(response) }
             guard let clockCall = try ClockCall(output: output, round: round) else {
                 guard wrote || !buffer.isEmpty else { throw Problem.interrupted.received(response) }
+                #if targetEnvironment(simulator)
+                    SessionMilestone.answerComplete.record()
+                    if round == 1 { SessionMilestone.clockRoundTrip.record() }
+                #endif
                 return
             }
             try Task.checkCancellation()

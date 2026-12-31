@@ -317,6 +317,7 @@ try await WorkerChecks.run()
 try await WorkerChecks.checkDirection()
 try await WorkerChecks.checkStreamingDirection()
 WorkerChecks.checkReadingPosition()
+try SessionChecks.verifyObservation()
 try await SessionChecks.run()
 try await SessionChecks.checkPlanJourney()
 

@@ -20,6 +20,32 @@ The launcher builds Release and installs it in a simulator named **Blot Sign-In*
 
 This is an interactive test. Keep recording off and use the reporting precautions above. No live grant has been verified in Simulator yet. The automated Safari refusal test uses only a local redirect. A successful Simulator run still leaves real-device suspension, Keychain protection and browser handoff to verify on iPhone.
 
+### Observe a private session
+
+For local verification with fixed milestone names, quit the app on **Blot Sign-In** and run this instead of the ordinary launcher.
+
+```sh
+python3 scripts/sign-in.py --verify-session
+```
+
+Keep the terminal open and do the sign-in steps yourself. Use one account and one request at a time. The launcher observes only this process for up to 15 minutes. Control-C ends observation and leaves the app open. It never enters credentials, sends a prompt or signs out for you.
+
+| Observed milestone | What it establishes |
+| --- | --- |
+| `callback` | The open browser attempt returned a matching authorization callback. Exchange and identity verification still have to succeed. |
+| `identity-only` | Blot verified and saved the identity without permission to use a plan. |
+| `plan-granted` | Sign-in saved a verified registration with the required plan scope. |
+| `models-loaded` | Blot loaded a usable model list. This can also happen on a subsequent launch with a saved session. |
+| `text-delta` | At least one streamed text fragment arrived. |
+| `answer-complete` | A response reached the completion event with text. |
+| `clock-round-trip` | The model requested the local UTC clock and the follow-up request returned a completed answer. |
+| `session-renewed` | A normal refresh completed and the replacement session was saved. |
+| `revocation-confirmed` | The revocation request succeeded and Blot cleared the pending credential. |
+
+To check the clock, optionally send “Use the device clock tool to tell me the UTC date and time.” This can consume two requests on your plan. A model may answer without the tool. Check for the clock receipt in the thread and the round-trip milestone. To observe restoration, quit Blot, stop observation and run the same command again. Renewal only happens when due. Never change the system clock or edit Keychain to force a refresh.
+
+Milestones are independent observations, printed once per launch. They can come from different requests and may appear together. A missing marker is inconclusive. Keep terminal output private. The launcher only checks for known filenames in a fresh temporary folder, then removes them on normal exit or Control-C. The simulator retains normal app data.
+
 ## Public documentation without an account
 
 In a signed-out channel, enter a draft, open **+ → OpenAI Docs** and check that the search is blank. Search for “streaming responses”. Stop once, retry, then select a result. Check the URL and read time. Verify long pages show an excerpt warning. Return to the list, then cancel. The draft should be unchanged. Repeat and attach a page. Relaunch and verify the original draft, linked source and identical text. Remove it. Check offline errors and make sure an earlier preview cannot replace a current file. No model request should be made.

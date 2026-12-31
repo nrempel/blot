@@ -682,3 +682,9 @@ Linux scripts/test.sh and strict lint passed. The checks cover private channels,
 At 0ab3ea0 the [Xcode 26.6 build and Mac tests](https://github.com/nrempel/blot/actions/runs/53006916145) and [Linux checks](https://github.com/nrempel/blot/actions/runs/53006917251) passed. This compiled browser images, reply refresh and Catch Up together. Xcode reported an exit-code-zero copy diagnostic for the UI test runner’s XCTAutomationSupport.framework. No simulator ran. Reviewed the prior Channels and Earlier answers images for layout context only. The new screens still need interaction and visual review.
 
 Live Swift checks returned ten distinct OpenAI documentation pages and an 8,000-byte partial excerpt. The public GitHub check returned 40 commits with incomplete coverage and verified the association with merged swiftlang/swift #95757. No private grants were involved.
+
+## Private sign-in verification
+
+Added [optional local observation](device-checks.md#observe-a-private-session) to the private Mac launcher. This observes a single simulator process and never types into the browser or sends a model request. Each marker is an empty file with a fixed name in a launch-specific directory. The launcher reads only presence and removes markers on exit. Callback, identity-only consent, stored plan grant, usable model list, streamed text, completed answer, a completed clock exchange, renewal and confirmed revocation have distinct checks. Both private launchers now use the built app’s bundle identifier.
+
+Linux scripts/test.sh, strict lint and the private browser launcher test passed. These cover marker isolation and cleanup, custom bundle identifiers and offline protocol scenarios. No real plan authorization, model usage or revocation is claimed. The interactive observer still needs a private Mac and an eligible account.

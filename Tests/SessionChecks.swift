@@ -697,3 +697,33 @@ extension SessionChecks {
         print("Offline identity, consent, restored plan, catalog, tool stream and sign-out journey passed")
     }
 }
+
+extension SessionChecks {
+    static func verifyObservation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let run = UUID()
+        let folder = root.appendingPathComponent("blot-check-" + run.uuidString)
+        let arguments = ["Blot", "--verify-session", run.uuidString]
+        SessionMilestone.callback.record(arguments: arguments, root: root)
+        assert(!FileManager.default.fileExists(atPath: folder.path))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for invalid in [
+            ["Blot"], ["--verify-session"], ["--verify-session", "../secret"],
+            ["--verify-session", UUID().uuidString],
+        ] {
+            SessionMilestone.callback.record(arguments: invalid, root: root)
+        }
+        let empty = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        assert(empty.isEmpty)
+        for event in SessionMilestone.allCases {
+            event.record(arguments: arguments, root: root)
+            event.record(arguments: arguments, root: root)
+            let data = try Data(contentsOf: folder.appendingPathComponent(event.rawValue))
+            assert(data.isEmpty)
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        assert(Set(names) == Set(SessionMilestone.allCases.map(\.rawValue)))
+        print("Private simulator observation uses empty, launch-specific markers only")
+    }
+}

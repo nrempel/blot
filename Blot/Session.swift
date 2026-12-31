@@ -220,7 +220,17 @@ actor Sessions {
         record.label = user.email ?? "ChatGPT"
         record.hint = jwt
         record.scope = ""
-        try install(result, into: record)
+        do {
+            try install(result, into: record)
+        } catch {
+            #if targetEnvironment(simulator)
+                if (error as? Problem)?.recovery == .consent { SessionMilestone.identityOnly.record() }
+            #endif
+            throw error
+        }
+        #if targetEnvironment(simulator)
+            SessionMilestone.planGranted.record()
+        #endif
         return record.label ?? "ChatGPT"
     }
 
@@ -335,6 +345,9 @@ actor Sessions {
                 let current = try load(slot)
                 guard current.tokens == tokens, current.client == client else { throw Problem.login }
                 try install(next, into: current)
+                #if targetEnvironment(simulator)
+                    SessionMilestone.sessionRenewed.record()
+                #endif
                 return nil
             }
             renewals[slot] = task
@@ -402,6 +415,9 @@ actor Sessions {
         record.pendingRevocation = nil
         try save(record)
         if !confirmed { throw Problem.unconfirmedSignOut }
+        #if targetEnvironment(simulator)
+            SessionMilestone.revocationConfirmed.record()
+        #endif
     }
 
     private func endSession(client: String, secret: String) async throws {
@@ -468,3 +484,30 @@ struct SignInPresentation {
         }
     }
 }
+
+#if targetEnvironment(simulator) || !os(iOS)
+    /// Private simulator launcher only. Never accept arbitrary labels or payloads.
+    enum SessionMilestone: String, CaseIterable {
+        case callback
+        case identityOnly = "identity-only"
+        case planGranted = "plan-granted"
+        case modelsLoaded = "models-loaded"
+        case sessionRenewed = "session-renewed"
+        case textDelta = "text-delta"
+        case answerComplete = "answer-complete"
+        case clockRoundTrip = "clock-round-trip"
+        case revocationConfirmed = "revocation-confirmed"
+
+        func record(
+            arguments: [String] = ProcessInfo.processInfo.arguments,
+            root: URL = FileManager.default.temporaryDirectory
+        ) {
+            guard let flag = arguments.firstIndex(of: "--verify-session"), flag + 1 < arguments.count,
+                let run = UUID(uuidString: arguments[flag + 1])
+            else { return }
+            let folder = root.appendingPathComponent("blot-check-" + run.uuidString, isDirectory: true)
+            // Only the launcher creates this folder. Removing it ends observation.
+            try? Data().write(to: folder.appendingPathComponent(rawValue), options: .withoutOverwriting)
+        }
+    }
+#endif

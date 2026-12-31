@@ -36,8 +36,7 @@ def main():
         subprocess.run(["docker", "image", "inspect", "blot-browser:dev"],
                        stdout=subprocess.DEVNULL, check=True)
     launcher = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/sign-in.py"))
-    sim, phone = launcher["install"]("Blot Browser")
-    bundle = "com.nrempel.blot"
+    sim, phone, bundle = launcher["install"]("Blot Browser")
     data = subprocess.check_output(sim + ["get_app_container", phone, bundle, "data"], text=True)
     handoff = Path(data.strip()) / "tmp" / "browser-grant.json"
     print("Job", key, url, flush=True)

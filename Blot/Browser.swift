@@ -212,6 +212,9 @@ final class Login: ObservableObject {
                             return
                         }
                     #endif
+                    #if targetEnvironment(simulator)
+                        SessionMilestone.callback.record()
+                    #endif
                     self.browser = nil
                     self.exchange = Task {
                         do {

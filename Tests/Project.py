@@ -119,3 +119,42 @@ with redirect_stdout(StringIO()):
     assert not milestones(["BlotCheck draft-restored", "BlotCheck browser-dismissed",
                            "Executed 1 test, with 0 failures"])
 print("Signed-out test logs suppress browser output and require restoration, login, dismissal and a pass")
+
+import tempfile
+from unittest.mock import patch
+
+assert flags(["--verify-session"]) == ["--verify-session"]
+events = launcher["EVENTS"]
+swift_events = Path("Blot/Session.swift").read_text().split("enum SessionMilestone:", 1)[1].split("func record(", 1)[0]
+assert tuple(label or name for name, label in re.findall(r'case (\w+)(?: = "([a-z-]+)")?', swift_events)) == events
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "tmp").mkdir()
+    bundle = "org.example.Blot-local"
+    info = {"CFBundleExecutable": "Blot", "CFBundlePackageType": "APPL", "CFBundleIdentifier": bundle}
+    (root / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    assert launcher["product_id"](root) == bundle
+    for invalid in ["--flag", "../other", "", None]:
+        (root / "Info.plist").write_bytes(plistlib.dumps(dict(info, CFBundleIdentifier=invalid), fmt=plistlib.FMT_BINARY))
+        try:
+            launcher["product_id"](root)
+        except SystemExit:
+            continue
+        raise AssertionError("Invalid application identifier")
+    def observe(command, **kwargs):
+        assert command[:-1] == ["simctl", "launch", udid, bundle, "--verify-session"]
+        folder = root / "tmp" / ("blot-check-" + command[-1])
+        assert folder.stat().st_mode & 0o777 == 0o700
+        (folder / "callback").write_text("PRIVATE")
+        (folder / "models-loaded").touch()
+        (folder / "PRIVATE").touch()
+        launcher["report"](folder, set())
+        (folder / "PRIVATE").unlink()
+        raise KeyboardInterrupt()
+    output = StringIO()
+    with (patch("subprocess.check_output", return_value=str(root)), patch("subprocess.run", side_effect=observe),
+          redirect_stdout(output)):
+        launcher["verify_session"](["simctl"], udid, bundle)
+    assert set(output.getvalue().splitlines()) == {"Observed callback", "Observed models-loaded"}
+    assert not list((root / "tmp").iterdir())
+print("Custom simulator product identifiers, private milestone filtering and cleanup passed")

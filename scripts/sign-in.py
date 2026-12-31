@@ -2,10 +2,12 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import sys
-from uuid import UUID
+import time
+from uuid import UUID, uuid4
 
 NAME = "Blot Sign-In"
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,9 +36,18 @@ def target(devices, name=NAME):
 
 
 def verification_args(arguments):
-    if not arguments or arguments == ["--verify-web-search"]:
+    if arguments in ([], ["--verify-web-search"], ["--verify-session"]):
         return arguments
-    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search]")
+    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search | --verify-session]")
+
+
+def product_id(app):
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    bundle = info.get("CFBundleIdentifier")
+    if (info.get("CFBundlePackageType") != "APPL" or info.get("CFBundleExecutable") != "Blot"
+            or not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)+", bundle)):
+        raise SystemExit("Expected the built Blot application.")
+    return bundle
 
 
 def install(name):
@@ -53,19 +64,66 @@ def install(name):
         "-derivedDataPath", str(build),
     ], check=True)
     app = build / "Build/Products/Release-iphonesimulator/Blot.app"
+    bundle = product_id(app)
     subprocess.run(sim + ["bootstatus", device, "-b"], check=True)
     subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device], check=True)
     subprocess.run(sim + ["install", device, str(app)], check=True)
-    return sim, device
+    return sim, device, bundle
+
+
+# Check only fixed filenames. Never read app logs, preferences or workspace files.
+EVENTS = (
+    "callback", "identity-only", "plan-granted", "models-loaded", "session-renewed",
+    "text-delta", "answer-complete", "clock-round-trip", "revocation-confirmed",
+)
+
+
+def report(folder, seen):
+    for name in EVENTS:
+        if name not in seen and (folder / name).is_file():
+            print("Observed", name, flush=True)
+            seen.add(name)
+
+
+def verify_session(sim, device, bundle):
+    data = subprocess.check_output(sim + ["get_app_container", device, bundle, "data"], text=True)
+    session = str(uuid4()).upper()
+    folder = Path(data.strip()) / "tmp" / ("blot-check-" + session)
+    folder.mkdir(mode=0o700)
+    seen = set()
+    try:
+        subprocess.run(sim + ["launch", device, bundle, "--verify-session", session], check=True)
+        print("Observing this launch for 15 minutes. Press Control-C to end the check.", flush=True)
+        print("Sign in manually. Sending a question is optional and uses your plan.", flush=True)
+        deadline = time.monotonic() + 900
+        while time.monotonic() < deadline:
+            report(folder, seen)
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        # Close the write path before collecting the final observations.
+        if folder.exists():
+            folder = folder.rename(folder.with_name("closed-" + session))
+        report(folder, seen)
+        for name in EVENTS:
+            (folder / name).unlink(missing_ok=True)
+        if folder.exists():
+            folder.rmdir()
+        if not seen:
+            print("No milestones observed. Check that Blot launched in the dedicated simulator.")
 
 
 def main():
     if sys.platform != "darwin" or os.getenv("CI"):
         raise SystemExit("Use a private Mac with Xcode 26 or later. Live sign-in requires your interaction.")
     flags = verification_args(sys.argv[1:])
-    sim, device = install(NAME)
-    subprocess.run(sim + ["launch", device, "com.nrempel.blot"] + flags, check=True)
-    print("In Blot Sign-In, choose Continue with ChatGPT. See docs/device-checks.md.")
+    sim, device, bundle = install(NAME)
+    if flags == ["--verify-session"]:
+        verify_session(sim, device, bundle)
+    else:
+        subprocess.run(sim + ["launch", device, bundle] + flags, check=True)
+        print("In Blot Sign-In, choose Continue with ChatGPT. See docs/device-checks.md.")
     print("The simulator keeps your session and history. Sign out when finished.")
 
 
