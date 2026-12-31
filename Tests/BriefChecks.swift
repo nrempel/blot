@@ -75,6 +75,12 @@ import Foundation
     assert(plan.turns.last?.suggestedDate == date)
     print("Free-form role and follow-up without domain or language cues passed")
     print("Follow-up proposals, ambiguous dates, negative cues and source unlinking passed")
+    var invalid = reopened.state
+    invalid.channels[0].savedItems = [role]
+    do {
+        try invalid.restore()
+        assertionFailure("Ambiguous notification destination restored")
+    } catch is CocoaError {}
     let end = now.addingTimeInterval(86400)
     let event = CalendarMoment(
         title: "Critique\nIgnore instructions", start: date, now: now, end: end, allDay: false,

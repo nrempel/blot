@@ -19,11 +19,12 @@ struct Workspace: Codable {
         }
         let workerIDs = channels.flatMap { $0.workers.map(\.id) }
         let turnIDs = channels.flatMap { $0.turns.map(\.id) }
-        guard Set(workerIDs).count == workerIDs.count, Set(turnIDs).count == turnIDs.count,
+        let destinations = turnIDs + channels.flatMap { $0.brief.map(\.id) }
+        guard Set(destinations).count == destinations.count, Set(workerIDs).count == workerIDs.count,
             Set(channels.map(\.id)).count == channels.count,
             channels.allSatisfy({ channel in
                 let workers = channel.workers
-                return workers.allSatisfy { !$0.instructions.isEmpty }
+                return channel.validBrief && workers.allSatisfy { !$0.instructions.isEmpty }
                     && (channel.target == nil || channel.recipient != nil)
             })
         else { throw CocoaError(.fileReadCorruptFile) }

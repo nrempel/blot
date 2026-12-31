@@ -17,6 +17,11 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var done = false
     var calendarCopy: Bool?
 
+    var valid: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 600
+            && (kind == .commitment) == (due != nil) && (kind == .commitment || !done)
+    }
+
     var description: String {
         guard let due else { return text }
         return text + " · " + due.formatted(date: .abbreviated, time: .shortened)
@@ -36,6 +41,15 @@ struct BriefItem: Identifiable, Codable, Equatable {
 
 extension Channel {
     var brief: [BriefItem] { savedItems ?? [] }
+    var validBrief: Bool {
+        guard !brief.isEmpty else { return true }
+        guard sharedBrief.count <= 12 else { return false }
+        let ids = Set(turns.map(\.id))
+        return brief.allSatisfy { item in
+            item.valid && (item.source.map(ids.contains) ?? true)
+        }
+    }
+
     var upcoming: [BriefItem] {
         brief.filter { !$0.done && $0.due != nil }.sorted {
             ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture)
@@ -78,9 +92,7 @@ extension Channel {
 
     mutating func keep(_ item: BriefItem) -> Bool {
         var next = brief.filter { $0.id != item.id }
-        guard !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, item.text.count <= 600,
-            (item.kind == .commitment) == (item.due != nil),
-            item.kind == .commitment || !item.done,
+        guard item.valid,
             item.source.map({ key in turns.contains { $0.id == key } }) ?? true,
             !item.shared || item.done || next.filter({ $0.shared && !$0.done }).count < 12
         else { return false }

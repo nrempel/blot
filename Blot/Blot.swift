@@ -41,7 +41,14 @@ struct Conversation: View {
     @State private var accounts = false
     @State private var details = false
     @State private var brief = false
-    @State private var capture: BriefItem?
+    private struct Capture: Identifiable {
+        let channel: UUID
+        let draft: String?
+        let item: BriefItem
+        var id: UUID { item.id }
+    }
+    @State private var capture: Capture?
+    @State private var reminderItem: UUID?
     @State private var consent = false
     @State private var resume = false
     @State private var importing = false
@@ -171,12 +178,16 @@ struct Conversation: View {
             path.removeAll()
             reminders.destination = nil
             channels = false
+            capture = nil
+            choosingResult = false
+            accounts = false
             details = false
             preview = false
             reviewSource = false
             focused = false
             if let origin = store.state.channels.first(where: { $0.brief.contains { $0.id == id } }) {
                 store.open(origin.id)
+                reminderItem = id
                 brief = true
                 return
             }
@@ -246,8 +257,11 @@ struct Conversation: View {
         .sheet(isPresented: $reviewSource) { SourceReview(channel: store.channel) }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels) { Channels() }
-        .sheet(isPresented: $brief) { ChannelBrief(destination: $destination) }
-        .sheet(item: $capture) { item in BriefEditor(channelID: channel.id, item: item, draft: channel.draft)
+        .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
+            ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
+        }
+        .sheet(item: $capture) { selection in
+            BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
         }
         .sheet(isPresented: $details) { Details(destination: $destination) }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
@@ -310,7 +324,15 @@ struct Conversation: View {
                                 Button(
                                     channel.brief.isEmpty ? "Give Blot a role" : "Open brief",
                                     systemImage: "bookmark"
-                                ) { brief = true }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                                ) {
+                                    if channel.brief.isEmpty {
+                                        capture = Capture(
+                                            channel: channel.id, draft: nil,
+                                            item: BriefItem(kind: .remit, text: ""))
+                                    } else {
+                                        brief = true
+                                    }
+                                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 24).padding(.top, focused ? 12 : 70)
@@ -431,7 +453,7 @@ struct Conversation: View {
             if let item = channel.capture {
                 Button("Keep in brief · " + item.kind.rawValue, systemImage: "bookmark") {
                     focused = false
-                    capture = item
+                    capture = Capture(channel: channel.id, draft: channel.draft, item: item)
                 }.font(.subheadline.weight(.medium)).accessibilityIdentifier("keep-draft")
             }
             if store.readingFile {
@@ -509,7 +531,7 @@ struct Conversation: View {
                         if let role = channel.draftRole {
                             Button("Use draft as channel role", systemImage: "bookmark") {
                                 focused = false
-                                capture = role
+                                capture = Capture(channel: channel.id, draft: channel.draft, item: role)
                             }
                         }
                         Button("Earlier answer", systemImage: "text.quote") {

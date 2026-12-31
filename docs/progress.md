@@ -162,3 +162,7 @@ Implemented a one-time EventKit import for an upcoming timed event. Choose a cal
 ## A role in the user’s own words
 
 The user clarified that domain names belong in examples and tests only. A free-form draft in any language can become a channel responsibility using the composer menu. Use in replies remains explicit. There is no role directory or name-based routing. Removed the English topic gate on possible dates. This supersedes the earlier cue requirement. Added a portable test with a French role unrelated to the channel name and a dated request with no English trigger words. The test verifies assembled input, not model behavior or Apple date recognition.
+
+## Safer handoff into the brief
+
+A new channel opens a free-form role editor directly. Draft capture keeps its original channel and text through the review. A notification points to the specific follow-up within a long brief. Restore rejects malformed entries, dangling links and ambiguous notification destinations. Added a duplicate-ID restore check. Portable suite and lint pass.

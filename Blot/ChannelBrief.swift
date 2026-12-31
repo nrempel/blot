@@ -108,6 +108,7 @@ struct ChannelBrief: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Binding var destination: UUID?
+    let reminderItem: UUID?
     @State private var editing: BriefItem?
     @State private var alert: BriefItem?
     @State private var busy = false
@@ -116,74 +117,81 @@ struct ChannelBrief: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                let focus = channel.brief.filter { $0.kind == .remit }
-                Section {
-                    if focus.isEmpty {
-                        Button("What should Blot look after?", systemImage: "plus") {
-                            editing = BriefItem(kind: .remit, text: "")
+            ScrollViewReader { reader in
+                List {
+                    let focus = channel.brief.filter { $0.kind == .remit }
+                    Section {
+                        if focus.isEmpty {
+                            Button("What should Blot look after?", systemImage: "plus") {
+                                editing = BriefItem(kind: .remit, text: "")
+                            }
+                        }
+                        ForEach(focus) { item in entry(item) }
+                    }
+                    if !channel.upcoming.isEmpty {
+                        Section("Coming up") {
+                            ForEach(channel.upcoming) { item in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    entry(item)
+                                    HStack(spacing: 18) {
+                                        Button("Prepare", systemImage: "text.badge.plus") {
+                                            guard channel.emptyComposer else {
+                                                busy = true
+                                                return
+                                            }
+                                            store.channel.draft = item.preparation
+                                            store.save()
+                                            dismiss()
+                                        }.accessibilityIdentifier("prepare")
+                                        Spacer()
+                                        Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
+                                            .iconOnly
+                                        ).frame(minWidth: 44, minHeight: 44)
+                                        Button("Complete", systemImage: "checkmark.circle") {
+                                            var updated = item
+                                            updated.done = true
+                                            failed = !store.reviseBrief(
+                                                in: channel.id, replacing: item, with: updated)
+                                        }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                                    }.font(.subheadline.weight(.medium))
+                                }.padding(.vertical, 4).id(item.id)
+                            }
                         }
                     }
-                    ForEach(focus) { item in entry(item) }
-                }
-                if !channel.upcoming.isEmpty {
-                    Section("Coming up") {
-                        ForEach(channel.upcoming) { item in
-                            VStack(alignment: .leading, spacing: 10) {
-                                entry(item)
-                                HStack(spacing: 18) {
-                                    Button("Prepare", systemImage: "text.badge.plus") {
-                                        guard channel.emptyComposer else {
-                                            busy = true
-                                            return
-                                        }
-                                        store.channel.draft = item.preparation
-                                        store.save()
-                                        dismiss()
-                                    }.accessibilityIdentifier("prepare")
-                                    Spacer()
-                                    Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
-                                        .iconOnly
-                                    ).frame(minWidth: 44, minHeight: 44)
-                                    Button("Complete", systemImage: "checkmark.circle") {
-                                        var updated = item
-                                        updated.done = true
-                                        failed = !store.reviseBrief(
-                                            in: channel.id, replacing: item, with: updated)
-                                    }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                                }.font(.subheadline.weight(.medium))
-                            }.padding(.vertical, 4)
+                    let notes = channel.brief.filter {
+                        $0.kind == .decision || $0.kind == .procedure || $0.kind == .fact
+                    }
+                    if !notes.isEmpty {
+                        Section("Worth remembering") { ForEach(notes) { item in entry(item) } }
+                    }
+                    let finished = channel.brief.filter(\.done)
+                    if !finished.isEmpty {
+                        DisclosureGroup("Completed · " + String(finished.count)) {
+                            ForEach(finished) { item in entry(item) }
                         }
                     }
-                }
-                let notes = channel.brief.filter {
-                    $0.kind == .decision || $0.kind == .procedure || $0.kind == .fact
-                }
-                if !notes.isEmpty {
-                    Section("Worth remembering") { ForEach(notes) { item in entry(item) } }
-                }
-                let finished = channel.brief.filter(\.done)
-                if !finished.isEmpty {
-                    DisclosureGroup("Completed · " + String(finished.count)) {
-                        ForEach(finished) { item in entry(item) }
-                    }
-                }
-                Section {
-                    if !store.tour && !store.sourceTour {
-                        NavigationLink {
-                            CalendarImport(channelID: channel.id)
-                        } label: {
-                            Label("From Calendar", systemImage: "calendar")
+                    Section {
+                        if !store.tour && !store.sourceTour {
+                            NavigationLink {
+                                CalendarImport(channelID: channel.id)
+                            } label: {
+                                Label("From Calendar", systemImage: "calendar")
+                            }
                         }
+                        Button("Add to brief", systemImage: "plus") {
+                            editing = BriefItem(kind: .fact, text: "")
+                        }
+                    } footer: {
+                        Text(
+                            "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send."
+                        )
                     }
-                    Button("Add to brief", systemImage: "plus") { editing = BriefItem(kind: .fact, text: "") }
-                } footer: {
-                    Text(
-                        "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send."
-                    )
+                }
+                .buttonStyle(.borderless)
+                .onChange(of: reminderItem, initial: true) { _, id in
+                    if let id { reader.scrollTo(id, anchor: .center) }
                 }
             }
-            .buttonStyle(.borderless)
             .navigationTitle(channel.name + (store.tour ? " · Tour" : " brief"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
