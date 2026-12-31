@@ -50,6 +50,7 @@ struct Conversation: View {
     @State private var expanded = Set<UUID>()
     @State private var position: UUID?
     @State private var atEnd = true
+    @State private var path = [WorkerRoute]()
     @State private var destination: UUID?
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,8 +59,19 @@ struct Conversation: View {
     private var ready: Bool { store.tour || (!store.suspended && !store.model.isEmpty) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             timeline
+                .navigationDestination(for: WorkerRoute.self) { route in
+                    WorkerThread(route: route) {
+                        if store.identityMismatch {
+                            accounts = true
+                        } else if store.label == nil {
+                            consent = true
+                        } else {
+                            store.discover()
+                        }
+                    }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -111,6 +123,7 @@ struct Conversation: View {
         }
         .onChange(of: reminders.destination, initial: true) { _, id in
             guard let id, !store.tour else { return }
+            path.removeAll()
             reminders.destination = nil
             channels = false
             details = false
@@ -532,15 +545,28 @@ struct Assignment: View {
                     ForEach(turn.workers) { worker in
                         Divider()
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(worker.title).font(.headline)
-                            Text(
-                                worker.phase == .running
-                                    ? worker.note : worker.phase.rawValue + " · " + worker.note
-                            )
-                            .foregroundStyle(.secondary)
-                            ForEach(Array(worker.instructions.dropFirst().enumerated()), id: \.offset) {
-                                _, text in
-                                Label(text, systemImage: "arrow.turn.down.right")
+                            NavigationLink(
+                                value: WorkerRoute(
+                                    channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            ) {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(worker.title).font(.headline)
+                                        Text(
+                                            worker.phase == .running
+                                                ? worker.note : worker.phase.rawValue + " · " + worker.note
+                                        )
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                        .tertiary)
+                                }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(
+                                    Rectangle())
+                            }.buttonStyle(.plain).accessibilityHint("Open worker thread")
+                                .accessibilityIdentifier("thread-" + worker.title)
+                            if worker.instructions.count > 1, let text = worker.instructions.last {
+                                Label(text, systemImage: "arrow.turn.down.right").lineLimit(3)
                             }
                             if !store.tour, worker.instructions.count > 1,
                                 let correction = worker.instructions.last
@@ -556,11 +582,6 @@ struct Assignment: View {
                                             String(item.id.prefix(8)) + " · " + item.title,
                                             systemImage: "arrow.up.right")
                                     }
-                                }
-                            }
-                            ForEach(Array(worker.previous.enumerated()), id: \.offset) { index, answer in
-                                DisclosureGroup("Earlier answer \(index + 1)") {
-                                    Text(answer).textSelection(.enabled)
                                 }
                             }
                             ViewThatFits(in: .horizontal) {

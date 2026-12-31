@@ -2,7 +2,7 @@
 
 **Give it a task. Keep talking.**
 
-Blot is an open-source iPhone workspace for an AI assistant. Start in General, write a draft and create channels as you need them. Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Blot keeps your channel draft and each worker’s unsent reply separately.
+Blot is an open-source iPhone workspace for an AI assistant. Start in General, write a draft and create channels as you need them. Ask a new question while an answer streams, or expand an assignment and choose **Reply** to revise just that answer. Tap the task name to open its full thread, evidence and earlier answers. Blot keeps your channel draft and each worker’s unsent reply separately.
 
 ![Dark-mode iPhone tour showing the composer, two workers, channels and a partial result](docs/screenshots/dark.jpg)
 

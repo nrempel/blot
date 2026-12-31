@@ -252,3 +252,8 @@ assert(composing.draft == "Private review draft")
 composing.address(nil)
 assert(composing.draft == "Main draft")
 print("Recipient-specific drafts, relaunch and correction chronology passed")
+assert(third.answer(beforeRevisionAt: 1) == "First revision")
+assert(third.answer(beforeRevisionAt: 0) == nil && third.unplacedAnswers.isEmpty)
+var historic = third
+historic.answerPositions = nil
+assert(historic.answer(beforeRevisionAt: 1) == nil && historic.unplacedAnswers == ["First revision"])

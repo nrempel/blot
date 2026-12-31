@@ -506,3 +506,23 @@ struct AccountSlot: Hashable {
             .appendingPathComponent(id.uuidString, isDirectory: true)
     }
 }
+
+extension Worker {
+    func answer(beforeRevisionAt index: Int) -> String? {
+        let positions = answerPositions ?? legacyPositions
+        guard let offset = positions.firstIndex(of: index), previous.indices.contains(offset) else {
+            return nil
+        }
+        return previous[offset]
+    }
+
+    var unplacedAnswers: [String] {
+        let positions = answerPositions ?? legacyPositions
+        return previous.indices.compactMap { offset in
+            guard positions.indices.contains(offset), instructions.indices.contains(positions[offset]) else {
+                return previous[offset]
+            }
+            return nil
+        }
+    }
+}

@@ -82,3 +82,9 @@ Standalone requests such as “stop that” are handled on the phone. A direct r
 ## Draft destinations and correction order
 
 Switching reply targets now parks each unsent message locally. Sending, stopping or clearing a worker reply returns to the channel draft. The most recent available prior answer stays beside its original instruction even if revisions were cancelled before any text arrived. Unknown positions in legacy archives are left unassigned. The local tests switched between two workers, serialized and restored their drafts, and verified request order after three corrections. The existing UI test now checks draft restoration on send. No hosted run requested.
+
+## Direct worker threads
+
+Tap a worker title in the expanded card to inspect the original request, attachments, evidence, prior revisions and latest result. The native thread composer uses the same stored reply as the channel. It can dispatch without borrowing another draft or file. Returning to the channel keeps the original card in place. The local tests cover independent task progress, stale selections, cancellation, interrupted earlier answers and a second draft with an attachment. Tests also caught and corrected a fixture assumption that the worker role was always first in the request.
+
+The batched simulator tour now covers the thread before and after typing, returning to a different channel draft, and the four source screens. Physical-device plan consent and live tool verification remain open.
