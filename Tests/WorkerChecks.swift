@@ -537,11 +537,30 @@ extension WorkerChecks {
         store.cancelFileSelection()
         let stale = await store.attachFile(cancelled) { fatalError("Read a cancelled import") }
         assert(!stale)
+        store.issue = nil
+        let dismissed = await store.attachFile(store.beginFileSelection()!) {
+            throw CocoaError(.userCancelled)
+        }
+        assert(!dismissed && store.issue == nil && !store.readingFile)
+        let oldOwner = store.state.owner
+        let prior = store.beginFileSelection()!
+        store.state.owner = UUID()
+        let wrongOwner = await store.attachFile(prior) { fatalError("Read another account’s file") }
+        assert(!wrongOwner)
+        let midRead = await store.attachFile(store.beginFileSelection()!) {
+            store.state.owner = oldOwner
+            return exact
+        }
+        assert(!midRead && store.channel.passage == nil && !store.readingFile)
         let newest = store.beginFileSelection()!
         store.cancelFileSelection(cancelled)
         let accepted = await store.attachFile(newest) { try await Passage.read(file) }
         assert(accepted && store.channel.passage?.text.utf8.count == 32_768)
         assert(!store.readingFile && store.beginFileSelection() == nil)
+        assert(Store(localFolder: root).channel.passage == exact)
+        assert(!store.removeAttachment(exact, from: other.id))
+        assert(store.removeAttachment(exact, from: first))
+        assert(Store(localFolder: root).channel.passage == nil)
         print("File size boundary, cancellation, replacement and destination checks passed")
     }
 }

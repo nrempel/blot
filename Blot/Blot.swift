@@ -261,8 +261,7 @@ struct Conversation: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Remove") {
-                                store.channel.passage = nil
-                                preview = false
+                                if store.removeAttachment(passage, from: channel.id) { preview = false }
                             }
                         }
                         ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = false } }
@@ -714,7 +713,7 @@ struct Conversation: View {
                     }.lineLimit(1)
                     Spacer()
                     Button {
-                        store.channel.passage = nil
+                        _ = store.removeAttachment(passage, from: channel.id)
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .frame(width: 44, height: 44).contentShape(Rectangle())

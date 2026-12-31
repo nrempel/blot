@@ -542,3 +542,9 @@ Linux scripts/test.sh, strict formatting and project checks passed. Covered resc
 A continued preview marks matching full commit IDs from complete reviews in this channel. Selected labels persist through drafts, appear with source links and accompany the current titles in model context. A duplicate within a single GitHub read marks that read partial so it cannot advance coverage. Short pages with a next link continue within the fixed two-page budget.
 
 Linux scripts/test.sh and strict formatting passed. Covered duplicate and stable pages, foreign pagination URLs, partial coverage, shared short prefixes, exclusion from context, selection and relaunch. An anonymous live read of nrempel/blot returned 40 commits with partial coverage and no associated pulls for the first commit. Model interpretation remains unverified. At the next combined native review, inspect a boundary commit with large text and VoiceOver, deselect it and check that the disclosure updates. No Mac run.
+
+## File selection and immediate relaunch
+
+File selection stays bound to its original account and channel before and after reading. Cancelling Files leaves the draft alone without a read error. Attachment and removal now save the workspace before updating the composer. Removal also checks the channel and exact content.
+
+Linux scripts/test.sh and strict formatting passed, including cancellation, switching accounts before or during a read and immediate archive restoration after attachment and removal. Include Files cancellation and immediate relaunch in the next native continuity review. No Mac run.

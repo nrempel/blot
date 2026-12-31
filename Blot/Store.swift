@@ -108,7 +108,7 @@ final class Store: ObservableObject {
     @Published private(set) var draftReview: DraftReview?
     @Published private(set) var direction: DraftDirection?
     @Published private(set) var readingFile = false
-    private var fileSelection: UUID?
+    private var fileSelection: (id: UUID, channel: UUID, owner: UUID?)?
     @Published var accountStatus = AccountStatus.signedOut
     var label: String? { accountStatus.planLabel }
     @Published var models = [Model]()
@@ -488,36 +488,62 @@ final class Store: ObservableObject {
     }
 
     func beginFileSelection() -> UUID? {
-        guard channel.target == nil, channel.passage == nil, !readingFile else { return nil }
+        guard !locked, !identityMismatch, channel.target == nil, channel.passage == nil, !readingFile else {
+            return nil
+        }
         let id = UUID()
-        fileSelection = id
+        fileSelection = (id, channel.id, state.owner)
         return id
     }
 
     func cancelFileSelection(_ id: UUID? = nil) {
-        guard id == nil || id == fileSelection else { return }
+        guard id == nil || id == fileSelection?.id else { return }
         fileSelection = nil
         readingFile = false
     }
 
     func attachFile(_ id: UUID, read: () async throws -> Passage) async -> Bool {
-        guard fileSelection == id, !readingFile else { return false }
-        let origin = channel.id
+        func current() -> Bool {
+            guard let selection = fileSelection else { return false }
+            return !locked && !identityMismatch && selection.id == id
+                && selection.owner == state.owner && selection.channel == channel.id
+        }
+        guard !readingFile, current() else { return false }
         readingFile = true
-        defer { if fileSelection == id { cancelFileSelection() } }
+        defer { cancelFileSelection(id) }
         do {
             let file = try await read()
-            guard !Task.isCancelled, fileSelection == id, channel.id == origin,
+            guard !Task.isCancelled, current(),
                 channel.target == nil, channel.passage == nil
             else { return false }
-            channel.passage = file
-            return true
+            return setAttachment(file)
         } catch {
-            if fileSelection == id && !Task.isCancelled {
+            if current() && !Task.isCancelled && !(error is CancellationError)
+                && (error as? CocoaError)?.code != .userCancelled
+            {
                 issue = (error as? Problem)?.message ?? "Couldn’t read that file. Choose it again in Files."
             }
             return false
         }
+    }
+
+    func removeAttachment(_ file: Passage, from origin: UUID) -> Bool {
+        guard channel.id == origin, channel.passage == file else { return false }
+        return setAttachment(nil)
+    }
+
+    private func setAttachment(_ file: Passage?) -> Bool {
+        guard !locked, !identityMismatch,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { return false }
+        var next = state
+        next.channels[index].passage = file
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
     }
 
     /// Move only the exact reviewed text, atomically with selecting the new channel.
