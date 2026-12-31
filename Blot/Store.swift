@@ -12,6 +12,7 @@ final class Store: ObservableObject {
     let account = Account()
     let tour: Bool
     private let archive: Archive?
+    private var testingDrafts = false
     private var jobs = [UUID:Task<Void,Never>]()
     private var pendingSave: Task<Void,Never>?
     private var catalogTask: Task<Void,Never>?
@@ -27,7 +28,15 @@ final class Store: ObservableObject {
         }
         #endif
         tour = false
-        let disk = Archive(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Local/workspace.json"))
+        var folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "Local")
+        #if DEBUG
+        if let key = ProcessInfo.processInfo.environment["BLOT_UI_TEST"], let id = UUID(uuidString:key) {
+            folder = FileManager.default.temporaryDirectory.appending(path:id.uuidString)
+            testingDrafts = true
+        }
+        #endif
+        let disk = Archive(file: folder.appending(path:"workspace.json"))
         archive = disk
         do { state = try disk.load() }
         catch {
@@ -65,7 +74,7 @@ final class Store: ObservableObject {
     func open(_ id: UUID) { state.open(id); save() }
 
     func loadAccount() async {
-        guard !tour else { return }
+        guard !tour && !testingDrafts else { return }
         do {
             label = try await account.label()
             if label != nil { discover() }

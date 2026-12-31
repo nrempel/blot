@@ -1,6 +1,32 @@
 import XCTest
 
 final class BlotUITests: XCTestCase {
+    @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let draft = app.descendants(matching:.any).matching(identifier:"draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout:12))
+        draft.tap()
+        draft.typeText("Review the launch")
+        app.buttons["signin"].tap()
+        let cancel = app.alerts.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout:5))
+        cancel.tap()
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+        app.buttons["channels"].tap()
+        let general = app.buttons["channel-General"]
+        XCTAssertTrue(general.waitForExistence(timeout:5))
+        general.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout:5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(draft.waitForExistence(timeout:12))
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+    }
+
     @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()
