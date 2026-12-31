@@ -125,6 +125,11 @@ def pair():
                         break
                     assert result == "running" and time.monotonic() < deadline
                     time.sleep(1)
+            receipt = json.loads((ROOT / key / "evidence.json").read_text())
+            image = receipt["untrustedPage"]["viewport"]["png"]
+            workspace = next(Path(archive).rglob("workspace.json"))
+            saved = json.loads(workspace.read_text())
+            assert image in json.dumps(saved), "The viewport did not survive the handoff"
             owner, state = inspect(ROOT / key)
             containers.add(owner)
             starts.append(datetime.fromisoformat(state["StartedAt"].replace("Z", "+00:00")))

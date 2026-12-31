@@ -203,6 +203,10 @@ import Foundation
         let restored = Store(localFolder: folder)
         let draft = restored.state.channels.count == 1 ? "Review before sending" : "Review " + job.address
         assert(restored.channel.passage == file && restored.channel.draft == draft)
+        if let frame = restored.channel.passage?.source?.viewport {
+            assert(frame.valid && !file.modelContent.contains(frame.png.base64EncodedString()))
+            assert(!file.source!.citation.contains(frame.png.base64EncodedString()))
+        }
         for other in restored.state.channels where other.id != origin.id {
             let url = other.snapshotJob?.address ?? other.passage?.source?.address
             assert(url != nil && url != job.address && other.draft == "Review " + url!)

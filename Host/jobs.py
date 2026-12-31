@@ -1,5 +1,6 @@
 """Single-owner local browser jobs. No server, arbitrary destinations or login."""
 import argparse
+import base64
 from datetime import datetime, timezone
 import json
 import os
@@ -104,12 +105,24 @@ def inspect(folder):
 
 def evidence(raw):
     data = json.loads(raw)
-    if not isinstance(data, dict) or set(data) != {"title", "text", "truncated"}:
+    if not isinstance(data, dict) or set(data) - {"viewport"} != {"title", "text", "truncated"}:
         raise ValueError("Unexpected artifact")
     if not (isinstance(data["title"], str) and len(data["title"]) <= 300
             and isinstance(data["text"], str) and 0 < len(data["text"]) <= 8000
             and type(data["truncated"]) is bool):
         raise ValueError("Invalid evidence")
+    if "viewport" in data:
+        view = data["viewport"]
+        if (not isinstance(view, dict) or set(view) != {"png", "captured"}
+                or not isinstance(view["png"], str) or len(view["png"]) > 174764
+                or not isinstance(view["captured"], str)
+                or datetime.fromisoformat(view["captured"]).tzinfo is None):
+            raise ValueError("Invalid viewport")
+        image = base64.b64decode(view["png"], validate=True)
+        if (len(image) > 131072 or not image.startswith(
+                bytes.fromhex("89504e470d0a1a0a0000000d494844520000050000000384"))
+                or not image.endswith(bytes.fromhex("0000000049454e44ae426082"))):
+            raise ValueError("Unexpected browser image")
     return data
 
 

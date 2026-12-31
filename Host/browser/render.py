@@ -1,4 +1,6 @@
 """One reviewed HTML document per networkless Chromium container."""
+import base64
+from datetime import datetime, timezone
 import json
 import signal
 from pathlib import Path
@@ -42,8 +44,17 @@ def render():
         content = (main if main.count() else page.locator("body")).inner_text().strip()
         if not content or page.url != page_url:
             raise ValueError("No readable document")
+        result = {"title": title, "text": content[:8000], "truncated": len(content) > 8000}
+        image = page.screenshot(type="png", animations="disabled", full_page=False)
+        if page.url != page_url:
+            raise ValueError("Unexpected navigation")
+        if len(image) <= 131072:
+            result["viewport"] = {
+                "png": base64.b64encode(image).decode("ascii"),
+                "captured": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+            }
         browser.close()
-    return {"title": title, "text": content[:8000], "truncated": len(content) > 8000}
+    return result
 
 
 if __name__ == "__main__":

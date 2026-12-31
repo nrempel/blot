@@ -105,6 +105,15 @@ func checkSnapshots() async throws {
     ] {
         rejects { _ = try Passage(snapshot: invalid) }
     }
+    let original = try JSONSerialization.jsonObject(with: file()) as! [String: Any]
+    for capture in ["2026-12-31T13:52:18.278130+00:00", "2026-12-31T13:52:38.278130+00:00"] {
+        var changed = original
+        var page = changed["untrustedPage"] as! [String: Any]
+        page["viewport"] = ["captured": capture, "png": Data("other file".utf8).base64EncodedString()]
+        changed["untrustedPage"] = page
+        let invalid = try JSONSerialization.data(withJSONObject: changed)
+        rejects { _ = try Passage(snapshot: invalid) }
+    }
     let snapshot = try Passage(snapshot: file())
     assert(snapshot.source?.truncated == true && snapshot.source?.link?.host == "www.python.org")
     var channel = Channel(name: "Research", draft: "Review", passage: snapshot)

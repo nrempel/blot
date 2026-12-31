@@ -656,3 +656,13 @@ Pending [signed review](device-checks.md#share-from-another-app) includes real S
 Linux scripts/test.sh passed, including real directory handoff, cross-workspace and draft rejection, archive reload, interrupted cleanup, expiry and target membership.
 
 At 6b60930 the [Xcode 26.6 build and macOS checks](https://github.com/nrempel/blot/actions/runs/53003268509) and [Linux checks](https://github.com/nrempel/blot/actions/runs/53003253233) passed. This includes building the app, extension and UI tests for a generic iPhone Simulator, plus running PDFKit checks. No UI tests executed. Followed up with checks for the extension activation rules and App Group entitlement, and replaced a directory enumerator flagged by Swift concurrency diagnostics in the archive privacy test.
+
+## Browser evidence you can inspect
+
+The local Chromium worker captures its first viewport after extracting the text. The host validates the bounded PNG envelope and Swift checks timing and dimensions. Apple platforms also decode the frame with ImageIO. Older text-only receipts still work. Review the image inline or at full size. Only source details and text enter model context. No control or sign-in is implied.
+
+Built the image using the cached Playwright 1.62.0 wheels offline after the Docker build could not verify the Python package server certificate. Inspected real IANA and Python.org images. IANA’s article was legible. Python.org showed a script-free fallback with navigation, illustrating why the preview needs to distinguish this offline rendering from a live site. Both receipts imported through Swift. One CLI worker finished before the other submission client exited, so the strict continuation check failed. Released both workers and moved the timing assertion after cleanup.
+
+Linux scripts/test.sh, strict Swift lint, local transport and simulator launcher checks passed. Native follow-up includes image sizing in the review sheet and assignment, VoiceOver reading order, large text, and full-size scrolling. No hosted tour.
+
+A separate run of Host/live_client.py --pair confirmed two overlapping containers and both finishing after the Swift client exited. New clients retrieved the same receipts with fresh grants. Each image was present in the local archive. Both containers were released and the evidence attached offline in reverse order with separate drafts intact. This exercises the Swift store on Linux, without an iPhone or hosted computer service.

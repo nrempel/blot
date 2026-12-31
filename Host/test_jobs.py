@@ -46,6 +46,14 @@ class Jobs(unittest.TestCase):
             with self.assertRaises(ValueError):
                 jobs.evidence(json.dumps(raw))
 
+    def test_viewport(self):
+        date = "2026-12-31T13:52:18.278130+00:00"
+        for frame in (None, {}, {"captured": date, "png": "YWJj"},
+                      {"captured": date, "png": "!"}, {"captured": date, "png": "a" * 174765},
+                      {"captured": "yesterday", "png": "abc"}, {"captured": date, "other": True}):
+            with self.assertRaises(ValueError):
+                jobs.evidence(json.dumps(dict(self.result, viewport=frame)))
+
     @patch("jobs.docker")
     @patch("jobs.fetch", return_value=b"<main>Private fixture</main>")
     def test_detach_and_collect(self, fetch, docker):

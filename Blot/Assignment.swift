@@ -440,6 +440,46 @@ private struct KeepPreference: View {
     }
 }
 
+private struct BrowserImage: View {
+    let frame: BrowserViewport
+    @State private var expanded = false
+
+    var body: some View {
+        if let image = UIImage(data: frame.png) {
+            Button {
+                expanded = true
+            } label: {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .clipShape(.rect(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(.secondary.opacity(0.25)) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Enlarge saved browser image")
+            .sheet(isPresented: $expanded) {
+                NavigationStack {
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(uiImage: image).resizable().frame(width: 1280, height: 900)
+                            .accessibilityLabel("Saved browser image")
+                    }
+                    .navigationTitle("Saved image")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { expanded = false }
+                        }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(
+                    frame.captured, format: .dateTime.year().month().day().hour().minute().second().timeZone()
+                )
+                Text("First screen only · Image stays out of your message")
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct AttachmentContent: View {
     let file: Passage
     var body: some View {
@@ -463,6 +503,10 @@ struct AttachmentContent: View {
             if let source = file.source {
                 if !source.title.isEmpty { Text(verbatim: source.title).font(.headline) }
                 if let link = source.link { Link(source.address, destination: link) }
+                if let frame = source.viewport {
+                    BrowserImage(frame: frame)
+                }
+                Text("Page fetched").font(.caption).foregroundStyle(.secondary)
                 Text(source.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())
                 Text(
                     source.truncated
@@ -490,7 +534,7 @@ struct PageReviewSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(
                         "Saved in " + store.channel.name
-                            + ". Attach this page to include it when you send your message to OpenAI."
+                            + ". Attach to include the source and page text when you send your message to OpenAI."
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
                     AttachmentContent(file: review.file)

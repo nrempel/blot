@@ -2,7 +2,7 @@
 
 Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test and private iPhone simulator launcher use localhost. There is no iPhone pairing, AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
 
-A local operator approves a single public URL by passing it to `submit`. The client fetches up to 2 MB of UTF-8 HTML over HTTPS before starting the job. It accepts only the exact pages in `jobs.PAGES`, refuses redirects and sends no account credentials. Chromium reads a snapshot in a detached container. It has no network, login, JavaScript, downloads, service workers or access to other jobs’ files through a shared volume. The result includes the page title, visible text up to 8,000 characters, truncation status, source URL and times. Content loaded by scripts or additional requests is absent. Treat every result as untrusted evidence.
+A local operator approves a single public URL by passing it to `submit`. The client fetches up to 2 MB of UTF-8 HTML over HTTPS before starting the job. It accepts only the exact pages in `jobs.PAGES`, refuses redirects and sends no account credentials. Chromium reads a snapshot in a detached container. It has no network, login, JavaScript, downloads, service workers or access to other jobs’ files through a shared volume. The result includes the page title, visible text up to 8,000 characters, truncation status, source URL and times. Chromium also captures its first 1280 × 900 viewport as a timestamped PNG. It omits images larger than 128 KiB. Older text-only results remain readable. Content loaded by scripts or additional requests is absent. The image shows the offline rendering, which can differ substantially from the live site. Treat every result as untrusted evidence.
 
 ## Try it
 
@@ -29,7 +29,7 @@ Use `stop` with the same ID to request cancellation. A finished result wins if t
 
 ## Review a finished result on iPhone
 
-After `status` reports `finished`, copy `~/.blot-jobs/<id>/evidence.json` to a location you can open in Files. In Blot, choose **+ → Attach from Files** and select the file. The app checks the result format, supports only the public pages listed in this host and labels the content as unverified. Tap **Later** to keep the page for review or **Attach** to include it in the draft. The transfer is manual. No pairing, network connection to the phone or automatic send occurs.
+After `status` reports `finished`, copy `~/.blot-jobs/<id>/evidence.json` to a location you can open in Files. In Blot, choose **+ → Attach from Files** and select the file. The app checks the result format, supports only the public pages listed in this host and labels the content as unverified. Tap **Later** to keep the page for review or **Attach** to include it in the draft. Tap the saved image to inspect it at full size. The image stays with the local evidence. Only text and source details enter the model request. The transfer is manual. No pairing, network connection to the phone or automatic send occurs.
 
 To check interoperability without an iPhone, run the following command from the repository root with the job ID from the example above.
 

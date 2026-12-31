@@ -34,6 +34,7 @@ def run():
         assert proc.returncode == 0 and output.strip() == key
     clients_exited = datetime.now(timezone.utc)
     owners = set()
+    continued = []
     for key, url, title in cases:
         folder = ROOT / key
         owner, state = inspect(folder)
@@ -55,14 +56,18 @@ def run():
         assert result["status"] == "finished", result["status"]
         assert result["id"] == key and result["url"] == url
         finished = datetime.fromisoformat(result["finished"].replace("Z", "+00:00"))
-        assert finished > clients_exited, "Job finished too quickly to prove continuation"
+        continued.append(finished > clients_exited)
         assert title in result["untrustedPage"]["title"]
         assert result["untrustedPage"]["text"]
+        viewport = result["untrustedPage"]["viewport"]
+        assert datetime.fromisoformat(result["fetched"]) <= datetime.fromisoformat(viewport["captured"]) <= finished
         client("release", key)
         assert not (folder / "document.html").exists()
         assert json.loads(client("status", key)) == result
         print("Verified evidence and released", key)
     assert len(owners) == 2
+    # Check timing after releasing both workers, including on a fast host.
+    assert all(continued), f"Only {sum(continued)} jobs finished after both clients exited"
 
 
 if __name__ == "__main__":
