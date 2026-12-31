@@ -189,6 +189,40 @@ import Foundation
     typealias Grant = LocalBrowserGrant
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
+    if action == "private-reserve" || action == "private-recover" {
+        // TLS terminates in the Python test client using its disposable CA.
+        // Process the exact response bytes here, without trusting test keys in Blot.
+        struct Exchange: Decodable {
+            let invitation: Data
+            let result: Data?
+        }
+        let exchange = try JSONDecoder().decode(Exchange.self, from: input)
+        let grant = try Grant.paired(exchange.invitation, host: "test-node.example.ts.net")
+        let job = SnapshotJob(
+            id: grant.id, address: grant.url, channel: store.channel.id,
+            owner: store.state.owner, computer: grant.host)
+        let start = action == "private-reserve"
+        let request = try grant.request(start ? .start : .check, job: job)
+        guard grant.canStart == start,
+            request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"
+                + job.id.uuidString.lowercased(),
+            request.httpMethod == (start ? "PUT" : "GET"),
+            request.httpBody == (start ? Data(grant.url.utf8) : nil)
+        else { throw Problem.invalid }
+        if start {
+            guard exchange.result == nil else { throw Problem.invalid }
+            store.channel.draft = "Review before sending"
+            try store.reserveSnapshot(job)
+            print("reserved")
+        } else {
+            guard store.pendingBrowser(grant) == job, let result = exchange.result,
+                case .ready = try store.recordSnapshot(job, response: result, status: 200),
+                store.channel.passage == nil, store.channel.turns.isEmpty
+            else { throw Problem.invalid }
+            print("recovered")
+        }
+        return
+    }
     if action == "follow-pair" {
         let grants = try JSONDecoder().decode([Grant].self, from: input)
         let selected = store.channel.id

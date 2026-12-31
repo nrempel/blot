@@ -1,4 +1,5 @@
 """Private HTTPS protocol on localhost. Optional real Chromium, never a public bind."""
+import base64
 import http.client
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ import unittest
 from uuid import uuid4
 
 from jobs import PAGES, inspect, reconcile
+from live_client import CHECK, client
 from loopback import session
 from private_phone import device, tls
 
@@ -40,7 +42,9 @@ class Pairing(unittest.TestCase):
             try:
                 connection.request(method, path, body, headers)
                 response = connection.getresponse()
-                return response.status, json.loads(response.read())
+                raw = response.read()
+                self.payload = base64.b64encode(raw).decode()
+                return response.status, json.loads(raw)
             finally:
                 connection.close()
 
@@ -74,17 +78,23 @@ class Pairing(unittest.TestCase):
 
     @unittest.skipUnless(LIVE, "Pass --live for one IANA read with rootless Docker")
     def test_read_and_resume(self):
+        self.assertTrue(CHECK.exists(), "Build Swift checks with scripts/test.sh first")
+        archive = self.root / "swift"
+        archive.mkdir()
         page = PAGES[0]
         with session(self.root, self.job, page, private=self.private):
             status, grant = self.request()
             self.assertEqual(status, 200)
-            auth = "Bearer " + grant["secret"]
+            original = grant["secret"]
+            self.assertEqual(client("private-reserve", archive, {"invitation": self.payload}), "reserved")
+            auth = "Bearer " + original
             self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 202)
         try:
             with session(self.root, self.job, page, private=self.private):
                 status, grant = self.request()
                 self.assertEqual(status, 200)
                 self.assertFalse(grant["canStart"])
+                invitation = self.payload
                 auth = "Bearer " + grant["secret"]
                 self.assertEqual(self.request(self.path, "PUT", page, Authorization=auth)[0], 403)
                 for _ in range(60):
@@ -96,8 +106,17 @@ class Pairing(unittest.TestCase):
                 self.assertEqual(result["status"], "finished")
                 self.assertEqual(result["id"], self.job)
                 self.assertTrue(result["untrustedPage"]["text"])
+                self.assertEqual(client("private-recover", archive, {
+                    "invitation": invitation, "result": self.payload,
+                }), "recovered")
                 print("TLS reconnect:", result["untrustedPage"]["title"],
                       "viewport:", "viewport" in result["untrustedPage"])
+            self.assertEqual(client("attach", archive, self.job), "attached " + page)
+            for saved in archive.rglob("*"):
+                if saved.is_file():
+                    self.assertTrue(all(secret.encode() not in saved.read_bytes()
+                                        for secret in (original, grant["secret"])))
+            print("Swift reservation, relaunch, recovery and offline attachment passed")
         finally:
             reconcile(self.root, self.job, "stop")
             container, state = inspect(self.root / self.job)
