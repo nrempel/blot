@@ -20,6 +20,12 @@ The launcher builds Release and installs it in a simulator named **Blot Sign-In*
 
 This is an interactive test. Keep recording off and use the reporting precautions above. No live grant has been verified in Simulator yet. The automated Safari refusal test uses only a local redirect. A successful Simulator run still leaves real-device suspension, Keychain protection and browser handoff to verify on iPhone.
 
+## Check the signed-out browser handoff
+
+For an isolated check of the real authorization URL, manually run [Signed-out ChatGPT handoff](https://github.com/nrempel/blot/actions/workflows/sign-in.yml) on main. Reserve this for sign-in changes that need a native browser. The workflow creates a new iPhone simulator, builds Release and runs only the signed-out UI test. It checks consent cancellation and draft restoration, then opens OpenAI through the app and looks for a login prompt. It never types into Safari, supplies an account, accepts a grant or sends a model request. There is no artifact upload.
+
+A successful result establishes that the login screen was recognizable from that runner. A challenge or an inaccessible web view can prevent detection. Neither outcome proves the callback, exchange, identity verification or plan access. Use the private interactive check above for those steps.
+
 ## Before sending
 
 1. Draft a question, open **Continue with ChatGPT**, cancel the explanation, then cancel the browser on a second attempt. Check the draft after each and after a force quit.

@@ -284,8 +284,28 @@ final class BlotUITests: XCTestCase {
             let proceed = app.alerts.buttons["Continue"]
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
-            let page = app.webViews.firstMatch
-            guard page.waitForExistence(timeout: 35) else {
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+            let page: XCUIElement
+            if app.webViews.firstMatch.waitForExistence(timeout: 20) {
+                page = app.webViews.firstMatch
+            } else if safari.state == .runningForeground
+                && safari.webViews.firstMatch.waitForExistence(timeout: 15)
+            {
+                page = safari.webViews.firstMatch
+            } else {
+                if app.alerts.firstMatch.exists {
+                    print("BlotCheck app-alert")
+                    for (phrase, category) in [
+                        ("Keychain", "keychain"), ("callback", "callback"), ("verify", "verification"),
+                    ] {
+                        if app.alerts.staticTexts.matching(
+                            NSPredicate(format: "label CONTAINS[c] %@", phrase)
+                        ).firstMatch.exists {
+                            print("BlotCheck " + category)
+                        }
+                    }
+                }
+                if app.buttons["Done"].exists { print("BlotCheck browser-controls") }
                 XCTFail("No accessible Safari page")
                 return
             }

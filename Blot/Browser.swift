@@ -6,8 +6,37 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
     var id = UUID()
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+        let browser = SFSafariViewController(url: url)
+        #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
+            browser.delegate = context.coordinator
+            context.coordinator.record("presented")
+        #endif
+        return browser
     }
+
+    #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
+        // The remote Safari view may be invisible to XCTest. Only fixed flags
+        // leave this delegate. Never record a URL, state or browser content.
+        func makeCoordinator() -> Probe { Probe() }
+
+        final class Probe: NSObject, SFSafariViewControllerDelegate {
+            func record(_ stage: String) {
+                let file = URL.cachesDirectory.appending(path: "blot-check-" + stage)
+                try? Data().write(to: file)
+            }
+
+            func safariViewController(
+                _ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool
+            ) {
+                record(didLoadSuccessfully ? "loaded" : "load-failed")
+            }
+
+            func safariViewController(_ controller: SFSafariViewController, initialLoadDidRedirectTo url: URL)
+            {
+                record("redirected")
+            }
+        }
+    #endif
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
 }
 

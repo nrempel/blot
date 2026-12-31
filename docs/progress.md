@@ -394,3 +394,9 @@ The earlier signed-out probe used a plain UUID for the host. A follow-up used Bl
 Following OpenAI’s [admission and recovery guidance](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), an unclassified HTTP 401 or subscription_sharing_invalid_user keeps the selected account and pauses new requests. The person can check the selected account and explicitly reload models. A successful model list clears the access pause without replaying anything. It cannot establish remaining allowance or guarantee Responses access. Confirmed terminal refresh errors still require sign-in.
 
 Strict formatting and scripts/test.sh passed. Offline checks cover empty and detail-only 401 responses, structured identity errors, relaunch, unavailable and empty catalogs, duplicate checks, successful discovery, retained drafts and no inference during recovery. The new prompt and provider behavior still need interactive Apple verification. No hosted simulator run.
+
+## Release browser handoff
+
+The [first signed-out check](https://github.com/nrempel/blot/actions/runs/52971650131) at e976bfe built Release on a new simulator. Cancellation and draft restoration passed. After Continue, XCTest could not find a web view in the app within 35 seconds. The failure does not establish an OpenAI rejection. No user credentials, plan grant, model requests or screenshot tour.
+
+The follow-up uses normal simulator signing, checks the Safari service and observes Safari’s initial load and redirect delegates through simulator-only flags. It filters the build stream to fixed milestones and error locations. No browser content, callback parameters or result bundles are exported. Local project and formatting checks passed.

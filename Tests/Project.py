@@ -66,3 +66,25 @@ for invalid in [{}, {runtime: [dedicated, dedicated]}]:
         continue
     raise AssertionError("Missing or ambiguous sign-in simulator")
 print("Private sign-in simulator selection and reuse passed")
+
+handoff = Path(".github/workflows/sign-in.yml").read_text()
+assert "github.ref == 'refs/heads/main'" in handoff
+assert "if existing or not create:" in handoff and '["create", *create]' in handoff
+assert "secrets." not in handoff and "upload-artifact" not in handoff
+assert "-configuration Release" in handoff and "SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK" in handoff
+assert re.findall(r"-only-testing:(\S+)", handoff) == ["BlotUITests/BlotUITests/testSignedOutHandoff"]
+probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[1].split("#endif", 1)[0]
+assert "testSignedOutHandoff" in probe and "capture(" not in probe
+assert ".typeText(" not in probe.split("proceed.tap()", 1)[1]
+print("Signed-out handoff uses a fresh simulator, one isolated test and no uploaded artifacts")
+
+from contextlib import redirect_stdout
+from io import StringIO
+
+milestones = runpy.run_path("scripts/sign-in-log.py")["milestones"]
+output = StringIO()
+with redirect_stdout(output):
+    assert not milestones(["BlotCheck login-page", "BlotCheck private", "https://example.org/private"])
+    assert milestones(["/project/BlotUITests.swift:17: error: private", "Executed 1 test, with 0 failures"])
+assert output.getvalue().splitlines() == ["BlotCheck login-page", "Error in BlotUITests.swift at line 17"]
+print("Signed-out test logs suppress raw browser output and reject a missing test result")
