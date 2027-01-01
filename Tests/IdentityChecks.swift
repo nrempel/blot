@@ -92,6 +92,12 @@ struct TestIssuer {
         let valid = try sign("fresh", replacing: ["aud": ["issued"], "azp": "issued"])
         let identity = try await Identity.verify(valid, client: "issued", nonce: "fresh", read: read)
         assert(identity.sub == "subject" && identity.email == "Example")
+        do {
+            _ = try await Identity.verify(valid, client: "issued", nonce: "fresh") { request in
+                (self.keys, InferenceChecks.response(request, 429))
+            }
+            fatalError("Accepted a throttled signing key response")
+        } catch let failure as AuthorizationUnavailable { assert(failure.throttled) }
         let wrong: [[String: Any]] = [
             ["aud": "other"], ["aud": ["issued", "other"]], ["azp": "other"],
             ["iss": "https://example.org"], ["nonce": "old"], ["exp": 1], ["sub": ""],

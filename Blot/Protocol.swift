@@ -144,10 +144,29 @@ struct ExpiredCode: Error {}
 /// An unavailable authentication service does not establish revocation or
 /// tell us anything about the subscriber's plan allowance.
 struct AuthorizationUnavailable: Error {
-    static func check(_ response: URLResponse) throws {
-        if let http = response as? HTTPURLResponse, (500...599).contains(http.statusCode) {
-            throw AuthorizationUnavailable()
+    var throttled = false
+    var retryAfter: Int?
+
+    var retryMessage: String {
+        guard let retryAfter else { return "Try again later." }
+        let minutes = (retryAfter + 59) / 60
+        return minutes == 1 ? "Try again in a minute." : "Try again in \(minutes) minutes."
+    }
+
+    static func check(_ response: URLResponse, code: String? = nil) throws {
+        guard let http = response as? HTTPURLResponse else { return }
+        if (500...599).contains(http.statusCode) { throw AuthorizationUnavailable() }
+        // Only a recognized code can establish a plan limit at the OAuth
+        // endpoint. A generic 429 here or at JWKS is a temporary throttle.
+        guard http.statusCode == 429, AccessFailure.classify(code: code) == nil else { return }
+        var failure = AuthorizationUnavailable(throttled: true)
+        if let value = http.value(forHTTPHeaderField: "Retry-After"), value.utf8.count <= 4,
+            value.utf8.allSatisfy({ (48...57).contains($0) }),
+            let seconds = Int(value), (1...3600).contains(seconds)
+        {
+            failure.retryAfter = seconds
         }
+        throw failure
     }
 }
 
@@ -182,11 +201,11 @@ enum TokenExchange {
         }
         let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
         let (data, response) = try await read(Self.form(url, fields))
-        try AuthorizationUnavailable.check(response)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let nested = envelope?["error"] as? [String: Any]
             let code = envelope?["error"] as? String ?? nested?["code"] as? String
+            try AuthorizationUnavailable.check(response, code: code)
             if code == "invalid_grant", case .authorization = self {
                 throw ExpiredCode()
             }

@@ -169,6 +169,27 @@ enum SessionChecks {
                     fatalError("Accepted an unavailable authorization service")
                 } catch is AuthorizationUnavailable {}
             }
+            for value in ["61", "1", "3601", "-2", "+1", "private"] {
+                do {
+                    _ = try await exchange.perform { request in
+                        let http = HTTPURLResponse(
+                            url: request.url!, statusCode: 429, httpVersion: nil,
+                            headerFields: ["Retry-After": value])!
+                        return (Data(#"{"error":"rate_limited","message":"private"}"#.utf8), http)
+                    }
+                    fatalError("Accepted throttled authorization")
+                } catch let failure as AuthorizationUnavailable {
+                    assert(failure.throttled && !failure.retryMessage.contains("private"))
+                    assert(failure.retryAfter == (value == "61" ? 61 : value == "1" ? 1 : nil))
+                    if value == "61" { assert(failure.retryMessage == "Try again in 2 minutes.") }
+                }
+            }
+            do {
+                _ = try await exchange.perform {
+                    response($0, 429, #"{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}"#)
+                }
+                fatalError("Missed explicit plan limit")
+            } catch AccessFailure.limit {}
             let tokens = try await exchange.perform { request in
                 assert(request.url?.absoluteString == "https://auth.openai.com/api/accounts/oauth/token")
                 assert(request.httpMethod == "POST")
@@ -299,7 +320,8 @@ enum SessionChecks {
 
     private static func checkInterruptedConsent() async throws {
         enum Failure: CaseIterable {
-            case exchange, verification, exchangeOutage, keyOutage, cancelled, invalidIdentity, superseded
+            case exchange, verification, exchangeOutage, keyOutage, throttle, cancelled, invalidIdentity,
+                superseded
         }
         for failure in Failure.allCases {
             let storage = Storage()
@@ -317,6 +339,7 @@ enum SessionChecks {
                         switch failure {
                         case .exchange: throw URLError(.networkConnectionLost)
                         case .exchangeOutage: throw AuthorizationUnavailable()
+                        case .throttle: throw AuthorizationUnavailable(throttled: true, retryAfter: 61)
                         case .cancelled: throw URLError(.cancelled)
                         case .superseded:
                             _ = try await sessions.begin(.primary, redirect: redirect)
@@ -335,6 +358,9 @@ enum SessionChecks {
                 fatalError()
             } catch let problem as Problem {
                 assert(
+                    problem.message.contains("in 2 minutes") == (failure == .throttle))
+                assert(problem.recovery == .none)
+                assert(
                     problem.message.contains("temporarily unavailable")
                         == (failure == .exchangeOutage || failure == .keyOutage))
                 assert(
@@ -352,7 +378,8 @@ enum SessionChecks {
                 fatalError()
             } catch is Problem {}
             let retry = try await sessions.begin(.primary, redirect: redirect)
-            let recoverable = [.exchange, .verification, .keyOutage, .exchangeOutage].contains(failure)
+            let recoverable = [.exchange, .verification, .keyOutage, .exchangeOutage, .throttle].contains(
+                failure)
             assert(retry.registration == (recoverable ? "issued" : nil))
             assert(
                 retry.state != first.state && retry.nonce != first.nonce && retry.verifier != first.verifier)
@@ -566,6 +593,22 @@ enum SessionChecks {
             assert(test.record.client == "issued")
         }
 
+        let limited = Storage()
+        let originalTokens = limited.record.tokens
+        let throttled = limited.make(refresh: { client, secret in
+            try await TokenExchange.refresh(client: client, secret: secret).perform { request in
+                (Data(), InferenceChecks.response(request, 429))
+            }
+        })
+        do {
+            _ = try await throttled.access(.primary)
+            fatalError("Unexpected renewal")
+        } catch let problem as Problem {
+            assert(problem.recovery == .interrupted && problem.message.contains("session renewals"))
+        }
+        assert(
+            limited.record.rotation == nil && limited.record.tokens == originalTokens && limited.saves == 2)
+        print("OAuth throttling preserves the session without reporting a ChatGPT plan limit")
         let outage = Storage()
         let before = outage.record.tokens
         let waiting = outage.make(refresh: { _, _ in throw AuthorizationUnavailable() })

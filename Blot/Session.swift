@@ -204,8 +204,12 @@ actor Sessions {
             try Task.checkCancellation()
             guard authorization?.state == attempt.state else { throw Problem.invalid }
             let message: String
-            if error is AuthorizationUnavailable {
-                message = "OpenAI sign-in is temporarily unavailable. Try again later. Your draft is saved."
+            if let failure = error as? AuthorizationUnavailable {
+                let reason =
+                    failure.throttled
+                    ? "OpenAI is limiting sign-in requests."
+                    : "OpenAI sign-in is temporarily unavailable."
+                message = reason + " " + failure.retryMessage + " Your draft is saved."
             } else if error is ExpiredCode {
                 message =
                     "That sign-in code expired or was declined. Start a new sign-in. Your draft is saved."
@@ -379,6 +383,11 @@ actor Sessions {
                     try save(current)
                     if let failure = error as? AccessFailure { throw failure.problem }
                     if offline { throw error }
+                    if let failure = error as? AuthorizationUnavailable, failure.throttled {
+                        throw Problem(
+                            "OpenAI is limiting session renewals. " + failure.retryMessage,
+                            recovery: .interrupted)
+                    }
                     throw Problem(
                         "OpenAI couldn’t renew this session right now. Try again later.",
                         recovery: .interrupted)
