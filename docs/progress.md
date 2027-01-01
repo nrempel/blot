@@ -1429,6 +1429,10 @@ Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cove
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53120427627) passed on 63d2619. [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120426278) timed out type-checking the concatenated confirmation text for the remaining date range in Sources.swift. Moved that message to a typed String helper and used verbatim Text. No permission or range changes.
 
+## Merge-conflict-proof project file lists
+
+Converted `Blot`, `Share` and `BlotUITests` to Xcode buildable folders (`objectVersion 77`), moved the portable source list to `scripts/portable-files.txt`, and sorted suite registration in `Tests/main.swift` one call per line with matching membership checks. Verified locally on macOS with `scripts/test.sh`, strict `swift-format lint`, unsigned `xcodebuild build-for-testing` and `--tour` launch in an iPhone Simulator; no app behavior changed.
+
 ## Keep concurrent answers out of a correction
 
 [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120826092) and [portable checks](https://github.com/nrempel/blot/actions/runs/53120826922) passed on 471222a after the Sources.swift change.
@@ -2069,3 +2073,13 @@ Hardened local archive recovery in `Blot/Storage.swift` and optimized large-work
   - Draft autosave checkpoint: avg 62.36 ms → 11.27 ms (~5.5x faster)
 - **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
 - **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.
+
+## Prepare for TestFlight and App Store review
+
+Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.
+
+Local scripts/test.sh passed. The unsigned Debug simulator and Release device builds succeeded. Both built apps contain the encryption key, manifest and new calendar text. The Release app has no camera text and references no camera framework classes. A temporary UI test, not committed, confirmed the calendar prompt on an iOS 26.5 simulator. The fictional tour opened on an iOS 27.0 simulator.
+
+On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
+
+Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
