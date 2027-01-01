@@ -117,6 +117,25 @@ import Foundation
     let laterRequest = try delayed.request(.start, job: later)
     assert(laterRequest.url!.path.hasSuffix("/at/" + String(due)))
     assert(laterRequest.httpBody == start.httpBody)
+    var independentGrant = delayed
+    independentGrant.independent = true
+    var detached = later
+    detached.independent = true
+    rejects { _ = try delayed.request(.start, job: detached) }
+    rejects { _ = try independentGrant.request(.start, job: later) }
+    let scheduledRead = try independentGrant.request(.start, job: detached)
+    assert(scheduledRead.url!.path == laterRequest.url!.path + "/independent")
+    independentGrant.allowReturn = true
+    assert(independentGrant.returnDeadline(for: due) == nil)
+    let independentReceipt = try JSONSerialization.data(withJSONObject: [
+        "id": detached.id.uuidString, "url": detached.address, "status": "scheduled",
+        "scheduledFor": due, "independent": true,
+    ])
+    let confirmed = try detached.outcome(independentReceipt, status: 202)
+    assert(confirmed == .scheduled)
+    rejects { _ = try later.outcome(independentReceipt, status: 202) }
+    detached.scheduledFor = nil
+    rejects { _ = try independentGrant.request(.start, job: detached) }
     do {
         let old = try delayed.request(.start, job: later, recoverAfterClose: true)
         assert(old.url == laterRequest.url)
@@ -637,6 +656,7 @@ import Foundation
             let due: Int?
             let recoverAfterClose: Bool?
             let inspection: Bool?
+            let independent: Bool?
             let command: String?
             let result: Data?
         }
@@ -655,12 +675,13 @@ import Foundation
             ?? SnapshotJob(
                 id: grant.id, address: grant.url, channel: selected,
                 owner: store.state.owner, computer: grant.host, scheduledFor: exchange.due,
-                inspection: exchange.inspection)
+                inspection: exchange.inspection, independent: exchange.independent)
         let request = try grant.request(
             start ? .start : .check, job: job, recoverAfterClose: exchange.recoverAfterClose == true)
         let schedulePath =
             (exchange.due.map { "/at/" + String($0) } ?? "")
             + (exchange.recoverAfterClose == true ? "/return" : "")
+            + (exchange.independent == true ? "/independent" : "")
         let suffix = exchange.inspection == true && start ? "/inspect" : ""
         guard action == "private-inspect" || grant.canStart == start,
             request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"

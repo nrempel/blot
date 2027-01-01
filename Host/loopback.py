@@ -43,10 +43,13 @@ def session(root, identifier, url, *, private=None):
 
 
 @contextmanager
-def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=False, returns=None):
+def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=False, returns=None,
+             independent=False):
     """Share a listener, never an authorization, between two private jobs."""
     if len(jobs) not in (1, 2) or len({key for key, _ in jobs}) != len(jobs):
         raise ValueError("Expected one or two distinct jobs")
+    if independent and (not private or on_schedule is not None or returns is not None):
+        raise ValueError("Independent reads require a separate private invitation")
     codes = []
     if private:
         host, address, context, *codes = private
@@ -70,8 +73,10 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                        "expires": expires, "canStart": can_start})
         if allow_inspection and private:
             grants[-1]["allowInspection"] = True
-        if on_schedule and private and can_start:
+        if (on_schedule or independent) and private and can_start:
             grants[-1]["allowLater"] = True
+            if independent:
+                grants[-1]["independent"] = True
             if returns is not None:
                 grants[-1]["allowReturn"] = True
     attempts = 5
@@ -190,11 +195,13 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                 if not grant.get("allowInspection") or (not self.inspecting and self.path != path):
                     return self.reply(403)
             elif self.path != path:
-                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})(/return)?", self.path)
+                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})(/return|/independent)?", self.path)
                 if not match or self.command != "PUT" or not grant.get("allowLater"):
                     return self.reply(404)
                 self.due = int(match[1])
-                self.recover = bool(match[2])
+                if (match[2] == "/independent") != independent:
+                    return self.reply(403)
+                self.recover = match[2] == "/return"
                 if self.recover and not grant.get("allowReturn"):
                     return self.reply(403)
             with operations[identifier]:
@@ -227,8 +234,9 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                             if reservation is None:
                                 return self.reply(403)
                         else:
-                            reservation = schedule(root, identifier, selected, self.due)
-                        on_schedule(reservation)
+                            reservation = schedule(root, identifier, selected, self.due, independent=independent)
+                        if not independent:
+                            on_schedule(reservation)
                         return self.reply(202, reservation)
                     if self.inspecting:
                         submit(root, identifier, selected, inspection=True)

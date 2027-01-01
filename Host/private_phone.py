@@ -80,7 +80,10 @@ def main():
     mode.add_argument("--wikipedia", action="store_true",
                       help="Let the paired phone choose one English Wikipedia article")
     mode.add_argument("--resume", type=UUID, action="append", help="One job ID per option, up to two")
-    parser.add_argument("--allow-later", action="store_true",
+    timing = parser.add_mutually_exclusive_group()
+    timing.add_argument("--independent", action="store_true",
+                        help="Allow one scheduled read to continue after this terminal closes")
+    timing.add_argument("--allow-later", action="store_true",
                         help="Allow one phone-approved read per new job within 24 hours")
     parser.add_argument("--allow-return", action="store_true",
                         help="With --allow-later, offer read-only recovery until one hour after the chosen time")
@@ -91,7 +94,7 @@ def main():
     args = parser.parse_args()
     if args.allow_return and not args.allow_later:
         parser.error("Use --allow-return with --allow-later.")
-    if args.allow_later and args.resume:
+    if (args.allow_later or args.independent) and args.resume:
         parser.error("Resume only checks an existing job.")
     if len(args.page or args.resume or []) > 2:
         parser.error("Use up to two jobs at a time.")
@@ -136,7 +139,8 @@ def main():
         try:
             with sessions(folder, jobs, private=(host, address, context, *codes),
                           on_schedule=queue if args.allow_later else None,
-                          allow_inspection=args.allow_inspection, returns=returns) as grants:
+                          allow_inspection=args.allow_inspection, returns=returns,
+                          independent=args.independent) as grants:
                 if any(grant["canStart"] == bool(args.resume) for grant in grants):
                     raise SystemExit("Job reservation changed.")
                 print("Computer", host)
@@ -156,6 +160,8 @@ def main():
                 print("Pairing and browser control expire in ten minutes.")
                 if returns:
                     print("If selected on the phone, status access lasts until one hour after the read.")
+                if args.independent:
+                    print("Scheduled reads continue after Control-C. Stop one with python3 Host/jobs.py stop JOB_ID.")
                 if args.allow_later:
                     print("Keep this terminal open for scheduled reads. Control-C cancels waiting jobs.")
                 while time.time() < grants[0]["expires"]:

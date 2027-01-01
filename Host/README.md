@@ -123,6 +123,20 @@ A lost stop confirmation appears in Needs you immediately. An unconfirmed start 
 
 Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.
 
+### Close the terminal before a scheduled read
+
+For a read that survives closing the pairing terminal, use a new invitation on your private computer.
+
+```sh
+python3 Host/private_phone.py --independent --page https://www.iana.org/help/example-domains
+```
+
+Keep the job ID. On the paired Debug iPhone, choose **Read later**, review the address and time and tap **Schedule independent read**. Wait for confirmation. A separate local process now waits for just that page and time. **Control-C closes the listener and leaves the read scheduled.** To cancel use `python3 Host/jobs.py stop JOB_ID`. Check the returned status. A request already underway may finish.
+
+Keep the computer awake, signed in and connected, with Docker running. This mode installs no service. It cannot survive a restart or a system that ends all processes on logout. A stopped waiter does not restart. Check the job after the scheduled time. A check more than a minute late marks an unclaimed read missed.
+
+After closing the terminal, open a fresh one and run `python3 Host/private_phone.py --resume JOB_ID` to collect the result. Reconnect in the original channel. A saved status key only works while the original listener stays available. This mode has no extended return window and cannot be combined with `--allow-later` or `--allow-return`. Ordinary scheduled reads still use the original terminal.
+
 ### Review two pages in separate channels
 
 On the same private host, invite two channels at once.

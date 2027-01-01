@@ -22,6 +22,17 @@ class Jobs(unittest.TestCase):
                      "State": {"Status": "running", "Running": True}}
         self.result = {"title": "Title", "text": "Public evidence", "truncated": False}
 
+    @patch("jobs.start_waiter", side_effect=OSError("Worker unavailable"))
+    @patch("jobs.launch")
+    def test_independent_start_failure(self, launch, start):
+        with self.assertRaises(OSError):
+            jobs.schedule(self.root, self.key, self.page, int(jobs.time.time()) + 90, independent=True)
+        start.assert_called_once()
+        self.assertEqual(jobs.reconcile(self.root, self.key)["status"], "interrupted")
+        with self.assertRaises(FileExistsError):
+            jobs.schedule(self.root, self.key, self.page, int(jobs.time.time()) + 90, independent=True)
+        launch.assert_not_called()
+
     @patch("jobs.docker")
     def test_screen_limits(self, docker):
         for control in ("0:click", "0:down\n", "61:finish", "-1:up", "01:up", "status:down"):

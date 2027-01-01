@@ -463,12 +463,13 @@ extension Inference {
         private var restoredJob: SnapshotJob? = nil
         private enum CodingKeys: String, CodingKey {
             case id, url, port, secret, readSecret, expires, canStart, host, allowLater, allowInspection,
-                allowReturn
+                allowReturn, independent
         }
         let expires: Double
         let canStart: Bool
         var allowLater: Bool? = nil
         var allowReturn: Bool? = nil
+        var independent: Bool? = nil
         var allowInspection: Bool? = nil
         let host: String?
 
@@ -490,7 +491,9 @@ extension Inference {
         }
 
         func returnDeadline(for due: Int?) -> Double? {
-            guard let due, allowReturn == true, allowLater == true, supportsRecovery, canStart else {
+            guard let due, independent != true, allowReturn == true, allowLater == true, supportsRecovery,
+                canStart
+            else {
                 return nil
             }
             return Double(due) + 3600
@@ -514,7 +517,8 @@ extension Inference {
                 ticket.key.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem.invalid }
             if ticket.scheduledReturn == true {
-                guard ticket.onAppReturn == true, job.inspection != true, let due = job.scheduledFor,
+                guard ticket.onAppReturn == true, job.independent != true, job.inspection != true,
+                    let due = job.scheduledFor,
                     Double(due) <= now.timeIntervalSince1970 + 86410,
                     ticket.expires == Double(due) + 3600
                 else { throw Problem.invalid }
@@ -684,6 +688,7 @@ extension Inference {
             }
             var suffix = ""
             let now = Date().timeIntervalSince1970
+            if action == .start, job.independent == true && job.scheduledFor == nil { throw Problem.invalid }
             if action == .start, job.inspection == true {
                 guard host != nil, allowInspection == true, job.scheduledFor == nil else {
                     throw Problem.invalid
@@ -693,7 +698,9 @@ extension Inference {
             if action == .start, let due = job.scheduledFor {
                 guard allowLater == true, host != nil, Double(due) > now, Double(due) <= now + 86400
                 else { throw Problem("Choose a later time within the next 24 hours.") }
+                guard (independent == true) == (job.independent == true) else { throw Problem.invalid }
                 suffix = "/at/" + String(due)
+                if job.independent == true { suffix += "/independent" }
                 if recoverAfterClose, returnDeadline(for: due) != nil { suffix += "/return" }
             }
             guard now < expires, job.id == id, job.address == url,

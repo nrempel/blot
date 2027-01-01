@@ -341,6 +341,10 @@ Interrupt the connection after asking Blot to stop. **Browser stop unconfirmed**
 
 Interrupt the connection during **Hand back this screen**. Relaunch and check that **Browser handback unconfirmed** replaces the prompt to choose a screen. Reconnect to the original job. A fresh paused response should restore controls only with an active control grant. Check that a completed read preserves the chosen image, a second draft stays selected and relaunch sends no handback command. Try VoiceOver at the largest text size.
 
+## Independent scheduled read
+
+Use [an independent invitation](../Host/README.md#close-the-terminal-before-a-scheduled-read). Check the time, computer, page, continuing access disclosure and button with VoiceOver and large text. Schedule for five minutes ahead, confirm the receipt, close the pairing terminal and quit Blot. Verify one public fetch after the due time. Reopen Blot and reconnect to the same ID for review. Verify no message or automatic attachment. Repeat with a second job and use the computer’s stop command before the due time. Confirm zero fetches for that ID. With a standard invitation, confirm closing the terminal with Control-C still cancels pending reads.
+
 ## One scheduled browser read
 
 With the [private host](../Host/README.md#schedule-one-public-read), pair once without the scheduling flag. Verify there is no time picker. Pair with the flag and schedule one public page for a few minutes ahead. Check VoiceOver, large text and time zone. Close Blot before the read and confirm no page has been fetched yet. Return after the chosen time. Open **Needs you** and tap the scheduled read. Check the timestamp and review the page before attaching. Close the review and confirm the row persists across relaunch. Keep the page for comparison and verify the row clears. Repeat with result muting enabled and check the ready row stays hidden. The original draft and other channels should stay untouched.

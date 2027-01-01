@@ -27,20 +27,20 @@ HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
 
 
-def serve(connection, root, jobs, codes):
+def serve(connection, root, jobs, codes, independent):
     """No parent Python objects, grants or open sockets survive this launch."""
     with connection:
         private = HOST, "127.0.0.1", tls(root / "test.crt", root / "test.key"), *codes
-        with sessions(root, jobs, private=private):
+        with sessions(root, jobs, private=private, independent=independent):
             connection.send("ready")
             connection.recv()
 
 
 @contextmanager
-def host_process(root, jobs, codes):
+def host_process(root, jobs, codes, *, independent=False):
     context = multiprocessing.get_context("spawn")
     parent, child = context.Pipe()
-    process = context.Process(target=serve, args=(child, root, jobs, codes))
+    process = context.Process(target=serve, args=(child, root, jobs, codes, independent))
     with parent:
         process.start()
         child.close()
@@ -140,6 +140,7 @@ class Pairing(unittest.TestCase):
             self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=read)[0], 403)
             self.assertEqual(self.request(path, "PUT", PAGES[1], Authorization=auth)[0], 400)
             self.assertEqual(self.request(path + "/return", "PUT", PAGES[0], Authorization=auth)[0], 403)
+            self.assertEqual(self.request(path + "/independent", "PUT", PAGES[0], Authorization=auth)[0], 403)
             self.assertEqual(reservations, [])
             status, receipt = self.request(path, "PUT", PAGES[0], Authorization=auth)
             self.assertEqual(status, 202)
@@ -243,6 +244,70 @@ class Pairing(unittest.TestCase):
             if (self.root / self.job / "source.json").exists():
                 reconcile(self.root, self.job, "stop")
                 container, state = inspect(self.root / self.job)
+                if state["Status"] == "exited":
+                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+
+    def test_independent_stop(self):
+        with sessions(self.root, [(self.job, PAGES[0])], private=self.private, independent=True):
+            grant = self.request()[1]
+            auth = "Bearer " + grant["secret"]
+            read = "Bearer " + grant["readSecret"]
+            due = int(time.time()) + 120
+            path = self.path + "/at/" + str(due)
+            self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 403)
+            path += "/independent"
+            self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=read)[0], 403)
+            self.assertEqual(self.request(path, "PUT", PAGES[1], Authorization=auth)[0], 400)
+            self.assertFalse((self.root / self.job).exists())
+            status, receipt = self.request(path, "PUT", PAGES[0], Authorization=auth)
+            self.assertEqual(status, 202)
+            self.assertTrue(receipt["independent"])
+            self.assertNotEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 202)
+            self.assertEqual(self.request(self.path, "DELETE", None, Authorization=auth)[1]["status"], "interrupted")
+        self.assertEqual(reconcile(self.root, self.job)["status"], "interrupted")
+        self.assertFalse((self.root / self.job / "claimed.json").exists())
+
+    @unittest.skipUnless(LIVE, "Pass --live for independent Chromium")
+    def test_independent_live(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        page = PAGES[0]
+        folder = self.root / self.job
+        try:
+            with host_process(self.root, [(self.job, page)], [self.private[-1]], independent=True):
+                grant = self.request()[1]
+                due = int(time.time()) + 7
+                path = client("private-reserve", archive, {
+                    "invitation": self.payload, "due": due, "independent": True})
+                self.assertEqual(path, self.path + "/at/" + str(due) + "/independent")
+                status, receipt = self.request(path, "PUT", page, Authorization="Bearer " + grant["secret"])
+                self.assertEqual((status, receipt["status"], receipt["independent"]), (202, "scheduled", True))
+            self.assertLess(time.time(), due)
+            self.assertFalse((folder / "claimed.json").exists())
+            for _ in range(100):
+                if (folder / "source.json").exists() or (folder / "evidence.json").exists():
+                    break
+                time.sleep(1)
+            self.assertTrue((folder / "source.json").exists())
+            with session(self.root, self.job, page, private=self.private):
+                renewed = self.request()[1]
+                invitation = self.payload
+                self.assertFalse(renewed["canStart"])
+                for _ in range(60):
+                    status, receipt = self.request(self.path, "GET", None, Authorization="Bearer " + renewed["secret"])
+                    if receipt.get("status") != "running":
+                        break
+                    time.sleep(1)
+                self.assertEqual((status, receipt["status"]), (200, "finished"))
+                self.assertEqual(client("private-recover", archive, {
+                    "invitation": invitation, "result": self.payload}), "recovered")
+            self.assertEqual(client("attach", archive, self.job), "attached " + page)
+            print("Independent Chromium read started after both Swift and host processes exited")
+        finally:
+            if folder.exists() and (folder / "schedule.json").exists():
+                reconcile(self.root, self.job, "stop")
+            if (folder / "source.json").exists():
+                container, state = inspect(folder)
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 

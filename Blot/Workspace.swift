@@ -2332,6 +2332,7 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
     var scheduledFor: Int?
     var inspection: Bool?
     var quietIfMatching: Bool?
+    var independent: Bool?
 
     var scheduledDate: Date? { scheduledFor.map { Date(timeIntervalSince1970: Double($0)) } }
 
@@ -2346,6 +2347,7 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
             let id: UUID
             let url, status: String
             let scheduledFor: Int?
+            let independent: Bool?
             let screen: BrowserScreen?
         }
         let decoder = JSONDecoder()
@@ -2363,7 +2365,9 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
         switch (status, receipt.status) {
         case (202, "accepted") where scheduledFor == nil: return .accepted
         case (202, "scheduled"), (200, "scheduled"), (200, "missed"):
-            guard let scheduledFor, receipt.scheduledFor == scheduledFor else { throw Problem.invalid }
+            guard let scheduledFor, receipt.scheduledFor == scheduledFor,
+                (receipt.independent == true) == (independent == true)
+            else { throw Problem.invalid }
             return receipt.status == "missed" ? .missed : .scheduled
         case (200, "inspecting"):
             guard inspection == true, scheduledFor == nil, let screen = receipt.screen,

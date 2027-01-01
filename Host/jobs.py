@@ -9,6 +9,9 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import sys
+import select
+from threading import Thread
 import tempfile
 import urllib.request
 from uuid import UUID
@@ -113,14 +116,62 @@ def cancel_missing(root, identifier, url):
     persist(folder / "evidence.json", {"id": identifier, "url": url, "status": "interrupted"})
 
 
-def schedule(root, identifier, url, due):
+def schedule(root, identifier, url, due, *, independent=False):
     if not supported(url) or type(due) is not int or not time.time() < due <= time.time() + 86400:
         raise ValueError("Choose one public read within the next day")
     folder = root / str(UUID(identifier))
     folder.mkdir(mode=0o700)
     record = {"id": folder.name, "url": url, "scheduledFor": due, "status": "scheduled"}
+    if independent:
+        record["independent"] = True
     persist(folder / "schedule.json", record)
+    if independent:
+        try:
+            start_waiter(root, record)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # A launch failure never authorizes a second attempt. Let the
+            # normal job lock arbitrate if the child has already claimed it.
+            scheduled(root, identifier, "stop")
+            raise
     return record
+
+
+def start_waiter(root, record):
+    """Pass one immutable approval over a pipe. No listener, token or terminal."""
+    allowed = {"PATH", "HOME", "TMPDIR", "LANG", "DOCKER_HOST", "DOCKER_CONTEXT",
+               "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR",
+               "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"}
+    child = subprocess.Popen(
+        [sys.executable, "-I", str(Path(__file__).resolve()), "--wait-for-read"],
+        cwd=root, env={k: v for k, v in os.environ.items() if k in allowed},
+        start_new_session=True, close_fds=True, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # Reap completed jobs while the listener is open, without holding it
+    # open after the phone and terminal disconnect.
+    Thread(target=child.wait, daemon=True).start()
+    with child.stdout:
+        with child.stdin:
+            child.stdin.write(json.dumps(record).encode())
+        if not select.select([child.stdout], [], [], 5)[0] or child.stdout.readline(16) != b"ready\n":
+            raise ValueError("Scheduled worker did not confirm readiness")
+
+
+def wait_for_read():
+    os.umask(0o077)
+    root = Path.cwd()
+    approved = json.loads(sys.stdin.buffer.read(1024))
+    identifier = str(UUID(approved["id"]))
+    if (approved.get("independent") is not True or approved["status"] != "scheduled"
+            or type(approved["scheduledFor"]) is not int or approved["scheduledFor"] > time.time() + 86400
+            or scheduled(root, identifier) != approved):
+        raise ValueError("Check the original reservation")
+    print("ready", flush=True)
+    sys.stdout.close()
+    while True:
+        record = scheduled(root, identifier, "dispatch", approved)
+        if record is None or record["status"] != "scheduled":
+            return
+        time.sleep(min(2, max(0.05, record["scheduledFor"] - time.time())))
 
 
 def scheduled(root, identifier, action="status", approved=None):
@@ -340,6 +391,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if sys.argv[1:] == ["--wait-for-read"]:
+            wait_for_read()
+        else:
+            main()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise SystemExit(f"Job could not be confirmed ({type(error).__name__}). Check the same ID before retrying.")

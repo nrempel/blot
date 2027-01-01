@@ -1761,7 +1761,9 @@ struct PlanNotice: View {
                         in: Date.now...Date.now.addingTimeInterval(86400),
                         displayedComponents: [.date, .hourAndMinute])
                     Text(
-                        "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
+                        grant.independent == true
+                            ? "Keep your computer awake. This one read continues after Blot and the pairing terminal close. Stop it with the job ID on your computer. Reads over a minute late are skipped."
+                            : "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
                     if let saved = store.channel.comparisonPage?.source, saved.address == job.address,
@@ -1804,7 +1806,8 @@ struct PlanNotice: View {
                     }
                 }
             }
-            Button(later ? "Schedule one read" : "Read on my computer") {
+            let scheduleTitle = grant.independent == true ? "Schedule independent read" : "Schedule one read"
+            Button(later ? scheduleTitle : "Read on my computer") {
                 perform(.start, grant, job)
             }.disabled(later && readDate <= Date.now)
         }
@@ -1892,7 +1895,9 @@ struct PlanNotice: View {
                                             .font(.footnote).foregroundStyle(.secondary)
                                     }
                                     Text(
-                                        "Keep the computer awake and the host open. Check back after the scheduled time."
+                                        job.independent == true
+                                            ? "Keep your computer awake. Closing the terminal ends pairing but leaves this read scheduled. Pair again with this job ID to collect the result."
+                                            : "Keep the computer awake and the host open. Check back after the scheduled time."
                                     )
                                     .font(.footnote).foregroundStyle(.secondary)
                                 }
@@ -2022,6 +2027,7 @@ struct PlanNotice: View {
             if action == .start && inspecting { submission.inspection = true }
             if action == .start && later {
                 submission.scheduledFor = Int(readDate.timeIntervalSince1970)
+                submission.independent = grant.independent == true ? true : nil
                 if quietIfMatching, let saved = store.channel.comparisonPage?.source,
                     saved.address == job.address, saved.canCompareQuietly, saved.fetched < readDate
                 {
