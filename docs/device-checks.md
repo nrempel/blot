@@ -191,6 +191,8 @@ Start a long answer with a text attachment while another question is still runni
 
 ## Find a passage in an earlier answer
 
+Open a finished result and tap **Compare answers**. Search for another finished report in this channel. Check VoiceOver and accessibility sizes for the two version labels, a single insertion, a deletion, repeated lines and a changed paragraph. Expand each answer, go back and choose an earlier version of the same worker. Confirm a long report shows the first-difference label. Compare identical text. Verify neither the current draft nor exported answer includes the comparison and other channels never appear.
+
 Use a long answer and two revisions that repeat one phrase near the end. Search for it in **Work and results**. Check that each matching version appears once, the excerpt shows the phrase at large text sizes and VoiceOver announces the version. Open the earlier finished answer and choose **Make a follow-up**. Verify the filter, clear it to recover every passage, then choose the second of two identical lines. Cancel and check that no draft changed.
 
 Search for a saved pull request title. Expand **Review sources**. Check the destination and return to Blot. Save the answer with source inclusion off and compare its plain text with the original answer. Repeat with inclusion on and verify the links.

@@ -1246,3 +1246,9 @@ The full local suite with `--live-association` checked the real GitHub associati
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53100616297) passed at fc7f7ce. The weekday shortcut and **Remind me about this version** now pin a finished answer. Editing the schedule preserves the version. The notification uses the existing [request identifier](https://developer.apple.com/documentation/usernotifications/unnotificationrequest/identifier) and a random version ID in [userInfo](https://developer.apple.com/documentation/usernotifications/unmutablenotificationcontent/userinfo). Tapping opens instructions through the selected answer. Earlier unversioned reminders keep their existing behavior. No model call or source lookup runs on the timer.
 
 Local Swift checks covered two workers, a later correction, a saved draft, relaunch, missing and duplicate version IDs and deletion. Formatting, parsing and project checks passed. [Verify notification delivery, rescheduling and accessibility](device-checks.md#repeating-a-report-by-hand) on iPhone. No screenshot tour.
+
+## Compare finished answers locally
+
+[Portable CI](https://github.com/nrempel/blot/actions/runs/53101132629) passed on 3f2b40b. **Compare answers** in Work and results lets someone check a revision or another report in the same channel. Reference selection and line comparison run off the main actor. The comparison groups adjacent edits, omits unchanged passages and offers both original texts. Above 256 lines or 64 KiB, it labels the first difference as an excerpt. No model, attachment, draft or export changes are involved.
+
+The local suite, formatting and project checks passed. Tests covered interrupted attempts, same-thread versions, a second assignment, channel isolation, deletion, matching text, repeated lines, emoji, blank lines and long inputs. Queue [navigation and accessibility checks](device-checks.md) for combined review. No screenshot tour.

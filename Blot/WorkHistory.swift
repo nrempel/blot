@@ -191,6 +191,15 @@ struct AnswerReview: View {
                 }
                 if !store.tour, !store.sourceTour, let selection = AnswerCapture(route: route, answer: answer)
                 {
+                    if let index = versions.firstIndex(where: { $0.id == answer.id }),
+                        versions.count > 1 || store.channel.turns.count > 1 || store.channel.workers.count > 1
+                    {
+                        NavigationLink {
+                            CompareAnswers(selected: selection, number: versions.count - index)
+                        } label: {
+                            Label("Compare answers", systemImage: "arrow.left.arrow.right")
+                        }.accessibilityIdentifier("compare-answers")
+                    }
                     if store.channel.archived != true,
                         let proposal = store.revisit(
                             route.turn, choice: .init(route: route, version: answer.id))
@@ -370,5 +379,155 @@ private struct FileReview: View {
         } message: {
             Text("Check the original request and available storage. Your draft is unchanged.")
         }
+    }
+}
+
+private struct CompareAnswers: View {
+    @EnvironmentObject private var store: Store
+    let selected: AnswerCapture
+    let number: Int
+    @State private var choices: [ComparisonAnswer]?
+    @State private var search = ""
+
+    var body: some View {
+        List {
+            if !selected.available(in: store.channel) || store.identityMismatch {
+                ContentUnavailableView("Answer unavailable", systemImage: "doc")
+            } else if let visible = choices {
+                if visible.isEmpty {
+                    if search.isEmpty {
+                        ContentUnavailableView(
+                            "No other finished answers", systemImage: "text.bubble",
+                            description: Text("Finish another answer in this channel to compare them."))
+                    } else {
+                        ContentUnavailableView.search(text: search)
+                    }
+                }
+                section("This thread", rows: visible.filter { $0.capture.route == selected.route })
+                section(
+                    "Other answers in " + store.channel.name,
+                    rows: visible.filter { $0.capture.route != selected.route })
+            } else {
+                ProgressView("Finding answers…")
+            }
+        }
+        .navigationTitle("Compare with").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Find a finished answer")
+        .task(id: search) {
+            let query = search
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+            guard !Task.isCancelled, !store.identityMismatch else { return }
+            let channel = store.channel
+            let target = selected
+            let task = Task.detached(priority: .userInitiated) {
+                ComparisonAnswer.choices(in: channel, for: target, matching: query)
+            }
+            let result = await withTaskCancellationHandler(
+                operation: { await task.value }, onCancel: { task.cancel() })
+            if !Task.isCancelled { choices = result }
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, rows: [ComparisonAnswer]) -> some View {
+        if !rows.isEmpty {
+            Section(title) {
+                ForEach(rows) { row in
+                    if row.capture.available(in: store.channel) {
+                        NavigationLink {
+                            AnswerChangeReview(reference: row, selected: selected, number: number)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(verbatim: row.title).font(.headline).lineLimit(2)
+                                Text(
+                                    "Version \(row.number)"
+                                        + (row.date.map {
+                                            " · " + $0.formatted(date: .abbreviated, time: .shortened)
+                                        } ?? "")
+                                )
+                                .font(.caption).foregroundStyle(.secondary)
+                                Text(verbatim: WorkMatch.excerpt(row.capture.text, matching: search))
+                                    .lineLimit(3)
+                            }.padding(.vertical, 4).privacySensitive()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct AnswerChangeReview: View {
+    @EnvironmentObject private var store: Store
+    let reference: ComparisonAnswer
+    let selected: AnswerCapture
+    let number: Int
+    @State private var result: AnswerChanges?
+
+    var body: some View {
+        List {
+            if store.identityMismatch || !selected.available(in: store.channel)
+                || !reference.capture.available(in: store.channel)
+            {
+                ContentUnavailableView("Answer unavailable", systemImage: "doc")
+            } else if let result {
+                Section {
+                    DisclosureGroup("Reference · Version \(reference.number)") {
+                        Text(verbatim: reference.title).font(.headline)
+                        Text(verbatim: reference.capture.text).textSelection(.enabled)
+                    }
+                    DisclosureGroup("Selected · Version \(number)") {
+                        if let prompt = store.channel.turns.first(where: { $0.id == selected.route.turn })?
+                            .prompt
+                        {
+                            Text(verbatim: prompt).font(.headline)
+                        }
+                        Text(verbatim: selected.text).textSelection(.enabled)
+                    }
+                } footer: {
+                    Text("Only answer text is compared on this iPhone. Files and sources stay separate.")
+                }
+                if result.changes.isEmpty {
+                    Label("The answer text matches", systemImage: "equal.circle")
+                }
+                ForEach(result.changes.indices, id: \.self) { index in
+                    let change = result.changes[index]
+                    Section(
+                        result.excerptOnly
+                            ? "First difference only · Long answers"
+                            : "Change \(index + 1) of \(result.changes.count)"
+                    ) {
+                        if let before = change.before {
+                            passage(before, label: "Reference", symbol: "minus.circle")
+                        }
+                        if let after = change.after {
+                            passage(after, label: "Selected", symbol: "plus.circle.fill")
+                        }
+                    }
+                }
+            } else {
+                ProgressView("Comparing answers…")
+            }
+        }
+        .privacySensitive()
+        .navigationTitle("What changed").navigationBarTitleDisplayMode(.inline)
+        .task {
+            let old = reference.capture.text
+            let new = selected.text
+            let changes = await Task.detached(priority: .userInitiated) {
+                AnswerChanges(reference: old, selected: new)
+            }.value
+            if !Task.isCancelled { result = changes }
+        }
+    }
+
+    private func passage(_ text: String, label: String, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(label, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            if text.allSatisfy(\.isWhitespace) {
+                Text("Blank line").italic()
+            } else {
+                Text(verbatim: text).lineSpacing(3).textSelection(.enabled)
+            }
+        }.padding(.vertical, 4)
     }
 }

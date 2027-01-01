@@ -204,6 +204,8 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 ## Review or share a result
 
+**See what changed.** In **Work and results**, open a finished answer and choose **Compare answers**. Pick another version from the same thread or search finished answers in this channel. **Reference** is the answer you picked for comparison. **Selected** is the one you opened first. Blot groups changed lines together and skips unchanged passages. Expand either answer to read it in full. For answers over 256 lines or 64 KiB, Blot shows an excerpt around the first difference. The comparison runs locally, uses no ChatGPT requests and leaves your draft and export unchanged.
+
 **Ask again from a specific version.** Tap the channel title, open **Work and results** and choose a finished answer. Pick a version and tap **Reuse instructions**. Check the numbered result and edit the proposed draft. It includes your original instructions and corrections up to that version. Later corrections, other workers’ instructions, answers and attachments stay out of the draft. If there’s already a plain draft, you can save it in the same step. For a connected public repository, **Review fresh commits** opens the date picker. Review the channel context and any new sources before sending.
 
 **Reuse an outline.** In **Work and results**, open a finished answer and pick the version whose layout you liked. When Blot recognizes two or more short section headings, choose **Keep this outline**. Read the proposed list, remove names or dates and save it as a procedure. It starts private. To use it as a reference, enable **Use in replies** and ask for your next report in the saved format. The original report stays in conversation history.

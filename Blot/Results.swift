@@ -488,3 +488,102 @@ extension Channel {
         sharingGrant != nil && archived != true && muteResults != true
     }
 }
+
+/// A comparison stays within the channel and the two selected saved versions.
+/// Never read a running answer, attachments, or automatic request context.
+struct ComparisonAnswer: Identifiable {
+    let capture: AnswerCapture
+    let title: String
+    let number: Int
+    let date: Date?
+    var id: WorkMatch.Key { .init(route: capture.route, version: capture.version) }
+
+    static func choices(in channel: Channel, for selected: AnswerCapture, matching search: String = "")
+        -> [Self]
+    {
+        guard selected.available(in: channel) else { return [] }
+        var thread = [Self]()
+        var others = [Self]()
+        for turn in channel.turns.reversed() {
+            for worker in turn.workers {
+                if Task.isCancelled { return [] }
+                let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)
+                let versions = worker.savedAnswers
+                for (index, answer) in versions.enumerated() {
+                    guard let capture = AnswerCapture(route: route, answer: answer),
+                        route != selected.route || answer.id != selected.version
+                    else { continue }
+                    let title = turn.workers.count > 1 ? worker.title + " · " + turn.prompt : turn.prompt
+                    guard
+                        search.isEmpty || title.localizedStandardContains(search)
+                            || answer.text.localizedStandardContains(search)
+                    else { continue }
+                    let row = Self(
+                        capture: capture, title: title, number: versions.count - index,
+                        date: answer.date)
+                    if route == selected.route { thread.append(row) } else { others.append(row) }
+                }
+            }
+        }
+        return thread + others
+    }
+}
+
+struct AnswerChanges: Equatable {
+    struct PassageChange: Equatable {
+        let before: String?
+        let after: String?
+    }
+    let changes: [PassageChange]
+    let excerptOnly: Bool
+
+    init(reference: String, selected: String) {
+        guard reference != selected else {
+            changes = []
+            excerptOnly = false
+            return
+        }
+        // Bound the edit search on unrelated reports. Large answers get
+        // a clearly labelled first difference instead of a truncated diff.
+        let lines = { (text: String) in
+            text.split(maxSplits: 256, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        }
+        let old = lines(reference)
+        let new = lines(selected)
+        if old.count > 256 || new.count > 256 || max(reference.utf8.count, selected.utf8.count) > 65536 {
+            let sample = PageComparison.Change(reference, selected)
+            changes = [.init(before: sample?.before, after: sample?.after)]
+            excerptOnly = true
+            return
+        }
+        excerptOnly = false
+        let difference = new.difference(from: old)
+        var removed = Set<Int>()
+        var added = Set<Int>()
+        for edit in difference {
+            switch edit {
+            case .insert(let index, _, _): added.insert(index)
+            case .remove(let index, _, _): removed.insert(index)
+            }
+        }
+        var result = [PassageChange]()
+        var i = 0
+        var j = 0
+        while i < old.count || j < new.count {
+            let start = i
+            let next = j
+            while removed.contains(i) { i += 1 }
+            while added.contains(j) { j += 1 }
+            if start != i || next != j {
+                result.append(
+                    .init(
+                        before: start == i ? nil : old[start..<i].joined(separator: "\n"),
+                        after: next == j ? nil : new[next..<j].joined(separator: "\n")))
+            }
+            // Both cursors now point to the same unchanged line, or the end.
+            i += 1
+            j += 1
+        }
+        changes = result
+    }
+}

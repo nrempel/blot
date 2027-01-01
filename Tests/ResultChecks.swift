@@ -54,6 +54,35 @@ func checkResults() throws {
     assert(answers.map(\.phase) == [.finished, .paused, .finished])
     assert(answers[2].instruction == "Private instruction" && answers[2].date == base)
     assert(answers[0].export() == "Final edition" && answers[1].export() == "Incomplete\n\nInterrupted")
+    let selected = AnswerCapture(route: route, answer: answers[0])!
+    let choices = ComparisonAnswer.choices(in: channel, for: selected)
+    assert(choices.map { $0.capture.text } == ["First edition", "Other answer"])
+    assert(choices.map(\.number) == [1, 1])
+    assert(
+        ComparisonAnswer.choices(in: channel, for: selected, matching: "OTHER").map(\.id) == [choices[1].id])
+    assert(ComparisonAnswer.choices(in: channel, for: selected, matching: "Unrelated").isEmpty)
+    assert(ComparisonAnswer.choices(in: Channel(name: "Other"), for: selected).isEmpty)
+    var erased = channel
+    erased.turns.removeFirst()
+    assert(!selected.available(in: erased) && ComparisonAnswer.choices(in: erased, for: selected).isEmpty)
+    let changes = AnswerChanges(
+        reference: "Same\nDue Monday\nSame\n$15\nEnd", selected: "Same\nDue Friday\nSame\n$18\nEnd")
+    assert(
+        changes.changes == [
+            .init(before: "Due Monday", after: "Due Friday"), .init(before: "$15", after: "$18"),
+        ])
+    let edits = AnswerChanges(reference: "Keep\nDrop\nEnd", selected: "👨‍👩‍👧\nKeep\nEnd\n")
+    assert(
+        edits.changes == [
+            .init(before: nil, after: "👨‍👩‍👧"), .init(before: "Drop", after: nil), .init(before: nil, after: ""),
+        ])
+    assert(AnswerChanges(reference: "same", selected: "same").changes.isEmpty)
+    let many = String(repeating: "Long line\n", count: 300)
+    let sample = AnswerChanges(reference: many + "before", selected: many + "after")
+    assert(sample.excerptOnly && sample.changes.count == 1 && sample.changes[0].before!.hasSuffix("before"))
+    assert(sample.changes[0].after!.hasSuffix("after"))
+    assert(AnswerChanges(reference: String(repeating: "a", count: 65537), selected: "after").excerptOnly)
+    print("Local comparison isolates finished versions, repeated lines, Unicode edits and long excerpts")
     let withLinks = answers[0].export(including: original.evidence, coverage: "Reviewed time window")
     assert(
         withLinks == "Final edition\n\nSources\nReviewed time window\nPublic change\nhttps://example.org/one")
