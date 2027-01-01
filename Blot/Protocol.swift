@@ -82,6 +82,21 @@ enum PlanPause: String, Codable {
 }
 
 struct Problem: LocalizedError {
+    enum StreamInterruption: String, Sendable {
+        case offline = "Connection unavailable"
+        case lost = "Connection lost"
+        case changed = "Network changed"
+        case stalled = "Stream stalled"
+        case ended = "Connection ended"
+        case unreachable = "Couldn’t reach OpenAI"
+
+        var problem: Problem {
+            var problem = Problem(rawValue + ". The reply may be incomplete.", recovery: .interrupted)
+            problem.streamInterruption = self
+            return problem
+        }
+    }
+
     enum Recovery: Equatable {
         case none, login, consent, declined, callbackFailed, interrupted, contextChanged, catalog
         case pause(PlanPause)
@@ -91,11 +106,13 @@ struct Problem: LocalizedError {
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
     var planRetryAfter: Date?
+    var streamInterruption: StreamInterruption?
 
     func received(_ response: URLResponse, now: Date = .now) -> Self {
         var problem = self
         let http = response as? HTTPURLResponse
-        problem.retryDenied = http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
+        problem.retryDenied =
+            retryDenied || http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
         // A retry delay is a lower bound for another attempt. It says
         // nothing about the account’s remaining allowance or reset time.
         if let http, http.statusCode == 429 || http.statusCode == 503,
@@ -134,7 +151,8 @@ struct Problem: LocalizedError {
     var errorDescription: String? { message }
     static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
     static let limit = Problem(
-        "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
+        "Usage limit reached. Review your plan or Blot’s limit in ChatGPT settings.",
+        recovery: .pause(.limit))
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
@@ -167,16 +185,18 @@ struct Problem: LocalizedError {
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    static let session: URLSession = {
+    static let session = makeSession(requestTimeout: 60)
+
+    static func makeSession(requestTimeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForRequest = requestTimeout
         configuration.timeoutIntervalForResource = 300
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-    }()
+    }
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
@@ -1048,7 +1068,7 @@ struct PublicHistory {
 
 enum AccessFailure: Error, Equatable {
     case revoked, limit, unavailable, restricted, ineligible, unsupported, configuration, permission,
-        identity, route
+        identity, route, throttled
 
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
@@ -1069,7 +1089,8 @@ enum AccessFailure: Error, Equatable {
             switch status {
             case 401: return .identity
             case 403: return .restricted
-            case 429: return .limit
+            // Only the documented code establishes a usage limit.
+            case 429: return .throttled
             case 503: return .unavailable
             default: return nil
             }
@@ -1083,6 +1104,10 @@ enum AccessFailure: Error, Equatable {
         case .unavailable:
             return Problem(
                 "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
+        case .throttled:
+            return Problem(
+                "OpenAI is limiting requests right now. Nothing was resent. Try later.",
+                recovery: .pause(.unavailable))
         case .ineligible:
             return Problem(
                 "This ChatGPT account or workspace isn’t eligible for plan use in Blot. Choose another account or check your workspace policy.",
@@ -1291,6 +1316,10 @@ enum PendingDeviceTool: Codable, Equatable, Error {
 
 /// One locally permitted function per user request. No dynamic dispatch.
 struct DeviceCall {
+    enum Effect {
+        case readOnly, sideEffect
+    }
+
     let id: String
     private enum Action {
         case clock
@@ -1298,6 +1327,12 @@ struct DeviceCall {
         case worksheet([String: Any])
     }
     private let action: Action
+
+    var effect: Effect {
+        switch action {
+        case .clock, .calculate, .worksheet: .readOnly
+        }
+    }
 
     init?(output: [[String: Any]], round: Int, allowSecond: Bool = false) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Resolve the live worker on every render. The navigation stack retains IDs only.
 struct WorkerThread: View {
+    @State private var pausedFollowing = false
     @EnvironmentObject private var store: Store
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -128,8 +129,10 @@ struct WorkerThread: View {
                 .scrollDismissesKeyboard(.interactively)
                 .modifier(
                     FollowStream(
-                        reader: reader, assignment: worker.generation,
-                        bytes: worker.answer.utf8.count, running: worker.phase == .running)
+                        scrollToEnd: { reader.scrollTo("end", anchor: .bottom) },
+                        assignment: worker.generation,
+                        bytes: worker.answer.utf8.count, running: worker.phase == .running,
+                        paused: $pausedFollowing)
                 )
                 .onChange(of: worker.instructions.count, initial: true) { _, count in
                     guard count > 1 else { return }
@@ -304,8 +307,11 @@ struct WorkerThread: View {
             && store.channel.archived != true && !store.sourceTour
         {
             HStack(spacing: 12) {
-                Button("Continue from here", systemImage: "arrow.right.circle") {
+                Button {
                     store.reviewContinuation(worker, at: route)
+                } label: {
+                    Label("Continue from here", systemImage: "arrow.right.circle")
+                        .foregroundStyle(Color(uiColor: .systemBackground))
                 }
                 .buttonStyle(.borderedProminent).tint(.primary)
                 .accessibilityIdentifier("review-continuation")
@@ -1201,14 +1207,18 @@ struct RunningTaskPicker: View {
 /// Use the actual viewport, since a lazy stack can instantiate its last row
 /// well before the reader reaches it. Avoid publishing every offset change.
 struct FollowStream: ViewModifier {
-    let reader: ScrollViewProxy
+    let scrollToEnd: () -> Void
     let assignment: UUID?
     let bytes: Int
     let running: Bool
+    var followOnArrival: UUID? = nil
+    @Binding var paused: Bool
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrolling = false
     @State private var showJump = false
+    @State private var followingLatest = false
+    @State private var dragStart: CGFloat?
 
     func body(content: Content) -> some View {
         let id = assignment
@@ -1216,7 +1226,19 @@ struct FollowStream: ViewModifier {
         let working = running
         return
             content
-            .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+            .onScrollPhaseChange { _, phase, context in
+                scrolling = phase != .idle
+                let offset = context.geometry.contentOffset.y
+                if phase == .tracking || (phase == .interacting && dragStart == nil) {
+                    dragStart = offset
+                } else if phase == .idle {
+                    if working, let dragStart, offset < dragStart - 1 {
+                        followingLatest = false
+                        paused = true
+                    }
+                    dragStart = nil
+                }
+            }
             .onScrollGeometryChange(for: StreamViewport.self) { geometry in
                 let height = geometry.contentSize.height
                 return StreamViewport(
@@ -1224,15 +1246,28 @@ struct FollowStream: ViewModifier {
                     remaining: height + geometry.contentInsets.bottom - geometry.contentOffset.y
                         - geometry.containerSize.height)
             } action: { before, after in
-                let follow = after.shouldFollow(from: before, scrolling: scrolling, voiceOver: voiceOver)
-                if follow { reader.scrollTo("end", anchor: .bottom) }
-                showJump = !follow && !after.nearBottom
+                if before.assignment != after.assignment || !working { followingLatest = false }
+                let following =
+                    working && !voiceOver && !paused
+                    && (followingLatest || (id != nil && id == followOnArrival))
+                let catchingUp =
+                    following && !scrolling && !after.nearBottom
+                    && (after.bytes > before.bytes || before.assignment != after.assignment)
+                let follow =
+                    !paused
+                    && (catchingUp
+                        || after.shouldFollow(from: before, scrolling: scrolling, voiceOver: voiceOver))
+                if follow { scrollToEnd() }
+                showJump = !following && !follow && !after.nearBottom
             }
             .overlay(alignment: .bottomTrailing) {
-                if showJump && assignment != nil {
+                if (paused || showJump) && assignment != nil {
                     Button {
-                        withAnimation(reduceMotion ? nil : .snappy) {
-                            reader.scrollTo("end", anchor: .bottom)
+                        paused = false
+                        showJump = false
+                        followingLatest = running && !voiceOver
+                        withAnimation(running || reduceMotion ? nil : .snappy) {
+                            scrollToEnd()
                         }
                     } label: {
                         Image(systemName: "arrow.down")

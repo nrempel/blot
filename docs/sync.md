@@ -72,12 +72,12 @@ Sync is not a lock and not an execution host. It never starts, retries or cancel
 
 A fresh clone builds and runs without any of this. Sync needs CloudKit, which requires a paid Apple Developer membership.
 
-1. Choose your own bundle identifier in the project’s **BLOT_BUNDLE_ID** build setting, as for any device build.
+1. Set your team and bundle identifier in `Config/Local.xcconfig`, as for any device build. A free Personal Team cannot use iCloud, so leave `BLOT_FREE_TEAM` off.
 2. In the Apple Developer account, add the **iCloud** capability with **CloudKit** to the app identifier and create a container. The default name is `iCloud.<your bundle identifier>`. To use a different one, set **BLOT_ICLOUD_CONTAINER**.
-3. Set **BLOT_ICLOUD_SYNC** to `YES` for the project. This selects [Blot/Cloud.entitlements](../Blot/Cloud.entitlements), which adds the container to the existing App Group entitlement, and writes the container name into the app’s Info.plist. With `NO`, the app never creates a CloudKit container.
+3. Add `BLOT_ICLOUD_SYNC = YES` to `Config/Local.xcconfig`. This selects [Blot/Cloud.entitlements](../Blot/Cloud.entitlements), which adds the container to the existing App Group entitlement, and writes the container name into the app’s Info.plist. With `NO`, the app never creates a CloudKit container.
 4. Build to a device or simulator signed in to iCloud. Open a channel title, then **iCloud sync**.
 
-From the command line, the same settings can be passed without editing the project:
+From the command line, the same settings can be passed without editing any file:
 
 ```sh
 xcodebuild build -project Blot.xcodeproj -scheme Blot \

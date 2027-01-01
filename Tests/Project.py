@@ -1,6 +1,7 @@
 """Offline project and tour consistency checks. Run from the repository root."""
 from fnmatch import fnmatchcase
 import json
+import os
 import plistlib
 from pathlib import Path
 import re
@@ -26,18 +27,27 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
     "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
-assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
+assert entitlements == {"com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"]}
+base = Path("Config/Base.xcconfig").read_text().splitlines()
+assert "BLOT_APP_GROUP = group.$(BLOT_BUNDLE_ID)" in base
+assert "BLOT_ICLOUD_CONTAINER = iCloud.$(BLOT_BUNDLE_ID)" in base
+assert base[-1] == '#include? "Local.xcconfig"'
+local_example = Path("Config/Local.xcconfig.example").read_text().splitlines()
+assert "DEVELOPMENT_TEAM = YOUR_TEAM_ID" in local_example
+assert "// BLOT_FREE_TEAM = YES" in local_example
+assert "/Config/Local.xcconfig" in Path(".gitignore").read_text().splitlines()
+assert os.access("scripts/doctor.sh", os.X_OK)
 assert info["ITSAppUsesNonExemptEncryption"] is False
 # iCloud sync is opt-in at build time. A fresh clone builds without an iCloud capability or container.
-project_text = Path("Blot.xcodeproj/project.pbxproj").read_text()
-assert project_text.count("BLOT_ICLOUD_SYNC = NO;") == 2
-assert project_text.count('BLOT_ICLOUD_CONTAINER = "iCloud.$(BLOT_BUNDLE_ID)";') == 2
-assert project_text.count("BLOT_ENTITLEMENTS_NO = Share/Blot.entitlements;") == 2
-assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_ENTITLEMENTS_$(BLOT_ICLOUD_SYNC))";') == 2
-assert info["BlotCloudContainer"] == "$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))" and 'BLOT_CLOUD_NO = "";' in project_text
+assert "BLOT_ICLOUD_SYNC = NO" in base
+assert "BLOT_ENTITLEMENTS_SYNC_NO = Share/Blot.entitlements" in base
+assert "BLOT_ENTITLEMENTS_NO = $(BLOT_ENTITLEMENTS_SYNC_$(BLOT_ICLOUD_SYNC))" in base
+assert "BLOT_CLOUD_YES = $(BLOT_CLOUD_TEAM_$(BLOT_FREE_TEAM))" in base
+assert not any(line.startswith("BLOT_CLOUD_NO") for line in base)
+assert info["BlotCloudContainer"] == "$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))"
 cloud = plistlib.loads(Path("Blot/Cloud.entitlements").read_bytes())
 assert cloud == {
-    "com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"],
+    "com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"],
     "com.apple.developer.icloud-container-identifiers": ["$(BLOT_ICLOUD_CONTAINER)"],
     "com.apple.developer.icloud-services": ["CloudKit"],
 }
