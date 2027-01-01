@@ -8,13 +8,24 @@ enum WritingPreference {
         "purchase", "notify", "invite", "approve", "forward", "submit", "upload", "transfer", "tweet",
         "dm", "ping", "remind", "cancel", "unsubscribe",
     ]
-    private static let phrases = [
-        "post to ", "post it", "post this", "post on ", "post the ", "book a ", "book the ",
-        "open a pull request", "open a pr", "create a pull request", "create a pr", "file an issue",
-        "create an issue", "close the issue", "close an issue", "close the pr", "close the pull request",
-        "push to ", "push the ", "push it", "push this", "commit and push", "reply to ", "slack it",
-        "slack this", "slack them", "on my behalf", "without asking", "message them", "text them",
-        "tell them", "let them know", "go ahead and", "automatically",
+    /// Multi-word action phrases matched only on whole-word token sequences.
+    /// Verb-headed phrases are ignored when preceded by a determiner (e.g.
+    /// “keep the reply to one paragraph”).
+    private static let verbPhrases: [[String]] = [
+        ["post", "to"], ["post", "it"], ["post", "this"], ["post", "on"], ["post", "the"],
+        ["book", "a"], ["book", "the"],
+        ["open", "a", "pull", "request"], ["open", "a", "pr"],
+        ["create", "a", "pull", "request"], ["create", "a", "pr"],
+        ["file", "an", "issue"], ["create", "an", "issue"],
+        ["close", "the", "issue"], ["close", "an", "issue"],
+        ["close", "the", "pr"], ["close", "the", "pull", "request"],
+        ["push", "to"], ["push", "the"], ["push", "it"], ["push", "this"], ["commit", "and", "push"],
+        ["reply", "to"],
+        ["slack", "it"], ["slack", "this"], ["slack", "them"],
+        ["message", "them"], ["text", "them"], ["tell", "them"], ["let", "them", "know"],
+    ]
+    private static let unconditionalPhrases: [[String]] = [
+        ["on", "my", "behalf"], ["without", "asking"], ["go", "ahead", "and"], ["automatically"],
     ]
     private static let autoVerbs: Set<String> = verbs.union(["post", "reply", "push"])
     private static let nounCompounds: [String: Set<String>] = [
@@ -33,19 +44,26 @@ enum WritingPreference {
 
     /// The first word or phrase that asks Blot to act rather than to write.
     static func action(in text: String) -> String? {
+        // Scan whole-word token sequences across every clause (including
+        // subordinate clauses). Any action verb or verb phrase counts unless
+        // a determiner or noun compound makes it a noun, as in “the email
+        // subject line”, “keep the reply to one paragraph”, or “put pre-merge
+        // checks first”.
         let lower = text.lowercased()
-        if let phrase = phrases.first(where: { lower.contains($0) }) {
-            return phrase.trimmingCharacters(in: .whitespaces)
-        }
-        // Any of these words asks for an action unless a determiner or noun
-        // compound makes it a noun, as in “the email subject line”, “email
-        // subject first”, or “quote merge request titles”.
         for clause in lower.split(whereSeparator: { ".!;:,\n".contains($0) }) {
-            let words = clause.split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init)
+            let words = clause.split(whereSeparator: { !$0.isLetter && $0 != "-" })
+                .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "-")) }
+                .filter { !$0.isEmpty }
             for (index, word) in words.enumerated() {
                 let previous = index > 0 ? words[index - 1] : nil
                 let next = index + 1 < words.count ? words[index + 1] : nil
                 let afterDeterminer = previous.map(determiners.contains) ?? false
+                if let match = matchPhrase(unconditionalPhrases, in: words, at: index) {
+                    return match
+                }
+                if !afterDeterminer, let match = matchPhrase(verbPhrases, in: words, at: index) {
+                    return match
+                }
                 if word.contains("-"), word != "e-mail" {
                     let parts = word.split(separator: "-").map(String.init)
                     if parts.count >= 2, parts[0] == "auto",
@@ -53,7 +71,9 @@ enum WritingPreference {
                     {
                         return word
                     }
-                    if parts.count >= 2, parts.dropFirst().contains(where: verbs.contains), !afterDeterminer {
+                    if parts.count == 2, parts[0] == "re", verbs.contains(parts[1]), !afterDeterminer,
+                        !(next.map({ nounCompounds[parts[1]]?.contains($0) ?? false }) ?? false)
+                    {
                         return word
                     }
                     continue
@@ -63,6 +83,15 @@ enum WritingPreference {
                 {
                     return word
                 }
+            }
+        }
+        return nil
+    }
+
+    private static func matchPhrase(_ phrases: [[String]], in words: [String], at index: Int) -> String? {
+        for phrase in phrases where index + phrase.count <= words.count {
+            if zip(phrase, words[index..<(index + phrase.count)]).allSatisfy(==) {
+                return phrase.joined(separator: " ")
             }
         }
         return nil

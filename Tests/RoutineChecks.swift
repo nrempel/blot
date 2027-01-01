@@ -13,6 +13,12 @@ enum RoutineChecks {
             "Write in plain language",
             "Put the order summary first",
             "Reply in plain language",
+            "Close the paragraph with a summary",
+            "Keep the reply to one paragraph",
+            "Put pre-merge checks first",
+            "Put post-deploy notes first",
+            "List non-email channels separately",
+            "Re-read the opening sentence for clarity",
             "Start with the email subject line",
             "Email subject first",
             "Include email subject line",
@@ -46,12 +52,13 @@ enum RoutineChecks {
             ("Reply to Sam with the summary", "reply to"),
             ("Push to main", "push to"),
             ("Push the fix", "push the"),
-            ("Commit and push", "commit and push"),
+            ("Commit and push the fix", "commit and push"),
             ("Use bullets, then go ahead and publish", "go ahead and"),
             ("Delete the old draft", "delete"),
             ("Put the screenshots first and email it to Pat", "email"),
             ("Always forward it to Sam", "forward"),
             ("Start with a summary after you first email Pat the full report", "email"),
+            ("Use bullets before you send it to Pat", "send"),
             ("Every Friday email Pat", "email"),
             ("Immediately send it to Pat", "send"),
             ("Directly forward it to Sam", "forward"),
@@ -77,7 +84,9 @@ enum RoutineChecks {
                 correction: correction, previous: "", source: nil)
         }
         assert(review("Put the screenshots first").suggestsStyle)
+        assert(review("Put pre-merge checks first").suggestsStyle)
         assert(!review("Start with a summary. Send it to Pat.").suggestsStyle)
+        assert(!review("Start with a summary after you first email Pat the full report").suggestsStyle)
         assert(!review("Publish this").suggestsStyle)
         assert(!review("Auto-send to Pat").suggestsStyle)
         assert(WritingPreference.scope("Studio").contains("Studio"))
@@ -129,13 +138,20 @@ enum RoutineChecks {
                 && afterLegacyUndo.channel.preferenceSource == priorTurn.id)
 
         // Channel Details editor goes through the same WritingPreference validation and persists.
-        for bad in ["Auto-send to Pat", "Every Friday email Pat", "Put screenshots first and create a PR"] {
+        for bad in [
+            "Auto-send to Pat", "Every Friday email Pat", "Put screenshots first and create a PR",
+            "Start with a summary after you first email Pat the full report",
+        ] {
             do {
                 try store.setChannelPreference(bad)
                 fatalError("Channel details must reject action preference: \(bad)")
             } catch { assert(error.localizedDescription == WritingPreference.rejected) }
         }
         assert(store.channel.preference == "Legacy email note")
+        try store.setChannelPreference("Close the paragraph with a summary")
+        assert(store.channel.preference == "Close the paragraph with a summary")
+        try store.setChannelPreference("Keep the reply to one paragraph")
+        assert(store.channel.preference == "Keep the reply to one paragraph")
         try store.setChannelPreference("  Email subject first  ")
         assert(store.channel.preference == "Email subject first" && store.channel.preferenceSource == nil)
         let afterDetailsSave = Store(localFolder: root)
