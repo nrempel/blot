@@ -64,6 +64,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.
 - The optional Agents API key is a generic password under its own service (`com.nrempel.blot.agents-api`), one per account slot, with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and synchronization off. It is saved only after OpenAI accepts it. It is sent only to `api.openai.com` in the `Authorization` header, over a session with no cache, cookies or redirects. It never appears in a request body, the workspace archive, a task, an export, a notification or model input. Chat requests cannot read it. A locked Keychain is treated as locked, never as a missing key.
+- Signing out of ChatGPT does not remove the Agents API key or stop its tasks. The key belongs to a separate OpenAI API account and has its own control: Delete key, on the Use a computer sheet. The sign-out confirmation says the key stays on this iPhone. Delete it before handing over a phone.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging

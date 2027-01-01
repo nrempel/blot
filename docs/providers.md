@@ -113,7 +113,7 @@ Maintainer decision, 2027-01-01: the agent’s computer, browser, long-running j
 
 The key needs `api.agents.read`, `api.agents.write` and `api.responses.write`. The setup asks for a restricted key with only those, and a spend limit on the key and project. [Spend limits](https://developers.openai.com/api/docs/guides/spend-limits) are the person’s real ceiling. The per-session limit is documented as best effort. Pro and Business plans may include [API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) for one API organization. They do not raise ChatGPT plan limits.
 
-Creation is sent once. The task is saved as sent before the request leaves. The documentation does not promise idempotent creation, so after a lost response Blot never sends again. It lists sessions by `metadata.request_id` and adopts exactly one match. Zero or several matches stay **Paused** with an honest note.
+Creation is sent once. The task is saved as sent before the request leaves. The documentation does not promise idempotent creation, so after a lost response Blot never sends again. It lists sessions by `metadata.request_id` and adopts exactly one match. Zero or several matches stay **Paused** with an honest note. The request also carries an `Idempotency-Key` header derived from the task ID. Blot does not rely on it, because the Agents API documentation does not say session creation honors it. Stop during an unanswered create waits for the answer, then cancels and deletes the session it names.
 
 States are **Working**, **Needs you**, **Paused**, **Ready** and **Stopped**. **Ready** requires a completed turn with an answer. An idle session, a failed turn, an unknown status, a spent budget or a refused key never reads as Ready.
 
