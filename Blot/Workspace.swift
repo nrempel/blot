@@ -2928,14 +2928,42 @@ struct WeeklyRevisit: Identifiable, Equatable {
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
         let qualifier = ". only bother me if something changed"
         if phrase.hasSuffix(qualifier) { phrase.removeLast(qualifier.count) }
-        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
         guard
             let prefix = ["do this every ", "remind me to do this every ", "run this every "]
                 .first(where: { phrase.hasPrefix($0) }),
-            let day = phrase.dropFirst(prefix.count).split(separator: " ").first,
+            let parsed = WeeklyTime(String(phrase.dropFirst(prefix.count)))
+        else { return nil }
+        self.sample = sample
+        self.draft = draft
+        weekday = parsed.weekday
+        hour = parsed.hour
+        minute = parsed.minute
+        timeZone = parsed.timeZone
+    }
+
+    func suggestion(after now: Date, zone: TimeZone) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone ?? zone
+        // The picker derives every week's wall time from this date. A nonexistent
+        // spring-forward time must never shift all future reminders to 3 AM.
+        return calendar.nextDate(
+            after: now, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
+            matchingPolicy: .strict)
+    }
+}
+
+private struct WeeklyTime {
+    let weekday: Int
+    let hour: Int
+    let minute: Int
+    let timeZone: TimeZone?
+
+    init?(_ phrase: String) {
+        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        guard let day = phrase.split(separator: " ").first, phrase.hasPrefix(day),
             let index = days.firstIndex(of: String(day))
         else { return nil }
-        let suffix = phrase.dropFirst(prefix.count + day.count)
+        let suffix = phrase.dropFirst(day.count)
         var clock = (9, 0)
         var zone: TimeZone?
         if !suffix.isEmpty {
@@ -2958,8 +2986,6 @@ struct WeeklyRevisit: Identifiable, Equatable {
                 }
             }
         }
-        self.sample = sample
-        self.draft = draft
         weekday = index + 1
         (hour, minute) = clock
         timeZone = zone
@@ -2989,14 +3015,44 @@ struct WeeklyRevisit: Identifiable, Equatable {
         return (hour, minute)
     }
 
-    func suggestion(after now: Date, zone: TimeZone) -> Date? {
+}
+
+/// Keep the original wall clock even when iOS grants a late background opportunity.
+struct WeeklyCheck: Codable, Equatable {
+    let weekday: Int
+    let hour: Int
+    let minute: Int
+    let zone: String
+    let first: Date
+
+    init?(weekday: Int, hour: Int, minute: Int, zone: TimeZone, after now: Date) {
+        guard (1...7).contains(weekday), (0...23).contains(hour), (0...59).contains(minute),
+            let date = Self.occurrence(weekday, hour, minute, zone, after: now)
+        else { return nil }
+        self.weekday = weekday
+        self.hour = hour
+        self.minute = minute
+        self.zone = zone.identifier
+        first = date
+    }
+
+    private static func occurrence(
+        _ weekday: Int, _ hour: Int, _ minute: Int, _ zone: TimeZone, after now: Date
+    ) -> Date? {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone ?? zone
-        // The picker derives every week's wall time from this date. A nonexistent
-        // spring-forward time must never shift all future reminders to 3 AM.
+        calendar.timeZone = zone
         return calendar.nextDate(
-            after: now, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
-            matchingPolicy: .strict)
+            after: now,
+            matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
+            matchingPolicy: .nextTime, repeatedTimePolicy: .first)
+    }
+
+    func next(after attempt: Date?) -> Date {
+        guard let zone = TimeZone(identifier: zone), (1...7).contains(weekday),
+            (0...23).contains(hour), (0...59).contains(minute)
+        else { return .distantFuture }
+        guard let attempt, attempt >= first else { return first }
+        return Self.occurrence(weekday, hour, minute, zone, after: attempt) ?? .distantFuture
     }
 }
 
@@ -3010,10 +3066,10 @@ struct ReturnCheck: Codable, Equatable {
     var lastInBackground: Bool?
     var alert: CheckAlert?
     var pausedUntil: Date?
+    var weekly: WeeklyCheck?
     var next: Date? {
-        let daily = attempted?.addingTimeInterval(86400)
-        guard let pausedUntil else { return daily }
-        return max(pausedUntil, daily ?? .distantPast)
+        [attempted?.addingTimeInterval(86400), pausedUntil, weekly?.next(after: attempted)]
+            .compactMap { $0 }.max()
     }
 }
 
@@ -3091,6 +3147,7 @@ extension Workspace {
 struct CheckTiming: Equatable {
     enum Action: Equatable {
         case once(Channel.ReviewContinuation)
+        case frequency(WeeklyCheck?)
         case pause(Date)
         case resume, stop
     }
@@ -3111,6 +3168,17 @@ extension Channel {
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
         let action: CheckTiming.Action
         switch phrase {
+        case "check daily", "check every day":
+            guard permission.weekly != nil, repositoryCheck?.active != true else { return nil }
+            action = .frequency(nil)
+        case let text where text.hasPrefix("check every "):
+            guard repositoryCheck?.active != true,
+                let parsed = WeeklyTime(String(text.dropFirst("check every ".count))),
+                let schedule = WeeklyCheck(
+                    weekday: parsed.weekday, hour: parsed.hour, minute: parsed.minute,
+                    zone: parsed.timeZone ?? calendar.timeZone, after: now)
+            else { return nil }
+            action = .frequency(schedule)
         case "run it now", "check now", "check this repository now":
             guard repositoryCheck == nil, additionalReferences?.isEmpty != false,
                 let previous = nextReview(for: permission.repo, now: now),

@@ -338,6 +338,12 @@ While signed out, run **Check in channel** and open a complete list. Deselect on
 
 5. Type “pause until Monday” in a plain draft with automatic checks enabled. Cancel and check the text remains. Confirm on the second attempt, reopen the workspace and check the local date under the channel title. Verify the channel stays quiet while paused. Type “run it now” and cancel once. Verify the draft remains. Confirm the public commit read on the second attempt. Check that only commit history loads, the results await review and the pause is unchanged. Dismiss the results. Resume and confirm the previous daily limit still applies. Try “stop these reports” and verify earlier saved results remain. No model request should run.
 
+## Check a weekly public source
+
+Start with an approved daily return check. Under **Frequency**, choose **Weekly** with a time a few minutes ahead. Check that Back preserves the previous schedule and Save keeps the unsent draft and existing permissions. Review the weekday, time zone and next opportunity in large text and with VoiceOver. Check that an early visit makes no request. Leave Blot closed until after the time, then return and verify a single read, its original channel and the following week’s time. Account for the 24-hour minimum if the last check was recent.
+
+Type “Check every Friday at noon in America/New_York”. Cancel, then confirm and relaunch. Check the weekly schedule in New York time and the next opportunity in device time. Pause across a due date and verify the first eligible check includes missed dates. Try “Check daily” and confirm that alerts, the daily minimum and saved history remain intact. Verify “Do this every Friday” on a completed answer still offers a reminder only.
+
 ## Verify a public change alert
 
 Enable cross-channel return checks and choose **Alert me to changes**. Deny notification permission once and verify alerts remain off. Allow notifications, enter a phrase from a known upcoming change and enable matching alerts. Leave a private draft in another channel. After a complete matching read, check that a single generic notification appears with no source, phrase or channel name. Open it and inspect the marked rows. Verify all commits are available, the other draft is intact and nothing was attached or sent.

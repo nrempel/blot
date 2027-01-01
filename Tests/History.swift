@@ -725,6 +725,29 @@ extension HistoryChecks {
         try await store.setCheckAlert(CheckAlert(""), permission: store.channel.onReturn!, in: origin) {
             true
         }
+        // Give the real background handler a weekly permission with a controlled
+        // due time. The public source window still ends at the current instant.
+        var clock = Calendar(identifier: .gregorian)
+        clock.timeZone = .gmt
+        let opening = now.addingTimeInterval(-900)
+        let due = now.addingTimeInterval(-300)
+        let weekly = WeeklyCheck(
+            weekday: clock.component(.weekday, from: due),
+            hour: clock.component(.hour, from: due), minute: clock.component(.minute, from: due),
+            zone: .gmt, after: opening)!
+        let agreed = store.channel.onReturn!
+        try store.applyTiming(
+            CheckTiming(
+                channel: origin, permission: agreed, action: .frequency(weekly),
+                draft: nil), now: opening)
+        guard store.channel.draft == "Unsent", store.channel.onReturn?.alert == agreed.alert,
+            store.channel.onReturn?.next == weekly.first
+        else { throw Problem.invalid }
+        await store.refreshPublicHistory(
+            now: weekly.first.addingTimeInterval(-1), available: { true },
+            read: {
+                _ in fatalError("Public read before weekly permission")
+            })
         let home = store.state.channels[0].id
         store.open(home)
         store.enterBackground()
@@ -732,6 +755,11 @@ extension HistoryChecks {
         store.enterForeground()
         guard store.state.channels.first(where: { $0.id == origin })?.onReturn?.lastInBackground == true
         else { throw Problem.invalid }
+        guard
+            store.state.channels.first(where: { $0.id == origin })?.onReturn?.next
+                == weekly.first.addingTimeInterval(7 * 86400)
+        else { throw Problem.invalid }
+        print("Weekly gate accepted a late public check and retained next week's UTC time")
         guard store.channel.id == home else { throw Problem.invalid }
         let deadline = Date().addingTimeInterval(120)
         while let channel = store.state.channels.first(where: { $0.id == origin }) {
@@ -1166,6 +1194,85 @@ extension HistoryChecks {
         store.setCheckOnReturn(true, repo: repo, in: id, now: saturday)
         store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: id)
         store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: id)
+        do {
+            let path = root.appendingPathComponent("weekly")
+            let app = Store(localFolder: path)
+            app.state = store.state
+            let original = app.channel.onReturn!
+            assert(original.next == nil && original.weekly == nil)
+            for command in [
+                "Check every Monday at 4", "Check every Saturday at 14:60",
+                "Check every day", "Check every Friday and email the team",
+                "Check every Friday at 9 AM in CST",
+            ] {
+                app.channel.draft = command
+                assert(app.channel.timingProposal(now: saturday, calendar: calendar) == nil)
+            }
+            app.channel.draft = "Check every Monday at 09:15 in UTC"
+            let utc = app.channel.timingProposal(now: saturday, calendar: calendar)!
+            guard case .frequency(let time?) = utc.action else { throw Problem.invalid }
+            assert(time.first == monday.addingTimeInterval(8100))
+            app.channel.draft = "Check every Sunday at 2:30 AM"
+            rejects { try app.applyTiming(utc, now: saturday, calendar: calendar) }
+            let weekly = app.channel.timingProposal(now: saturday, calendar: calendar)!
+            guard case .frequency(let rule?) = weekly.action else { throw Problem.invalid }
+            assert(rule.first == saturday.addingTimeInterval(26 * 3600))
+            let nextWeek = monday.addingTimeInterval(6 * 86400 + 9000)
+            assert(rule.next(after: rule.first) == nextWeek)
+            rejects { try app.applyTiming(weekly, now: rule.first, calendar: calendar) }
+            app.state.owner = UUID()
+            rejects { try app.applyTiming(weekly, now: saturday, calendar: calendar) }
+            app.state.owner = original.owner
+            try app.applyTiming(weekly, now: saturday, calendar: calendar)
+            let relaunched = Store(localFolder: path)
+            assert(relaunched.channel.draft.isEmpty && relaunched.channel.onReturn?.id == original.id)
+            assert(relaunched.nextPublicRefresh(at: saturday) == rule.first)
+            assert(relaunched.channel.onReturn?.weekly == rule && relaunched.channel.onReturn?.alert == nil)
+            let early: PublicHistory.Read = { _ in fatalError("Read before weekly agreement") }
+            relaunched.checkOnReturn(now: saturday, read: early)
+            await relaunched.refreshPublicHistory(
+                now: rule.first.addingTimeInterval(-1),
+                available: { true }, read: early)
+            var calls = 0
+            let late = monday.addingTimeInterval(3600)
+            await relaunched.refreshPublicHistory(
+                now: late, available: { true },
+                read: { request in
+                    calls += 1
+                    let url = request.url!
+                    let since = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first {
+                        $0.name == "since"
+                    }?.value
+                    assert(
+                        since
+                            == ISO8601DateFormatter().string(from: history.window.end.addingTimeInterval(-1)))
+                    return (
+                        Data("[]".utf8),
+                        HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                    )
+                })
+            assert(calls == 1 && relaunched.channel.onReturn?.attempted == late)
+            assert(relaunched.nextPublicRefresh(at: late) == nextWeek)
+            relaunched.checkOnReturn(now: late.addingTimeInterval(86401), read: early)
+            var limited = relaunched.channel.onReturn!
+            limited.attempted = nextWeek.addingTimeInterval(-900)
+            assert(limited.next == limited.attempted!.addingTimeInterval(86400))
+            limited.pausedUntil = nextWeek.addingTimeInterval(172800)
+            assert(limited.next == limited.pausedUntil)
+            relaunched.channel.draft = "Check daily"
+            let daily = relaunched.channel.timingProposal(now: late, calendar: calendar)!
+            try relaunched.applyTiming(daily, now: late, calendar: calendar)
+            assert(relaunched.channel.onReturn?.weekly == nil)
+            assert(relaunched.channel.onReturn?.next == late.addingTimeInterval(86400))
+            assert(relaunched.channel.commitChecks?.first?.result == .unchanged)
+            let fall = calendar.date(from: DateComponents(year: 2027, month: 11, day: 6))!
+            let repeated = WeeklyCheck(weekday: 1, hour: 1, minute: 30, zone: calendar.timeZone, after: fall)!
+            assert(repeated.first == fall.addingTimeInterval(25 * 3600 + 1800))
+            assert(repeated.next(after: repeated.first).timeIntervalSince(repeated.first) == 169 * 3600)
+            print(
+                "Weekly public reads honor permission, time zone, clock changes, late wakes and the daily limit"
+            )
+        }
         store.channel.draft = "Pause until Monday."
         let pause = store.channel.timingProposal(now: saturday, calendar: calendar)!
         assert(pause.action == .pause(monday))

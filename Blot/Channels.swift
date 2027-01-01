@@ -504,6 +504,120 @@ private struct SidebarAnswers: View {
     }
 }
 
+private struct CheckFrequency: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let channel: UUID
+    let permission: ReturnCheck
+    @State private var previewedAt = Date()
+    @State private var weekly: Bool
+    @State private var day: Int
+    @State private var clock: Date
+    @State private var zone: TimeZone
+    @State private var issue: String?
+
+    init(channel: UUID, permission: ReturnCheck) {
+        self.channel = channel
+        self.permission = permission
+        let rule = permission.weekly
+        _weekly = State(initialValue: rule != nil)
+        _day = State(initialValue: rule?.weekday ?? 6)
+        let minutes = (rule?.hour ?? 9) * 60 + (rule?.minute ?? 0)
+        _clock = State(initialValue: Date(timeIntervalSinceReferenceDate: Double(minutes * 60)))
+        _zone = State(initialValue: rule.flatMap { TimeZone(identifier: $0.zone) } ?? .current)
+    }
+
+    private var rule: WeeklyCheck? {
+        guard weekly else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return WeeklyCheck(
+            weekday: day, hour: calendar.component(.hour, from: clock),
+            minute: calendar.component(.minute, from: clock), zone: zone, after: previewedAt)
+    }
+
+    private var changed: Bool {
+        guard let old = permission.weekly, let rule else { return weekly != (permission.weekly != nil) }
+        return old.weekday != rule.weekday || old.hour != rule.hour || old.minute != rule.minute
+            || old.zone != rule.zone
+    }
+
+    private var next: Date? {
+        var proposed = permission
+        if changed { proposed.weekly = rule }
+        return proposed.next
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Frequency", selection: $weekly) {
+                    Text("Daily").tag(false)
+                    Text("Weekly").tag(true)
+                }.pickerStyle(.segmented)
+                if weekly {
+                    Picker("Day", selection: $day) {
+                        ForEach(1...7, id: \.self) { index in
+                            Text(Calendar(identifier: .gregorian).weekdaySymbols[index - 1]).tag(index)
+                        }
+                    }
+                    DatePicker("Time", selection: $clock, displayedComponents: .hourAndMinute)
+                        .environment(\.timeZone, .gmt)
+                    LabeledContent("Time zone", value: zone.identifier)
+                    if zone.identifier != TimeZone.current.identifier {
+                        Button("Use my current time zone") { zone = .current }
+                    }
+                }
+            } header: {
+                Text(permission.repo)
+            } footer: {
+                Text(
+                    weekly
+                        ? "The time stays in this zone when you travel. A late check keeps the next week on schedule."
+                        : "Allow a check every 24 hours.")
+            }
+            Section {
+                if let next, next > Date.now {
+                    LabeledContent("Eligible from") {
+                        Text(next, format: .dateTime.weekday().month().day().hour().minute().timeZone())
+                    }
+                } else {
+                    Label("Next opportunity", systemImage: "clock")
+                }
+                Text(
+                    permission.background == true
+                        ? "Blot checks when you return or when iOS allows background work."
+                        : (permission.onAppReturn == true
+                            ? "Blot checks when you return to the app."
+                            : "Blot checks when you visit this channel."))
+            } footer: {
+                Text(
+                    "Checks stay at least 24 hours apart. Pauses and alerts stay the same. GitHub receives the public repository and dates. Nothing goes to ChatGPT."
+                )
+            }
+            if let issue { Text(issue) }
+        }
+        .navigationTitle("Check frequency").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    do {
+                        try store.applyTiming(
+                            CheckTiming(
+                                channel: channel, permission: permission, action: .frequency(rule), draft: nil
+                            ))
+                        PublicRefresh.schedule(store)
+                        dismiss()
+                    } catch {
+                        previewedAt = Date()
+                        issue = error.localizedDescription
+                    }
+                }.disabled(!changed || (weekly && rule == nil))
+            }
+        }
+    }
+}
+
 private struct ReturnCheckSettings: View {
     @EnvironmentObject private var store: Store
     let channel: UUID
@@ -523,6 +637,13 @@ private struct ReturnCheckSettings: View {
                     )
                     .disabled(store.identityMismatch || store.channel.archived == true)
                     if let permission = store.channel.onReturn {
+                        NavigationLink {
+                            CheckFrequency(channel: channel, permission: permission)
+                        } label: {
+                            LabeledContent("Frequency", value: permission.weekly?.summary ?? "Daily")
+                        }.disabled(
+                            store.channel.repositoryCheck?.active == true || store.identityMismatch
+                                || store.channel.archived == true)
                         Toggle(
                             "Also when another channel is open",
                             isOn: Binding(
@@ -593,11 +714,13 @@ private struct ReturnCheckSettings: View {
                                 }
                             }
                         }
-                        if let attempted = permission.attempted, let next = permission.next {
+                        if let attempted = permission.attempted {
                             LabeledContent(
                                 permission.lastInBackground == true
                                     ? "Last attempt in background" : "Last attempt"
                             ) { Text(attempted.formatted()) }
+                        }
+                        if let next = permission.next, next > Date.now {
                             LabeledContent(
                                 permission.background == true ? "Eligible again" : "Next visit after"
                             ) { Text(next.formatted()) }

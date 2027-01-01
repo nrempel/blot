@@ -2009,6 +2009,20 @@ final class Store: ObservableObject {
         else { throw Problem("The check changed. Review its timing again.") }
         var next = state
         switch proposal.action {
+        case .frequency(let weekly):
+            guard channel.repositoryCheck?.active != true else {
+                throw Problem("Finish the current check before changing its schedule.")
+            }
+            if let weekly {
+                guard let zone = TimeZone(identifier: weekly.zone),
+                    WeeklyCheck(
+                        weekday: weekly.weekday, hour: weekly.hour, minute: weekly.minute,
+                        zone: zone, after: now) == weekly
+                else {
+                    throw Problem("That time has passed. Review the next check.")
+                }
+            }
+            next.channels[index].onReturn?.weekly = weekly
         case .once(let previous):
             guard canChangeDraft, let command = proposal.draft else { throw Problem.invalid }
             let source = try previous.history(permission.repo, now: now)

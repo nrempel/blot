@@ -1467,9 +1467,21 @@ struct Conversation: View {
     }
 }
 
+extension WeeklyCheck {
+    var summary: String {
+        let days = Calendar(identifier: .gregorian).weekdaySymbols
+        guard (1...days.count).contains(weekday) else { return "Check schedule" }
+        let time = Date(timeIntervalSinceReferenceDate: Double(hour * 3600 + minute * 60))
+        var style = Date.FormatStyle.dateTime.hour().minute()
+        style.timeZone = .gmt
+        return days[weekday - 1] + " · " + time.formatted(style) + " · " + zone
+    }
+}
+
 extension CheckTiming {
     fileprivate var label: String {
         switch action {
+        case .frequency(let weekly): weekly == nil ? "Use daily checks" : "Use weekly checks"
         case .once: "Check now"
         case .pause: "Pause checks"
         case .resume: "Resume checks"
@@ -1479,6 +1491,8 @@ extension CheckTiming {
 
     fileprivate var prompt: String {
         switch action {
+        case .frequency(let weekly):
+            weekly == nil ? "Switch to daily checks?" : "Check public commits weekly?"
         case .once: "Check public commits once?"
         case .pause(let date): "Pause until " + date.formatted(date: .long, time: .omitted) + "?"
         case .resume: "Resume automatic checks?"
@@ -1489,6 +1503,20 @@ extension CheckTiming {
     fileprivate var explanation: String {
         let detail: String
         switch action {
+        case .frequency(let weekly):
+            var updated = permission
+            updated.weekly = weekly
+            let start =
+                updated.next.map {
+                    $0.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
+                } ?? "your next visit"
+            let trigger =
+                permission.background == true
+                ? "on return or when iOS allows background work"
+                : (permission.onAppReturn == true ? "when you return to Blot" : "when you visit this channel")
+            detail =
+                (weekly?.summary ?? "At most once every 24 hours") + "\nEligible from " + start + ". "
+                + "GitHub receives the repository and dates " + trigger + ". Alerts and pauses stay the same."
         case .once(let previous):
             let start = previous.through.formatted(date: .abbreviated, time: .shortened)
             let end = previous.nextReviewedStart?.formatted(date: .abbreviated, time: .shortened) ?? "now"

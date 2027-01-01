@@ -186,6 +186,12 @@ You can start without ChatGPT. Choose **Check in channel** or **Save question an
 
 After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. By default the app must be open. It waits if you already have commits to review or attach.
 
+**Pick a weekly time.** Open **Check when I return → Frequency → Weekly**, choose the day and time, review the first opportunity and save. Or type “Check every Friday at 9 AM” in the channel and tap the calendar button. The confirmation shows the repository, schedule and when checks can run. Cancel keeps the draft. “Check every Friday” suggests 9 AM. You can name a zone such as “Check every Friday at 9 AM in America/New_York”. To switch back, choose **Daily** or type “Check daily”.
+
+The time is the earliest a check can run. Blot waits for the next allowed visit or background opportunity. A missed week leads to one catch-up check from the last complete review. A late check keeps the agreed weekday and time for future weeks. Pauses, pending reviews and the 24-hour minimum between automatic attempts still apply. This setting leaves background permission and alerts unchanged. It never runs a ChatGPT request.
+
+The schedule stays in its chosen time zone when you travel. If the clock skips a scheduled time, Blot uses the first available time that day. If the clock repeats an hour, Blot uses the first occurrence. The next week returns to the time you chose.
+
 Turn on **Also when another channel is open** to include this repository when you bring Blot back to the foreground anywhere in the same workspace. You can enable this separately for each channel. Blot checks the current channel first, then checks the other approved sources one at a time. If GitHub limits access or a connection fails, the remaining sources wait for a later visit. Open Channels to see which repositories have changes. Your current draft stays open.
 
 To let your iPhone check while you’re using other apps, turn on **Check in the background** as well. You need Background App Refresh enabled and your phone unlocked. iOS decides whether and when to wake Blot. **Eligible again** shows the earliest allowed time. All three options share one daily limit per channel. Turning off **Also when another channel is open** clears background permission too.
