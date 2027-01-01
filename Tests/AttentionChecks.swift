@@ -208,6 +208,9 @@ func checkAttention() throws {
     let selected = day.filter { $0.id == meeting.id || $0.id == later.id }
     let timed = try DayPlan(selected, in: timeline, now: now, zone: zone)
     assert(timed.file.text.contains("01:00 (-04:00) to ") && timed.file.text.contains("01:30 (-05:00)"))
+    assert(timed.file.text.contains("Calendar event"))
+    assert(timed.file.modelContent.contains("Use only explicit end times for durations"))
+    assert(review.file.modelContent.contains("Never infer availability from gaps"))
     assert(!timed.file.text.contains("Nested") && !timed.file.text.contains("Back to back"))
     rejects { try store.prepareDay(timed, now: now) }
     var edited = meeting

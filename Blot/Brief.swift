@@ -718,7 +718,8 @@ struct DayPlan: Identifiable {
         for (index, entry) in current.enumerated() {
             let origin =
                 entry.item.calendarCopy == true
-                ? "Calendar start" : (entry.item.answerCopy == true ? "From an answer" : "Follow-up")
+                ? (entry.item.calendarEnd == nil ? "Calendar start" : "Calendar event")
+                : (entry.item.answerCopy == true ? "From an answer" : "Follow-up")
             let title = String(decoding: try encoder.encode(entry.item.text), as: UTF8.self)
             var when = formatter.string(from: entry.date)
             if let end = entry.item.calendarEnd { when += " to " + formatter.string(from: end) }
