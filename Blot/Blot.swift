@@ -173,7 +173,7 @@ struct Conversation: View {
     @State private var reviewSource = false
     @State private var searchConsent: SearchConsent?
     @State private var picker: TaskChoice?
-    @State private var selectedDirection: (UUID, RunningTask?)?
+    @State private var selectedDirection: (UUID, TaskChoice.Action)?
     @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
@@ -307,10 +307,10 @@ struct Conversation: View {
             }
         }
         .sheet(item: $picker, onDismiss: finishChoice) { choice in
-            RunningTaskPicker(choice: choice) { task in
+            RunningTaskPicker(choice: choice) { action in
                 if let id = choice.direction {
-                    selectedDirection = (id, task)
-                } else if let task {
+                    selectedDirection = (id, action)
+                } else if case .task(let task) = action {
                     store.confirmStop(task)
                 }
                 picker = nil
@@ -590,13 +590,22 @@ struct Conversation: View {
 
     // Wait until the picker is gone before presenting a source review.
     private func finishChoice() {
-        guard let (id, task) = selectedDirection else {
+        guard let (id, action) = selectedDirection else {
             store.cancelDirection()
             return
         }
         selectedDirection = nil
-        if let turn = store.directDraft(id, to: task) {
-            withAnimation(reduceMotion ? nil : .snappy) { position = turn }
+        switch action {
+        case .newQuestion: store.directDraft(id, to: nil)
+        case .task(let task):
+            if let turn = store.directDraft(id, to: task) {
+                withAnimation(reduceMotion ? nil : .snappy) { position = turn }
+            }
+        case .moveDraft(let task):
+            if let route = store.moveDraftToFinishedThread(id, task: task) {
+                expanded.insert(route.turn)
+                path = [route]
+            }
         }
     }
 

@@ -2442,9 +2442,9 @@ final class Store: ObservableObject {
 
     func cancelDirection() { direction = nil }
 
-    /// Resolve a one-use choice against live state. A task can finish, be
-    /// replaced or acquire its own draft while the chooser is visible.
-    @discardableResult func directDraft(_ id: UUID, to task: RunningTask?) -> UUID? {
+    /// A choice is one-use. Both dispatch and a local handoff must still
+    /// refer to the draft, account and destination shown in the picker.
+    private func takeDirection(_ id: UUID) -> DraftDirection? {
         guard let choice = direction, choice.id == id else { return nil }
         direction = nil
         guard canReviewDraft, choice.draft == channel.movableDraft, choice.owner == state.owner,
@@ -2453,6 +2453,33 @@ final class Store: ObservableObject {
             issue = "The draft or account changed. Check your message again. Nothing was sent."
             return nil
         }
+        return choice
+    }
+
+    /// A finished attempt can receive an unsent draft only. A tap on the
+    /// former Revise action must never turn into a different operation.
+    func moveDraftToFinishedThread(_ id: UUID, task: RunningTask) -> WorkerRoute? {
+        guard let choice = takeDirection(id) else { return nil }
+        guard choice.options.contains(task), let route = task.finishedRoute(in: channel),
+            channel.reply(to: task.worker).isEmpty,
+            let index = state.channels.firstIndex(where: { $0.id == task.channel })
+        else {
+            issue = "The task or its draft changed. Your message is still here."
+            return nil
+        }
+        var next = state
+        next.channels[index].setReply(choice.draft.text, for: task.worker)
+        next.channels[index].draft = ""
+        guard checkpointState(next) else {
+            scheduleSave()
+            return nil
+        }
+        state = next
+        return route
+    }
+
+    @discardableResult func directDraft(_ id: UUID, to task: RunningTask?) -> UUID? {
+        guard let choice = takeDirection(id) else { return nil }
         guard let task else {
             sendDraft()
             return nil

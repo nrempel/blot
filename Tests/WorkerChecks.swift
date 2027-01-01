@@ -1527,8 +1527,42 @@ extension WorkerChecks {
         assert(store.channel.draft == "Shorter please" && store.channel.workers[0].answer == "Confirmed")
         assert(store.issue != nil && store.channel.target == nil)
         store.issue = nil
+        store.chooseDirection()
+        let occupied = store.direction!
+        let busyTask = occupied.options.first { $0.worker == sibling.id }!
         Responses.finish("Compare both options-review", "Independent")
+        try await Responses.waitFor { store.channel.workers[1].phase == .finished }
+        assert(store.moveDraftToFinishedThread(occupied.id, task: busyTask) == nil)
+        assert(store.channel.reply(to: sibling.id) == "Private unsent reply")
+        assert(store.channel.draft == "Shorter please")
+        store.issue = nil
+        store.chooseDirection()
+        let handoff = store.direction!
+        let lastTask = handoff.options[0]
+        assert(lastTask.finishedRoute(in: store.channel) == nil)
         Responses.finish("Actually, what else?", "Separate")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        var changed = store.channel
+        changed.turns[1].workers[0].generation = UUID()
+        assert(lastTask.finishedRoute(in: changed) == nil)
+        changed = store.channel
+        changed.turns[1].workers[0].phase = .partial
+        assert(lastTask.finishedRoute(in: changed) == nil)
+        guard let route = store.moveDraftToFinishedThread(handoff.id, task: lastTask) else {
+            throw Problem.invalid
+        }
+        assert(store.moveDraftToFinishedThread(handoff.id, task: lastTask) == nil)
+        let afterMove = Store(localFolder: folder)
+        assert(afterMove.channel.emptyComposer && afterMove.channel.turns == store.channel.turns)
+        assert(route.resolve(in: afterMove.channel)?.answer == "Separate")
+        assert(afterMove.channel.reply(to: route.worker) == "Shorter please")
+        assert(afterMove.channel.reply(to: sibling.id) == "Private unsent reply")
+        assert(afterMove.channel.workers[0].answer == "Confirmed" && Responses.calls.isEmpty)
+        assert(afterMove.direction == nil && afterMove.pendingReview == nil)
+        store.channel.draft = "Another question"
+        print(
+            "Finished thread accepted an unsent correction without replacing a sibling draft or restarting work"
+        )
         try await Responses.waitFor { store.channel.runningCount == 0 }
         assert(!store.canDirectDraft && store.channel.workers[1].answer == "Independent")
         let file = try Passage(name: "notes.txt", bytes: Data("Private".utf8))

@@ -833,6 +833,15 @@ struct RunningTask: Identifiable, Equatable {
     let correction: String?
     let source: String?
     let hasAnswers: Bool
+
+    func finishedRoute(in current: Channel) -> WorkerRoute? {
+        let route = WorkerRoute(channel: channel, turn: turn, worker: worker)
+        guard current.archived != true, current.preparedFollowUps == nil,
+            let result = route.resolve(in: current),
+            result.generation == generation, result.phase == .finished, !result.answer.isEmpty
+        else { return nil }
+        return route
+    }
 }
 
 struct Turn: Codable, Identifiable, Equatable {

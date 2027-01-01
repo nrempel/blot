@@ -707,6 +707,11 @@ struct DraftReviewSheet: View {
 }
 
 struct TaskChoice: Identifiable {
+    enum Action {
+        case newQuestion
+        case task(RunningTask)
+        case moveDraft(RunningTask)
+    }
     let id = UUID()
     let direction: UUID?
     let options: [RunningTask]
@@ -717,7 +722,7 @@ struct RunningTaskPicker: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let choice: TaskChoice
-    let select: (RunningTask?) -> Void
+    let select: (TaskChoice.Action) -> Void
     private var stopping: Bool { choice.direction == nil }
 
     var body: some View {
@@ -727,15 +732,18 @@ struct RunningTaskPicker: View {
                 if !stopping {
                     Section {
                         Text(verbatim: choice.message).lineLimit(4)
-                        Button("Send as new question", systemImage: "arrow.up.circle") { select(nil) }
+                        Button("Send as new question", systemImage: "arrow.up.circle") {
+                            select(.newQuestion)
+                        }
                     }
                 }
                 Section {
                     ForEach(choice.options) { task in
                         let current = live.contains(task)
+                        let finished = !stopping && task.finishedRoute(in: store.channel) != nil
                         let occupied = !stopping && !store.channel.reply(to: task.worker).isEmpty
                         Button {
-                            select(task)
+                            select(finished ? .moveDraft(task) : .task(task))
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(task.label).font(.subheadline.weight(.semibold)).foregroundStyle(
@@ -748,8 +756,14 @@ struct RunningTaskPicker: View {
                                 if let source = task.source {
                                     Label(source, systemImage: "paperclip").font(.footnote)
                                 }
-                                if !current || occupied {
-                                    Text(!current ? "Task ended or changed" : "Draft waiting in this thread")
+                                if finished && !occupied {
+                                    Label(
+                                        "Finished · Move draft to thread",
+                                        systemImage: "arrow.turn.down.right"
+                                    )
+                                    .font(.subheadline.weight(.medium))
+                                } else if !current || occupied {
+                                    Text(occupied ? "Draft waiting in this thread" : "Task ended or changed")
                                         .font(.footnote.weight(.medium))
                                 } else {
                                     Label(
@@ -766,15 +780,18 @@ struct RunningTaskPicker: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 6).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(!current || occupied)
+                        }.buttonStyle(.plain).disabled((!current && !finished) || occupied)
+                            .accessibilityHint(
+                                finished && !occupied
+                                    ? "Opens the finished answer with your draft unsent." : "")
                     }
                 } header: {
-                    Text(stopping ? "Stop one task" : "Revise one task")
+                    Text(stopping ? "Stop one task" : "Reply to a task")
                 } footer: {
                     Text(
                         stopping
                             ? "Stops receiving that answer on this iPhone. Usage may still count."
-                            : "Revising starts a new answer. Both requests may count toward usage. Earlier text stays in the thread."
+                            : "Revising starts a new answer. Both requests may count toward usage. Moving a draft opens the finished answer without sending."
                     )
                 }
             }
