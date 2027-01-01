@@ -28,6 +28,15 @@ MAX_REQUESTS = 128
 DOCKER_ERRORS = (OSError, subprocess.SubprocessError, ValueError)
 
 
+class PairingClosed(Exception):
+    pass
+
+
+def require_access(still_authorized):
+    if still_authorized is not None and not still_authorized():
+        raise PairingClosed
+
+
 def encoded(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False,
                       separators=(",", ":")).encode()
@@ -350,7 +359,7 @@ def model_step(folder, state, step, model_response, phone_bridge, request_id):
                                       "data": model_response["text"]})
 
 
-def execute_write(folder, state, step, token, secret, request_id):
+def execute_write(folder, state, step, token, secret, request_id, still_authorized):
     pending = state.get("pendingApproval")
     if pending is None:
         if token is not None:
@@ -384,8 +393,15 @@ def execute_write(folder, state, step, token, secret, request_id):
         sync_dir(folder)
         if maybe_end(folder, state):
             return
+        require_access(still_authorized)
         jobs.persist(notes / preview["destination"], preview["payload"])
         sync_dir(notes)
+    except PairingClosed:
+        state.pop("intent")
+        pending = {"approvalId": str(uuid4()), "preview": preview}
+        state["pendingApproval"] = pending
+        update_status(folder, state, "needs-you", "approval_required", **pending)
+        raise
     except OSError:
         update_status(folder, state, "needs-you", "uncertain_side_effect")
         return
@@ -400,7 +416,7 @@ def remember(state, request_id):
 
 
 def advance(folder, state, *, request_id=None, approval_token=None, model_response=None,
-            pairing_secret=None, phone_bridge=None):
+            pairing_secret=None, phone_bridge=None, still_authorized=None):
     if state["status"] in TERMINAL or maybe_end(folder, state):
         return
     steps = state["spec"]["steps"]
@@ -419,7 +435,7 @@ def advance(folder, state, *, request_id=None, approval_token=None, model_respon
             launch_read(folder, state, step)
             return
         if step["kind"] == "write":
-            execute_write(folder, state, step, approval_token, pairing_secret, request_id)
+            execute_write(folder, state, step, approval_token, pairing_secret, request_id, still_authorized)
         else:
             model_step(folder, state, step, model_response, phone_bridge, request_id)
         if state["status"] != "queued":
@@ -429,7 +445,7 @@ def advance(folder, state, *, request_id=None, approval_token=None, model_respon
 
 
 def resume_job(root, job_id, *, request_id=None, approval_token=None, model_response=None,
-               pairing_secret=None, phone_bridge=None):
+               pairing_secret=None, phone_bridge=None, still_authorized=None):
     """The calling transport supplies its authenticated pairing secret, never the request body."""
     if request_id is not None:
         request_id = identifier(request_id)
@@ -440,6 +456,7 @@ def resume_job(root, job_id, *, request_id=None, approval_token=None, model_resp
         raise ValueError("Submit one response at a time")
     with locked(root, job_id) as folder:
         state = load(folder)
+        require_access(still_authorized)
         if approval_token is not None and (any(x["digest"] == digest(approval_token)
                                                for x in state["usedApprovalTokens"])
                                            or state.get("reason") != "approval_required"):
@@ -455,13 +472,15 @@ def resume_job(root, job_id, *, request_id=None, approval_token=None, model_resp
         if state["status"] == "running":
             return state
         advance(folder, state, request_id=request_id, approval_token=approval_token,
-                model_response=model_response, pairing_secret=pairing_secret, phone_bridge=phone_bridge)
+                model_response=model_response, pairing_secret=pairing_secret, phone_bridge=phone_bridge,
+                still_authorized=still_authorized)
         return state
 
 
-def stop_job(root, job_id):
+def stop_job(root, job_id, *, still_authorized=None):
     with locked(root, job_id) as folder:
         state = load(folder)
+        require_access(still_authorized)
         if state["status"] not in TERMINAL:
             if not state.get("stopRequested"):
                 state["stopRequested"] = True
@@ -577,7 +596,9 @@ def paired_listener(root, job_id, host, address, context, code, *, port=8443):
                 response = resume_job(root, job_id, request_id=identifier(data["requestId"]),
                                       approval_token=data.get("approvalToken"),
                                       model_response=data.get("modelResponse"),
-                                      pairing_secret=approval_secret.encode())
+                                      pairing_secret=approval_secret.encode(), still_authorized=self.authenticated)
+            except PairingClosed:
+                return self.reply(403)
             except (ValueError, RecursionError):
                 return self.reply(409)
             except (OSError, subprocess.SubprocessError):
@@ -590,7 +611,9 @@ def paired_listener(root, job_id, host, address, context, code, *, port=8443):
             if self.path != path:
                 return self.reply(404)
             try:
-                result = stop_job(root, job_id)
+                result = stop_job(root, job_id, still_authorized=self.authenticated)
+            except PairingClosed:
+                return self.reply(403)
             except (OSError, ValueError, subprocess.SubprocessError):
                 return self.reply(503)
             self.reply(200, {"status": result["status"], "nextCursor": result["lastEvent"]["cursor"]})

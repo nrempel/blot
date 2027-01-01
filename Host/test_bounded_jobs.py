@@ -219,6 +219,30 @@ class BoundedJobs(unittest.TestCase):
             self.resume(approval_token=token, pairing_secret=self.secret)
         self.assertEqual([event["type"] for event in self.events()["events"]].count("step.intended"), 1)
 
+    def test_pairing_must_still_be_open_after_acquiring_job_lock_and_before_write(self):
+        self.submit(self.write)
+        initial = self.recover()
+        token = self.token(initial)
+
+        def revoked_under_lock():
+            with (self.folder / "job.lock").open("a") as handle:
+                with self.assertRaises(BlockingIOError):
+                    bounded.fcntl.flock(handle, bounded.fcntl.LOCK_EX | bounded.fcntl.LOCK_NB)
+            return False
+
+        with self.assertRaises(bounded.PairingClosed):
+            self.resume(approval_token=token, pairing_secret=self.secret, still_authorized=revoked_under_lock)
+        self.assertEqual(self.recover(), initial)
+        with self.assertRaises(bounded.PairingClosed):
+            checks = iter((True, False))
+            self.resume(approval_token=token, pairing_secret=self.secret, still_authorized=lambda: next(checks))
+        after = self.recover()
+        self.assertFalse(self.note.exists())
+        self.assertEqual(after["reason"], "approval_required")
+        self.assertNotEqual(after["pendingApproval"]["approvalId"], initial["pendingApproval"]["approvalId"])
+        with self.assertRaises(ValueError):
+            self.resume(approval_token=token, pairing_secret=self.secret)
+
     def test_expiry_blocks_approval_and_clears_pending(self):
         now = int(time.time())
         self.submit(self.write, deadline=now + 30)
