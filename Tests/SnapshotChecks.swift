@@ -221,6 +221,46 @@ import Foundation
     try restoredWait.recordSnapshot(reservation, response: independentReceipt, status: 200)
     assert(restoredWait.channel.snapshotProgress?.step == .scheduled)
     assert(restoredWait.channel.browserRecovery(owner: restoredWait.state.owner, now: now) == nil)
+    do {
+        let path = root.appendingPathComponent("access")
+        let client = Store(localFolder: path)
+        client.state = restoredWait.state
+        let renewed = try LocalBrowserGrant.paired(invitationData, host: host).selectingArticle(
+            "Design thinking")
+        let status = try independentGrant.request(.check, job: reservation)
+        let request = try independentGrant.request(.stop, job: reservation)
+        func reply(_ code: Int, marker: String = "status-only") -> HTTPURLResponse {
+            HTTPURLResponse(
+                url: request.url!, statusCode: code, httpVersion: nil,
+                headerFields: ["Content-Type": "application/json", "Blot-Browser-Access": marker])!
+        }
+        client.channel.snapshotStopPending = reservation.id
+        try client.observeBrowserAccess(
+            independentGrant, job: reservation, request: request,
+            response: reply(403, marker: "other"))
+        assert(!client.browserIsReadOnly(independentGrant))
+        try client.observeBrowserAccess(
+            independentGrant, job: reservation, request: status, response: reply(200))
+        assert(client.browserIsReadOnly(independentGrant) && !client.browserIsReadOnly(renewed))
+        assert(client.channel.snapshotStopPending == reservation.id)
+        try client.observeBrowserAccess(
+            independentGrant, job: reservation, request: request, response: reply(503))
+        assert(client.channel.snapshotStopPending == reservation.id)
+        rejects {
+            try client.observeBrowserAccess(
+                independentGrant, job: reservation, request: request, response: reply(403))
+        }
+        let reopened = Store(localFolder: path)
+        assert(reopened.channel.snapshotStopPending == nil && reopened.channel.snapshotJob == reservation)
+        assert(reopened.channel.snapshotProgress?.step == .scheduled && reopened.channel.draft == "Stay here")
+        assert(!client.browserIsReadOnly(renewed))
+        do {
+            _ = try await client.localBrowser(independentGrant, job: reservation, action: .stop)
+            assertionFailure("A status-only connection tried to stop work")
+        } catch {
+            assert(client.channel.snapshotStopPending == nil)
+        }
+    }
     detached.scheduledFor = nil
     rejects { _ = try independentGrant.request(.start, job: detached) }
     do {

@@ -1622,3 +1622,9 @@ The test used private pipes and local TLS. Check a real Tailscale device, Keycha
 All 25 private HTTPS tests with live Chromium and QR, 19 job checks, nine loopback checks, the simulator transport test, scripts/test.sh and strict lint passed. The pairing listener closed before dispatch. A fresh Swift process retrieved the real result after the browser saved evidence without polling. Repeated the two-job revocation and live browser checks with the rebuilt client and verified container cleanup.
 
 This is a local private-host experiment with manual approval and no service installation. Check device Keychain, Tailscale, transition during active polling and the updated help in the next combined device review. Stop controls require the computer after handoff even if a still-open phone shows its original control until expiry. No new Apple run.
+
+## Refresh browser controls after handoff
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53143402530) passed at b469536. Opening an independent job checks its current access before showing Stop. The background listener marks its replies as status-only. Once observed, Blot hides Stop for that connection and directs the person to the computer. A fresh pairing can still have control. If the sheet stays open across handoff, the change becomes visible at the next status check or direct refusal.
+
+A read-only refusal to the current DELETE clears its saved stop marker. A missing reply, unrelated status read or unmarked error cannot do so. A pending stop blocks duplicate requests. Local scripts/test.sh, strict lint, project validation and three targeted localhost HTTPS checks passed. Verified persisted state after refusal, unchanged drafts, separate pairing identity, and read-only headers during individual revocation. Check live sheet transitions and the timing of physical device handoff in the next Apple review. No hosted tour.

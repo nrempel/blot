@@ -364,6 +364,7 @@ final class Store: ObservableObject {
     private var locked = false
     #if DEBUG || targetEnvironment(simulator) || !os(iOS)
         private var browserSession = UUID()
+        @Published private var statusOnlyConnections = Set<UUID>()
     #endif
 
     init(localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false) {
@@ -1518,6 +1519,7 @@ final class Store: ObservableObject {
         dueAlertSession = UUID()
         #if DEBUG || targetEnvironment(simulator) || !os(iOS)
             browserSession = UUID()
+            statusOnlyConnections.removeAll()
         #endif
         cancelFileSelection()
         catalogTask?.cancel()
@@ -3772,10 +3774,36 @@ final class Store: ObservableObject {
             return job
         }
 
+        func browserIsReadOnly(_ grant: LocalBrowserGrant) -> Bool {
+            grant.readOnly || statusOnlyConnections.contains(grant.connectionID)
+        }
+
+        /// A background listener cannot accept DELETE. Only a direct rejection
+        /// of this attempt can clear its marker. A later GET proves no such thing.
+        func observeBrowserAccess(
+            _ grant: LocalBrowserGrant, job: SnapshotJob, request: URLRequest, response: HTTPURLResponse
+        ) throws {
+            guard job.independent == true, job.computer != nil, pendingBrowser(grant) == job,
+                response.url == request.url, response.mimeType == "application/json",
+                response.value(forHTTPHeaderField: "Blot-Browser-Access") == "status-only"
+            else { return }
+            if !browserIsReadOnly(grant) { statusOnlyConnections.insert(grant.connectionID) }
+            guard request.httpMethod == "DELETE", response.statusCode == 403,
+                let index = state.channels.firstIndex(where: { $0.snapshotJob == job }),
+                state.channels[index].snapshotStopPending == job.id
+            else { return }
+            var next = state
+            next.channels[index].snapshotStopPending = nil
+            try saveSnapshot(next)
+            throw Problem(
+                "The computer is sharing status only. Use the job ID on your computer to stop this read.")
+        }
+
         /// Read the reserved job only. A missing acknowledgement never permits
         /// another start. The entire watch shares a small retry budget for GET only.
         func followBrowser(
-            _ grant: LocalBrowserGrant, job: SnapshotJob, reconnecting: (Bool) -> Void = { _ in }
+            _ grant: LocalBrowserGrant, job: SnapshotJob, checked: () -> Void = {},
+            reconnecting: (Bool) -> Void = { _ in }
         ) async throws -> SnapshotJob.Outcome {
             let session = browserSession
             var retry = BrowserStatusRetry()
@@ -3790,6 +3818,8 @@ final class Store: ObservableObject {
                     }
                     do {
                         let status = try await localBrowser(grant, job: job, action: .check)
+                        try Task.checkCancellation()
+                        checked()
                         reconnecting(false)
                         if case .inspecting(let screen) = status,
                             let wait = retry.inspectionDelay(screen, expires: grant.expires)
@@ -3847,7 +3877,13 @@ final class Store: ObservableObject {
                 guard let index = state.channels.firstIndex(where: { $0.id == job.channel }),
                     state.channels[index].snapshotJob == job
                 else { throw Problem("Check this page in the original channel.") }
-                if action == .stop, state.channels[index].snapshotProgress?.preview == nil {
+                if action == .stop {
+                    guard !browserIsReadOnly(grant), pendingBrowser(grant) == job else {
+                        throw Problem("Check this job on your computer.")
+                    }
+                    guard state.channels[index].snapshotStopPending == nil else {
+                        throw Problem("Check the earlier stop request before trying again.")
+                    }
                     // A failed or lost DELETE response must survive relaunch.
                     // Recovery only checks status, never repeats the stop.
                     var next = state
@@ -3881,6 +3917,7 @@ final class Store: ObservableObject {
             guard let http = response as? HTTPURLResponse, http.url == request.url,
                 http.mimeType == "application/json"
             else { throw Problem.invalid }
+            try observeBrowserAccess(grant, job: job, request: request, response: http)
             if request.httpMethod == "GET", http.statusCode == 503,
                 http.value(forHTTPHeaderField: "Retry-After") == nil
             {

@@ -135,6 +135,10 @@ def restore_returns(root, identifiers, private):
             return any(cls.current(item) for item in records.values())
 
     class Status(Request):
+        def end_headers(self):
+            self.send_header("Blot-Browser-Access", "status-only")
+            super().end_headers()
+
         def reject(self):
             self.reply(403)
 

@@ -1805,7 +1805,17 @@ struct PlanNotice: View {
             return store.pendingBrowser(grant)
         }
 
+        @State private var checkedControls: UUID?
         @State private var reviewed: SnapshotJob?
+
+        // Opening an independent job interrupts the long wait until its due
+        // time so the sheet checks whether the computer still accepts Stop.
+        private var watchID: String? {
+            guard let grant, let job = pending else { return nil }
+            let checking = job.independent == true && reviewed?.id == job.id
+            return grant.connectionID.uuidString + (checking ? ".review" : ".watch")
+        }
+
         @State private var inspecting = false
         @State private var later = false
         @State private var savedQuestion: DraftToSave?
@@ -1946,7 +1956,11 @@ struct PlanNotice: View {
                 grant = nil
                 pairedChannel = nil
             }
-            .task(id: pending.map { $0.id.uuidString + String(grant?.expires ?? 0) }) {
+            .onChange(of: reviewed?.id) { _, id in
+                if id == nil { checkedControls = nil }
+            }
+            .task(id: watchID) {
+                checkedControls = nil
                 guard let job = pending, let grant else { return }
                 submitted = true
                 watching = job.id
@@ -1955,9 +1969,13 @@ struct PlanNotice: View {
                 failure = nil
                 defer { if !Task.isCancelled { watching = nil } }
                 do {
-                    _ = try await store.followBrowser(grant, job: job) { retrying in
-                        reconnecting = retrying
-                    }
+                    let reviewing = reviewed?.id == job.id
+                    _ = try await store.followBrowser(
+                        grant, job: job,
+                        checked: {
+                            if reviewing && reviewed?.id == job.id { checkedControls = grant.connectionID }
+                        },
+                        reconnecting: { retrying in reconnecting = retrying })
                 } catch {
                     if !Task.isCancelled, store.pendingBrowser(grant) == job {
                         disconnected = job.id
@@ -2224,9 +2242,19 @@ struct PlanNotice: View {
                                         pairedChannel = nil
                                     }
                                 }
-                            } else {
-                                Button("Stop browser", role: .destructive) {
-                                    perform(.stop, grant, job)
+                            } else if store.browserIsReadOnly(grant) {
+                                Label("Read-only access", systemImage: "lock")
+                                Text("Pairing ended. Use the job ID on your computer to stop this read.")
+                                    .foregroundStyle(.secondary)
+                            } else if store.channel.snapshotStopPending == nil {
+                                if job.independent != true
+                                    || (checkedControls == grant.connectionID && disconnected != job.id)
+                                {
+                                    Button("Stop browser", role: .destructive) {
+                                        perform(.stop, grant, job)
+                                    }
+                                } else if disconnected != job.id {
+                                    ProgressView("Checking controls…")
                                 }
                             }
                         } else if !submitted && grant.canStart {

@@ -469,6 +469,8 @@ extension Inference {
 #if DEBUG || targetEnvironment(simulator) || !os(iOS)
     /// Private, one-page capability. Never encode this into a workspace.
     struct LocalBrowserGrant: Decodable, Sendable {
+        // A newly paired connection to the same job can have different controls.
+        let connectionID = UUID()
         let id: UUID
         private(set) var url: String
         private let port: UInt16

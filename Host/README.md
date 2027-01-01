@@ -167,6 +167,8 @@ With `--independent --allow-return`, wait for the phone to confirm each schedule
 
 This ends pairing and phone controls immediately, even within the first ten minutes. A separate process accepts only status reads on the same private port. Each job keeps its original deadline. With two invitations, both must be scheduled with recovery before handoff. If either is missing, the original listener stays open. No service is installed. Keep the computer awake and logged in. After a restart, check the original schedule and reopen access manually if needed.
 
+Open the job in Blot to refresh its controls. **Read-only access** means you can still collect results, and stopping the work requires the computer. If Stop reaches the background listener during handoff, Blot reports the refusal. A lost reply stays **Stop unconfirmed** until the job ends. Check that same ID on the computer. Blot won’t repeat the stop.
+
 To end background access early for one job, use the exact command printed after handoff.
 
 ```sh

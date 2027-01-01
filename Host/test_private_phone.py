@@ -95,6 +95,7 @@ class Pairing(unittest.TestCase):
             try:
                 connection.request(method, path, body, headers)
                 response = connection.getresponse()
+                self.access = response.getheader("Blot-Browser-Access")
                 raw = response.read()
                 self.payload = base64.b64encode(raw).decode()
                 return response.status, json.loads(raw)
@@ -408,6 +409,7 @@ class Pairing(unittest.TestCase):
                     key, url = jobs[index]
                     path = "/v1/snapshots/" + key + "/at/" + str(due) + "/independent/return"
                     self.assertEqual(self.request(path, "PUT", url, Authorization="Bearer " + grant["secret"])[0], 202)
+                self.assertIsNone(self.access)
                 self.assertEqual(terminal(grants, ""), [])
                 self.assertEqual(terminal(grants, "no"), [])
                 handoff = terminal(grants, "keep")
@@ -420,7 +422,9 @@ class Pairing(unittest.TestCase):
                 path = "/v1/snapshots/" + grant["id"]
                 read = "Bearer " + grant["readSecret"]
                 self.assertEqual(self.request(path, "GET", None, Authorization=read)[0], 200 if index else 403)
+                self.assertEqual(self.access, "status-only")
                 self.assertEqual(self.request(path, "DELETE", None, Authorization="Bearer " + grant["secret"])[0], 403)
+                self.assertEqual(self.access, "status-only")
                 self.assertEqual(reconcile(self.root, grant["id"])["status"], "scheduled")
             close_access(self.root, keys[1])
             self.assertEqual(child.wait(timeout=6), 0)
