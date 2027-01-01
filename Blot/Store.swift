@@ -3456,6 +3456,27 @@ final class Store: ObservableObject {
                     && label != nil))
     }
 
+    var voicePause: VoicePauseReason? {
+        if tour { return nil }
+        if label == nil || identityMismatch || locked { return .signedOut }
+        if suspended || renewalDeadline != nil { return .planPaused }
+        if model.isEmpty || loading { return .unavailable("Choose an available ChatGPT model first.") }
+        return nil
+    }
+
+    func sendVoice(_ transcript: String, in channelID: UUID) -> WorkerRoute? {
+        guard state.selected == channelID, channel.id == channelID, !sourceTour, canRequest,
+            voicePause == nil,
+            pendingReview == nil, draftReview == nil, direction == nil
+        else { return nil }
+        var next = channel
+        guard let route = next.appendVoiceTurn(transcript), let worker = route.resolve(in: next) else {
+            return nil
+        }
+        dispatch([worker], in: next)
+        return route.resolve(in: channel) == nil ? nil : route
+    }
+
     // Commit the unsent draft and its recipient before a review can interrupt
     // typing. Review choices stay in memory and must never resume on relaunch.
     private func preserveBeforeReview() -> Bool {

@@ -34,6 +34,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 ## Keep talking while work is underway
 
+- **Talk with Blot.** Tap the waveform in a channel to start a voice conversation on iOS 26. When on-device speech recognition is available, only text goes to your ChatGPT plan and both turns stay in the channel. Speak to interrupt a reply. Approvals still require an on-screen tap.
 - **Get a second opinion.** Add an independent review to run two requests side by side. The composer shows which worker will get your reply. Clear that target to return to your Blot draft without losing the reply.
 - **[Keep a specialist](docs/guide.md#keep-a-specialist).** When a follow-up gets the approach just right, save the instructions you want to use again. Give the next task a fresh thread.
 - **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
