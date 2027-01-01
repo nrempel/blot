@@ -370,6 +370,138 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
     }
 
+    /// Kept for local review only. These are not part of the exported tour.
+    @MainActor private func snap(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "BlotWrite-" + name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    /// Waits for a control, then drags the conversation until the control is clear of the composer.
+    @discardableResult @MainActor private func reachable(_ element: XCUIElement, in app: XCUIApplication)
+        -> XCUIElement
+    {
+        XCTAssertTrue(element.waitForExistence(timeout: 12))
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<30 where element.frame.maxY > window.height * 0.7 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(
+                    forDuration: 0.1,
+                    thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+            usleep(500_000)
+        }
+        return element
+    }
+
+    /// Fictional decisions and a stand-in connection. No request leaves the simulator.
+    @MainActor func testWriteApproval() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--write-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertEqual(approve.label, "Open PR")
+        let status = app.staticTexts["write-status"].firstMatch
+        XCTAssertTrue(status.label.contains("Nothing has been sent"))
+        let card = app.descendants(matching: .any).matching(identifier: "write-review").firstMatch
+        for text in [
+            "example-studio/checkout", "fix/trial-label", "finn-example on GitHub", "does not merge",
+        ] {
+            XCTAssertTrue(
+                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
+                text)
+        }
+        snap("review")
+
+        // Closing the editor leaves the decision open. Saving changes the text and still sends nothing.
+        app.buttons["write-edit"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(approve.waitForExistence(timeout: 5))
+        app.buttons["write-edit"].firstMatch.tap()
+        let title = app.descendants(matching: .any).matching(identifier: "write-field-title").firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(" again")
+        snap("edit")
+        app.buttons["write-save"].tap()
+        XCTAssertTrue(
+            card.staticTexts.containing(NSPredicate(format: "label CONTAINS 'again'")).firstMatch
+                .waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.contains("Nothing has been sent"))
+
+        // Two quick taps produce one confirmed result. The demo offers no link because nothing exists.
+        approve.tap()
+        if approve.exists && approve.isHittable { approve.tap() }
+        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "write-receipt").count, 1)
+        XCTAssertTrue(status.label.contains("Pull request opened"))
+        snap("receipt")
+
+        // Declining the second decision closes it.
+        reachable(app.buttons["write-decline"].firstMatch, in: app).tap()
+        XCTAssertTrue(app.staticTexts["Declined. Nothing was sent."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["write-approve"].exists)
+    }
+
+    /// An unanswered request is checked, never sent again.
+    @MainActor func testUnconfirmedWriteIsChecked() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--write-tour", "--write-timeout", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        approve.tap()
+        let check = app.buttons["write-check"]
+        XCTAssertTrue(check.waitForExistence(timeout: 8))
+        XCTAssertEqual(check.label, "Check GitHub")
+        XCTAssertTrue(app.staticTexts["Not confirmed. It may have gone through."].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "write-approve").count, 1)
+        snap("unconfirmed")
+        check.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+    }
+
+    /// The decision stays reachable and readable at the largest text size.
+    @MainActor func testWriteApprovalAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--write-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["write-status"].firstMatch.waitForExistence(timeout: 12))
+        app.swipeUp(velocity: .slow)
+        snap("largest-top")
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertTrue(approve.isHittable)
+        XCTAssertTrue(app.buttons["write-edit"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["write-decline"].firstMatch.isHittable)
+        snap("largest-actions")
+        approve.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+    }
+
+    /// Without a write connection the decision can be read, edited or declined, and not sent.
+    @MainActor func testWriteIsOffWithoutConnection() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--write-tour", "--write-off", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let approve = app.buttons["write-approve"].firstMatch
+        XCTAssertTrue(approve.waitForExistence(timeout: 12))
+        XCTAssertFalse(approve.isEnabled)
+        XCTAssertTrue(app.staticTexts["write-unavailable"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["write-decline"].firstMatch.isEnabled)
+        snap("off")
+    }
+
     @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()

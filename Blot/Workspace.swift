@@ -49,6 +49,7 @@ struct Workspace: Codable {
         else { throw CocoaError(.fileReadCorruptFile) }
         for i in channels.indices {
             channels[i].pauseRunning()
+            channels[i].recoverWrites()
         }
     }
 
@@ -149,6 +150,8 @@ struct Channel: Codable, Identifiable {
     var muteResults: Bool?
     /// Calendars and reminder lists this channel may read. Nil until allowed inline.
     var deviceData: DeviceDataGrant?
+    /// Decisions about actions outside Blot. See WriteApproval.swift.
+    var writes: [WriteProposal]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -510,6 +513,7 @@ struct Channel: Codable, Identifiable {
         var revised = turns[i].workers[j]
         if continuing && (!revised.canContinueAnswer || reviewedBytes != nil) { return nil }
         updates?.removeAll { $0 == target }
+        if !continuing { withdrawWrites(from: turns[i].id) }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
         if !revised.answer.isEmpty {
