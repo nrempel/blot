@@ -1428,10 +1428,12 @@ struct Conversation: View {
                         LocalBrowserControl(
                             privateConnection: true, destination: item.id, controls: $browserControls
                         )
+                        .containerValue(\.staysWhileDictating, true)
                     }
                 } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
                     #if targetEnvironment(simulator)
                         LocalBrowserControl(privateConnection: false, controls: $browserControls)
+                            .containerValue(\.staysWhileDictating, true)
                     #endif
                 }
             #endif
@@ -2222,6 +2224,7 @@ struct PlanNotice: View {
     private struct LocalBrowserControl: View {
         @EnvironmentObject private var store: Store
         @Environment(\.scenePhase) private var phase
+        @Environment(\.dictating) private var dictating
         let privateConnection: Bool
         var destination: UUID? = nil
         @Binding var controls: SnapshotJob?
@@ -2268,7 +2271,7 @@ struct PlanNotice: View {
 
         var body: some View {
             VStack(spacing: 0) {
-                if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
+                if !dictating, visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
                     grant.flatMap(candidate) == nil || disconnected != nil
                         || (grant?.readOnly == true && store.channel.snapshotProgress?.step != .scheduled)
@@ -2299,7 +2302,7 @@ struct PlanNotice: View {
                         pairing = true
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }
-                if visible, let grant, let job = candidate(grant) {
+                if !dictating, visible, let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
                         inspecting = false
@@ -2322,7 +2325,7 @@ struct PlanNotice: View {
                             }
                         }
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                } else if !privateConnection, let job = store.channel.snapshotJob,
+                } else if !dictating, !privateConnection, let job = store.channel.snapshotJob,
                     store.channel.snapshotProgress?.preview == nil
                 {
                     Text("Reconnect the browser on your computer · " + job.id.uuidString.lowercased())

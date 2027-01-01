@@ -131,6 +131,15 @@ struct DictationKey: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var dictating = false
+}
+
+extension ContainerValues {
+    /// For a row whose tasks must outlive dictation. It hides its own content instead.
+    @Entry var staysWhileDictating = false
+}
+
 /// Keeps at most one line above the field while dictating. The status replaces
 /// every other row, including the reply target, until dictation ends.
 struct ComposerStack<Rows: View>: View {
@@ -139,8 +148,10 @@ struct ComposerStack<Rows: View>: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Group(subviews: rows) { rows in
-                if !dictation.active { ForEach(rows.dropLast()) { $0 } }
+            Group(subviews: rows.environment(\.dictating, dictation.active)) { rows in
+                ForEach(
+                    rows.dropLast().filter { !dictation.active || $0.containerValues.staysWhileDictating }
+                ) { $0 }
                 if dictation.active { DictationStatus(dictation: dictation) }
                 // The field stays in place so it keeps its focus and dictation keeps running.
                 rows.last
