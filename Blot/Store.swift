@@ -300,6 +300,7 @@ final class Store: ObservableObject {
     let tour: Bool
     private let archive: Archive?
     private var testingDrafts = false
+    var usesFictionalIntentWorkspace: Bool { tour || testingDrafts }
     var sourceTour: Bool {
         #if DEBUG
             return testingDrafts && ProcessInfo.processInfo.arguments.contains("--source-tour")
@@ -1576,13 +1577,34 @@ final class Store: ObservableObject {
     }
 
     func open(_ id: UUID) {
+        prepareToOpen(id)
+        state.open(id)
+        save()
+    }
+
+    func openSettingIntentDraft(_ destination: Channel) -> Bool {
+        guard !locked, !identityMismatch, !readingFile, fileSelection == nil,
+            pendingReview == nil, draftReview == nil, direction == nil,
+            let index = state.channels.firstIndex(where: { $0.id == destination.id })
+        else { return false }
+        var next = state
+        next.channels[index] = destination
+        next.open(destination.id)
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        prepareToOpen(destination.id)
+        state = next
+        return true
+    }
+
+    private func prepareToOpen(_ id: UUID) {
         if id != channel.id { reading = nil }
         cancelFileSelection()
         direction = nil
         pendingReview = nil
         draftReview = nil
-        state.open(id)
-        save()
     }
 
     func refreshShare(in inbox: ShareInbox? = .shared) {
@@ -1903,7 +1925,24 @@ final class Store: ObservableObject {
     func disconnect() {
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
+        let running = Set(state.channels.flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
         interrupt()
+        if !running.isEmpty {
+            var next = state
+            for i in next.channels.indices {
+                for j in next.channels[i].turns.indices {
+                    for k in next.channels[i].turns[j].workers.indices
+                    where running.contains(next.channels[i].turns[j].workers[k].id)
+                        && next.channels[i].turns[j].workers[k].phase == .paused
+                    {
+                        next.channels[i].turns[j].workers[k].note =
+                            "Paused when you signed out. " + next.channels[i].turns[j].workers[k].note
+                    }
+                }
+            }
+            state = next
+            save()
+        }
         cancelCatalog()
         models = []
         model = ""
