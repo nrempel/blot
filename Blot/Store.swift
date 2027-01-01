@@ -4151,7 +4151,12 @@ final class Store: ObservableObject {
             } onCancel: {
                 read.cancel()
             }
-            try Task.checkCancellation()
+            if Task.isCancelled {
+                // Turning pages off also stops a request that already read a
+                // page. Keep the receipt for what this read contacted.
+                _ = try? record(outcome)
+                throw CancellationError()
+            }
             try check()
             // Turned off while the page was read. Its text is not used.
             if setting() != true, outcome.receipt.failure == nil {
