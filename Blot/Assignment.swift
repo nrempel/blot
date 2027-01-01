@@ -1,6 +1,7 @@
 import AVFAudio
 import NaturalLanguage
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct Assignment: View {
@@ -646,6 +647,21 @@ struct AttachmentContent: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
+            if let photo = file.cameraImage {
+                if let image = UIImage(data: photo.jpeg) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(.secondary.opacity(0.25)) }
+                        .accessibilityLabel("Attached camera photo")
+                }
+                Text("Photo downscaled and location metadata removed. Sent to OpenAI with your message.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if !file.text.isEmpty {
+                    Divider()
+                    Text("Recognized text (on-device). Check names and numbers.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
             if file.photoText == true {
                 Text("Text only. Photo recognition can misread numbers and layout.")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -678,7 +694,7 @@ struct AttachmentContent: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
-            if file.source?.nearby != true {
+            if file.source?.nearby != true && !file.text.isEmpty {
                 Text(verbatim: file.text).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
