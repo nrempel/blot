@@ -1410,3 +1410,7 @@ The local Swift suite including a serialized request fixture, 19 host checks, li
 A plain message starting with “Use last Friday’s format” can now open a local review before sending. The app uses the prior occurrence of the named weekday in the current zone. It offers only finished versions with a recorded completion time from this channel. The review shows the answer, request, time and version. Attachment rechecks the original draft, workspace, date and excerpt. The original message remains editable. No lookup or attachment sends a model request.
 
 Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cover Sunday across a daylight-saving change, the same weekday a week earlier, start and end boundaries, an earlier revision, ambiguous choices, no matches, changes of draft, owner, day or channel, stale text and restoring a selected example. Pending native review includes the empty result, multiple choices, navigation, VoiceOver and large text. No tour.
+
+## Apple compiler follow-up
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53120427627) passed on 63d2619. [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120426278) timed out type-checking the concatenated confirmation text for the remaining date range in Sources.swift. Moved that message to a typed String helper and used verbatim Text. No permission or range changes.

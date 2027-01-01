@@ -537,10 +537,7 @@ struct SourceReview: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(
-                        "Save the complete list for " + preview.range
-                            + ". Replace the partial result with a new read of up to 40 commits from " + repo
-                            + " for " + remaining.range + ". Your drafts stay here.")
+                    Text(verbatim: continuationMessage(portion, remaining: remaining))
                 }
             } footer: {
                 Text(
@@ -548,6 +545,13 @@ struct SourceReview: View {
                 )
             }
         }
+    }
+
+    private func continuationMessage(_ portion: SourceSelection, remaining: PublicHistory) -> String {
+        """
+        Save the complete list for \(portion.range).
+        Replace the partial result with up to 40 commits from \(remaining.repo) for \(remaining.range). Your drafts stay here.
+        """
     }
 
     @ViewBuilder private var checkAction: some View {
