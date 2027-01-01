@@ -4046,6 +4046,7 @@ final class Store: ObservableObject {
         else {
             throw Problem("The message, account or specialist changed. Review the request again.")
         }
+        ensureChannelLoaded(home.channel)
         var worker = Worker(title: profile.name, specialist: profile, instructions: [request.message])
         worker.requestModel = model
         worker.requestWithheld = true

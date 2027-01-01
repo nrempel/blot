@@ -735,18 +735,36 @@ final class Archive: @unchecked Sendable {
                 index.workspace.channels[i].turns = []
                 index.workspace.channels[i].cachedPreview = nil
                 // Preserve untouched unloaded channels without touching disk.
-                if let pendingIDs = unloaded[channel.id], channel.turns.isEmpty {
-                    references[channel.id] = pendingIDs
-                    nextUnloaded[channel.id] = pendingIDs
-                    index.pages.append(pendingIDs)
-                    if let existing = summaries[channel.id] {
-                        nextSummaries[channel.id] = existing
+                var turnsToWrite = channel.turns
+                var old = committed[channel.id] ?? []
+                if let pendingIDs = unloaded[channel.id] {
+                    if turnsToWrite.isEmpty {
+                        references[channel.id] = pendingIDs
+                        nextUnloaded[channel.id] = pendingIDs
+                        index.pages.append(pendingIDs)
+                        if let existing = summaries[channel.id] {
+                            nextSummaries[channel.id] = existing
+                        }
+                        continue
                     }
-                    continue
+                    // Defensive merge: if a caller appended turns before hydrating an unloaded channel,
+                    // load its pending pages first so unloaded history is never erased.
+                    let decodedPending = decodePagesParallel(pendingIDs)
+                    var existingTurns: [Turn] = []
+                    var existingIDs: [UUID] = []
+                    for (id, result) in decodedPending {
+                        if case .success(let page) = result, page.channel == channel.id, !page.turns.isEmpty {
+                            existingTurns += page.turns
+                            cache[id] = page
+                            existingIDs.append(id)
+                        }
+                    }
+                    let existingTurnIDs = Set(existingTurns.map(\.id))
+                    turnsToWrite = existingTurns + turnsToWrite.filter { !existingTurnIDs.contains($0.id) }
+                    old = existingIDs
                 }
-                let old = committed[channel.id] ?? []
                 if let prevTurns = committedTurns[channel.id],
-                    Self.turnsUnchanged(channel.turns, prevTurns)
+                    Self.turnsUnchanged(turnsToWrite, prevTurns)
                 {
                     references[channel.id] = old
                     nextTurns[channel.id] = prevTurns
@@ -758,9 +776,9 @@ final class Archive: @unchecked Sendable {
                     continue
                 }
                 var ids = [UUID]()
-                for offset in stride(from: 0, to: channel.turns.count, by: pageSize) {
-                    let end = min(offset + pageSize, channel.turns.count)
-                    let slice = channel.turns[offset..<end]
+                for offset in stride(from: 0, to: turnsToWrite.count, by: pageSize) {
+                    let end = min(offset + pageSize, turnsToWrite.count)
+                    let slice = turnsToWrite[offset..<end]
                     if ids.count < old.count, let page = cache[old[ids.count]],
                         page.offset == offset, page.turns.elementsEqual(slice)
                     {
@@ -777,9 +795,11 @@ final class Archive: @unchecked Sendable {
                     }
                 }
                 references[channel.id] = ids
-                nextTurns[channel.id] = channel.turns
+                nextTurns[channel.id] = turnsToWrite
                 index.pages.append(ids)
-                nextSummaries[channel.id] = Self.summarize(channel)
+                var summarizedChannel = channel
+                summarizedChannel.turns = turnsToWrite
+                nextSummaries[channel.id] = Self.summarize(summarizedChannel)
             }
             index.summaries = nextSummaries
             let indexData = try encoder.encode(index)
