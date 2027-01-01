@@ -2084,6 +2084,12 @@ Added CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1), SECURITY.m
 
 Local scripts/test.sh, including the Markdown link check, and strict swift-format lint passed on Linux. The issue forms parse as YAML. Not verified: how GitHub renders the issue forms and template chooser until merged to main. Private vulnerability reporting is currently disabled in the repository settings, so SECURITY.md falls back to a detail-free contact request issue until a maintainer enables it. No app change, so no simulator review.
 
+## Static landing site and GitHub Pages workflow
+
+Added a static landing site under `site/` (`index.html`, `privacy.html`, `style.css`, `.nojekyll`, and copied `Design/Blot.svg` and tour screenshots under `site/assets/`) with no JavaScript, trackers, analytics, or external fonts, monochrome ink light and dark mode via `prefers-color-scheme`, and a draft privacy policy rendered from `docs/privacy-policy.md`. Added `.github/workflows/pages.yml` with pinned action SHAs (`pages:write` and `id-token:write`, triggered only on `main` pushes touching `site/**`, `docs/oauth/client-metadata.json`, or the workflow itself and `workflow_dispatch`), staging `docs/oauth/client-metadata.json` to `oauth/client-metadata.json` when present alongside `.nojekyll`. Updated `README.md`, `CONTRIBUTING.md`, and `docs/release.md` with setup instructions for enabling Pages (single GitHub Actions source) and room for a future `site/.well-known/` OAuth client metadata file.
+
+Verified locally on Linux with `python3 -m http.server -d site`, headless Chrome screenshots at phone (390×844) and desktop (1280×900) widths in light and dark mode, `Tests/Project.py`, `Tests/DeviceChecks.py`, `Tests/Delegation.py`, and `Host/test_jobs.py`. Unverified: live GitHub Pages deployment until the maintainer enables **Settings → Pages → Source: GitHub Actions** and merges to `main`. No app change, so no simulator review.
+
 ## Security audit and hardening
 
 [docs/security.md](security.md) records the threat model, controls and residual risks. Three gaps were fixed. Attachments, calendar copies and quoted answers now reach the model without Unicode tag characters or direction overrides, which a review cannot show. Commit, pull request and documentation titles also lose control and zero-width characters. A web citation is refused unless its label names the public host that opens, which rejects percent-encoded separators, IP addresses and local names.
