@@ -380,6 +380,22 @@ import Foundation
     assert(relaunched.channel.name == "Other" && relaunched.pageReview == nil)
     var scoped = relaunched.state
     let index = scoped.channels.firstIndex { $0.id == job.channel }!
+    let onlyReady = AttentionList(scoped.attention(at: now))
+    assert(onlyReady.heading == "Ready for review · 1" && onlyReady.subtitle == nil)
+    let call = BriefItem(kind: .commitment, text: "Return the call", due: now.addingTimeInterval(600))
+    scoped.channels[index].savedItems = [call]
+    let combined = scoped.attention(at: now)
+    assert(combined.map(\.kind) == [.upcoming, .ready])
+    let split = AttentionList(combined)
+    assert(split.heading == "Needs you · 1" && split.subtitle == "Ready for review · 1")
+    assert(split.ready.map(\.id) == [ready.id] && split.pending.first?.followUp == call)
+    assert(AttentionList(combined, matching: job.address).ready.map(\.id) == [ready.id])
+    assert(AttentionList(combined, matching: "coming up").pending.first?.followUp == call)
+    scoped.channels[index].muteResults = true
+    assert(scoped.attention(at: now).map(\.kind) == [.upcoming])
+    scoped.channels[index].muteResults = nil
+    scoped.channels[index].savedItems = nil
+    print("Pending work leads ready pages, with distinct counts and searchable visible status")
     scoped.channels[index].comparisonPage = file
     assert(scoped.attention(at: now).first?.title == "Captured title and text match")
     scoped.channels[index].muteResults = true

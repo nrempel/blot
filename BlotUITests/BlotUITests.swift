@@ -313,6 +313,9 @@ final class BlotUITests: XCTestCase {
         filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let followUp = app.buttons["attention-Finance"]
         capture("09-attention", after: followUp)
+        let blocked = app.buttons["attention-Studio"]
+        XCTAssertTrue(blocked.label.hasPrefix("Studio, Blocked, Trial figures are missing."))
+        XCTAssertTrue(followUp.label.hasPrefix("Finance, Coming up, Decide whether"))
         followUp.tap()
         XCTAssertTrue(prepare.waitForExistence(timeout: 8))
         app.buttons["Done"].tap()

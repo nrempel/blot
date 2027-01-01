@@ -3,6 +3,7 @@ import SwiftUI
 struct Channels: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var creating = false
     @State private var needs = false
@@ -17,6 +18,7 @@ struct Channels: View {
             TimelineView(.everyMinute) { time in
                 let sidebar = store.state.sidebar(at: time.date)
                 let items = sidebar.attention
+                let attention = AttentionList(items)
                 let first = Dictionary(grouping: items, by: { $0.id.channelID }).compactMapValues { $0.first }
                 let visible = store.state.channels.filter {
                     query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
@@ -33,8 +35,7 @@ struct Channels: View {
                             .secondary)
                     }
                     if needs || !items.isEmpty {
-                        Toggle("Needs you · " + String(items.count), isOn: $needs).accessibilityIdentifier(
-                            "needs-you")
+                        attentionFilter(attention)
                     }
                     if needs {
                         if query.isEmpty, !store.tour, !store.sourceTour, !store.identityMismatch {
@@ -60,7 +61,7 @@ struct Channels: View {
                                 }.accessibilityIdentifier("plan-day")
                             }
                         }
-                        attentionRows(items)
+                        attentionRows(query.isEmpty ? attention : AttentionList(items, matching: query))
                     } else {
                         if query.isEmpty && !sidebar.active.isEmpty {
                             activeWork(sidebar.active)
@@ -120,7 +121,7 @@ struct Channels: View {
                 }
             }
             .navigationTitle("Channels").searchable(
-                text: $query, prompt: needs ? "Find a request or channel" : "Find a channel or answer"
+                text: $query, prompt: needs ? "Find a task or status" : "Find a channel or answer"
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -207,16 +208,37 @@ struct Channels: View {
         }
     }
 
-    @ViewBuilder private func attentionRows(_ items: [AttentionItem]) -> some View {
-        let matches = items.filter {
-            query.isEmpty || $0.channel.localizedCaseInsensitiveContains(query)
-                || $0.title.localizedCaseInsensitiveContains(query)
+    private func attentionFilter(_ list: AttentionList) -> some View {
+        Toggle(isOn: $needs) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(list.heading)
+                if let subtitle = list.subtitle {
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
         }
+        .accessibilityIdentifier("needs-you")
+        .accessibilityHint("Show pending tasks and results for review")
+    }
+
+    @ViewBuilder private func attentionRows(_ matches: AttentionList) -> some View {
         if matches.isEmpty {
-            Text(query.isEmpty ? "You’re caught up." : "No matching requests or follow-ups.").foregroundStyle(
-                .secondary)
+            Text(
+                query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "You’re caught up." : "No matching tasks or results."
+            )
+            .foregroundStyle(.secondary)
         }
-        ForEach(matches) { item in
+        attentionGroup(matches.pending)
+        if !matches.ready.isEmpty {
+            Section("Ready for review") {
+                attentionGroup(matches.ready)
+            }
+        }
+    }
+
+    private func attentionGroup(_ items: [AttentionItem]) -> some View {
+        ForEach(items) { item in
             HStack {
                 attentionButton(item)
                 if item.followUp != nil {
@@ -257,15 +279,31 @@ struct Channels: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     ChannelSeal(id: item.id.channelID, name: item.channel, size: 26)
-                    Text(item.channel + (item.archived ? " · Archived" : "") + " · " + status(item.kind))
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(
+                        item.channel + (item.archived ? " · Archived" : "")
+                            + (item.kind == .ready ? "" : " · " + item.kind.label)
+                    )
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                Text(item.title).font(.body.weight(.medium)).lineLimit(2)
-                Text(item.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                let foreground = item.displayText
+                Text(foreground.primary).font(.body.weight(.medium))
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                if !foreground.secondary.isEmpty {
+                    Text(foreground.secondary).font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                }
             }.multilineTextAlignment(.leading).padding(.vertical, 6).frame(
                 maxWidth: .infinity, alignment: .leading
             ).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("attention-" + item.channel)
+        }.buttonStyle(.plain)
+            .accessibilityLabel(
+                [
+                    item.channel, item.archived ? "Archived" : "", item.kind.label,
+                    item.displayText.primary, item.displayText.secondary,
+                ]
+                .filter { !$0.isEmpty }.joined(separator: ", ")
+            )
+            .accessibilityIdentifier("attention-" + item.channel)
     }
 
     private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {
@@ -278,17 +316,6 @@ struct Channels: View {
         case .paused, .blocked, .partial: return item.detail
         case .upcoming, .overdue:
             return item.date.formatted(.relative(presentation: .named)) + " · " + item.title
-        }
-    }
-
-    private func status(_ kind: AttentionItem.Kind) -> String {
-        switch kind {
-        case .blocked: return "Blocked"
-        case .paused: return "Interrupted"
-        case .partial: return "Partial results"
-        case .ready: return "Ready for review"
-        case .overdue: return "Overdue"
-        case .upcoming: return "Coming up"
         }
     }
 

@@ -159,7 +159,7 @@ To take a break, choose **Pause checks** under **Check when I return**, or type 
 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
 
-If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or tap the new commit count in **Channels → Needs you**. This shortcut appears for active, unmuted channels with checks still enabled. The optional title filter only affects notifications. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. The optional title filter only affects notifications. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision
 
@@ -167,7 +167,9 @@ If there’s nothing new, look under **Saved checks**. Otherwise, open the revie
 
 Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Dismiss the summary with **×** to clear the displayed updates. Decisions and follow-ups stay open until you handle them.
 
-**Needs you** collects blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Open an item to return to it. Mute routine result updates under the channel title.
+In **Channels**, turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending.
+
+**Ready for review** counts returned pages and public changes separately. When only results are waiting, the switch reads **Ready for review**. Mute routine result updates under the channel title. Due follow-ups and decisions stay visible.
 
 If a public check stopped before returning any commits, open it in **Needs you**. **Check the same dates** repeats the commit read for the exact original window. You can keep chatting while it runs. **Change source or dates** lets you preview another range. For a partial result, inspect the evidence already available before requesting more. Opening the item leaves it pending. A complete read appears in the channel for review.
 

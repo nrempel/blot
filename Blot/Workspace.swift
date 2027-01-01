@@ -1739,7 +1739,21 @@ struct AttentionItem: Identifiable {
         }
     }
 
-    enum Kind: Int { case blocked, overdue, paused, partial, ready, upcoming }
+    // The same ordering drives both the channel preview and the filtered list.
+    enum Kind: Int {
+        case blocked, overdue, paused, partial, upcoming, ready
+
+        var label: String {
+            switch self {
+            case .blocked: "Blocked"
+            case .paused: "Interrupted"
+            case .partial: "Partial results"
+            case .ready: "Ready for review"
+            case .overdue: "Overdue"
+            case .upcoming: "Coming up"
+            }
+        }
+    }
     let id: Target
     let channel: String
     let archived: Bool
@@ -1748,6 +1762,47 @@ struct AttentionItem: Identifiable {
     let kind: Kind
     let date: Date
     var followUp: BriefItem? = nil
+
+    var displayText: (primary: String, secondary: String) {
+        // Worker detail explains the decision. For sources it may just be a URL.
+        if case .task = id, kind == .blocked, !detail.isEmpty { return (detail, title) }
+        return (title, detail)
+    }
+}
+
+struct AttentionList {
+    var pending: [AttentionItem] = []
+    var ready: [AttentionItem] = []
+
+    init(_ items: [AttentionItem], matching query: String = "") {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        for item in items {
+            guard
+                term.isEmpty || item.channel.localizedCaseInsensitiveContains(term)
+                    || item.title.localizedCaseInsensitiveContains(term)
+                    || item.detail.localizedCaseInsensitiveContains(term)
+                    || item.kind.label.localizedCaseInsensitiveContains(term)
+                    || (item.archived && "Archived".localizedCaseInsensitiveContains(term))
+            else { continue }
+            if item.kind == .ready {
+                ready.append(item)
+            } else {
+                pending.append(item)
+            }
+        }
+    }
+
+    var isEmpty: Bool { pending.isEmpty && ready.isEmpty }
+    var heading: String {
+        if isEmpty { return "Needs you" }
+        if pending.isEmpty { return "Ready for review · " + String(ready.count) }
+        return "Needs you · " + String(pending.count)
+    }
+
+    var subtitle: String? {
+        guard !pending.isEmpty, !ready.isEmpty else { return nil }
+        return "Ready for review · " + String(ready.count)
+    }
 }
 
 struct ActiveAssignment: Identifiable {
