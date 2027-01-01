@@ -535,3 +535,7 @@ Try **What did I miss?** in a secondary channel. Check only its own pending deci
 Leave a draft in a channel with a blocked worker and a due follow-up. From another channel open Channels. Check that VoiceOver names the thread and channel on the status button. Open it and return without resolving the question. Check the shortcut still opens the same thread. Resolve it, reopen Channels and use the clock to open the exact follow-up. Tap the channel name separately and verify the draft. Repeat at accessibility sizes.
 
 With a returned browser page, check that a single review action opens that page. Add an earlier follow-up and verify both the clock and saved page actions work independently. Change a worker attempt during dismissal and check the old shortcut cannot open the replacement.
+
+## Review a complete list and attach a subset
+
+Open a complete weekly check with new and previously reviewed IDs. Choose **Original instructions** with another draft present. Select only new commits. Check the count and try **Mark all reviewed and attach selection**. Cancel and confirm the preview stays open. Use the usual attach action and verify no review was saved. Repeat on a fresh check and confirm the combined action. Relaunch before sending. Verify the original wording, previous draft in Saved drafts, partial coverage, selected IDs only and all titles in Saved checks. The next review should start at the last continuous boundary. Check a partial commit list has no combined action. Repeat with VoiceOver and large text.

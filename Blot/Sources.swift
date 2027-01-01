@@ -52,6 +52,7 @@ struct SourceReview: View {
     @State private var changingWindow = false
     @State private var destination: SourceDestination
     @State private var confirmingReview = false
+    @State private var confirmingSelection = false
     @State private var confirmingRemainder = false
     @State private var confirmingPulls = false
     @State private var useSaved = true
@@ -505,34 +506,21 @@ struct SourceReview: View {
         if let savedCheck, savedCheck.repo == repo, savedCheck.window == preview.window,
             request == nil, lookup == nil, !choosingTitles, !preview.incomplete,
             !store.tour, !store.sourceTour, let rows = destination.reviewableCommits(at: .now),
-            rows.map(\.id) == preview.rows.map(\.id), Set(rows.map(\.id)) == selection
+            rows
+                == preview.rows.map({
+                    Evidence(id: $0.id, title: $0.title, url: $0.url, committed: $0.committed)
+                })
         {
-            Section {
-                Button("Mark as reviewed", systemImage: "checkmark.circle") {
-                    confirmingReview = true
-                }
-                .accessibilityIdentifier("mark-commits-reviewed")
-                .confirmationDialog(
-                    "Mark this period as reviewed?", isPresented: $confirmingReview,
-                    titleVisibility: .visible
-                ) {
-                    Button("Mark as reviewed") {
-                        do {
-                            try store.markCommitsReviewed(destination, selected: selection)
-                            dismiss()
-                        } catch { problem = error.localizedDescription }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(
-                        repo + " · " + preview.range
-                            + "\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are."
-                    )
-                }
-            } footer: {
-                Text(
-                    "Save your place without sending to ChatGPT. You can turn on return checks from the channel title."
-                )
+            if Set(rows.map(\.id)) == selection {
+                fullReview(preview)
+            } else if !selection.isEmpty, !needsFreeComposer, store.channel.archived != true,
+                store.channel.target == nil, store.channel.parallelReview != true,
+                let portion = try? SourceSelection(
+                    repo: repo, rows: preview.rows, selected: selection, range: preview.range,
+                    incomplete: false, window: preview.window),
+                destination.reviewAlongside(portion, at: .now) != nil
+            {
+                combinedReview(portion, count: rows.count)
             }
         } else if let savedCheck, savedCheck == destination.check, savedCheck.incomplete,
             !store.tour, !store.sourceTour, request == nil, lookup == nil, !choosingTitles,
@@ -565,6 +553,68 @@ struct SourceReview: View {
                     "Keep these commits in Saved checks. GitHub receives the repository and remaining dates, including one second of overlap. Nothing goes to ChatGPT."
                 )
             }
+        }
+    }
+
+    private func fullReview(_ preview: Preview) -> some View {
+        Section {
+            Button("Mark as reviewed", systemImage: "checkmark.circle") {
+                confirmingReview = true
+            }
+            .accessibilityIdentifier("mark-commits-reviewed")
+            .confirmationDialog(
+                "Mark this period as reviewed?", isPresented: $confirmingReview,
+                titleVisibility: .visible
+            ) {
+                Button("Mark as reviewed") {
+                    do {
+                        try store.markCommitsReviewed(destination, selected: selection)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    repo + " · " + preview.range
+                        + "\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are."
+                )
+            }
+        } footer: {
+            Text(
+                "Save your place without sending to ChatGPT. You can turn on return checks from the channel title."
+            )
+        }
+    }
+
+    private func combinedReview(_ portion: SourceSelection, count: Int) -> some View {
+        let selected = portion.items.count
+        return Section {
+            Button("Mark all reviewed and attach selection", systemImage: "checkmark.circle") {
+                confirmingSelection = true
+            }
+            .accessibilityIdentifier("review-and-attach")
+            .confirmationDialog(
+                "Mark all \(count) commits as reviewed?", isPresented: $confirmingSelection,
+                titleVisibility: .visible
+            ) {
+                Button("Mark all reviewed and attach \(selected)") {
+                    do {
+                        try store.attachSource(
+                            portion, to: destination, useQuestion: restoresQuestion, markAllReviewed: true)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    verbatim: portion.repo + " · " + portion.range + "\n"
+                        + "Save all titles and links on this iPhone. The next check can skip this period. "
+                        + "Only your selection goes into the draft. Nothing sends now."
+                        + (restoresQuestion && !destination.draft.isEmpty
+                            ? " Your current text moves to Saved drafts." : ""))
+            }
+        } footer: {
+            Text("Save the full list in Saved checks. Your draft will show partial coverage.")
         }
     }
 
@@ -720,6 +770,15 @@ struct SourceReview: View {
                             .disabled(lookup != nil).privacySensitive()
                             .accessibilityHint("Matches loaded commit and pull request titles only")
                         }
+                    }
+                    let fresh = Evidence.newCommitIDs(in: preview.rows)
+                    if !fresh.isEmpty, fresh.count < preview.rows.count, selection != fresh, fresh != matches
+                    {
+                        Button("Select only new commits (\(fresh.count))", systemImage: "checklist") {
+                            selection = fresh
+                            choosingTitles = false
+                        }.disabled(lookup != nil)
+                            .accessibilityHint("Excludes commits marked Reviewed before")
                     }
                     if !matches.isEmpty && matches.count < preview.rows.count && selection != matches {
                         Button("Select only alert matches (\(matches.count))", systemImage: "bell") {

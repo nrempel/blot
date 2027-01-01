@@ -1238,6 +1238,10 @@ struct Evidence: Codable, Identifiable, Equatable {
     var pulls: PullReview?
     var reviewedBefore: Bool?
 
+    static func newCommitIDs(in rows: [Evidence]) -> Set<String> {
+        Set(rows.lazy.filter { $0.reviewedBefore != true }.map(\.id))
+    }
+
     static func matchingTitles(_ query: String, in rows: [Evidence]) -> Set<String> {
         let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !phrase.isEmpty else { return [] }
@@ -1427,6 +1431,24 @@ struct SourceDestination: Equatable {
             })
         else { return nil }
         return rows.map { Evidence(id: $0.id, title: $0.title, url: $0.url, committed: $0.committed) }
+    }
+
+    // A local review covers the entire saved list. The draft still carries
+    // partial coverage and only the rows explicitly selected for sharing.
+    func reviewAlongside(_ selection: SourceSelection, at date: Date) -> CommitCheck? {
+        guard let check, let rows = reviewableCommits(at: date),
+            selection.repo == check.repo, selection.window == check.window, selection.range == check.range,
+            selection.incompleteCommits == true, selection.limited,
+            !selection.items.isEmpty, selection.items.count < rows.count
+        else { return nil }
+        let ids = Set(selection.items.map(\.id))
+        let attached = selection.items.map {
+            Evidence(id: $0.id, title: $0.title, url: $0.url, committed: $0.committed)
+        }
+        guard rows.filter({ ids.contains($0.id) }) == attached else { return nil }
+        return CommitCheck(
+            id: check.id, repo: check.repo, window: check.window, result: .reviewed, date: date, commits: rows
+        )
     }
 
     // A shorter preview may advance only from the oldest boundary of a

@@ -2568,7 +2568,10 @@ final class Store: ObservableObject {
 
     /// Attach only after explicit review. Restoring a question and saving the
     /// current draft are one transaction, even if a disk write fails.
-    func attachSource(_ source: SourceSelection, to reviewed: SourceDestination, useQuestion: Bool) throws {
+    func attachSource(
+        _ source: SourceSelection, to reviewed: SourceDestination, useQuestion: Bool,
+        markAllReviewed: Bool = false
+    ) throws {
         guard !locked, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil, draftReview == nil, direction == nil,
             channel.target == nil, channel.parallelReview != true,
@@ -2577,6 +2580,12 @@ final class Store: ObservableObject {
             let index = state.channels.firstIndex(where: { $0.id == reviewed.channel })
         else { throw Problem("The draft or check changed. Open the latest review in this channel.") }
         var next = state
+        if markAllReviewed {
+            guard !tour, !sourceTour, !away, channel.archived != true,
+                let record = reviewed.reviewAlongside(source, at: .now)
+            else { throw Problem("Review the complete list and your selection again.") }
+            next.channels[index].commitChecks = [record] + (channel.commitChecks ?? [])
+        }
         if useQuestion {
             guard canChangeDraft, reviewed.canRestoreQuestion, reviewed.check?.repo == source.repo
             else { throw Problem("Check the question and current attachments before continuing.") }

@@ -2453,7 +2453,8 @@ extension HistoryChecks {
                 else { throw Problem.invalid }
                 if live { return try await NoRedirect.session.data(for: request) }
                 let data = try JSONSerialization.data(withJSONObject: [
-                    ["sha": String(repeating: "a", count: 40), "commit": ["message": "New title"]]
+                    ["sha": String(repeating: "a", count: 40), "commit": ["message": "New title"]],
+                    ["sha": String(repeating: "b", count: 40), "commit": ["message": "Keep local"]],
                 ])
                 return (
                     data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -2496,12 +2497,62 @@ extension HistoryChecks {
         store.channel.draft += "!"
         rejects { try store.attachSource(source, to: review, useQuestion: true) }
         store.channel = before
-        try store.attachSource(source, to: review, useQuestion: true)
+        let combined = !check.incomplete && rows.count > 1
+        if combined {
+            var known = rows[1]
+            known.reviewedBefore = true
+            assert(Evidence.newCommitIDs(in: [rows[0], known]) == [rows[0].id])
+            func confirm(_ value: SourceSelection) throws {
+                try store.attachSource(value, to: review, useQuestion: true, markAllReviewed: true)
+            }
+            rejects { try confirm(other) }
+            let all = try SourceSelection(
+                repo: repo, rows: rows, selected: Set(rows.map(\.id)), range: check.range,
+                incomplete: false, window: check.window)
+            rejects { try confirm(all) }
+            var changed = rows
+            changed[0].title += " changed"
+            let altered = try SourceSelection(
+                repo: repo, rows: changed, selected: [rows[0].id], range: check.range,
+                incomplete: false, window: check.window)
+            rejects { try confirm(altered) }
+            store.channel.repositoryCheck?.incomplete = true
+            rejects {
+                try store.attachSource(source, to: destination(), useQuestion: true, markAllReviewed: true)
+            }
+            store.channel = before
+            store.channel.draft += "!"
+            rejects { try confirm(source) }
+            store.channel = before
+            store.channel.archived = true
+            rejects { try confirm(source) }
+            store.channel = before
+            assert(store.channel.commitChecks == nil && store.channel.selection == nil)
+            try confirm(source)
+            rejects { try confirm(source) }
+        } else {
+            try store.attachSource(source, to: review, useQuestion: true)
+        }
         let restored = Store(localFolder: folder).channel
         assert(restored.draft == expected && restored.savedDrafts?.first?.text == "An unrelated thought")
         assert(
             restored.selection == source && restored.repositoryCheck == nil && restored.turns == before.turns)
         assert(restored.onReturn == before.onReturn && restored.reference == nil && restored.passage == nil)
+        if combined {
+            let saved = restored.commitChecks!.first!
+            assert(saved.result == .reviewed && saved.id == check.id)
+            assert(saved.commits?.map(\.id) == rows.map(\.id))
+            assert(saved.commits?.allSatisfy { $0.pulls == nil } == true)
+            assert(restored.selection?.limited == true && restored.selection?.items == [rows[0]])
+            assert(restored.nextReview(for: repo, now: now)?.through == check.window.end)
+            assert(Evidence.newCommitIDs(in: restored.comparingCommits(rows, for: repo, now: now)).isEmpty)
+            var sending = restored
+            let task = sending.submit()!
+            let body = sending.context(for: task).description
+            assert(body.contains(String(rows[0].id.prefix(8))) && body.contains("Partial coverage"))
+            if !live { assert(!body.contains("Keep local")) }
+            print("Saved the complete local review and prepared only the selected commit")
+        }
         print(
             live ? "Live" : "Fixture", "scheduled read restored original instructions with one of",
             rows.count,
