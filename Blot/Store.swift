@@ -2670,15 +2670,14 @@ final class Store: ObservableObject {
         }
         state = next
         let route = WorkerRoute(channel: proposal.question.channel, turn: turn.id, worker: worker.id)
-        return runInvestigation(worker, at: route, source: source, synthesis: send, retry: false)
+        return runInvestigation(worker, at: route, source: source, synthesis: send)
     }
 
     func investigationRecovery(_ worker: Worker) -> InvestigationRecovery? {
         guard canChangeDraft, !away, channel.archived != true, let info = worker.investigation,
-            channel.repo == info.repo, [.partial, .blocked, .paused, .stopped].contains(worker.phase),
-            let part = info.failedPart, part != .modelSynthesis || canRequest
+            channel.repo == info.repo, [.partial, .blocked, .paused, .stopped].contains(worker.phase)
         else { return nil }
-        return part
+        return info.failedPart(allowModel: canRequest)
     }
 
     @discardableResult
@@ -2687,7 +2686,7 @@ final class Store: ObservableObject {
         source: any GitHubEvidenceSource = PublicGitHubSource(),
         synthesis: ReadOnlyInvestigation.Synthesis? = nil
     ) throws -> Task<Void, Never> {
-        guard investigationRecovery(original) != nil, route.resolve(in: channel) == original,
+        guard let part = investigationRecovery(original), route.resolve(in: channel) == original,
             let info = original.investigation, source.scopeID == info.scopeID,
             source.accountScope == info.accountScope,
             let index = state.channels.firstIndex(where: { $0.id == route.channel }),
@@ -2703,7 +2702,7 @@ final class Store: ObservableObject {
         worker.responseStarted = nil
         worker.requestModel = model
         worker.updated = .now
-        if info.failedPart != .modelSynthesis && !worker.answer.isEmpty && info.answerEvidence == nil {
+        if part != .modelSynthesis && !worker.answer.isEmpty && info.answerEvidence == nil {
             worker.investigation?.answerEvidence = worker.evidence
         }
         var next = state
@@ -2714,7 +2713,7 @@ final class Store: ObservableObject {
             throw Problem("Couldn’t save the retry. Nothing was sent.")
         }
         state = next
-        return runInvestigation(worker, at: route, source: source, synthesis: send, retry: true)
+        return runInvestigation(worker, at: route, source: source, synthesis: send, retry: part)
     }
 
     private func investigationSynthesis(_ provided: ReadOnlyInvestigation.Synthesis?) throws
@@ -2756,7 +2755,7 @@ final class Store: ObservableObject {
 
     private func runInvestigation(
         _ worker: Worker, at route: WorkerRoute, source: any GitHubEvidenceSource,
-        synthesis: @escaping ReadOnlyInvestigation.Synthesis, retry: Bool
+        synthesis: @escaping ReadOnlyInvestigation.Synthesis, retry: InvestigationRecovery? = nil
     ) -> Task<Void, Never> {
         let selectedModel = model
         let owner = state.owner
@@ -2812,16 +2811,16 @@ final class Store: ObservableObject {
                 guard let metadata = try current().investigation else { throw Problem.invalid }
                 let investigation = ReadOnlyInvestigation(source: source)
                 let (gathered, rows) =
-                    if retry {
+                    if let retry {
                         try await investigation.retryFailedPart(
-                            metadata, evidence: worker.evidence, save: saveEvidence)
+                            retry, metadata: metadata, evidence: worker.evidence, save: saveEvidence)
                     } else {
                         try await investigation.gather(
                             metadata, evidence: worker.evidence, save: saveEvidence)
                     }
                 var info = gathered
                 var answer = worker.answer
-                let sourceRetry = retry && metadata.failedPart != .modelSynthesis
+                let sourceRetry = retry != nil && retry != .modelSynthesis
                 if sourceRetry && (rows != worker.evidence || info != metadata) {
                     info.modelPending = true
                     info.modelAttempted = false

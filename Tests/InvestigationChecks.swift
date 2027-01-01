@@ -154,6 +154,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await recoverAfterReply()
             try await recoverPulls()
             try await recoverModel()
+            try await recoverSourceDuringPlanPause()
             try await stopDuringSynthesis()
             try await emptyAndUnavailable()
             try await connectedSource()
@@ -381,6 +382,31 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let calls = await github.calls
             assert(calls.isEmpty && model.inputs.count == 2)
             assert(route.resolve(in: store.channel)?.phase == .finished)
+        }
+    }
+
+    private static func recoverSourceDuringPlanPause() async throws {
+        try await fixture { store, question, _ in
+            let github = InvestigationGitHub(21, failedPage: "2")
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            var requests = 0
+            let limited: ReadOnlyInvestigation.Synthesis = { _, _, _, _, _ in
+                requests += 1
+                throw Problem.limit
+            }
+            try await store.investigate(question, source: source, synthesis: limited).value
+            let route = route(store.channel)
+            let partial = route.resolve(in: store.channel)!
+            assert(store.state.planPause == .limit && !store.canRequest)
+            assert(partial.investigation?.failedPart == .modelSynthesis && partial.evidence.count == 20)
+            assert(store.investigationRecovery(partial) == .commitPage2)
+            await github.recover()
+            try await store.retryInvestigation(partial, at: route, source: source, synthesis: limited).value
+            let calls = await github.calls
+            let recovered = route.resolve(in: store.channel)!
+            assert(calls.count == 1 && calls[0].page == "2" && requests == 1)
+            assert(recovered.evidence.count == 21 && recovered.investigation?.failedPart == .modelSynthesis)
+            assert(store.investigationRecovery(recovered) == nil)
         }
     }
 

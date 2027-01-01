@@ -128,10 +128,15 @@ struct InvestigationMetadata: Codable, Equatable {
     var answerEvidence: [Evidence]?
 
     var failedPart: InvestigationRecovery? {
+        failedPart(allowModel: true)
+    }
+
+    func failedPart(allowModel: Bool) -> InvestigationRecovery? {
         if commitRecovery == .commitPage1 { return .commitPage1 }
-        if modelPending, modelAttempted, !modelRetryDenied { return .modelSynthesis }
-        return commitRecovery ?? (pullTargets?.isEmpty == false ? .pullRequests : nil)
-            ?? (modelPending && !modelRetryDenied ? .modelSynthesis : nil)
+        let modelRecovery: InvestigationRecovery? =
+            allowModel && modelPending && !modelRetryDenied ? .modelSynthesis : nil
+        if modelAttempted, let modelRecovery { return modelRecovery }
+        return commitRecovery ?? (pullTargets?.isEmpty == false ? .pullRequests : nil) ?? modelRecovery
     }
 
     var limitations: [String] {
@@ -266,9 +271,9 @@ struct ReadOnlyInvestigation {
     }
 
     func retryFailedPart(
-        _ metadata: InvestigationMetadata, evidence: [Evidence], save: @escaping Save
+        _ part: InvestigationRecovery, metadata: InvestigationMetadata, evidence: [Evidence],
+        save: @escaping Save
     ) async throws -> (InvestigationMetadata, [Evidence]) {
-        guard let part = metadata.failedPart else { throw Problem.invalid }
         return try await gather(metadata, evidence: evidence, retry: part, save: save)
     }
 
