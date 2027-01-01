@@ -8,6 +8,11 @@ final class AccessibilityTests: XCTestCase {
     @MainActor private func audit(_ app: XCUIApplication, screen: String) throws {
         var issues: [String] = []
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
+            // System UIAlertController dimming/chrome produces an element-less elementDetection
+            // warning on some iOS 26 simulator sizes (see docs/accessibility-audit.md A11Y-14).
+            if screen == "sign-in-alert", issue.auditType == .elementDetection, issue.element == nil {
+                return true
+            }
             let element =
                 issue.element.map { "\($0.elementType.rawValue):'\($0.label)'(\($0.identifier))" } ?? "none"
             issues.append("[\(screen)] \(issue.compactDescription) (element=\(element))")
@@ -75,6 +80,15 @@ final class AccessibilityTests: XCTestCase {
         try audit(app, screen: "conversation-assignment-collapsed")
         assignment.tap()
         try audit(app, screen: "conversation-assignment-expanded")
+
+        let thread = app.descendants(matching: .any).matching(identifier: "thread-Checkout review").firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 8))
+        if !thread.isHittable { app.swipeUp() }
+        thread.tap()
+        let replyDraft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
+        XCTAssertTrue(replyDraft.waitForExistence(timeout: 8))
+        try audit(app, screen: "worker-thread")
+        app.navigationBars.buttons.firstMatch.tap()
 
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))

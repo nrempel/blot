@@ -41,7 +41,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Tool calls
 
-- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. The clock returns UTC plus the phone’s local time, UTC offset and IANA time zone, and nothing else about the device. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection.
+- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. The clock returns UTC plus the phone’s local time, UTC offset and IANA time zone, and nothing else about the device. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection. Tools on a remote server the person signed in to are listed on its screen and are not offered to the model.
 - `DeviceCall` accepts exactly one `function_call` in namespace `blot` with a bounded identifier and bounded JSON object arguments. Anything else stops the response with nothing executed. Other tool families in a completion are rejected by `StreamCompletion`.
 - Calculator inputs are bounded decimal strings or references to earlier steps. There is no expression evaluation.
 - Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.
@@ -60,6 +60,8 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Workspaces are separated by account owner. The share extension sees only an opaque workspace identifier and one pending item.
 
 ### Keychain
+
+- Remote MCP sign-ins are generic passwords under a separate service, one item per server and account, with the same `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` accessibility. An item holds the access and refresh tokens, the endpoint, the issuer’s endpoints and the public client ID. A dynamically registered client ID is one more item per issuer and server. None of it enters workspace history, archives, model input, logs, fixtures or screenshots.
 
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.
@@ -100,6 +102,29 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - **The host trusts its user account and Docker.** Anything running as that user can read saved pages and control containers.
 - **Imported snapshot files are unverified.** A person can edit the claimed source and time. Blot labels them as such.
 - **Apple frameworks parse untrusted PDFs, images and speech.** Blot bounds sizes and relies on system updates.
+
+## Remote MCP sign-in
+
+`Blot/ConnectorAuth.swift` follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). Every document and reply from a resource or authorization server is untrusted.
+
+- **Public client only.** No secret is bundled, requested or stored. A registration reply that includes one is refused.
+- **Discovery cannot redirect trust.** Requests use the no-redirect, no-cookie session. Metadata must come from the address asked for, be at most 64 KiB and name plain HTTPS endpoints. The protected resource document is fetched only from the two well-known addresses the endpoint implies and its `resource` must equal this endpoint, apart from a trailing slash, so a token’s audience is never wider than the server the person typed. `WWW-Authenticate` is parsed as whole parameters with quoted strings, and a malformed or duplicated parameter stops discovery. The issuer must match exactly. Sign-in stops without advertised `S256`.
+- **Least scope.** With no scope in the 401, only scopes whose names show they are read-only are requested, or none. A scope that writes or can’t be classified is never added silently: the card warns plainly, shows what Blot uses beside what the sign-in permits, and `OAuthConnections.begin` refuses without the person’s separate confirmation. A token reply wider than the request is revoked and discarded at sign-in and at refresh. Names are a server’s claim, so this narrows a request and proves nothing.
+- **No private hosts.** Reserved names and names resolving to loopback, private, link-local, carrier NAT, unique local or multicast addresses are refused before a request and again for the peer that answered. A DNS answer that changes between the check and the connection is caught only by the second check, after the request was sent. Hosts beyond the server and sign-in page appear on the consent card.
+- **Single-use attempts.** A sign-in attempt is recorded when it begins, consumed by its first callback, good or bad, and expires after ten minutes. The redirect scheme is lowercased and compared without case.
+- **Reconnect is bound.** Signing in again must reach the same issuer and resource. Blot cannot verify that the same account was chosen and says so.
+- **Nothing orphaned.** Tokens issued to a sign-in that is then cancelled, fails to save or is refused are revoked where the server supports it. Disconnect and expiry wait for a running refresh.
+- **Views hold no tokens.** Screens receive `OAuthAccount`, a summary without tokens. Keychain items are device-only, non-synchronizing and in the data protection keychain.
+- **Tool identity.** Each account’s tools get their own namespace, and a person’s read-only mark is bound to a fingerprint of the tool’s name and reduced schema, so a changed tool loses its mark. Server-chosen names and schemas remain a prompt-injection channel that needs review before these tools are offered to a model.
+- **Consent first.** Discovery sends no credentials and registers nothing. Registration and the browser come only after the person approves the card.
+- **Callback.** The redirect uses the app’s private scheme inside `ASWebAuthenticationSession`, which delivers it to this app only. `state` is checked first, then `iss`. Duplicate parameters, a fragment or another address are refused. The browser session is private, so no cookies are shared with Safari or another account.
+- **Audience.** The `resource` parameter is sent on the authorization and token requests. A token is released only for the exact endpoint stored with it, in an Authorization header, and never to the authorization server except for refresh’s own secret and revocation. A readable token that names another audience is discarded. Blot cannot inspect an opaque token, so the server remains responsible for rejecting tokens issued for another audience.
+- **Rotation.** One actor serializes refresh. A rotated refresh token is saved before any caller continues, and a disconnect waits for a running refresh so the newest token is the one revoked.
+- **Revoked grants.** A refused refresh removes the tokens and leaves only the non-secret record, so the screen can ask the person to sign in again to the same account. Blot never switches accounts by itself.
+- **Read-only.** Only tools annotated `readOnlyHint: true`, or marked by the person, are callable. A contrary annotation always hides a tool. Annotations are a server’s claim. A dishonest server can label a write as read-only, which is why these tools are not offered to a model yet and why the screen says a mark cannot be checked.
+- **Server text.** OAuth error descriptions, tool descriptions and server instructions are never displayed or sent to a model. Scope names and tool names are shown, restricted to printable ASCII.
+
+Residual risks: a custom scheme can be claimed by another installed app for ordinary links, although not inside the system sign-in session. Dynamic registration is open to anyone, so the client ID identifies nothing. The Keychain store, sign-in sheet and screens are unverified on a device.
 
 ## `Blot/GitHubConnection.swift`
 

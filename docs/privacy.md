@@ -124,6 +124,18 @@ When you continue a review, Blot compares full commit IDs on the phone against c
 
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
 
+## Remote servers you add
+
+Under **Connections · Remote servers** in channel details you can add a remote MCP server by its HTTPS address. Nothing is connected until you do. Blot runs no server of its own for this.
+
+When you enter an address, Blot asks that server, without credentials, how it signs people in, and reads the sign-in service’s public description. Both see your IP address. Before a browser opens, a card shows the server address, the sign-in host, your name for the account, the exact permissions requested and what goes to OpenAI. Blot asks only for permissions it can tell are read-only, or for none by name. If the server only offers or asks for access that can make changes, the card says so, shows what Blot will use beside what the sign-in would permit, and you must switch it on before the browser opens. Blot discards a sign-in that comes back with more than it asked for. It refuses addresses on your phone or local network. If the sign-in service needs it, approving also registers Blot there as a public app named Blot with no secret.
+
+You sign in on the service’s own page in a private system browser sheet that shares no cookies with Safari. Blot never sees your password. The resulting tokens stay in this iPhone’s Keychain, one item per server and account, and are not included in backups restored to another device or in workspace exports. Blot sends the access token only to the server address you approved and the refresh token only to that sign-in service. Tokens are never sent to OpenAI, written to logs or shown.
+
+Blot then asks the server for its list of tools and shows the names. Only tools the server marks read-only, or ones you turn on yourself, can be used. Blot does not use these tools in conversations yet, so nothing from the server is sent to OpenAI. If the service stops accepting the sign-in, Blot deletes the tokens and asks you to sign in again.
+
+**Disconnect** deletes the tokens from this iPhone first, then asks the sign-in service to revoke them when it offers that. The screen tells you when it doesn’t or didn’t confirm, so you can remove Blot in your account settings there. Blot cannot delete records the server or sign-in service kept.
+
 ## Brief copies and files
 
 **Reuse a brief** starts with nothing selected. Copying entries creates an independent channel with new local identifiers and **Use in replies** off. No account authorization, connections, check permissions, reminders, result sharing, original request links, drafts or messages are transferred. Calendar copies, follow-ups and quoted answers are excluded from this workflow.

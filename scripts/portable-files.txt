@@ -1,6 +1,7 @@
 Blot/Brief.swift
 Blot/ComposerTarget.swift
 Blot/Connector.swift
+Blot/ConnectorAuth.swift
 Blot/DeviceData.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
