@@ -1596,6 +1596,32 @@ struct BrowserViewport: Codable, Equatable {
     }
 }
 
+extension Channel {
+    /// A suggestion is local to the current composer. Never infer destinations
+    /// from a worker reply, quoted material, or a retrieved page.
+    var draftArticles: [String] {
+        guard target == nil, archived != true, !includeSource, reference == nil,
+            additionalReferences?.isEmpty != false, preparedFollowUps == nil,
+            parallelReview != true, draft.utf8.count <= Passage.limit
+        else { return [] }
+        var links = [String]()
+        if let passage {
+            guard passage.sharedKind == .link else { return [] }
+            if passage.text.hasPrefix(BrowserSource.wikipedia), BrowserSource.supports(passage.text) {
+                links.append(passage.text)
+            }
+        }
+        for word in draft.split(whereSeparator: { $0.isWhitespace })
+        where word.hasPrefix(BrowserSource.wikipedia) {
+            let address = String(word)
+            guard BrowserSource.supports(address), !links.contains(address) else { continue }
+            links.append(address)
+            if links.count == 4 { break }
+        }
+        return links
+    }
+}
+
 struct BrowserSource: Codable, Equatable {
     var viewport: BrowserViewport?
     let address: String

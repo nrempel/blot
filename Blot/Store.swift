@@ -1197,6 +1197,7 @@ final class Store: ObservableObject {
 
     enum SnapshotChoice: Equatable {
         case attach, discard
+        case replaceLink(draft: String)
         case resume(SavedDraft, saving: DraftToSave?)
         case keep(replacing: Passage?)
     }
@@ -1234,6 +1235,15 @@ final class Store: ObservableObject {
             && draftReview == nil
     }
 
+    func canReplaceLink(with review: PageReview) -> Bool {
+        guard canChangeDraft, channel.archived != true, channel.target == nil,
+            !channel.includeSource, channel.references.isEmpty, channel.parallelReview != true,
+            channel.preparedFollowUps == nil, let link = channel.passage, link.sharedKind == .link,
+            let source = review.file.source, source.address == link.text
+        else { return false }
+        return pageReview == review
+    }
+
     func preparePageQuestion(
         _ question: PageQuestion, resuming original: SavedDraft? = nil, saving: DraftToSave? = nil
     ) throws {
@@ -1269,6 +1279,11 @@ final class Store: ObservableObject {
                 channel.snapshotQuestion == question,
                 next.channels[index].openSavedDraft(question, saving: saving, owner: state.owner)
             else { throw Problem("Review your drafts again before adding this page.") }
+            next.channels[index].passage = review.file
+        } else if case .replaceLink(let draft) = choice {
+            guard canReplaceLink(with: review), channel.draft == draft else {
+                throw Problem("The link or draft changed. Review the page again.")
+            }
             next.channels[index].passage = review.file
         } else if choice == .attach {
             guard canAttachPage

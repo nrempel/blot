@@ -958,15 +958,26 @@ struct PageReviewSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Attach") { finish(.attach) }
-                        .disabled(!store.canAttachPage || store.pageReview != review)
+                    if store.canReplaceLink(with: review) {
+                        let draft = store.channel.draft
+                        Button("Replace link") { finish(.replaceLink(draft: draft)) }
+                            .accessibilityHint("Use the reviewed page in your draft. Nothing is sent.")
+                            .accessibilityIdentifier("replace-page-link")
+                    } else {
+                        Button("Attach") { finish(.attach) }
+                            .disabled(!store.canAttachPage || store.pageReview != review)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 if !store.canAttachPage {
-                    Text("Finish the current reply or remove its attachment to add this page.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).padding().background(.bar)
+                    Text(
+                        store.canReplaceLink(with: review)
+                            ? "Replace the link in your draft with this page and its address. Your question stays in place."
+                            : "Finish the current reply or remove its attachment to add this page."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding().background(.bar)
                 }
             }
             .confirmationDialog(

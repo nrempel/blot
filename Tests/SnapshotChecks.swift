@@ -177,6 +177,29 @@ import Foundation
     ])
     let choice = try LocalBrowserGrant.paired(invitationData, host: host)
     assert(choice.needsArticle && !BrowserSource.supports(wiki))
+    var articleDraft = Channel(name: "Research", draft: "What changed here?\n" + article)
+    let otherLink = wiki + "Industrial_design"
+    assert(articleDraft.draftArticles == [article])
+    let fromDraft = try choice.selectingArticle(articleDraft.draftArticles[0])
+    assert(fromDraft.url == article && choice.needsArticle)
+    articleDraft.draft += " " + otherLink + " " + article
+    assert(articleDraft.draftArticles == [article, otherLink])
+    articleDraft.draft = "Compare \(article)?private=x \(article)#history https://other.org/\(article)"
+    assert(articleDraft.draftArticles.isEmpty)
+    var link = try Passage(name: "Link", bytes: Data(article.utf8))
+    articleDraft.passage = link
+    assert(articleDraft.draftArticles.isEmpty)
+    link.sharedKind = .link
+    articleDraft.passage = link
+    assert(articleDraft.draftArticles == [article])
+    articleDraft.target = UUID()
+    assert(articleDraft.draftArticles.isEmpty)
+    articleDraft.target = nil
+    articleDraft.passage = nil
+    articleDraft.draft = (1...6).map { wiki + String($0) }.joined(separator: " ")
+    assert(articleDraft.draftArticles == (1...4).map { wiki + String($0) })
+    articleDraft.archived = true
+    assert(articleDraft.draftArticles.isEmpty)
     let selected = try choice.selectingArticle(" Design thinking ")
     assert(selected.url == article && !selected.needsArticle)
     assert(BrowserSource.article(article) == article)
@@ -820,6 +843,32 @@ import Foundation
     let prefix = String(repeating: "🌍", count: 7900)
     let excerpt = PageComparison.Change(prefix, prefix + "late")!
     assert(excerpt.before.count <= 38 && excerpt.after.hasSuffix("late"))
+    do {
+        let folder = root.appendingPathComponent("shared-page-link")
+        let linked = Store(localFolder: folder)
+        let draft = "What does this page say?"
+        linked.channel.draft = draft
+        linked.channel.importedPage = file
+        let review = linked.pageReview!
+        var address = try Passage(name: "Link", bytes: Data(job.address.utf8))
+        linked.channel.passage = address
+        assert(!linked.canReplaceLink(with: review))
+        address.sharedKind = .link
+        linked.channel.passage = address
+        assert(linked.canReplaceLink(with: review))
+        rejects { try linked.finishSnapshot(review, choice: .replaceLink(draft: "Old draft")) }
+        linked.channel.importedPage = otherPage
+        assert(!linked.canReplaceLink(with: linked.pageReview!))
+        rejects { try linked.finishSnapshot(review, choice: .replaceLink(draft: draft)) }
+        linked.channel.importedPage = file
+        assert(linked.channel.passage == address)
+        try linked.finishSnapshot(review, choice: .replaceLink(draft: draft))
+        rejects { try linked.finishSnapshot(review, choice: .replaceLink(draft: draft)) }
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.passage == file && restored.channel.draft == draft)
+        assert(restored.pageReview == nil && restored.channel.turns.isEmpty)
+        print("Matching shared link replaced once with reviewed snapshot and original question")
+    }
     let questionFolder = root.appendingPathComponent("page-question")
     let questions = Store(localFolder: questionFolder)
     questions.channel.comparisonPage = file

@@ -1661,6 +1661,7 @@ struct PlanNotice: View {
     private struct ComputerPairing: View {
         @Environment(\.dismiss) private var dismiss
         let expected: SnapshotJob?
+        let articles: [String]
         let accept: (LocalBrowserGrant) -> Bool
         @State private var host = ""
         @State private var code = ""
@@ -1676,6 +1677,18 @@ struct PlanNotice: View {
             NavigationStack {
                 Form {
                     if let choice {
+                        if title.isEmpty && !articles.isEmpty {
+                            Section("From this draft") {
+                                ForEach(articles, id: \.self) { address in
+                                    Button {
+                                        title = address
+                                    } label: {
+                                        Text(verbatim: address).multilineTextAlignment(.leading)
+                                            .privacySensitive()
+                                    }.accessibilityHint("Fill in this address for review. Nothing is sent.")
+                                }
+                            }
+                        }
                         Section {
                             TextField("Article title or link", text: $title, axis: .vertical)
                                 .lineLimit(1...4).autocorrectionDisabled()
@@ -1990,7 +2003,8 @@ struct PlanNotice: View {
                 }
             }
             .sheet(isPresented: $pairing) {
-                ComputerPairing(expected: store.channel.snapshotJob) { invitation in
+                ComputerPairing(expected: store.channel.snapshotJob, articles: store.channel.draftArticles) {
+                    invitation in
                     guard visible, !store.tour, !store.identityMismatch else { return false }
                     if let current = store.channel.snapshotJob {
                         guard !invitation.canStart, store.pendingBrowser(invitation) == current else {
