@@ -850,6 +850,53 @@ struct StorageChecks {
                 "recovery replaced files without a copy of the damaged page")
         }
 
+        // 12. An index cut inside a multi-byte character is damage, not a reason to lock the workspace.
+        do {
+            func cut(_ file: URL) throws {
+                let data = try Data(contentsOf: file)
+                let mark = data.range(of: Data("Caf".utf8))!
+                try data.prefix(mark.upperBound + 1).write(to: file)
+            }
+            let file = try fresh("cut-character")
+            var ws = quiet()
+            ws.channels[0].draft = "Café at noon"
+            try Archive(file: file).save(ws)
+            try cut(file)
+            let archive = Archive(file: file)
+            let result = try? archive.loadRecovering(lazyThreshold: 1)
+            expect(
+                result?.workspace.channels[0].draft == "Café at noon"
+                    && result?.workspace.channels[1].turns == ws.channels[1].turns,
+                "an index cut inside a character locked the workspace instead of using the backup")
+            expect(result?.recovery?.backups.count == 1, "the cut index was not copied before it was replaced")
+
+            let legacy = try fresh("cut-character-legacy")
+            var old = quiet()
+            old.channels[2].draft = "Café at noon"
+            try JSONEncoder().encode(old).write(to: legacy)
+            try cut(legacy)
+            let salvaged = try? Archive(file: legacy).loadRecovering(lazyThreshold: nil)
+            expect(
+                salvaged?.workspace.channels.count == 2
+                    && salvaged?.workspace.channels[1].turns == old.channels[1].turns,
+                "a single-file archive cut inside a character lost its complete channels")
+
+            // Nesting too deep to parse is still refused, and nothing is written.
+            let deep = try fresh("too-deep")
+            try Archive(file: deep).save(quiet())
+            let nested = Data((String(repeating: "[", count: 200) + String(repeating: "]", count: 200)).utf8)
+            try nested.write(to: deep)
+            let before = Set(try fs.contentsOfDirectory(atPath: deep.deletingLastPathComponent().path))
+            do {
+                _ = try Archive(file: deep).loadRecovering(lazyThreshold: 1)
+                expect(false, "an index nested too deeply was loaded")
+            } catch {}
+            expect(
+                try Data(contentsOf: deep) == nested
+                    && Set(try fs.contentsOfDirectory(atPath: deep.deletingLastPathComponent().path)) == before,
+                "refusing a deeply nested index wrote to disk")
+        }
+
         for failure in failures { FileHandle.standardError.write(Data(("FAILED: " + failure + "\n").utf8)) }
         assert(failures.isEmpty)
         print("Deferred history, recovery copies, read failures and preview checks passed")
@@ -930,6 +977,16 @@ struct StorageChecks {
             assert(again.channels[1].turns.count == 71)
             assert(Array(again.channels[1].turns.prefix(70)) == ws.channels[1].turns)
             assert(again.channels[1].turns[70].workers[0].answer == "Answered after the page came back")
+            // A request added on top of the partial view and then taken back stays gone.
+            state.channels[1].draft = "Asked and then taken back"
+            _ = state.channels[1].submit()
+            try archive.save(state)
+            let taken = state.channels[1].turns.removeLast().id
+            try archive.save(state)
+            try archive.save(state)
+            let without = try Archive(file: file).load()
+            assert(without.channels[1].turns.count == 71 && !without.channels[1].turns.contains { $0.id == taken })
+            assert(Array(without.channels[1].turns.prefix(70)) == ws.channels[1].turns)
             // Removing a request the person could see removes it. The unseen page stays.
             let removed = state.channels[1].turns.remove(at: 0).id
             try archive.save(state)
