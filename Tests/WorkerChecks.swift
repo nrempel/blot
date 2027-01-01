@@ -1684,6 +1684,12 @@ extension WorkerChecks {
             first.yield(started)
             try await Responses.waitFor { store.channel.workers[0].responseStarted != nil }
             let receipt = store.channel.workers[0].responseStarted
+            // Read the disk before any text, explicit save, or autosave delay.
+            let cold = Store(localFolder: folder)
+            let paused = cold.channel.workers[0]
+            assert(paused.phase == .paused && paused.responseStarted == receipt && paused.answer.isEmpty)
+            assert(paused.note.contains("OpenAI started") && cold.channel.workers[1].responseStarted == nil)
+            assert(wire.calls.count == 2 && cold.pendingReview == nil)
             first.yield(started)
             first.yield(partial)
             second.yield(partial)
@@ -1974,7 +1980,7 @@ extension WorkerChecks {
         }
         let legacy = try JSONDecoder().decode(
             ToolReading.self, from: Data(#"{"instruction":0,"date":0,"responseCompleted":true}"#.utf8))
-        assert(legacy.calculation == nil && legacy.responseCompleted)
+        assert(legacy.calculation == nil && legacy.responseCompleted && legacy.followUpStarted == nil)
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2001,12 +2007,50 @@ extension WorkerChecks {
             let saved = Store(localFolder: root).channel.workers[0].readings!.first!
             assert(!saved.responseCompleted && saved.calculation?.equation == "0.1 + 0.2 = 0.3")
             assert(input.last?["output"] as? String == saved.calculation?.equation)
+            let initial = store.channel.workers[0].responseStarted
+            assert(initial != nil && saved.followUpStarted == nil)
+            assert(Store(localFolder: root).channel.workers[0].deliveryNotice.contains("uncertain"))
+            let acknowledgement =
+                #"data: {"type":"response.in_progress","response":{"id":"private-follow-up"}}"#
+            wire.calls["result-calc"]!.yield(acknowledgement)
+            try await Responses.waitFor { store.channel.workers[0].currentReading?.followUpStarted != nil }
+            let recovered = Store(localFolder: root)
+            let interrupted = recovered.channel.workers[0]
+            assert(interrupted.responseStarted == initial && interrupted.phase == .paused)
+            assert(
+                interrupted.currentReading?.followUpStarted
+                    == store.channel.workers[0].currentReading?.followUpStarted)
+            assert(interrupted.note.contains("started the follow-up") && interrupted.canRetry)
+            let persisted = String(decoding: try JSONEncoder().encode(recovered.state), as: UTF8.self)
+            assert(!persisted.contains("private-follow-up"))
+            var retryChannel = recovered.channel
+            let retry = retryChannel.retry(interrupted, in: retryChannel.turns[0].id)!
+            assert(retry.currentReading == nil && retry.responseStarted == nil)
+            assert(retry.attempts?.last?.reading == interrupted.currentReading && wire.calls.count == 2)
+            wire.calls["result-calc"]!.yield(acknowledgement)
             wire.calls["result-calc"]!.yield(
                 #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The total is 0.3."}]}]}}"#
             )
             try await Responses.waitFor { store.channel.runningCount == 0 }
             assert(store.channel.workers[0].readings?.first?.responseCompleted == true)
+            assert(
+                store.channel.workers[0].currentReading?.followUpStarted
+                    == interrupted.currentReading?.followUpStarted)
             assert(store.channel.workers[0].phase == .finished)
+            let lost = "Check another total"
+            store.channel.draft = lost
+            store.submit()
+            try await Responses.waitFor { wire.calls[lost] != nil }
+            wire.calls[lost]!.yield(
+                event.replacingOccurrences(of: "call_id\":\"calc", with: "call_id\":\"lost"))
+            try await Responses.waitFor { wire.calls["result-lost"] != nil }
+            wire.calls["result-lost"]!.yield(acknowledgement)
+            wire.calls["result-lost"]!.finish()
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            let blocked = Store(localFolder: root).channel.workers.last!
+            assert(blocked.phase == .blocked && blocked.deliveryNotice.contains("started the follow-up"))
+            assert(blocked.currentReading?.responseCompleted == false && blocked.answer.isEmpty)
+            assert(wire.calls.count == 4)
         }
         print(
             "Local decimal arithmetic, malformed inputs, legacy receipts and two-round worker stream passed")

@@ -80,6 +80,8 @@ Try “Use the calculator to check the change from 80 to 60.” If the model cal
 
 A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.
 
+If the connection drops, open the thread. **Follow-up delivery unconfirmed** means Blot saved the device result but hasn’t seen a response to it. **Follow-up started** shows when your iPhone first saw OpenAI responding to that result. Only **Follow-up response received** confirms completion. Retrying starts a fresh attempt and may run a tool again.
+
 ## Find an answer across channels
 
 Open **Channels** and search for a word from a question, correction or finished answer. Tap a match under **Answers** to open its original thread. Your drafts stay in their own channels. The sidebar shows up to 30 recent matches. A longer phrase narrows the search.

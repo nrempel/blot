@@ -2736,10 +2736,16 @@ final class Store: ObservableObject {
                         model: selectedModel, input: input,
                         preference: scope.preference,
                         started: {
-                            change {
-                                $0.responseStarted = Date()
-                                $0.note = "ChatGPT is responding"
-                            }
+                            // Save the start receipt before consuming more events. Text
+                            // deltas still use the normal coalesced background writer.
+                            guard
+                                self.state.update(
+                                    worker.id, generation: worker.generation,
+                                    {
+                                        $0.recordResponseStart(Date())
+                                    })
+                            else { return }
+                            if !self.save() { self.scheduleSave() }
                         },
                         performTool: { call, date in
                             try Task.checkCancellation()
@@ -2793,6 +2799,8 @@ final class Store: ObservableObject {
                     if recovery == .interrupted {
                         if problem?.retryDenied == true {
                             $0.note = "OpenAI couldn’t finish this request and advised against retrying it."
+                        } else if $0.currentReading != nil {
+                            $0.note = $0.toolInterruption
                         } else if !$0.answer.isEmpty {
                             $0.note =
                                 "The answer stopped early. You can keep the partial text or review a retry."

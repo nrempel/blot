@@ -142,8 +142,10 @@ struct Inference {
                 ["role": "user", "content": "Channel writing preference only: " + preference], at: 0)
         }
         var clockUsed = false
-        var acknowledged = false
         for round in 0...1 {
+            // Each HTTP response has its own acknowledgement. The tool call
+            // alone says nothing about delivery of the follow-up request.
+            var acknowledged = false
             var request = try await request("responses")
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

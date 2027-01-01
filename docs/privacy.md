@@ -190,7 +190,7 @@ Choosing **Read aloud** passes the finished answer text to Apple’s [speech syn
 
 ## Interrupted responses
 
-When OpenAI starts a response, Blot can save the time this iPhone observed it. The retry review distinguishes confirmed starts from uncertain delivery. The observation stores no provider response ID and cannot establish usage, completion or whether a remote request stopped. Retrying starts a new request and can count against your plan again.
+When OpenAI starts a response, Blot saves the time this iPhone observed it. A response to a device clock or calculator result has its own start time in the local tool receipt. The retry review distinguishes confirmed starts from uncertain delivery. The observation stores no provider response ID and cannot establish usage, completion or whether a remote request stopped. Retrying starts a new request and can count against your plan again.
 
 ## Sharing into Blot
 

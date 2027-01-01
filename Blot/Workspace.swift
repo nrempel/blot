@@ -380,7 +380,15 @@ struct Channel: Codable, Identifiable {
             where turns[i].workers[j].phase == .running && turns[i].workers[j].id != allowed {
                 turns[i].workers[j].phase = .paused
                 turns[i].workers[j].updated = Date()
-                turns[i].workers[j].note = "Interrupted on this iPhone. No automatic retry."
+                let worker = turns[i].workers[j]
+                if worker.currentReading != nil {
+                    turns[i].workers[j].note = worker.toolInterruption
+                } else if worker.responseStarted != nil && worker.answer.isEmpty {
+                    turns[i].workers[j].note =
+                        "OpenAI started responding. No answer was saved. No automatic retry."
+                } else {
+                    turns[i].workers[j].note = "Interrupted on this iPhone. No automatic retry."
+                }
                 recordUpdate(turns[i].workers[j].id)
             }
         }
@@ -896,6 +904,7 @@ struct ToolReading: Codable, Equatable {
     let instruction: Int
     let date: Date
     var calculation: Calculation?
+    var followUpStarted: Date?
     var responseCompleted = false
 
     var timestamp: String {
@@ -947,7 +956,21 @@ struct Worker: Codable, Identifiable, Equatable {
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
     var requestModel: String?
+    var currentReading: ToolReading? {
+        guard let last = readings?.last, last.instruction == instructions.count - 1 else { return nil }
+        return last
+    }
+
+    var toolInterruption: String {
+        currentReading?.followUpStarted == nil
+            ? "The device tool ran. Follow-up delivery is uncertain."
+            : "OpenAI started the follow-up. No complete answer was saved."
+    }
+
     var deliveryNotice: String {
+        if let reading = currentReading, !reading.responseCompleted {
+            return toolInterruption + " Usage may still count."
+        }
         if responseStarted != nil || !answer.isEmpty {
             return "OpenAI started this response. It may count toward usage."
         }
@@ -959,6 +982,17 @@ struct Worker: Codable, Identifiable, Equatable {
             repo == nil || !coverage.isEmpty
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
+    }
+
+    mutating func recordResponseStart(_ date: Date) {
+        if let reading = currentReading, let index = readings?.indices.last {
+            guard reading.followUpStarted == nil, !reading.responseCompleted else { return }
+            readings?[index].followUpStarted = date
+            note = "ChatGPT is responding to the device result"
+        } else if responseStarted == nil {
+            responseStarted = date
+            note = "ChatGPT is responding"
+        }
     }
 
     mutating func recordTool(_ date: Date, calculation: Calculation? = nil) {

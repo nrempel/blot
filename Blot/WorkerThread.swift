@@ -569,8 +569,11 @@ struct ToolReceipt: View {
                 Text(reading.timestamp).monospacedDigit()
                 if reading.responseCompleted {
                     Text("Follow-up response received")
+                } else if let started = reading.followUpStarted {
+                    Text("Follow-up started " + started.formatted())
+                    if !waiting { Text("Completion unconfirmed") }
                 } else if !waiting {
-                    Text("Follow-up completion unconfirmed")
+                    Text("Follow-up delivery unconfirmed")
                 }
             }
         } icon: {
