@@ -548,13 +548,13 @@ final class BlotUITests: XCTestCase {
         row.tap()
         let turnOn = app.buttons["sync-turn-on"]
         XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["ChatGPT sign-in and every connection credential"].exists)
         XCTAssertFalse(app.buttons["Sync now"].exists)
         keep("02-off")
         turnOn.tap()
         let confirm = app.buttons["sync-confirm"]
         XCTAssertTrue(app.navigationBars["Before you turn on sync"].waitForExistence(timeout: 8))
         keep("03-review")
+        reach(app.staticTexts["ChatGPT sign-in and every connection credential"])
         // Leaving the explanation changes nothing.
         reach(app.buttons["Not now"])
         app.buttons["Not now"].tap()
@@ -578,7 +578,7 @@ final class BlotUITests: XCTestCase {
         // The same channels and draft are still here.
         app.buttons["channels"].tap()
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["channel-Travel"].exists)
+        reach(app.buttons["channel-Travel"])
     }
 }
 

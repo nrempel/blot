@@ -1,0 +1,131 @@
+# Release checklist
+
+This page prepares Blot for TestFlight and the App Store. Nothing here runs automatically, and no workflow in this repository signs, uploads or submits a build. Leave Xcode Cloud disabled. Apple and OpenAI sources were reviewed on 2027-01-01. Check them again before you submit.
+
+## Before App Store review
+
+These items are still open. Internal TestFlight testing can start once sign-in works on a device.
+
+- [ ] **Verify sign-in on an iPhone.** Complete the [sign-in runbook](verify-sign-in.md). Sign-in and live answers have not been verified on a physical iPhone.
+- [ ] **Publish and link the privacy policy.** A [draft](privacy-policy.md) exists and needs maintainer review. Publish the final policy and add its URL in App Store Connect and in the app as required by [Guideline 5.1.1](https://developer.apple.com/app-store/review/guidelines/#5.1.1). Blot has no in-app link yet. The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) require showing users a privacy notice before their data is processed.
+- [ ] **Prepare a review account.** See [the review notes](#app-review-notes).
+- [ ] **Set the version.** It is 0.1 today. Apple expects betas to stay in TestFlight.
+
+## What the build declares
+
+| Item | Value | Reason |
+| --- | --- | --- |
+| Tracking | No, with no tracking domains | Blot has no ads, analytics or third-party SDKs. |
+| Required-reason API | User defaults, `CA92.1` | Blot stores the selected workspace and a dismissed notice for its own use. |
+| Collected data | Other User Content, Device ID, Search History | See [the privacy answers](#app-privacy-answers). |
+| `ITSAppUsesNonExemptEncryption` | `false` | See [export compliance](#export-compliance). |
+
+The Share extension uses no required-reason API, so it has no manifest of its own. `Tests/Project.py` checks these values and searches the source for common undeclared APIs. Its search is not exhaustive, so also read Xcode's privacy report for the archive.
+
+### Permission text
+
+| Permission | Build | Status |
+| --- | --- | --- |
+| Calendar, full access | All | Explains what is shown, what is copied and that importing never changes the calendar. |
+| Camera | Debug only | Used to scan a private browser invitation. Release builds contain no camera code or text. |
+| Notifications | All | iOS supplies the prompt. No usage text exists for it. |
+| Photos | None needed | The system picker shares only the chosen photo. |
+| Adding a calendar event | None needed | Apple's event editor handles it. |
+| Microphone, speech recognition, location, contacts | Not used | Read aloud plays audio and never records. |
+
+If you add a permission, update this table, the build settings for both configurations and [privacy](privacy.md).
+
+### Export compliance
+
+Blot uses HTTPS through URLSession, Keychain, file protection, SHA-256 for the sign-in challenge and RSA signature checks. Apple's operating system provides all of it, and Blot contains no cryptography of its own. The key answers the encryption question for each upload. The person submitting remains responsible for the answer. Review it again if you add a cryptography library or an encryption feature. Optional iCloud sync is off in the default build (`BLOT_ICLOUD_SYNC=NO`). A build that turns it on stores content in CloudKit encrypted fields, which Apple also provides; review the export answer, the privacy answers below and [sync](sync.md) before shipping such a build. See [Apple's overview](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance).
+
+## App privacy answers
+
+Apple counts data as collected when the developer or a partner can read it for longer than the request takes. Blot has no server, and the maintainer receives nothing. OpenAI receives each request, and its [API data policy](https://developers.openai.com/api/docs/guides/your-data) describes abuse-monitoring logs kept for up to 30 days by default. Confirm which retention terms apply to ChatGPT plan requests. Until then, these answers treat OpenAI's retention as collection.
+
+In App Store Connect, answer **Yes, we collect data from this app**. Then enter:
+
+| Data type | Purpose | Linked to the user | Tracking | What it covers |
+| --- | --- | --- | --- | --- |
+| User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text and calendar titles sent to OpenAI |
+| Identifiers → Device ID | App Functionality | Yes | No | A random ID made by Blot and sent to OpenAI at sign-in. Accounts on the same iPhone share it. |
+| Search History → Search History | App Functionality | No | No | Terms typed in OpenAI Docs search. They go to OpenAI without an account or identifier. |
+
+Leave the other types unselected, for these reasons:
+
+- **Name, email and user ID.** OpenAI returns these to the iPhone at sign-in. Blot keeps them in Keychain and sends them only back to OpenAI.
+- **Photos.** Text is read from a chosen photo on the iPhone. The image is not sent.
+- **Other searches.** Searches in channels and results stay on the iPhone, so they add nothing to Search History.
+- **Usage data and diagnostics.** Blot sends none. Crash reports that people share with Apple are Apple's collection.
+- **Public GitHub reads.** GitHub receives a repository name, dates and the IP address, with no Blot account or identifier.
+
+Keep these answers the same as `Blot/PrivacyInfo.xcprivacy`. Update both when a feature sends something new.
+
+## App Review notes
+
+Adapt this text for the **Notes** field. Replace the bracketed parts in App Store Connect only. Never commit review credentials.
+
+> Blot is a free, open-source assistant for iPhone. It has no in-app purchases, ads or Blot account.
+>
+> SIGN-IN. Blot is a client for the user's own ChatGPT account. Tap Continue with ChatGPT, read the disclosure and tap Continue. OpenAI's sign-in page opens in Safari View Controller. Blot never sees the password. After approval, the page returns to a temporary listener on 127.0.0.1 inside the app. Tokens stay in this iPhone's Keychain.
+>
+> AI DATA SHARING. Before sign-in, Blot names OpenAI and lists what it receives: the message, recent answers and requests in the channel, its writing preference, enabled brief entries and selected evidence. Signing in sends no message.
+>
+> PLAN USE. Requests use the eligible ChatGPT plan that the user authorizes. Blot sells no access and links to no purchase. At a usage limit it pauses and keeps the draft.
+>
+> REVIEW ACCOUNT. [Email and password in the sign-in fields. State that the account has an eligible plan and explain any verification step.]
+>
+> WITHOUT AN ACCOUNT. You can write drafts, create channels, edit a channel brief, read public GitHub commits, search OpenAI Docs and import a PDF.
+>
+> SIGN OUT. Open Options, then Channel details, and tap Sign out. Blot removes its access and asks OpenAI to revoke the token. Clear channel, or Delete channel for channels other than General, erases local history.
+>
+> BACKGROUND. Background refresh is used only for public GitHub checks that the user turns on. No AI request runs in the background.
+>
+> CALENDAR. Full access is requested only after the user chooses From Calendar and then Choose calendar. Importing never writes to the calendar.
+
+Questions to prepare for:
+
+- **Login services (4.8).** Blot relies on the exception for a client of a specific third-party service. Apple decides whether it applies.
+- **Account deletion (5.1.1).** Blot creates no account of its own. ChatGPT accounts are managed with OpenAI.
+- **Demo access (2.1).** `--tour` exists only in Debug builds, so a reviewer cannot use it. Apple requires a working review account, or its prior approval for a built-in demo mode.
+- **Branding.** Don't suggest that OpenAI sponsors or endorses Blot in the name, icon, screenshots or description.
+
+## TestFlight steps
+
+The maintainer runs these steps by hand on a trusted Mac.
+
+1. Start from a clean checkout of `main` with passing checks. Use an Xcode version that [Apple currently accepts](https://developer.apple.com/news/upcoming-requirements/).
+2. Register the bundle ID, the `.share` extension ID and the App Group described in the [README](../README.md#run-locally). Forks use their own `BLOT_BUNDLE_ID`.
+3. Create the app record in App Store Connect. Don't connect Xcode Cloud.
+4. In Xcode, choose your team for **Blot** and **BlotShare**. Don't commit the team ID.
+5. Set the same version and a new, higher build number on both targets.
+6. Run `scripts/test.sh`. Install a Release build on an iPhone and repeat the [device checks](device-checks.md) that affect this release.
+7. Select **Any iOS Device**, then **Product → Archive**. In Organizer, Control-click the archive and choose **Generate Privacy Report**. Compare it with the answers above.
+8. Choose **Validate App** and fix any problems.
+9. Choose **Distribute App → TestFlight Internal Only**. This uploads the build and prevents it from going to external testers or the App Store.
+10. Wait for processing. Confirm App Store Connect does not ask about encryption. Add internal testers, install through TestFlight, and check sign-in, relaunch, sharing and a reminder.
+
+External testing needs a separate upload without the internal-only option, test information and beta review. Use the review notes above.
+
+## Screenshot checklist
+
+App Store Connect accepts one to ten screenshots per size. Apple currently requires the medium Dynamic Island iPhone size, and accepts the large size too. Check the [current sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications) on the day. Blot is iPhone only, so it needs no iPad set.
+
+- [ ] Use a simulator of the required size, in English, at the default text size.
+- [ ] Set a clean status bar with `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3`.
+- [ ] Launch the Debug app with `--tour`. Add `--brief-tour` or `--comparison-tour` for those screens. Everything shown is fictional.
+- [ ] Save with `xcrun simctl io booted screenshot NAME.png`. Confirm the size and that the image has no transparency.
+- [ ] Show only features that work in the Release build. Leave out the private browser, cited web search and other Debug or simulator features.
+- [ ] Check for real names, accounts, notifications, clipped text and placeholder text.
+
+Suggested order:
+
+- [ ] A conversation in General with work underway
+- [ ] A reply to one worker
+- [ ] The channel list
+- [ ] A channel brief with **Use in replies** choices
+- [ ] **Needs you** with a decision and a follow-up
+- [ ] Commits selected from a public repository
+- [ ] One of these screens in dark mode
+
+Also prepare the description, keywords, support URL, privacy policy URL, category and age rating answers. Answer the age questions for an app that shows AI-generated text.

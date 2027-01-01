@@ -98,7 +98,9 @@ extension WorkerChecks {
         let sibling = Worker(title: "Independent review", instructions: ["When does the trial end?"])
         let turn = Turn(prompt: "When does the trial end?", workers: [waiting, sibling])
         store.channel.turns = [turn]
-        let tap = ReminderTap(identifier: "result." + turn.id.uuidString, attempt: waiting.generation.uuidString)!
+        let tap = ReminderTap(
+            identifier: "result." + turn.id.uuidString, attempt: waiting.generation.uuidString
+        )!
         assert(store.channel.resultThread(for: tap) != nil)
         store.channel.address(waiting.id)
         store.channel.draft = "Use the billing date instead"
@@ -133,7 +135,8 @@ extension WorkerChecks {
         assert(worker.instructions == ["Check stress trial starts"])
         assert(worker.note.contains("Delivery couldn’t be confirmed"))
         let restored = Store(localFolder: folder)
-        assert(restored.channel.workers[0].phase == .blocked && restored.channel.workers[0].note == worker.note)
+        let restoredWorker = restored.channel.workers[0]
+        assert(restoredWorker.phase == .blocked && restoredWorker.note == worker.note)
         store.reviewRetry(worker, in: store.channel.turns[0].id)
         assert(store.pendingReview != nil && Responses.calls["Check stress trial starts"] == nil)
     }
@@ -164,7 +167,9 @@ extension WorkerChecks {
     static func checkStressLongReport() {
         let id = UUID()
         let reading = StreamViewport(assignment: id, bytes: 80, running: true, height: 2000, remaining: 900)
-        let longer = StreamViewport(assignment: id, bytes: 9000, running: false, height: 9000, remaining: 7900)
+        let longer = StreamViewport(
+            assignment: id, bytes: 9000, running: false, height: 9000, remaining: 7900
+        )
         assert(!longer.shouldFollow(from: reading, scrolling: false, voiceOver: false))
         var channel = Channel(name: "Reports")
         let old = Worker(title: "Earlier", instructions: ["Earlier"])
@@ -244,7 +249,8 @@ extension WorkerChecks {
         waiting.note = "Approve the reply?"
         let running = Worker(title: "Still running", instructions: ["Check the funnel"])
         studio.turns = [
-            Turn(prompt: "Draft a reply", workers: [waiting]), Turn(prompt: "Check the funnel", workers: [running]),
+            Turn(prompt: "Draft a reply", workers: [waiting]),
+            Turn(prompt: "Check the funnel", workers: [running]),
         ]
         var state = Workspace()
         state.channels.append(studio)

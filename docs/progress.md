@@ -379,6 +379,12 @@ The README, gallery, app, tests and guides now live together on main. The clone 
 
 Continue work directly on main. GitHub [portable checks](https://github.com/nrempel/blot/actions/runs/52968935659) and the [compile-only iOS build](https://github.com/nrempel/blot/actions/runs/52968944710) passed at 8e4997c. Xcode 26.6 compiled Blot and its UI test target for the simulator in about 98 seconds without starting a simulator. Xcode logged warnings about stripping signed XCTest binaries and two exit-code-zero copy diagnostics for XCUnit and XCTestSupport. The build step returned success and there were no Swift source errors. This does not exercise UI behavior, device sign-in or live model access. The project checks now guard against automatic macOS dispatch.
 
+## Run unsigned macOS build, portable tests and strict lint on pull requests
+
+Extended `.github/workflows/native.yml` to run on `pull_request` when build-relevant paths change (`Blot/**`, `Share/**`, `BlotShare/**`, `BlotUITests/**`, `Blot.xcodeproj/**`, `Tests/**`, `scripts/test.sh`, `.swift-format`, `.github/workflows/native.yml`) so docs-only PRs skip it, in addition to manual `workflow_dispatch` (while pushes to `main` keep spending only Linux minutes). Added `concurrency` cancellation, a 10-minute timeout, strict parallel `xcrun swift-format lint --strict` against `.swift-format`, and an Xcode + iOS Simulator SDK version-keyed module cache for the unsigned `xcodebuild build-for-testing` (`CODE_SIGNING_ALLOWED=NO`) step, followed by `scripts/test.sh` on macOS. Kept credentials and secrets out of the workflow and kept Xcode Cloud (`tour.yml`), `simulator.yml` and `sign-in.yml` manual-only. Updated `Tests/Project.py`, `CONTRIBUTING.md` and `docs/tours.md`.
+
+Verified locally on Linux with `scripts/test.sh`, `Tests/Project.py` and `swift format lint --strict`. Verified end-to-end on GitHub Actions `macos-latest` and `ubuntu-24.04` on the pull request; cache-hit timing will be observable on subsequent PR runs with the same Xcode and SDK image. No simulator UI tour, Xcode Cloud run or device check.
+
 ## Review interrupted work
 
 Replies that reuse saved material and single-task retries now share the draft review’s one-send controls. The message preview uses the same filtered history as the request. The unfinished answer is available separately for local reading. Strict formatting and scripts/test.sh passed, including a transport check for preserved attachments, filtered background, unchanged sibling output and local-only partial text. Check the disclosure and switches at accessibility sizes on the next combined review.
@@ -646,6 +652,14 @@ Linux scripts/test.sh and strict formatting passed. Covered edited instructions,
 Verified the [OpenAI Docs endpoint](providers.md#public-openai-docs), MCP handshake, tools listing, search and page fetch. The first live Swift check rejected the 2.3 MB streaming reference. With the response limit moved to 4 MiB the same query returned ten distinct pages and a correctly flagged partial excerpt of 8,000 bytes. The picker requires separate search, page selection and attachment. It uses no ChatGPT account. The source and excerpt stay visible in history after sending.
 
 Linux scripts/test.sh, strict formatting and .build/check --live-docs passed. Controlled tests cover pagination, repeated cursors, missing tools, mismatched IDs, credentials in links, redirects, session replies, oversized responses, tool errors and archive round trips. The picker and iOS byte reader were added after the native build. Include them in the next batched review. Private connectors, general MCP discovery and live model synthesis remain unverified.
+
+## Read-only MCP client and curated directory
+
+Added `Blot/Connector.swift`: a Streamable HTTP MCP client behind a `ToolServer` protocol, allowlist permission filtering, bounded and labelled untrusted output, public-client authorization hooks and a curated directory that is off by default and invisible to ordinary chat. See the [provider notes](providers.md#connector-client-and-directory). Nothing in the app calls it yet, so there is no interface change and no visual check.
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP server covered discovery across pages, write and duplicate tools, lying annotations, poisoned descriptions, argument validation, hostile and oversized output, secret redaction, session expiry, disconnect during a read, redirects, rate limits, refused and renewed tokens and two accounts. `.build/check --live-connector` discovered both OpenAI Docs tools and completed one anonymous search.
+
+Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
 
 ## Delivery confirmation while steering
 
@@ -1415,6 +1429,10 @@ Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cove
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53120427627) passed on 63d2619. [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120426278) timed out type-checking the concatenated confirmation text for the remaining date range in Sources.swift. Moved that message to a typed String helper and used verbatim Text. No permission or range changes.
 
+## Merge-conflict-proof project file lists
+
+Converted `Blot`, `Share` and `BlotUITests` to Xcode buildable folders (`objectVersion 77`), moved the portable source list to `scripts/portable-files.txt`, and sorted suite registration in `Tests/main.swift` one call per line with matching membership checks. Verified locally on macOS with `scripts/test.sh`, strict `swift-format lint`, unsigned `xcodebuild build-for-testing` and `--tour` launch in an iPhone Simulator; no app behavior changed.
+
 ## Keep concurrent answers out of a correction
 
 [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120826092) and [portable checks](https://github.com/nrempel/blot/actions/runs/53120826922) passed on 471222a after the Sources.swift change.
@@ -2016,12 +2034,19 @@ The main composer labels the selected worker and names that worker in the send c
 Local `scripts/test.sh`, strict Swift formatting and the unsigned simulator build passed. Portable checks confirmed that a targeted correction leaves the sibling worker untouched, an ordinary Blot question starts a separate turn, and both drafts survive switching channels and reopening. They also covered labels and explicit choices for corrections and descriptive stops.
 
 On an iPhone 17 simulator (iOS 26.5), the fictional UI test confirmed that the composer names the worker, clearing restores the Blot draft, returning to the worker restores its unsent reply, and sending returns to Blot. Inspected both composer states with the keyboard open. Live steering, physical-device authorization, accessibility text sizes and VoiceOver remain unverified. No hosted tour.
-
 ## Contributor guide and community files
 
 Added CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1), SECURITY.md, bug and feature issue forms and a pull request template, linked from the README. The contributing guide now holds setup, the `--tour` demo, `scripts/test.sh` and its live flags, strict swift-format and pull request expectations, with the product principles from AGENTS.md in brief. Docs only.
 
 Local scripts/test.sh, including the Markdown link check, and strict swift-format lint passed on Linux. The issue forms parse as YAML. Not verified: how GitHub renders the issue forms and template chooser until merged to main. Private vulnerability reporting is currently disabled in the repository settings, so SECURITY.md falls back to a detail-free contact request issue until a maintainer enables it. No app change, so no simulator review.
+
+## Security audit and hardening
+
+[docs/security.md](security.md) records the threat model, controls and residual risks. Three gaps were fixed. Attachments, calendar copies and quoted answers now reach the model without Unicode tag characters or direction overrides, which a review cannot show. Commit, pull request and documentation titles also lose control and zero-width characters. A web citation is refused unless its label names the public host that opens, which rejects percent-encoded separators, IP addresses and local names.
+
+Verified on Linux with Swift 6.1.2: `scripts/test.sh` including the new `Tests/SecurityChecks.swift`, `Host/test_private_phone.py`, `Host/test_loopback.py` and `Host/test_simulator.py`. The new checks cover hostile tool requests and repeated calls, hidden text in attachments and calendar copies, forged GitHub rows and links, deceptive citation hosts and automatic channel scope.
+
+Unverified: the Xcode build, Keychain behavior, the share extension and citation links on an iPhone or Simulator. No view changed, so no simulator tour was run. `Blot/GitHubConnection.swift` was read in its open proposal and left unchanged.
 
 ## Open a channel from Shortcuts or Spotlight
 
@@ -2030,6 +2055,16 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
+
+## Prepare for TestFlight and App Store review
+
+Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.
+
+Local scripts/test.sh passed. The unsigned Debug simulator and Release device builds succeeded. Both built apps contain the encryption key, manifest and new calendar text. The Release app has no camera text and references no camera framework classes. A temporary UI test, not committed, confirmed the calendar prompt on an iOS 26.5 simulator. The fictional tour opened on an iOS 27.0 simulator.
+
+On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
+
+Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
 
 ## Optional private sync behind a protocol
 
@@ -2047,6 +2082,6 @@ Verified locally on macOS with Swift 6 and Xcode 26.6:
 - `testOptionalSyncStartsOffAndKeepsHistory` passed in the iPhone 17 Simulator (iOS 26.5) with `--tour`: the row reads Off, the explanation appears before the confirmation, **Not now** changes nothing, turning on shows the demo notice and status, turning off offers both choices and the fictional channels remain. Reviewed the five screens at default size in light mode. It attaches `BlotSync-` images and is not part of the thirteen-step tour.
 - Without `--tour`, the default build shows the disabled control with “This build of Blot isn’t set up for iCloud.” The configured simulator build reached the CloudKit account check and reported that iCloud is signed out, with history unchanged. No hosted tour ran.
 
-Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The sync screens were not checked at the largest text size, in dark mode or with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
+Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The fictional sync flow also passed in the simulator at the largest accessibility text size in dark mode, where the turn-off dialog scrolls its message. The sync screens were not checked with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
 
 Remaining: push-triggered and background sync, a per-channel “keep only on this iPhone” option, attachments, scheduling reminders for follow-ups received from another device, expiry of old deletion markers, and syncing more than one workspace.

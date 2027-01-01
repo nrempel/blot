@@ -1,0 +1,47 @@
+# Blot Privacy Policy
+
+**Draft — pending maintainer review. This is not the published App Store privacy policy.**
+
+Blot is a free, open-source iPhone assistant. This policy covers the iPhone app and its Share extension, not the separate developer experiments in the repository.
+
+Blot has no account of its own and no Blot server. It does not run ads, collect analytics or track you. The maintainers do not receive your conversations or app usage. Blot contacts the services below to provide the features you use.
+
+## OpenAI and ChatGPT
+
+You can draft and browse local conversations without signing in. To get an AI answer, sign in with your own ChatGPT account and explicitly allow Blot to use your eligible plan. You enter your password on OpenAI’s page, not in Blot. Signing in does not send a draft or message.
+
+At sign-in, Blot sends OpenAI a randomly generated identifier for this installation. ChatGPT accounts used in that installation share it. It is not an advertising identifier. OpenAI returns account information, such as your email and account ID, and sign-in credentials. Blot keeps the saved account information and credentials in your iPhone’s Keychain and sends them only to OpenAI when needed for account access. Keychain access requires an unlocked device, and these records do not sync to other devices. After you authorize plan use, Blot contacts OpenAI to find the models available to your account.
+
+When you send a message, Blot sends it directly to OpenAI under your authorized account to generate an answer. Depending on the request and your settings, this may include recent messages and answers from the current channel, the thread you reply to, saved notes you’ve enabled for replies, a writing preference, and evidence you’ve chosen to include. Evidence can include excerpts from earlier answers, files, photos, Calendar, OpenAI Docs or GitHub. OpenAI can also ask Blot for the current UTC time or a calculation. Blot runs those checks on your phone and returns their results to OpenAI. Use **Review before sending** to check the context and leave out optional information. Blot does not automatically share content across channels.
+
+## Public OpenAI Docs and GitHub reads
+
+- **OpenAI Docs.** Tapping **Search** sends your search terms to OpenAI’s public documentation service. Opening a result inside the picker or enabling a check for changes sends the public page address when Blot reads it. These reads include app and protocol information, not your ChatGPT account, Blot’s random device ID, or your drafts and history. They do not use an AI model. Searches of your own channels stay on your phone.
+- **Public GitHub.** When you check a public repository, GitHub receives the repository name, the dates for a commit check, any commit IDs needed to look up related pull requests, and your IP address. Blot sends no GitHub credentials, ChatGPT account details, Blot identifier or question text for these reads. Repeat checks are off until you enable them. A separate option allows checks when iOS grants background time. You can turn checks off in the channel or disconnect the repository. Results go to OpenAI only if you include them in a message or its context.
+
+See the [OpenAI Privacy Policy](https://openai.com/policies/privacy-policy/) and the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how each provider handles the data it receives. Opening a source link in the browser contacts that website separately.
+
+## What stays on your iPhone
+
+Blot keeps channel history, unsent drafts, saved notes, attachments, and reminders on your iPhone. The workspace uses iOS file protection, is excluded from device backups and does not sync unless you turn on optional iCloud sync. That setting is off by default and exists only in builds set up for iCloud. When on, it copies channels, messages, drafts and briefs to your private iCloud database through Apple; sign-in and connection credentials, attachments and reminders stay on the iPhone. Turning it off keeps your local history and can delete the iCloud copy. See [optional iCloud sync](sync.md). Channel names can appear in iPhone Search; Blot does not put message content in that index. Copies you export to Files or share with another app follow that destination’s privacy and storage settings.
+
+- **Calendar.** If you choose to browse Calendar, iOS asks for Full Access. Blot lists calendars and reads events only from the calendar you select, for a seven-day period. Importing never changes your calendar. Blot copies only the selected titles and times, with automatic sharing off. To send a copy to OpenAI, include it in a message or enable it for replies. If you choose to add an event instead, Blot passes the proposed text and times to Apple’s event editor; you choose where to save it. You can turn off Calendar access in iOS Settings and delete imported copies separately in Blot.
+- **Reminders and alerts.** These are optional local iOS notifications. Blot uses generic notification text and local identifiers, not your message or channel title. It sends no remote push notifications, and a reminder does not start an AI request. Remove reminders in Blot or turn off notifications in iOS Settings.
+- **Share extension.** Saving a link or selected text, with an optional Safari article excerpt or question, puts it in protected storage shared by Blot and its extension on your phone. Saving or attaching it does not contact a server. You can discard a waiting item or remove it from a draft. A waiting item expires after seven days and is removed the next time Blot checks that inbox. If you send it with a message, the included link or text goes to OpenAI.
+- **Documents and photos.** Blot reads selected PDF pages or recognizes text from a photo on your phone. When you send that evidence, OpenAI gets the reviewed text and any included page numbers, not the original PDF or image. Attaching a text file copies the reviewed text into your draft.
+
+## Withdrawing access and deleting data
+
+You can decline plan access or stop future AI requests by signing out in Blot. Sign-out stops local AI work for that account, disables the local session and asks OpenAI to revoke its access. Blot keeps the account registration for reauthorization. If revocation cannot be confirmed, disconnect Blot in ChatGPT settings. Sign-out does not erase local conversations or delete your ChatGPT account.
+
+Blot keeps local conversation history until you remove it. Use **Delete request** to remove one conversation item or **Clear channel** to erase a channel’s local content, including drafts and reminders. You can also delete channels other than General. Deleting the app from your iPhone removes its local workspace, but iOS can keep Keychain records after uninstalling. Sign out before deleting the app. Clearing or uninstalling does not delete separate exports, Calendar events or data already sent to OpenAI or GitHub. Use the providers’ privacy controls for data they hold and OpenAI’s account controls to manage or delete your ChatGPT account.
+
+## Children
+
+Blot is not directed to children under 13. To use ChatGPT through Blot, you must also meet [OpenAI’s age requirements](https://openai.com/policies/terms-of-use/). If you are a parent or guardian with a privacy concern, contact the maintainers without posting the child’s personal information.
+
+## Changes and contact
+
+If Blot’s privacy practices change, the updated policy will be posted with a new revision date. Check the current policy before using a new feature that shares data.
+
+For general privacy questions, use the [Blot issue tracker](https://github.com/nrempel/blot/issues/new/choose). For a security concern, follow [Blot’s security policy](https://github.com/nrempel/blot/blob/main/SECURITY.md) to report it privately. Do not post credentials, account details, or private conversations in public issues.
