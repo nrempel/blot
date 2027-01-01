@@ -1,24 +1,5 @@
 import SwiftUI
 
-/// The decisions that belong under one request, or the ones with no request left to sit under.
-struct WriteReviews: View {
-    let channel: Channel
-    let turn: UUID?
-
-    private var items: [WriteProposal] {
-        (channel.writes ?? []).filter { item in
-            if let turn { return item.origin == turn }
-            return !channel.turns.contains { $0.id == item.origin }
-        }
-    }
-
-    var body: some View {
-        ForEach(items) { item in
-            WriteReview(item: item).padding(.horizontal, 20).id(item.id)
-        }
-    }
-}
-
 /// Inline review of one action outside Blot: where it goes, who sends it, exactly what is sent
 /// and what happens. Leaving the card alone keeps the decision pending.
 struct WriteReview: View {
@@ -261,51 +242,3 @@ private struct WriteEditor: View {
         }
     }
 }
-
-#if DEBUG
-    extension Workspace {
-        /// A fictional fix that was asked for explicitly, then a request to publish it.
-        static var writeExample: Workspace {
-            let me = WriteProposal.Identity(account: UUID(), provider: "GitHub", login: "finn-example")
-            let ask = "Open a pull request for the trial label fix."
-            var studio = Channel(name: "Studio", pinned: true)
-            let turn = Turn(
-                prompt: ask,
-                workers: [
-                    Worker(
-                        title: "Trial label", instructions: [ask], phase: .finished,
-                        answer:
-                            "The fix is on fix/trial-label. Review the pull request below before it is opened."
-                    )
-                ])
-            let reply = "Reply on issue 12 that the fix covers it."
-            let second = Turn(
-                prompt: reply,
-                workers: [
-                    Worker(
-                        title: "Issue reply", instructions: [reply], phase: .finished,
-                        answer: "Here is the comment for your review.")
-                ])
-            studio.turns = [turn, second]
-            studio.anchor = turn.id
-            studio.writes = [
-                WriteProposal(
-                    channel: studio.id, origin: turn.id, adapter: "github.pull-request", identity: me,
-                    target: ["repo": "example-studio/checkout", "base": "main", "head": "fix/trial-label"],
-                    content: [
-                        "title": "Restore the one-tap trial label",
-                        "body": "Starting a trial took two taps after the confirmation step was added."
-                            + " This restores the original label and keeps the confirmation for paid plans.",
-                    ], preview: "Checkout.swift +6 −14\nTrialTests.swift +22"),
-                WriteProposal(
-                    channel: studio.id, origin: second.id, adapter: "github.issue-comment", identity: me,
-                    target: ["repo": "example-studio/checkout", "number": "12"],
-                    content: ["body": "Confirmed on iOS 26. The trial label fix covers it."]),
-            ]
-            var result = Workspace()
-            result.channels.append(studio)
-            result.open(studio.id)
-            return result
-        }
-    }
-#endif
