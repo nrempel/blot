@@ -393,7 +393,7 @@ final class Store: ObservableObject {
         proactiveReconcileTask = Task { [weak self] in
             await Task.yield()
             guard !Task.isCancelled, let self else { return }
-            await self.reconcileProactiveUpdates()
+            await self.reconcileProactiveUpdates(inBackground: self.away)
         }
     }
 
@@ -402,12 +402,12 @@ final class Store: ObservableObject {
     }
 
     func reconcileProactiveUpdates(
-        inBackground: Bool = false, suppressedTurns: Set<UUID> = []
+        inBackground: Bool? = nil, suppressedTurns: Set<UUID> = []
     ) async {
         guard !tour, !sourceTour, !locked, !identityMismatch else { return }
         let existingPending = await pendingProactiveIdentifiers()
         let plan = proactiveScheduler.evaluate(
-            workspace: state, now: proactiveNow(), inBackground: inBackground,
+            workspace: state, now: proactiveNow(), inBackground: inBackground ?? away,
             suppressedTurns: suppressedTurns,
             existingPendingIdentifiers: existingPending)
         if !plan.cancel.isEmpty { cancelProactive(plan.cancel) }
