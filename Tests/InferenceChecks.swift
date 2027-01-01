@@ -390,7 +390,7 @@ extension InferenceChecks {
         assert(opens == 3 && tools == 1 && answer == "It’s noon.")
 
         for (status, recovery, deny) in [
-            (401, Problem.Recovery.pause(.access), false), (429, .pause(.limit), false),
+            (401, Problem.Recovery.pause(.access), false), (429, .pause(.unavailable), false),
             (200, .interrupted, true),
         ] {
             var opened = 0

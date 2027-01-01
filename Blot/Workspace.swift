@@ -1862,7 +1862,8 @@ struct BrowserSource: Codable, Equatable {
         }
         let clock = ISO8601DateFormatter()
         clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let file = try? JSONDecoder().decode(ResultFile.self, from: data),
+        guard Untrusted.withinDepth(data),
+            let file = try? JSONDecoder().decode(ResultFile.self, from: data),
             file.status == "finished", supports(file.url),
             let fetched = clock.date(from: file.fetched),
             let finished = clock.date(from: file.finished), finished >= fetched,
