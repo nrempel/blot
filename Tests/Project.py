@@ -36,9 +36,27 @@ widgets = plistlib.loads(Path("Widgets/Info.plist").read_bytes())
 assert widgets["NSExtension"] == {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
 assert widgets["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
 assert plistlib.loads(Path("Widgets/BlotWidgets.entitlements").read_bytes()) == entitlements
+assert info["ITSAppUsesNonExemptEncryption"] is False
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
-assert privacy["NSPrivacyTracking"] is False
-assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
+assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []
+assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
+        for row in privacy["NSPrivacyAccessedAPITypes"]} == {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"]}
+# OpenAI Docs searches carry no account or identifier, so only they are unlinked.
+assert {row["NSPrivacyCollectedDataType"]: row["NSPrivacyCollectedDataTypeLinked"]
+        for row in privacy["NSPrivacyCollectedDataTypes"]} == {
+    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypeDeviceID": True,
+    "NSPrivacyCollectedDataTypeSearchHistory": False}
+for row in privacy["NSPrivacyCollectedDataTypes"]:
+    assert row["NSPrivacyCollectedDataTypeTracking"] is False
+    assert row["NSPrivacyCollectedDataTypePurposes"] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+# Common names from Apple's required-reason list. A match needs a manifest entry and a docs/release.md update.
+undeclared = re.compile(
+    r"systemUptime|mach_absolute_time|activeInputModes|attributesOfItem|attributesOfFileSystem|"
+    r"(?:contentModification|fileModification|creation|modification)Date(?:Key)?\b|volumeAvailableCapacity|"
+    r"volumeTotalCapacity|systemFreeSize|systemSize|\b[fl]?stat(?:at|v?fs)?\(|\bf?getattrlist")
+for source in [*Path("Blot").glob("*.swift"), *Path("Share").glob("*.swift")]:
+    assert not undeclared.search(source.read_text()), f"Undeclared required-reason API in {source}"
+assert not any("UserDefaults" in source.read_text() for source in Path("Share").glob("*.swift"))
 for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
     for image in json.loads(catalog.read_text()).get("images", []):
         assert (catalog.parent / image["filename"]).is_file(), catalog
@@ -65,12 +83,21 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# A push to main should spend only Linux minutes, even for workflow changes.
-for workflow in ["native", "simulator", "tour", "sign-in"]:
+# Pull requests run the unsigned macOS build without secrets when build-relevant paths change; pushes to main spend only Linux minutes.
+native = Path(".github/workflows/native.yml").read_text()
+native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert "    paths:\n" in native_events
+for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
+    assert path in native_events, path
+assert "      - 'Widgets/**'\n" in native_events.split("  workflow_dispatch:", 1)[0]
+assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
+assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
+for workflow in ["simulator", "tour", "sign-in"]:
     definition = Path(f".github/workflows/{workflow}.yml").read_text()
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
-print("Hosted Apple builds and tours require manual dispatch")
+print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
