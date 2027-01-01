@@ -1,5 +1,16 @@
 name: iOS build
 on:
+  pull_request:
+    paths:
+      - 'Blot/**'
+      - 'Share/**'
+      - 'BlotShare/**'
+      - 'BlotUITests/**'
+      - 'Blot.xcodeproj/**'
+      - 'Tests/**'
+      - 'scripts/test.sh'
+      - '.swift-format'
+      - '.github/workflows/native.yml'
   workflow_dispatch:
     inputs:
       checks_only:
@@ -8,6 +19,9 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   compile:
     runs-on: macos-latest
@@ -16,12 +30,30 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Compile the app and UI tests without launching a simulator
+      - name: Lint Swift sources with swift-format
+        run: |
+          xcrun swift-format lint --strict --parallel --configuration .swift-format \
+            --recursive Blot Share BlotUITests Tests
+      - name: Record Xcode and SDK versions
+        id: xcode
         if: inputs.checks_only != true
         run: |
           xcodebuild -version
+          xcode=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-')
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+          echo "key=${xcode}${sdk}" >> "$GITHUB_OUTPUT"
+      - name: Cache Xcode module cache
+        if: inputs.checks_only != true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/BlotModuleCache
+          key: xcode-module-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.key }}
+      - name: Compile the app and UI tests without launching a simulator
+        if: inputs.checks_only != true
+        run: |
           xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot \
             -derivedDataPath "$RUNNER_TEMP/BlotBuild" \
+            MODULE_CACHE_DIR="$RUNNER_TEMP/BlotModuleCache" \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
           python3 - <<'PY'
           import os, pathlib, plistlib
