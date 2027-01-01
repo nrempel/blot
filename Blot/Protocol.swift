@@ -17,7 +17,26 @@ enum Untrusted {
     /// The copy sent to the model matches what the person could read.
     static func visible(_ text: String) -> String {
         guard text.unicodeScalars.contains(where: hidden) else { return text }
-        return String(String.UnicodeScalarView(text.unicodeScalars.filter { !hidden($0) }))
+        let scalars = Array(text.unicodeScalars)
+        var kept = String.UnicodeScalarView()
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            index += 1
+            if !hidden(scalar) { kept.append(scalar) }
+            // A regional flag is a black flag, three to six tag letters or
+            // digits and a closing tag. Without them every such flag is the same.
+            guard scalar.value == 0x1F3F4 else { continue }
+            let code = scalars[index...].prefix {
+                (0xE0030...0xE0039).contains($0.value) || (0xE0061...0xE007A).contains($0.value)
+            }
+            guard (3...6).contains(code.count), code.endIndex < scalars.count,
+                scalars[code.endIndex].value == 0xE007F
+            else { continue }
+            kept.append(contentsOf: scalars[index...code.endIndex])
+            index = code.endIndex + 1
+        }
+        return String(kept)
     }
 
     /// One provider-supplied line shown beside a control.
