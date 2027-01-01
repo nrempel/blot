@@ -4,12 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 from pathlib import Path
+import runpy
 import select
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 
@@ -245,6 +247,13 @@ class FakeResponsesTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("invalid choice", result.stderr)
+
+    def test_loopback_bind_needs_no_hostname_lookup(self):
+        fixture = runpy.run_path(str(SERVER))
+        with patch("socket.getfqdn", side_effect=AssertionError("Unexpected hostname lookup")):
+            with fixture["Server"]("127.0.0.1", 0, fixture["SCENARIOS"], None) as server:
+                self.assertEqual(server.server_name, "127.0.0.1")
+                self.assertEqual(server.server_port, server.socket.getsockname()[1])
 
 
 if __name__ == "__main__":

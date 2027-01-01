@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+from socketserver import TCPServer
 import threading
 import time
 from urllib.parse import urlsplit
@@ -200,6 +201,10 @@ class Server(ThreadingHTTPServer):
         }
         self.default = Scenario(default) if default else self.scenarios["streamed-answer"]
         super().__init__((host, port), Handler)
+
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
     def get_request(self):
         connection, address = super().get_request()
