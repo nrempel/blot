@@ -510,7 +510,7 @@ final class Store: ObservableObject {
         #if DEBUG && targetEnvironment(simulator)
             if StreamFixture.enabled {
                 accountStatus = .enabled("Synthetic stream test")
-                model = "Synthetic model"
+                models = [Model(slug: "synthetic-model", displayName: "Synthetic model", visibility: "list")]
             }
         #endif
     }
