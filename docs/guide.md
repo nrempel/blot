@@ -53,7 +53,7 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 | When you want to… | Try this |
 | --- | --- |
 | Ask something else | Write in the channel while a response streams. |
-| Change one task | Expand the assignment and tap **Reply**. Blot keeps a separate draft for each worker. Sending starts a new request with earlier instructions and available partial text. |
+| Change one task | Expand the assignment and tap **Reply**. Check **Reply to** above the composer; workers with the same name show their assignment number and any source. **Clear reply** returns to your Blot draft and keeps the worker’s unsent text for later. Sending starts a new request for that worker with earlier instructions and available partial text. |
 | Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
 | See what’s running | Expand **Working** in the sidebar. Tap a task for its thread and evidence, or a public GitHub read to open its channel and check progress or stop it. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
