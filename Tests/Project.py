@@ -12,6 +12,8 @@ ElementTree.parse("Design/Blot.svg")
 info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+assert "on this iPhone" in info["NSMicrophoneUsageDescription"]
+assert "on this iPhone" in info["NSSpeechRecognitionUsageDescription"]
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]

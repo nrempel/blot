@@ -238,6 +238,96 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
     }
 
+    @MainActor private func keep(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    /// Fictional words only. Real speech needs a device.
+    @MainActor private func dictateExample(_ arguments: [String], named prefix: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments =
+            ["--tour", "--dictation-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("For Friday:")
+        let key = app.buttons["dictate"]
+        XCTAssertEqual(key.label, "Dictate")
+        key.tap()
+        let enable = app.buttons["enable-dictation"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 5))
+        keep(prefix + "-explanation")
+        for _ in 0..<5 where !enable.isHittable { app.swipeUp() }
+        XCTAssertTrue(enable.isHittable)
+        keep(prefix + "-enable")
+        enable.tap()
+        XCTAssertTrue(enable.waitForNonExistence(timeout: 5))
+        let status = app.descendants(matching: .any).matching(identifier: "dictation-status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let words = "For Friday: Only compare the iPhone numbers"
+        let heard = expectation(for: NSPredicate(format: "value == %@", words), evaluatedWith: draft)
+        wait(for: [heard], timeout: 8)
+        XCTAssertEqual(key.label, "Stop dictation")
+        XCTAssertTrue(key.isHittable)
+        XCTAssertFalse(app.buttons["send"].isEnabled)
+        keep(prefix + "-listening")
+        key.tap()
+        XCTAssertTrue(status.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, words)
+        XCTAssertTrue(app.buttons["send"].isEnabled)
+        keep(prefix + "-draft")
+    }
+
+    @MainActor func testExampleDictationFillsDraft() { dictateExample([], named: "dictation-light") }
+
+    @MainActor func testExampleDictationAtLargestTextSize() {
+        dictateExample(
+            [
+                "--dark-tour", "-UIPreferredContentSizeCategoryName",
+                "UICTContentSizeCategoryAccessibilityXXXL",
+            ], named: "dictation-large-dark")
+    }
+
+    /// Uses the real service and iOS permission alert. No audio is recorded after denial.
+    @MainActor func testDeniedMicrophoneKeepsDraft() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .microphone)
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dictation-enabled", "NO",
+        ]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        let key = app.buttons["dictate"]
+        guard key.waitForExistence(timeout: 5) else {
+            throw XCTSkip("This simulator has no on-device dictation language.")
+        }
+        draft.tap()
+        draft.typeText("Keep this")
+        key.tap()
+        let enable = app.buttons["enable-dictation"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 5))
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertFalse(system.alerts.firstMatch.exists)
+        enable.tap()
+        XCTAssertTrue(system.alerts.firstMatch.waitForExistence(timeout: 8))
+        keep("dictation-permission")
+        system.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["dictation-blocked"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open Settings"].exists)
+        keep("dictation-denied")
+        app.buttons["Close"].tap()
+        XCTAssertEqual(draft.value as? String, "Keep this")
+        XCTAssertEqual(key.label, "Dictate")
+    }
+
     @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()

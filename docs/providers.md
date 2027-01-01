@@ -92,9 +92,15 @@ This adapter handles the server’s single JSON or event-stream reply per call. 
 
 GitHub’s [OAuth app web exchange](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) documents a client secret. A device flow requires an enabled registration and a client ID. No Blot registration was supplied. Never use an unrelated tool’s registration. Before enabling private reads, verify repository restrictions, denial, two identities, rotation, upstream disconnect and organization policies. Do not give a general OAuth app broad private access just to inspect one project.
 
+## Dictation
+
+Blot uses [SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer) with [DictationTranscriber](https://developer.apple.com/documentation/speech/dictationtranscriber), which runs on the device. [AssetInventory](https://developer.apple.com/documentation/speech/assetinventory) installs the language file. There is no fallback to server recognition, no OpenAI audio service and no account or key. The microphone is hidden when the transcriber doesn’t support the iPhone’s first language.
+
+Forks keep the two usage descriptions in `Blot/Info.plist`. No entitlement is needed.
+
 ## Spoken answers
 
-Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Blot requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
+Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Playback requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
 
 ## Apple Calendar
 

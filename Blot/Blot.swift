@@ -190,6 +190,7 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @ObservedObject private var intents = IntentCoordinator.shared
+    @StateObject private var dictation = Dictation.app()
     @State private var channels = false
     @State private var channelsNeeds = false
     @State private var channelsPresentation = UUID()
@@ -1311,7 +1312,7 @@ struct Conversation: View {
             || weekly != nil || reminder != nil || schedule != nil || proposal != nil || plan != nil
         let enabled =
             stop
-            || (!login.busy && !store.loading && !store.readingFile
+            || (!login.busy && !store.loading && !store.readingFile && !dictation.active
                 && !store.identityMismatch
                 && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let key: (icon: String, label: String) = {
@@ -1605,6 +1606,7 @@ struct Conversation: View {
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     .accessibilityIdentifier("add-to-check")
             }
+            DictationNotice(dictation: dictation)
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour && channel.target == nil { contextActions }
                 TextField(
@@ -1616,6 +1618,7 @@ struct Conversation: View {
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
                     "draft")
+                DictationKey(dictation: dictation) { focused = false }
                 ComposerKey(
                     available: available, enabled: enabled, icon: key.icon, label: key.label,
                     identifier: "send", focus: $focused

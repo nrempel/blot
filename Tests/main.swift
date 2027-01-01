@@ -15,6 +15,7 @@ try ShareChecks.run()
 try await checkDocuments()
 try await DocsChecks.run()
 try checkTextComparison()
+await checkDictation()
 
 func rejects(_ action: () throws -> Void) {
     do {

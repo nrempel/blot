@@ -2030,3 +2030,15 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
+
+## Dictate into a draft on the iPhone
+
+Read-aloud already existed, so this adds only dictation. It is off until someone reads the explanation and turns it on. Blot then asks for the microphone and speech recognition. Apple's on-device `DictationTranscriber` has no server fallback, and the microphone stays hidden for an unsupported language. Words follow the existing draft. Typing, sending, changing destination, leaving the app or playing an answer stops dictation.
+
+Verified locally:
+
+- `scripts/test.sh`, strict Swift lint and the unsigned Simulator build passed. Portable tests cover opt-in, each permission being denied or restricted, recovery after access is allowed, late and revised words, draft edits, destination changes, interruption and a dictated “send” staying unsent.
+- On an iPhone 17 Simulator (iOS 26.5), the real permission alert appeared only after opting in, and denying the microphone kept the draft. The fictional `--dictation-tour` passed in light mode and at the largest text size in dark mode, and its screenshots were inspected.
+- Apple's transcriber returned progressive and final text from a synthesized audio file in a separate Mac probe. That probe did not use Blot's microphone code. The same probe failed in the Simulator with an unsupported audio format.
+
+Still unverified: all real microphone input, including audio conversion, recognition quality, the language download inside Blot, calls and headset changes, read-aloud volume after dictating, and VoiceOver. Use the [dictation device checks](device-checks.md#dictation). No hosted tour.

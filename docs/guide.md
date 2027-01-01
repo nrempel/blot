@@ -131,6 +131,16 @@ If OpenAI marks an answer incomplete, Blot shows the reason when available. For 
 
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
 
+## Dictate a draft
+
+Tap the microphone beside the draft. The first time, Blot explains what happens to your voice. Choose **Turn on dictation**, then allow the microphone and speech recognition when iOS asks. Your iPhone may download a language file from Apple first.
+
+Speak, then tap the stop button. Your words follow anything already in the draft. Edit them and tap Send when you’re ready. Blot never sends dictated text for you, even if you say “send”.
+
+Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied a permission, Blot links to Settings and leaves the draft alone.
+
+Blot uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
+
 ## Listen to an answer
 
 Tap the speaker under a finished answer or choose **Read aloud** in its thread. Playback starts immediately. Check your audio output before listening to private information. Use **Pause**, **Resume** or **Replay** while the sheet is open. **Stop** closes it. Blot stops when you leave the app. No microphone or extra ChatGPT request is needed.
