@@ -136,6 +136,9 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     var fields: [Field]?
     var options: [Option]?
     var received = Date()
+    /// True when the origin OpenAI sent held hidden, control or extra characters.
+    /// What is shown is then not what would be approved, so it can only be denied.
+    var altered: Bool?
 
     /// OpenAI expires sign-in requests after five minutes.
     var expires: Date? { kind == .signIn ? received.addingTimeInterval(300) : nil }
@@ -143,12 +146,19 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     /// An origin is a scheme, a host and an optional port. Anything else can
     /// only be declined.
     var validOrigin: Bool {
-        guard let origin, let parts = URLComponents(string: origin), let host = parts.host, !host.isEmpty,
+        guard altered != true, let origin, let parts = URLComponents(string: origin), let host = parts.host, !host.isEmpty,
             parts.scheme == "https" || parts.scheme == "http", parts.path.isEmpty || parts.path == "/",
             parts.query == nil, parts.fragment == nil, parts.user == nil, parts.password == nil,
             origin.unicodeScalars.allSatisfy({ $0.isASCII && $0.value > 0x20 && $0.value != 0x7F })
         else { return false }
         return true
+    }
+
+    /// The origin as shown, and whether showing it changed what OpenAI sent.
+    /// Approving a changed string would approve something the person never saw.
+    private static func origin(_ value: Any?) -> (shown: String, altered: Bool)? {
+        guard let raw = value as? String, let shown = text(raw, limit: 500) else { return nil }
+        return (shown, shown != raw)
     }
 
     private static func text(_ value: Any?, limit: Int = 300) -> String? {
@@ -186,10 +196,12 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
             else { return nil }
             switch request["type"] as? String {
             case "browser_origin_access":
-                guard let origin = text(request["origin"], limit: 500) else { return nil }
-                return ComputerAction(
-                    id: id, kind: .origin, turn: turn, origin: origin, reason: text(request["reason"]),
+                guard let origin = origin(request["origin"]) else { return nil }
+                var action = ComputerAction(
+                    id: id, kind: .origin, turn: turn, origin: origin.shown, reason: text(request["reason"]),
                     received: now)
+                if origin.altered { action.altered = true }
+                return action
             case "browser_authentication":
                 let fields = (request["fields"] as? [Any] ?? []).prefix(6).compactMap { item -> Field? in
                     guard let field = item as? [String: Any], let id = identifier(field["id"]) else {
@@ -210,9 +222,12 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
                     guard ids.allSatisfy(known.contains) else { return nil }
                     return Option(id: id, label: text(option["label"], limit: 80) ?? "Sign in", fields: ids)
                 }
-                return ComputerAction(
-                    id: id, kind: .signIn, turn: turn, origin: text(request["credential_origin"], limit: 500),
+                let origin = origin(request["credential_origin"])
+                var action = ComputerAction(
+                    id: id, kind: .signIn, turn: turn, origin: origin?.shown,
                     reason: text(request["reason"]), fields: fields, options: options, received: now)
+                if origin?.altered == true { action.altered = true }
+                return action
             default:
                 return ComputerAction(
                     id: id, kind: .unsupported, turn: turn, name: "computer request", received: now)

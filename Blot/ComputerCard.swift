@@ -233,8 +233,10 @@ private struct ComputerRequest: View {
                     "Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block a form, purchase or post there. This allows the site for this task only."
                 ).font(.footnote).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 8) {
-                    Button("Allow once") { reply(.origin(approve: true)) }.disabled(!action.validOrigin)
-                        .accessibilityIdentifier("computer-allow-once")
+                    if action.validOrigin {
+                        Button("Allow once") { reply(.origin(approve: true)) }
+                            .accessibilityIdentifier("computer-allow-once")
+                    }
                     Button("Deny", role: .destructive) { reply(.origin(approve: false)) }
                         .accessibilityIdentifier("computer-deny")
                 }
