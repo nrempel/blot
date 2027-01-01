@@ -865,6 +865,7 @@ struct Details: View {
     @Binding var enablePlan: Bool
     @Binding var historyRequest: Revisit?
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
     @State private var connectGitHub = false
@@ -1023,7 +1024,7 @@ struct Details: View {
                 ) {
                     source = true
                 }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
-                if let repo = store.channel.repo,
+                if let repo = store.channel.repo, github.account(for: store.channel.id) == nil,
                     store.channel.onReturn != nil || store.channel.nextReview(for: repo, now: .now) != nil
                 {
                     NavigationLink {

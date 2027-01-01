@@ -187,6 +187,7 @@ private struct HistoryRecovery: View {
 
 struct Conversation: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @ObservedObject private var intents = IntentCoordinator.shared
@@ -1294,7 +1295,8 @@ struct Conversation: View {
     }
 
     private var composer: some View {
-        let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
+        let proposal =
+            declined[channel.id] == nil && github.account(for: channel.id) == nil ? store.publicQuestion : nil
         let request = store.formatRequest()
         let format = request == skippedFormat ? nil : request
         let additions = store.questionAdditions

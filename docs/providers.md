@@ -113,7 +113,7 @@ Behavior:
 - 401 triggers one refresh, then marks the account for reconnect. Rate limits (`403`/`429` with `X-RateLimit-Remaining: 0` or `Retry-After`) keep rows already read as partial. 404 means the account can’t see the repository or the app isn’t installed there.
 - Disconnect cancels pending approvals, invalidates in-flight reads (late rows are discarded), removes bindings and deletes the Keychain item. [Revoking a user token](https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token) requires the client secret, so a public client cannot revoke upstream. Settings link to GitHub’s authorized apps page to revoke there.
 
-Not yet done: background return checks and “Check in channel” remain public-only and are hidden for a channel bound to an account. A Blot-side MCP client is still the preferred route for broader tools.
+Not yet done: background return checks, “Check in channel”, saved “what changed” questions and loading the next commit page remain public-only and are hidden for a channel bound to an account. A Blot-side MCP client is still the preferred route for broader tools.
 
 ## Spoken answers
 
