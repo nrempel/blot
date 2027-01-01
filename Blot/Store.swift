@@ -13,6 +13,7 @@ struct RequestChoices {
     var omitPreference = false
     var excluded = Set<UUID>()
     var includeComparisonAnswer = false
+    var useAnswerEnding = false
 }
 
 extension RequestChoices {
@@ -38,13 +39,27 @@ struct ReplyReview: Identifiable {
         planned.instructions.count > 1 && !original.references.isEmpty
     }
 
-    var comparisonAnswer: String? {
-        guard isComparisonReply,
-            let position = (planned.answerPositions ?? planned.legacyPositions).last,
+    private var priorAnswer: String? {
+        guard let position = (planned.answerPositions ?? planned.legacyPositions).last,
             planned.instructions.indices.contains(position), let text = planned.previous.last,
             !text.isEmpty
         else { return nil }
+        return text
+    }
+
+    var hasLongAnswer: Bool { priorAnswer?.dropFirst(6000).isEmpty == false }
+
+    func answerExcerpt(ending: Bool) -> String? {
+        guard let text = priorAnswer else { return nil }
+        if ending && hasLongAnswer {
+            let label = "[Earlier text omitted]\n"
+            return label + text.suffix(6000 - label.count)
+        }
         return String(text.prefix(6000))
+    }
+
+    var comparisonAnswer: String? {
+        isComparisonReply ? answerExcerpt(ending: false) : nil
     }
 
     func accepts(_ selected: Set<UUID>) -> Bool {
@@ -69,12 +84,13 @@ struct ReplyReview: Identifiable {
 
     // Refresh only this generation's answer. Rebuilding the review from the
     // live channel would silently pick up sibling results and new background.
-    var reviewedAnswer: String {
-        guard !retry, planned.answerPositions?.last == original.instructions.count - 1,
-            let answer = planned.previous.last
+    var capturedAnswer: String {
+        guard !retry, planned.answerPositions?.last == original.instructions.count - 1
         else { return "" }
-        return String(answer.prefix(6000))
+        return priorAnswer ?? ""
     }
+
+    var reviewedAnswer: String { String(capturedAnswer.prefix(6000)) }
 
     func liveWorker(in channel: Channel) -> Worker? {
         guard !retry, original.phase == .running, let current = route.resolve(in: channel),
@@ -85,9 +101,9 @@ struct ReplyReview: Identifiable {
     }
 
     func canRefresh(_ current: Worker) -> Bool {
-        let prior = reviewedAnswer
+        let prior = capturedAnswer
         return !retry && current.id == original.id && current.generation == original.generation
-            && current.contextAnswer != prior && current.answer.hasPrefix(prior)
+            && current.answer.utf8.count > prior.utf8.count && current.answer.utf8.starts(with: prior.utf8)
     }
 
     func refreshingAnswer(in channel: Channel) -> Self? {
@@ -97,7 +113,7 @@ struct ReplyReview: Identifiable {
             let index = snapshot.turns[turn].workers.firstIndex(where: { $0.id == current.id })
         else { return nil }
         var preview = snapshot
-        preview.turns[turn].workers[index].answer = current.contextAnswer
+        preview.turns[turn].workers[index].answer = current.answer
         guard let revised = preview.revise(current.id) else { return nil }
         var copy = self
         copy.planned = revised
@@ -119,6 +135,10 @@ struct ReplyReview: Identifiable {
         if isComparisonReply && (!choices.includeComparisonAnswer || comparisonAnswer == nil) {
             copy.planned.previous = []
             copy.planned.answerPositions = []
+        } else if choices.useAnswerEnding, hasLongAnswer, let end = answerExcerpt(ending: true),
+            let last = copy.planned.previous.indices.last
+        {
+            copy.planned.previous[last] = end
         }
         return copy
     }
@@ -2429,7 +2449,10 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
-        if current.passage != nil || current.repo != nil || current.reference != nil {
+        let prior = current.answer.isEmpty ? current.previous.last : current.answer
+        if current.passage != nil || current.repo != nil || current.reference != nil
+            || prior?.dropFirst(6000).isEmpty == false
+        {
             guard let label else { return }
             var preview = channel
             guard let planned = preview.revise(current.id), preserveBeforeReview() else { return }
@@ -2501,7 +2524,8 @@ final class Store: ObservableObject {
             model == review.model, channel.name == review.channel,
             let current = review.route.resolve(in: channel),
             current.generation == source.generation, current.instructions == source.instructions,
-            review.answerVersion == nil || current.answer.hasPrefix(review.reviewedAnswer),
+            current.answer.utf8.starts(with: pendingReview.capturedAnswer.utf8),
+            current.previous == source.previous, current.answerPositions == source.answerPositions,
             current.passage == source.passage, current.repo == source.repo,
             current.references == source.references,
             current.evidence == source.evidence, current.coverage == source.coverage,

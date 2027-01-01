@@ -2097,6 +2097,11 @@ extension WorkerChecks {
         changed.turns[1].workers[0].answer += String(repeating: "x", count: 6100)
         let limited = first.refreshingAnswer(in: changed)!
         assert(limited.reviewedAnswer.count == 6000 && limited.refreshingAnswer(in: changed) == nil)
+        changed.turns[1].workers[0].answer += "New tail"
+        let tail = limited.refreshingAnswer(in: changed)!
+        assert(tail.reviewedAnswer == limited.reviewedAnswer && tail.answerVersion != limited.answerVersion)
+        assert(tail.answerExcerpt(ending: true)!.hasSuffix("New tail"))
+        assert(!limited.answerExcerpt(ending: true)!.contains("New tail"))
         store.channel.turns[1].workers[0].answer += " and new details"
         store.refreshReplyAnswer(opened.id)
         let updated = store.pendingReview!
@@ -2579,6 +2584,16 @@ extension WorkerChecks {
         assert(beforeConfirm.channel.workers.allSatisfy { $0.phase == .paused })
         assert(beforeConfirm.channel.workers[0].instructions == ["Compare this"])
         assert(first.comparisonAnswer == "Early quote")
+        var long = store.channel
+        long.turns[0].workers[0].answer += String(repeating: "x", count: 6200) + "Private ending"
+        let comparison = first.refreshingAnswer(in: long)!
+        assert(
+            !comparison.scoped(.init(useAnswerEnding: true)).conversation.description.contains(
+                "Private ending"))
+        let included = comparison.scoped(.init(includeComparisonAnswer: true, useAnswerEnding: true))
+        assert(
+            included.conversation.last(where: { $0["role"] == "assistant" })?["content"]?.hasSuffix(
+                "Private ending") == true)
         Responses.calls[primary]!.deliver(" plus more")
         store.refreshReplyAnswer(first.id)
         let refreshed = store.pendingReview!
@@ -2704,5 +2719,71 @@ extension WorkerChecks {
             try await Responses.waitFor { store.channel.runningCount == 0 }
         }
         print("Time-only plan restored and sent without hidden titles or automatic context")
+    }
+}
+
+extension WorkerChecks {
+    @MainActor static func checkAnswerEnding() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let answer = "Opening marker " + String(repeating: "e\u{301}", count: 6050) + " closing marker"
+        let task = Worker(title: "Long report", instructions: ["Report"], phase: .paused, answer: answer)
+        let turn = Turn(prompt: "Report", workers: [task])
+        store.channel.turns = [turn]
+        store.channel.draft = "Unrelated draft"
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: task.id)
+        let message = "Continue from the last sentence"
+        store.channel.setReply(message, for: task.id)
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            store.submitReply(route, generation: task.generation)
+            let review = store.pendingReview!
+            assert(review.hasLongAnswer && !review.isComparisonReply && wire.calls.isEmpty)
+            let start = review.answerExcerpt(ending: false)!
+            let end = review.answerExcerpt(ending: true)!
+            assert(
+                start.count == 6000 && start.hasPrefix("Opening marker") && !start.contains("closing marker"))
+            assert(
+                end.count == 6000 && end.hasPrefix("[Earlier text omitted]")
+                    && end.hasSuffix("closing marker"))
+            let choices = RequestChoices(useAnswerEnding: true)
+            assert(review.scoped(choices).conversation[1]["content"] == end)
+            assert(review.scoped(.init()).conversation[1]["content"] == start)
+            store.dismissReview()
+            store.confirmReview(review.id, choices: choices)
+            assert(wire.calls.isEmpty && store.channel.reply(to: task.id) == message)
+            store.submitReply(route, generation: task.generation)
+            let stale = store.pendingReview!
+            store.channel.turns[0].workers[0].answer = start + " different ending"
+            store.confirmReview(stale.id, choices: choices)
+            assert(wire.calls.isEmpty && store.channel.reply(to: task.id) == message)
+            store.channel.turns[0].workers[0].answer = answer
+            store.submitReply(route, generation: task.generation)
+            store.confirmReview(store.pendingReview!.id, choices: choices)
+            try await Responses.waitFor { wire.calls[message] != nil }
+            let request = try JSONSerialization.jsonObject(with: wire.bodies[message]!) as! [String: Any]
+            let input = request["input"] as! [[String: String]]
+            assert(input == review.scoped(choices).conversation)
+            assert(!input.description.contains("Opening marker"))
+            wire.calls[message]!.finish()
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+        }
+        let reopened = Store(localFolder: root)
+        reopened.accountStatus = .enabled("Fixture")
+        reopened.model = "Current"
+        let interrupted = route.resolve(in: reopened.channel)!
+        assert(interrupted.previous == [answer] && reopened.channel.draft == "Unrelated draft")
+        reopened.reviewRetry(interrupted, in: turn.id)
+        let retry = reopened.pendingReview!
+        assert(retry.hasLongAnswer && retry.conversation[1]["content"] == String(answer.prefix(6000)))
+        assert(
+            retry.scoped(.init(useAnswerEnding: true)).conversation[1]["content"]?.hasSuffix("closing marker")
+                == true)
+        print(
+            "Reviewed answer ending, stale replacement, request serialization, retry and restored full transcript passed"
+        )
     }
 }

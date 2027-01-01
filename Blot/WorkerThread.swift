@@ -352,8 +352,8 @@ struct ReplyReviewSheet: View {
         if let worker = review.liveWorker(in: store.channel) {
             let changed = review.canRefresh(worker)
             let finished = worker.phase == .finished || worker.phase == .partial
-            if changed || finished || (!review.isComparisonReply && review.answerVersion != nil)
-                || worker.answer.count > 6000
+            if changed || finished
+                || (!review.isComparisonReply && review.answerVersion != nil && !review.hasLongAnswer)
             {
                 Section {
                     if finished {
@@ -371,7 +371,7 @@ struct ReplyReviewSheet: View {
                             store.refreshReplyAnswer(review.id)
                         }
                     }
-                    if !review.isComparisonReply, !review.reviewedAnswer.isEmpty {
+                    if !review.isComparisonReply, !review.hasLongAnswer, !review.reviewedAnswer.isEmpty {
                         DisclosureGroup("Answer text included") {
                             Text(verbatim: review.reviewedAnswer).textSelection(.enabled)
                         }
@@ -382,9 +382,6 @@ struct ReplyReviewSheet: View {
                             review.isComparisonReply
                                 ? "More text arrived. After refreshing, choose again whether to include it."
                                 : "More text arrived. It stays out of this reply unless you include it.")
-                    }
-                    if worker.answer.count > 6000 {
-                        Text("Only the first 6,000 characters can be included.")
                     }
                 }
             }
@@ -414,18 +411,38 @@ struct ReplyReviewSheet: View {
         }
     }
 
-    @ViewBuilder private var comparisonContext: some View {
-        if let answer = review.comparisonAnswer {
+    @ViewBuilder private var previousResponse: some View {
+        if review.isComparisonReply || review.hasLongAnswer,
+            let answer = review.answerExcerpt(ending: choices.useAnswerEnding)
+        {
             Section {
-                Toggle("Include previous response", isOn: $choices.includeComparisonAnswer)
-                    .accessibilityIdentifier("include-comparison-response")
+                if review.isComparisonReply {
+                    Toggle("Include previous response", isOn: $choices.includeComparisonAnswer)
+                        .accessibilityIdentifier("include-comparison-response")
+                }
+                if review.hasLongAnswer {
+                    Picker("Part to use", selection: $choices.useAnswerEnding) {
+                        Text("Beginning").tag(false)
+                        Text("End").tag(true)
+                    }
+                    .accessibilityIdentifier("reply-answer-portion")
+                }
                 DisclosureGroup("Review text") {
                     Text(verbatim: answer).textSelection(.enabled).padding(.vertical, 4)
                 }
+            } header: {
+                Text("Previous response")
             } footer: {
-                Text(
-                    "Include this text to revise the response. It may quote sources that are no longer shared. Only the first 6,000 characters are available."
-                )
+                if review.isComparisonReply {
+                    Text(
+                        "The response may quote sources that are no longer shared. Only include it if needed."
+                    )
+                }
+                if review.hasLongAnswer {
+                    Text(
+                        "Up to 6,000 characters for this request. Choose End to continue from the last lines. The full answer stays in this thread."
+                    )
+                }
             }
         }
     }
@@ -506,7 +523,7 @@ struct ReplyReviewSheet: View {
                 ContextChoicesSection(
                     channel: review.snapshot, history: review.snapshot.automaticHistory(for: review.planned),
                     choices: $choices)
-                comparisonContext
+                previousResponse
                 contextReview
                 if !review.original.references.isEmpty { answerReview }
                 if let file = review.original.passage {

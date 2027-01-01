@@ -1374,3 +1374,11 @@ The offline suite and 19 host checks passed. Tests cover unrelated questions, mi
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53116161255) passed on 25e631c. An explicit correction can now be added to the saved question behind an in-progress or completed public read. The confirmation previews both texts. The original question ID survives progress updates. Approval rechecks the profile, original question, destination, incoming draft and check ID. This changes the local question only. For “Only include checkout changes”, the review can offer matching loaded titles. Only a tap changes the selection.
 
 Local Swift checks, 19 host tests, formatting, Swift parsing and project checks passed. The live question check revised the draft before the read completed, switched channels, restored 40 public commits with partial coverage and attached the result locally to the combined question. The other draft survived. No account, inference or additional read for the correction. Pending combined UI review includes the correction prompt, long questions, title shortcut and VoiceOver. No tour.
+
+## Continue from the end of a long response
+
+The [unsigned iOS build](https://github.com/nrempel/blot/actions/runs/53116160633) passed on 25e631c and [portable checks](https://github.com/nrempel/blot/actions/runs/53116548008) passed on cc2bf84.
+
+Replies to long answers now offer Beginning or End with an exact preview. The ending includes an omission notice within the 6,000-character limit. A live review holds its place until explicitly refreshed, including beyond that limit. Comparison consent remains separate. The original transcript survives interruption and retry.
+
+The local Swift suite and 19 host checks passed along with lint, parsing and project checks. The transport fixture verified the serialized request, Unicode boundaries, stale replacement rejection, full local recovery and retry defaults. No live model request or tour. Pending combined device review includes the picker at accessibility sizes, streaming refresh and comparison consent.

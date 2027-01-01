@@ -521,6 +521,7 @@ try await HistoryChecks.checkPulls()
 try await WorkerChecks.checkReplyReview()
 try await WorkerChecks.checkReviewedContext()
 try await WorkerChecks.checkLiveReplyReview()
+try await WorkerChecks.checkAnswerEnding()
 try await WorkerChecks.checkDraftReview()
 try await WorkerChecks.checkImport()
 
