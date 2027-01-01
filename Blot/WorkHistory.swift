@@ -97,6 +97,7 @@ struct AnswerReview: View {
     var reuse: ((Revisit) -> Void)? = nil
     @State private var selected: SavedAnswer.Key?
     @State private var sources = false
+    @State private var joinedVersion: SavedAnswer.Key?
     @State private var exporting = false
     @State private var failure = false
     @State private var document: AnswerFile?
@@ -158,9 +159,12 @@ struct AnswerReview: View {
 
     private func review(_ worker: Worker, _ versions: [SavedAnswer], _ answer: SavedAnswer) -> some View {
         let comparison = worker.passage?.comparisonLink
+        let earlier = worker.earlierParts(before: answer)
+        let included = joinedVersion == answer.id ? earlier : []
         let output = answer.export(
             including: sources ? worker.evidence : [], coverage: worker.coverage,
-            snapshot: sources ? worker.passage?.source : nil, comparison: sources ? comparison : nil)
+            snapshot: sources ? worker.passage?.source : nil, comparison: sources ? comparison : nil,
+            earlierParts: included)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if versions.count > 1 {
@@ -171,6 +175,7 @@ struct AnswerReview: View {
                             set: {
                                 selected = $0
                                 sources = false
+                                joinedVersion = nil
                             })
                     ) {
                         ForEach(Array(versions.enumerated()), id: \.element.id) { index, value in
@@ -231,7 +236,8 @@ struct AnswerReview: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(source).font(.subheadline.weight(.medium))
                         Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
-                        CitationWarning(review: worker.citations(in: answer.text))
+                        CitationWarning(
+                            review: worker.citations(in: (included + [answer.text]).joined(separator: "\n")))
                     }
                 }
                 if !worker.evidence.isEmpty {
@@ -250,6 +256,19 @@ struct AnswerReview: View {
                 if let file = worker.passage, file.source != nil || file.pdfPages != nil || comparison != nil
                 {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }
+                }
+                if !earlier.isEmpty {
+                    Toggle(
+                        "Include earlier parts",
+                        isOn: Binding(
+                            get: { joinedVersion == answer.id },
+                            set: { joinedVersion = $0 ? answer.id : nil })
+                    )
+                    .accessibilityIdentifier("include-earlier-parts")
+                    Text(
+                        "This answer continued after an interruption. Check for gaps or repetition in the preview before sharing."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !worker.evidence.isEmpty || worker.passage?.source != nil || comparison != nil {
                     Toggle(

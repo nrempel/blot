@@ -105,6 +105,8 @@ If you stop during account checks, **Stopped before sending to OpenAI** means th
 
 If a connection drops, Blot keeps the text that arrived. Open the worker thread and choose **Continue from here** when available. Check the partial answer, earlier instructions and any saved sources. For a long answer Blot includes only the ending, up to 6,000 characters including an omission notice. **Send and continue** starts a new request on your plan. The reply appears separately in the same thread, so you can check for gaps or repetition. Cancel to leave the original untouched.
 
+In a worker thread, expand **Continue from here** to read the instruction Blot sent. Blot skips that instruction when you edit a copy, reuse the task or choose instructions for a specialist. A correction you type yourself stays available, even if the wording is identical.
+
 Under **Other options** or directly in the thread, choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.
 
 If OpenAI marks an answer incomplete, Blot shows the reason when available. For a length limit, keep the partial answer and ask for a shorter version or one section at a time. This does not mean you ran out of ChatGPT plan usage.
@@ -342,6 +344,8 @@ Open **Work and results** under the channel title. Browse the latest saved answe
 For several next steps, tap **Select several** and choose two to eight passages. Search again without losing your choices. **Review follow-ups** shows them in answer order. Edit each line and date before saving. Use Back to change your selection. Blot keeps edits for passages you retain and recalculates untouched times when the selection changes.
 
 Blot suggests quarter-hour times using deadlines and events already in **Plan my day**. Check your full calendar separately. Dates written in the answer don’t schedule anything. Save adds all the follow-ups to the channel’s private brief together. It sends no messages, sets no alerts and leaves Calendar unchanged. Cancel discards the review.
+
+**Read a continued answer together.** Open its finished version in **Work and results**. Turn on **Include earlier parts** to see the complete saved text in order, with a break at each interruption. Check for repetition, gaps or private details before saving to Files or sharing. Switching versions resets this choice. The toggle affects only this preview and export. It leaves the answer used for new questions unchanged. Older conversations without recorded continuations keep separate versions.
 
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 

@@ -31,7 +31,8 @@ struct Assignment: View {
                 .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
             if !expanded {
                 ForEach(turn.workers) { worker in
-                    if worker.instructions.count > 1, let latest = worker.instructions.last {
+                    if worker.instructions.count > 1 {
+                        let latest = worker.latestCorrection ?? "Continue from here"
                         NavigationLink(
                             value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
                         ) {
@@ -291,7 +292,8 @@ struct Assignment: View {
                         if worker.id != turn.workers.first?.id && !worker.answer.isEmpty {
                             ResultText(worker: worker, text: worker.answer)
                         }
-                        if worker.instructions.count > 1, let text = worker.instructions.last {
+                        if worker.instructions.count > 1 {
+                            let text = worker.latestCorrection ?? "Continue from here"
                             Label(text, systemImage: "arrow.turn.down.right").lineLimit(3)
                         }
                         if turn.workers.count > 1, worker.instructions.count > 1, turn.omitFromContext != true

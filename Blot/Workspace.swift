@@ -367,7 +367,7 @@ struct Channel: Codable, Identifiable {
                 return RunningTask(
                     channel: id, turn: turn.id, worker: worker.id, generation: worker.generation,
                     label: label, prompt: turn.prompt,
-                    correction: worker.instructions.count > 1 ? worker.instructions.last : nil,
+                    correction: worker.latestCorrection,
                     source: source.isEmpty ? nil : source, hasAnswers: worker.reference != nil)
             }
         }
@@ -473,7 +473,7 @@ struct Channel: Codable, Identifiable {
         guard emptyComposer, let worker = workers.first(where: { $0.id == id }),
             worker.phase != .running
         else { return false }
-        draft = worker.instructions.joined(separator: "\n")
+        draft = worker.reusableInstructions.joined(separator: "\n")
         passage = worker.passage
         return true
     }
@@ -495,13 +495,14 @@ struct Channel: Codable, Identifiable {
 
     // A thread may be open while the parent composer holds an unrelated file,
     // source selection or reply. Never borrow or clear that context.
-    mutating func revise(_ target: UUID, reviewedBytes: Int? = nil) -> Worker? {
+    mutating func revise(_ target: UUID, reviewedBytes: Int? = nil, continuing: Bool = false) -> Worker? {
         let draft = reply(to: target)
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard let i = turns.firstIndex(where: { $0.workers.contains { $0.id == target } }),
             let j = turns[i].workers.firstIndex(where: { $0.id == target })
         else { return nil }
         var revised = turns[i].workers[j]
+        if continuing && (!revised.canContinueAnswer || reviewedBytes != nil) { return nil }
         updates?.removeAll { $0 == target }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
@@ -510,7 +511,7 @@ struct Channel: Codable, Identifiable {
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
                 phase: revised.phase, requestModel: revised.requestModel,
                 reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
-                responseStarted: revised.responseStarted)
+                responseStarted: revised.responseStarted, continued: continuing ? true : nil)
             revised.revisions = (revised.revisions ?? []) + [stamp]
         } else if revised.requestModel != nil || revised.responseStarted != nil {
             // There are no words to archive, but the replaced request may
@@ -3244,10 +3245,10 @@ struct Revisit: Identifiable, Equatable {
     func text(for worker: Worker) -> String {
         if choice != nil {
             guard let selectedVersion, selectedVersion.worker == worker else { return "" }
-            return worker.instructions.prefix(through: selectedVersion.answer.instructionIndex)
+            return worker.reusableInstructions(through: selectedVersion.answer.instructionIndex)
                 .joined(separator: "\n\n")
         }
-        return worker.instructions.joined(separator: "\n\n")
+        return worker.reusableInstructions.joined(separator: "\n\n")
     }
 }
 
@@ -3506,7 +3507,7 @@ struct ReturnCheck: Codable, Equatable {
         guard versions.count == 1, let version = versions.first, version.phase == .finished,
             version.instruction != nil
         else { return nil }
-        let text = worker.instructions.prefix(through: version.instructionIndex).joined(separator: "\n\n")
+        let text = worker.reusableInstructions(through: version.instructionIndex).joined(separator: "\n\n")
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return Instructions(sample: sample, text: text)
     }

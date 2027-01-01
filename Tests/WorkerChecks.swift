@@ -888,6 +888,40 @@ extension WorkerChecks {
         let completed = route.resolve(in: restored.channel)!
         assert(completed.answer == "Remaining points" && completed.previous == [partial])
         assert(completed.instructions == ["Outline", approved.message])
+        assert(completed.latestCorrection == nil && completed.reusableInstructions == ["Outline"])
+        assert(restored.preferenceReview(route) == nil)
+        let answer = completed.savedAnswers.first!
+        let parts = completed.earlierParts(before: answer)
+        assert(parts == [partial] && answer.export() == "Remaining points")
+        assert(answer.export(earlierParts: parts).hasPrefix(partial))
+        assert(answer.export(earlierParts: parts).hasSuffix("Remaining points"))
+        assert(!answer.export(earlierParts: parts).contains(approved.message))
+        let revisit = Revisit(
+            owner: nil, channel: route.channel, name: "Here", turn: restored.channel.turns[0])
+        assert(revisit.text(for: completed) == "Outline")
+        var copy = restored.channel
+        copy.draft = ""
+        assert(copy.editCopy(completed.id) && copy.draft == "Outline")
+        var legacy = completed
+        legacy.revisions?[0].continued = nil
+        assert(legacy.earlierParts(before: answer).isEmpty && legacy.latestCorrection == approved.message)
+        var chain = restored.channel
+        chain.turns[0].workers[0].phase = .paused
+        chain.setReply(approved.message, for: completed.id)
+        _ = chain.revise(completed.id, continuing: true)!
+        chain.turns[0].workers[0].phase = .finished
+        chain.turns[0].workers[0].answer = "Conclusion"
+        let joined = chain.workers[0]
+        assert(joined.earlierParts(before: answer).isEmpty)
+        assert(joined.earlierParts(before: joined.savedAnswers[0]) == [partial, "Remaining points"])
+        chain.setReply(approved.message, for: completed.id)
+        _ = chain.revise(completed.id)!
+        chain.turns[0].workers[0].phase = .finished
+        chain.turns[0].workers[0].answer = "Another answer"
+        let manual = chain.workers[0]
+        assert(manual.earlierParts(before: manual.savedAnswers[0]).isEmpty)
+        assert(manual.reusableInstructions == ["Outline", approved.message])
+        assert(manual.earlierParts(before: manual.savedAnswers[1]) == [partial, "Remaining points"])
         assert(restored.channel.draft == "Separate" && restored.channel.workers[1].answer == "Independent")
         assert(Responses.calls.isEmpty)
         print("Reviewed continuation sent the partial ending once and preserved both workers and the draft")

@@ -46,7 +46,7 @@ struct SpecialistEditor: View {
         self.original = original
         self.source = source
         generation = worker?.generation
-        instructions = worker?.instructions ?? []
+        instructions = worker?.reusableInstructions ?? []
         _name = State(initialValue: original?.name ?? "")
         _role = State(initialValue: original?.role ?? "")
         _preferences = State(initialValue: original?.preferences ?? "")

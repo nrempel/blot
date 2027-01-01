@@ -3171,7 +3171,7 @@ final class Store: ObservableObject {
             "Continue the interrupted answer from where it stopped. Avoid repeating the part I already have. Flag any missing context."
         var preview = channel
         preview.setReply(message, for: worker.id)
-        guard let planned = preview.revise(worker.id),
+        guard let planned = preview.revise(worker.id, continuing: true),
             planned.priorContextAnswer?.text == worker.answer, preserveBeforeReview()
         else { return }
         pendingReview = ReplyReview(
@@ -3255,7 +3255,7 @@ final class Store: ObservableObject {
                 return
             }
             next.setReply(review.message, for: current.id)
-            guard let revised = next.revise(current.id) else { return }
+            guard let revised = next.revise(current.id, continuing: true) else { return }
             dispatch([revised], in: next, review: review)
         } else if review.retry {
             var next = channel
@@ -3551,7 +3551,7 @@ final class Store: ObservableObject {
         guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
             channel.archived != true, let worker = route.resolve(in: channel),
             !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
-            worker.instructions.count > 1, let correction = worker.instructions.last,
+            let correction = worker.latestCorrection,
             !correction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return PreferenceReview(
@@ -3607,7 +3607,8 @@ final class Store: ObservableObject {
         } else {
             guard value != nil, state.selected == home.channel, let source,
                 let worker = source.resolve(in: original), worker.phase == .finished,
-                worker.generation == generation, worker.instructions.count > 1, worker.specialist == nil
+                worker.generation == generation, worker.reusableInstructions.count > 1,
+                worker.specialist == nil
             else { throw Problem("Reopen the finished thread to keep this specialist.") }
         }
         if let value {

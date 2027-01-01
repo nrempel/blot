@@ -17,6 +17,8 @@ struct RevisionStamp: Codable, Equatable {
     // Bytes visible at review time. A later delta can extend the last grapheme.
     var reviewedBytes: Int?
     var responseStarted: Date?
+    // Only an explicit continuation links this output to the next instruction.
+    var continued: Bool?
 }
 
 struct SavedAnswer: Identifiable {
@@ -44,12 +46,16 @@ struct SavedAnswer: Identifiable {
     /// original instruction, account, file, channel brief or another worker's text.
     func export(
         including evidence: [Evidence] = [], coverage: String = "", snapshot: BrowserSource? = nil,
-        comparison: URL? = nil
+        comparison: URL? = nil, earlierParts: [String] = []
     )
         -> String
     {
         var lines = [String]()
         if phase != .finished { lines.append(label + "\n") }
+        for part in earlierParts {
+            lines.append(part)
+            lines.append("\n[Answer interrupted · Continued below]\n")
+        }
         lines.append(text)
         if let snapshot { lines.append("\n" + snapshot.citation) }
         if let comparison, BrowserSource.supports(comparison.absoluteString) {
@@ -116,6 +122,65 @@ extension Worker {
             }
         }
         return nil
+    }
+
+    // Do not infer continuation from prompt wording, retries or nearby
+    // answers. Legacy records without the explicit marker stay separate.
+    private var continuedParts: [Int: String] {
+        guard let positions = answerPositions, positions.count == previous.count,
+            let revisions
+        else { return [:] }
+        var parts = [Int: String]()
+        for stamp in revisions where stamp.continued == true {
+            guard positions.indices.contains(stamp.offset),
+                stamp.phase == .paused || stamp.phase == .blocked,
+                stamp.reviewedBytes == nil, !previous[stamp.offset].isEmpty
+            else { return [:] }
+            let prior = positions[stamp.offset]
+            guard instructions.indices.contains(prior), instructions.indices.contains(prior + 1),
+                parts[prior + 1] == nil
+            else { return [:] }
+            parts[prior + 1] = previous[stamp.offset]
+        }
+        return parts
+    }
+
+    func earlierParts(before answer: SavedAnswer) -> [String] {
+        guard answer.phase == .finished, case .generation(let key) = answer.id,
+            instructions.indices.contains(answer.instructionIndex)
+        else { return [] }
+        if key == generation {
+            guard phase == .finished, answer.instructionIndex == instructions.count - 1,
+                answer.text == self.answer
+            else { return [] }
+        } else {
+            guard let stamp = stamp(beforeRevisionAt: answer.instructionIndex),
+                stamp.generation == key, stamp.phase == .finished,
+                answer.text == self.answer(beforeRevisionAt: answer.instructionIndex)
+            else { return [] }
+        }
+        let parts = continuedParts
+        var index = answer.instructionIndex
+        var earlier = [String]()
+        while let part = parts[index] {
+            earlier.append(part)
+            index -= 1
+        }
+        return earlier.reversed()
+    }
+
+    func reusableInstructions(through last: Int) -> [String] {
+        let parts = continuedParts
+        return instructions.indices.compactMap {
+            $0 <= last && parts[$0] == nil ? instructions[$0] : nil
+        }
+    }
+
+    var reusableInstructions: [String] { reusableInstructions(through: instructions.count - 1) }
+
+    var latestCorrection: String? {
+        guard instructions.count > 1, continuedParts[instructions.count - 1] == nil else { return nil }
+        return instructions.last
     }
 
     var savedAnswers: [SavedAnswer] {
@@ -297,7 +362,7 @@ struct AnswerPair: Identifiable, Equatable {
 
             Original question:
             """ + "\n" + turn.prompt
-        corrections = turn.workers.map { Array($0.instructions.dropFirst()) }
+        corrections = turn.workers.map { Array($0.reusableInstructions.dropFirst()) }
         let file = turn.workers[0].passage
         originalFile = file == turn.workers[1].passage ? file : nil
         titles = turn.workers.map(\.title)

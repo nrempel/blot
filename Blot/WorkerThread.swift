@@ -36,16 +36,7 @@ struct WorkerThread: View {
                             }
                         }
                         ForEach(Array(worker.instructions.enumerated()), id: \.offset) { index, instruction in
-                            Text(instruction)
-                                .textSelection(.enabled)
-                                .padding(.horizontal, 16).padding(.vertical, 12)
-                                .background(
-                                    Color(uiColor: .secondarySystemBackground),
-                                    in: RoundedRectangle(cornerRadius: 21)
-                                )
-                                .padding(.leading, 30)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .id(index)
+                            instructionRow(instruction, index: index, worker: worker).id(index)
                             if index == 0 { evidence(worker) }
                             ForEach((worker.attempts ?? []).filter { $0.instruction == index }) { attempt in
                                 DisclosureGroup {
@@ -87,8 +78,10 @@ struct WorkerThread: View {
                             if let previous = worker.answer(beforeRevisionAt: index) {
                                 let stamp = worker.stamp(beforeRevisionAt: index)
                                 let title =
-                                    stamp?.phase == .running
-                                    ? "Interrupted by your correction" : "Earlier answer"
+                                    stamp?.continued == true
+                                    ? "Partial answer"
+                                    : (stamp?.phase == .running
+                                        ? "Interrupted by your correction" : "Earlier answer")
                                 answer(previous, title: title, worker: worker, stamp: stamp)
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
@@ -119,7 +112,7 @@ struct WorkerThread: View {
                         {
                             KeepPreference(route: route, expanded: false)
                         }
-                        if worker.phase == .finished, worker.instructions.count > 1,
+                        if worker.phase == .finished, worker.reusableInstructions.count > 1,
                             worker.specialist == nil, !store.tour, !store.sourceTour, !store.identityMismatch,
                             store.channel.archived != true
                         {
@@ -198,6 +191,26 @@ struct WorkerThread: View {
                 Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
             }
             ResultText(worker: worker, text: text)
+        }
+    }
+
+    @ViewBuilder private func instructionRow(_ instruction: String, index: Int, worker: Worker) -> some View {
+        if index > 0, worker.stamp(beforeRevisionAt: index - 1)?.continued == true {
+            DisclosureGroup {
+                Text(verbatim: instruction).textSelection(.enabled).padding(.top, 6)
+            } label: {
+                Label("Continue from here", systemImage: "arrow.right.circle")
+            }.font(.subheadline).foregroundStyle(.secondary)
+        } else {
+            Text(verbatim: instruction)
+                .textSelection(.enabled)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(
+                    Color(uiColor: .secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: 21)
+                )
+                .padding(.leading, 30)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
