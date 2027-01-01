@@ -2402,12 +2402,18 @@ final class Store: ObservableObject {
     /// changed title or a different profile invalidates the old preview.
     func moveFollowUp(_ move: DayPlan.Move, now: Date = .now) throws {
         let available = DayPlan.available(in: state, at: now)
-        guard !locked, !tour, !sourceTour, !identityMismatch,
-            let conflict = DayPlan.nextConflict(in: available, at: now),
-            DayPlan.moves(for: conflict, among: available, owner: state.owner, at: now).contains(move),
+        let suggestions: [DayPlan.Move]
+        if move.overdue {
+            suggestions = DayPlan.overdueMoves(among: available, owner: state.owner, at: now)
+        } else if let conflict = DayPlan.nextConflict(in: available, at: now) {
+            suggestions = DayPlan.moves(for: conflict, among: available, owner: state.owner, at: now)
+        } else {
+            suggestions = []
+        }
+        guard !locked, !tour, !sourceTour, !identityMismatch, suggestions.contains(move),
             let index = state.channels.firstIndex(where: { $0.id == move.entry.channel }),
             let position = state.channels[index].brief.firstIndex(of: move.entry.item)
-        else { throw Problem("The schedule changed. Check the conflict again.") }
+        else { throw Problem("The schedule changed. Review the new time again.") }
         var next = state
         var moved = move.entry.item
         moved.due = move.date

@@ -1462,3 +1462,11 @@ The [iOS build and Mac checks](https://github.com/nrempel/blot/actions/runs/5312
 In the first channel a standalone “Plan my day” or “Catch me up” opens the corresponding local review. Nothing starts selected. The existing selection and time-only controls still apply. **Use chat** restores ordinary sending for the same draft. Preparing replaces only the exact shortcut in the same account and channel. The empty planner can add a follow-up through the existing brief editor. The empty views use the ink character and respect Reduce Motion.
 
 The local suite covered both paths, relaunch, matching, edited messages, other channels, muted results, account switching and private event text. All 19 host tests, lint, parsing and project checks passed. Pending combined native review includes the sun and quotation mark controls, empty states, returning from the brief editor, VoiceOver, Reduce Motion and large text. No model request or screenshot tour.
+
+## Plan around one commitment and reschedule overdue work
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53126210359) passed on d760df6. **Plan my day** now accepts one to eight items, including a single private time block. A one-item draft asks for a next step and avoids guessing the purpose of a private block. The first conversation can add a follow-up from the planner even after the list appears.
+
+Overdue one-time follow-ups now offer a local deadline suggestion. Confirmation rechecks the account, entry, due time and visible schedule. A changed or elapsed suggestion cannot move the deadline. Calendar copies, Calendar handoffs and repeats stay excluded. The original alert is cleared only after the new time saves.
+
+The local suite passed including a single-item time-only request after relaunch, overlapping appointments, an occupied quarter hour, stale review and unrelated draft preservation. Strict lint, parsing, project checks and all 19 host checks passed. Pending combined native review covers the single row, adding a second item, accessibility sizes, VoiceOver and confirming the alert warning. No hosted tour.

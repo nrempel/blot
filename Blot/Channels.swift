@@ -140,7 +140,7 @@ struct Channels: View {
                 Text(actionError ?? "")
             }
             .navigationDestination(isPresented: $planning) {
-                PlanDay { dismiss() }
+                PlanDay(finish: { dismiss() })
             }
             .navigationDestination(isPresented: $creating) {
                 NewChannel { dismiss() }
@@ -237,7 +237,7 @@ struct Channels: View {
     @ViewBuilder private func planLink(at date: Date) -> some View {
         let available = DayPlan.available(in: store.state, at: date)
         let conflict = DayPlan.nextConflict(in: available, at: date)
-        if available.count >= 2 && (needs || conflict != nil) {
+        if !available.isEmpty && (needs || conflict != nil) {
             Button {
                 planning = true
             } label: {
@@ -1544,14 +1544,21 @@ struct HomeReview: View {
 
     @ViewBuilder private var planning: some View {
         let count = DayPlan.available(in: store.state, at: .now).count
-        if count < 2 {
+        if count == 0 {
             empty(
-                count == 0 ? "No follow-ups due" : "One follow-up so far",
+                "No follow-ups due",
                 detail:
-                    "Choose at least two follow-ups to make a plan. Blot checks overdue items and the next 24 hours in active, unmuted channels.",
+                    "Blot checks overdue items and the next 24 hours in active, unmuted channels.",
                 canAdd: store.channel.muteResults != true)
         } else {
-            PlanDay(request: request) { dismiss() }
+            PlanDay(
+                request: request,
+                addFollowUp: {
+                    newFollowUp = BriefItem(
+                        kind: .commitment, text: "", due: Date.now.addingTimeInterval(3600))
+                },
+                finish: { dismiss() }
+            )
         }
     }
 
@@ -1707,6 +1714,7 @@ extension DayPlan.Conflict {
 
 private struct PlanDay: View {
     var request: HomeRequest? = nil
+    var addFollowUp: (() -> Void)? = nil
     @EnvironmentObject private var store: Store
     @State private var chosen = [DayPlan.Entry]()
     @State private var timeOnly = Set<UUID>()
@@ -1745,9 +1753,9 @@ private struct PlanDay: View {
                 } else {
                     Section {
                         HStack(spacing: 14) {
-                            Ink(finished: chosen.count >= 2)
+                            Ink(finished: !chosen.isEmpty)
                             Text(
-                                "Choose two to eight follow-ups. Calendar items start with Time only."
+                                "Choose up to eight follow-ups. Calendar items start with Time only."
                             )
                             .font(.subheadline)
                         }
@@ -1780,11 +1788,16 @@ private struct PlanDay: View {
                         entries: remaining.filter {
                             $0.date < clock.date && ($0.item.calendarEnd ?? .distantPast) <= clock.date
                         },
-                        simultaneous: simultaneous, overlaps: overlaps)
+                        simultaneous: simultaneous, overlaps: overlaps,
+                        moves: DayPlan.overdueMoves(
+                            among: available, owner: store.state.owner, at: clock.date))
                     rows(
                         "Next 24 hours", entries: remaining.filter { $0.date >= clock.date },
                         simultaneous: simultaneous, overlaps: overlaps)
                     Section {
+                        if let addFollowUp, store.channel.muteResults != true {
+                            Button("Add follow-up", systemImage: "plus", action: addFollowUp)
+                        }
                         Text(
                             "Muted and archived channels stay out. Selecting a title lets you copy it even when Use in replies is off."
                         )
@@ -1820,7 +1833,7 @@ private struct PlanDay: View {
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
-                        .disabled(stale || chosen.count < 2)
+                        .disabled(stale || chosen.isEmpty)
                         .padding(.horizontal).padding(.vertical, 8)
                     }
                 }
@@ -1870,6 +1883,7 @@ private struct PlanDay: View {
         -> some View
     {
         if !entries.isEmpty {
+            let byItem = Dictionary(moves.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
             Section(title) {
                 ForEach(entries) { entry in
                     let selected = chosen.contains(entry)
@@ -1909,7 +1923,7 @@ private struct PlanDay: View {
                         }.buttonStyle(.plain)
                             .disabled(!selected && chosen.count >= DayPlan.limit)
                             .accessibilityAddTraits(selected ? .isSelected : [])
-                        if let move = moves.first(where: { $0.entry.id == entry.id }) {
+                        if let move = byItem[entry.id], move.entry == entry {
                             Button {
                                 moving = move
                             } label: {

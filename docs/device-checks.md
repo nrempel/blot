@@ -230,7 +230,7 @@ Prepare a plan for two follow-ups, edit the text and switch to a worker reply. R
 
 ## Open a local review from the first conversation
 
-Before signing in, type “Plan my day” and “Catch me up” separately. Verify the sun and quotation mark actions with VoiceOver and large text. Check the empty states and the ink character with Reduce Motion. Add two follow-ups for the next hour from the planner, verifying that the second opens the selection list. Choose **Use chat** and confirm no message sends. Editing the text should restore the shortcut. In a different channel, with attachments or with a longer sentence, verify normal chat remains available.
+Before signing in, type “Plan my day” and “Catch me up” separately. Verify the sun and quotation mark actions with VoiceOver and large text. Check the empty states and the ink character with Reduce Motion. Add a follow-up for the next hour from the planner. Verify the first item opens the selection list and you can add another without leaving the planner. Choose **Use chat** and confirm no message sends. Editing the text should restore the shortcut. In a different channel, with attachments or with a longer sentence, verify normal chat remains available.
 
 Repeat with two due follow-ups and two unread shared results. Verify nothing starts selected. Cancel and check the text. Open a source thread and return. Prepare each type of draft and relaunch. Confirm only selected material appears, Calendar copies start with Time only, other channels retain their drafts and the shortcut does not accumulate in Saved Drafts. Check that a reminder tap waits until the review closes.
 
@@ -292,6 +292,8 @@ With a saved question, type “Only include checkout changes.” Tap the review 
 5. With a controlled response, include one reviewed commit, a reviewed PR and an unreviewed PR. Verify the first two open the correct GitHub pages. The unreviewed PR should stay plain text with a warning after streaming finishes. Check the warning in the channel, thread and saved version with VoiceOver and large text. Verify that a different version with only reviewed references has no warning and the exported text is unchanged.
 
 ## Plan my day
+
+With a single due item, open the planner from Needs you and from the first conversation. Verify the item starts unselected. Check the singular attachment name and review the question with and without **Time only**. Move an overdue follow-up past a meeting and a deadline. Confirm only that item moves and any existing alert is cleared. Let a proposed time pass before confirming and check the stale move is rejected. Verify no move is offered for an overdue Calendar copy, a repeat or an item already handed to Calendar.
 
 Put a one-time follow-up inside a copied meeting in another channel. Before tapping Needs you, verify Channels shows the conflict with no title. Check that typing a search hides the shortcut. Open the planner, select the follow-up, then review **Move to…** with VoiceOver. Cancel once. Confirm after checking the channel, old and new dates, zone and alert warning. Verify the planner stays open when the last conflict disappears, the item moves and deselects, other selections survive, and Calendar is unchanged. Verify the old notification disappears, a draft in the other channel survives relaunch and no network request occurs.
 

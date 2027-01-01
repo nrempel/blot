@@ -688,6 +688,9 @@ struct DayPlan: Identifiable {
         let item: BriefItem
         let date: Date
         var id: UUID { item.id }
+        var movable: Bool {
+            item.calendarCopy != true && item.calendarReceipt == nil && item.recurrence == nil
+        }
     }
 
     /// Repeated wall times at the fall clock change are distinct.
@@ -699,6 +702,7 @@ struct DayPlan: Identifiable {
         let owner: UUID?
         let entry: Entry
         let date: Date
+        let overdue: Bool
     }
 
     struct Conflict: Equatable {
@@ -740,16 +744,25 @@ struct DayPlan: Identifiable {
     /// Walk the sorted entries once, advancing past each busy interval.
     static func moves(for conflict: Conflict, among available: [Entry], owner: UUID?, at now: Date) -> [Move]
     {
-        let flexible = conflict.entries.filter {
-            $0.item.calendarCopy != true && $0.item.calendarReceipt == nil && $0.item.recurrence == nil
-        }
+        moves(for: conflict.entries, after: max(now, conflict.date), among: available, owner: owner, at: now)
+    }
+
+    static func overdueMoves(among available: [Entry], owner: UUID?, at now: Date) -> [Move] {
+        moves(for: available.filter { $0.date < now }, after: now, among: available, owner: owner, at: now)
+    }
+
+    private static func moves(
+        for entries: [Entry], after start: Date, among available: [Entry],
+        owner: UUID?, at now: Date
+    ) -> [Move] {
+        let flexible = entries.filter(\.movable)
         guard !flexible.isEmpty else { return [] }
         let quarter: TimeInterval = 15 * 60
         func rounded(_ time: Date, up: Bool) -> Date {
             let units = time.timeIntervalSinceReferenceDate / quarter
             return Date(timeIntervalSinceReferenceDate: (up ? ceil(units) : floor(units) + 1) * quarter)
         }
-        var candidate = rounded(max(now, conflict.date), up: false)
+        var candidate = rounded(start, up: false)
         for entry in available {
             if let end = entry.item.calendarEnd {
                 if entry.date <= candidate && candidate < end {
@@ -760,7 +773,7 @@ struct DayPlan: Identifiable {
             }
         }
         guard candidate <= FollowUpWindow.horizon(from: now) else { return [] }
-        return flexible.map { Move(owner: owner, entry: $0, date: candidate) }
+        return flexible.map { Move(owner: owner, entry: $0, date: candidate, overdue: $0.date < now) }
     }
 
     static func simultaneous(_ entries: [Entry]) -> Set<UUID> {
@@ -801,6 +814,14 @@ struct DayPlan: Identifiable {
     let name: String
     let entries: [Entry]
     var prompt: String {
+        if entries.count == 1 {
+            if file.timeOnlyPlan == true {
+                return
+                    "Help me plan around this private time. Suggest a practical next step without guessing what it’s for. Don’t take any actions."
+            }
+            return
+                "Help me prepare for this follow-up. What should I do next, and what could get in the way? Don’t take any actions."
+        }
         guard file.timeOnlyPlan == true else { return Self.question }
         return
             "Plan my next 24 hours. Flag conflicts and suggest a practical order. Respect private times without guessing what they are. Don’t take any actions."
@@ -825,9 +846,9 @@ struct DayPlan: Identifiable {
         _ choices: [Entry], in workspace: Workspace, now: Date, zone: TimeZone = .current,
         timeOnly: Set<UUID> = []
     ) throws {
-        guard let home = workspace.channels.first, (2...Self.limit).contains(choices.count),
+        guard let home = workspace.channels.first, (1...Self.limit).contains(choices.count),
             Set(choices.map(\.id)).count == choices.count
-        else { throw Problem("Choose two to eight different follow-ups.") }
+        else { throw Problem("Choose one to eight different follow-ups.") }
         let current = Self.available(in: workspace, at: now).filter(choices.contains)
         guard current.count == choices.count, timeOnly.isSubset(of: Set(current.map(\.id))) else {
             throw Problem("The follow-ups changed. Check your selection again.")
@@ -862,7 +883,8 @@ struct DayPlan: Identifiable {
         guard data.count <= Passage.limit else {
             throw Problem("Choose fewer follow-ups to fit in the draft.")
         }
-        var passage = try Passage(name: "Day plan · " + String(current.count) + " follow-ups", bytes: data)
+        let count = current.count == 1 ? "1 follow-up" : String(current.count) + " follow-ups"
+        var passage = try Passage(name: "Day plan · " + count, bytes: data)
         passage.dayPlan = true
         passage.timeOnlyPlan = timeOnly.isEmpty ? nil : true
         file = passage

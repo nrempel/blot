@@ -442,3 +442,59 @@ func checkAttention() throws {
         "First-channel shortcuts prepare reviewed selections only and leave other drafts and unread answers intact"
     )
 }
+
+@MainActor func checkSoloPlan() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let now = Date(timeIntervalSince1970: 1_793_509_200)
+    func after(_ minutes: Int) -> Date { now.addingTimeInterval(Double(minutes) * 60) }
+    let store = Store(localFolder: root)
+    let home = store.channel.id
+    store.channel.draft = "Plan my day"
+    let request = store.homeRequest!
+    let task = BriefItem(kind: .commitment, text: "Prepare notes", due: after(-30))
+    var other = Channel(name: "Private", draft: "Keep writing")
+    other.savedItems = [task]
+    store.state.channels.append(other)
+    func items() -> [DayPlan.Entry] { DayPlan.available(in: store.state, at: now) }
+    func overdue() -> [DayPlan.Move] {
+        DayPlan.overdueMoves(among: items(), owner: store.state.owner, at: now)
+    }
+    let single = try DayPlan(items(), in: store.state, now: now)
+    assert(single.file.name.hasSuffix("1 follow-up") && single.file.text.contains(task.text))
+    assert(single.prompt != DayPlan.question && single.file.timeOnlyPlan == nil)
+    let first = overdue()[0]
+    assert(first.date == after(15) && first.overdue)
+    rejects { try store.moveFollowUp(first, now: after(15)) }
+    let event = BriefItem(
+        kind: .commitment, text: "Private meeting", due: after(-10), calendarCopy: true,
+        calendarEnd: after(35))
+    let deadline = BriefItem(kind: .commitment, text: "Existing deadline", due: after(45))
+    var repeating = BriefItem(kind: .commitment, text: "Daily", due: after(-10))
+    repeating.recurrence = FollowUpRecurrence(.daily, starting: after(-10))
+    store.channel.savedItems = [event, deadline, repeating]
+    rejects { try store.moveFollowUp(first, now: now) }
+    let suggestions = overdue()
+    assert(suggestions.count == 1 && suggestions[0].date == after(60))
+    var cleared = [UUID]()
+    store.clearDueAlert = { cleared.append($0) }
+    try store.moveFollowUp(suggestions[0], now: now)
+    rejects { try store.moveFollowUp(suggestions[0], now: now) }
+    assert(cleared == [task.reminderID] && overdue().isEmpty)
+    assert(store.channel.id == home && store.homeRequest == request)
+    rejects { try store.prepareDay(single, replacing: request, now: now) }
+    let entry = items().first { $0.id == event.id }!
+    let time = try DayPlan([entry], in: store.state, now: now, timeOnly: [event.id])
+    assert(time.file.timeOnlyPlan == true && time.prompt.contains("private time"))
+    assert(!time.file.text.contains(event.text) && !time.file.text.contains(task.text))
+    try store.prepareDay(time, replacing: request, now: now)
+    let restored = Store(localFolder: root)
+    assert(restored.channel.passage == time.file && restored.channel.draft == time.prompt)
+    assert(
+        restored.state.channels[1].draft == other.draft
+            && restored.state.channels[1].brief[0].due == after(60))
+    let worker = restored.channel.submit()!
+    let sent = try restored.state.input(for: worker, in: restored.channel)
+    assert(!sent.description.contains(event.text) && !sent.description.contains(task.text))
+    print("Single follow-up plans, private time blocks and rescheduling around busy times passed")
+}
