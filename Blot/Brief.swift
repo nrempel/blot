@@ -249,6 +249,38 @@ struct ChannelDraft: Identifiable, Equatable {
     let text: String
 }
 
+/// A proposed edit is scoped to the exact roles the person saw. Changing a
+/// responsibility never inherits a source message from the superseded text.
+struct RoleChange: Equatable, Identifiable {
+    let id: UUID
+    let owner: UUID?
+    let channel: String
+    let draft: String
+    let text: String
+    let roles: [BriefItem]
+
+    init?(_ state: Workspace) {
+        guard let room = state.channels.first(where: { $0.id == state.selected }),
+            room.archived != true, room.preparedFollowUps == nil, let message = room.movableDraft
+        else { return nil }
+        let line = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard
+            let prefix = [
+                "change your role to ", "update your role to ", "change this channel’s role to ",
+                "change this channel's role to ",
+            ].first(where: { line.lowercased().hasPrefix($0) })
+        else { return nil }
+        let wording = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wording.isEmpty else { return nil }
+        id = room.id
+        owner = state.owner
+        channel = room.name
+        draft = message.text
+        text = wording
+        roles = room.brief.filter { $0.kind == .remit }
+    }
+}
+
 /// One rolling window for the conversation, brief and planning selection.
 /// The device evaluates it locally. No dates are shared by viewing it.
 struct FollowUpWindow {

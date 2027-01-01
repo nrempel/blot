@@ -2532,6 +2532,26 @@ final class Store: ObservableObject {
         }
     }
 
+    var roleChange: RoleChange? {
+        guard canChangeDraft, !testingDrafts, !loading else { return nil }
+        return RoleChange(state)
+    }
+
+    func applyRole(_ change: RoleChange, replacing target: UUID?, text: String, shared: Bool) throws {
+        let original = change.roles.first { $0.id == target }
+        guard roleChange == change, change.roles.isEmpty ? target == nil : original != nil else {
+            throw Problem("The channel or role changed. Review your draft again.")
+        }
+        let value = BriefItem(
+            id: original?.id ?? UUID(), kind: .remit,
+            text: text.trimmingCharacters(in: .whitespacesAndNewlines), shared: shared)
+        guard value.valid,
+            reviseBrief(in: change.id, replacing: original, with: value, consuming: change.draft)
+        else {
+            throw Problem("Couldn’t save the role. Check available storage and the 12-entry sharing limit.")
+        }
+    }
+
     var homeRequest: HomeRequest? {
         guard canChangeDraft, !testingDrafts, !loading else { return nil }
         return HomeRequest(state)

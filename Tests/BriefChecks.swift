@@ -1,6 +1,7 @@
 import Foundation
 
 @MainActor func checkBrief() throws {
+    try checkRoleChanges()
     try checkBriefSharing()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -934,4 +935,48 @@ import Foundation
     let worker = Worker(title: "Check", instructions: ["Status?"])
     let input = try restored.state.input(for: worker, in: restored.channel)
     assert(input.count == 1)
+}
+
+@MainActor private func checkRoleChanges() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    store.channel.draft = "Change your role to track migration routes."
+    let first = store.roleChange!
+    assert(first.roles.isEmpty && first.text == "track migration routes.")
+    rejects { try store.applyRole(first, replacing: UUID(), text: first.text, shared: true) }
+    try store.applyRole(first, replacing: nil, text: first.text, shared: true)
+    let old = store.channel.openingRole!
+    let privateRole = BriefItem(kind: .remit, text: "Private rule")
+    assert(store.reviseBrief(in: first.id, replacing: nil, with: privateRole))
+    store.channel.draft = "Update your role to keep a field journal."
+    let proposal = store.roleChange!
+    assert(proposal.roles.count == 2)
+    rejects { try store.applyRole(proposal, replacing: nil, text: proposal.text, shared: true) }
+    store.state.owner = UUID()
+    rejects { try store.applyRole(proposal, replacing: old.id, text: proposal.text, shared: true) }
+    store.state.owner = proposal.owner
+    store.channel.draft += " Changed"
+    rejects { try store.applyRole(proposal, replacing: old.id, text: proposal.text, shared: true) }
+    store.channel.draft = proposal.draft
+    store.channel.passage = try Passage(name: "Other", bytes: Data("Unrelated".utf8))
+    assert(store.roleChange == nil)
+    store.channel.passage = nil
+    let extra = BriefItem(kind: .remit, text: "Check dates")
+    assert(store.reviseBrief(in: first.id, replacing: nil, with: extra))
+    rejects { try store.applyRole(proposal, replacing: old.id, text: proposal.text, shared: true) }
+    assert(store.channel.draft == proposal.draft && store.channel.sharedBrief == [old])
+    let fresh = store.roleChange!
+    try store.applyRole(fresh, replacing: old.id, text: "Keep a field journal.", shared: true)
+    rejects { try store.applyRole(fresh, replacing: old.id, text: proposal.text, shared: true) }
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.turns.isEmpty && restored.channel.emptyComposer)
+    assert(restored.channel.brief.count == 3 && restored.channel.brief.contains(privateRole))
+    let worker = Worker(title: "Blot", instructions: ["What next?"])
+    let input = try restored.state.input(for: worker, in: restored.channel)
+    let body = input.compactMap { $0["content"] }.joined()
+    assert(
+        body.contains("Keep a field journal.") && !body.contains(old.text) && !body.contains(privateRole.text)
+    )
+    print("Reviewed role changes replace only one responsibility and survive relaunch without dispatch")
 }

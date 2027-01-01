@@ -164,6 +164,8 @@ struct Conversation: View {
     @State private var formatReview: FormatRequest?
     @State private var homeReview: HomeRequest?
     @State private var skippedHome: HomeRequest?
+    @State private var roleReview: RoleChange?
+    @State private var skippedRole: RoleChange?
     @State private var skippedFormat: FormatRequest?
     @State private var revisit: Revisit?
     @State private var historyRequest: Revisit?
@@ -433,6 +435,9 @@ struct Conversation: View {
         .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
             ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
         }
+        .sheet(item: $roleReview) { change in
+            RoleChangeSheet(change: change) { skippedRole = change }
+        }
         .sheet(item: $capture) { selection in
             BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
         }
@@ -560,7 +565,7 @@ struct Conversation: View {
             returnReview == nil, returnChoice == nil, !channels, attentionTarget == nil,
             pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, questionReview == nil,
-            addingToCheck == nil, homeReview == nil,
+            addingToCheck == nil, homeReview == nil, roleReview == nil,
             movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
@@ -1080,13 +1085,14 @@ struct Conversation: View {
         let additions = store.questionAdditions
         let routeCorrection = !additions.isEmpty && separateQuestions != additions
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
-        let reviewing = proposal != nil || format != nil || routeCorrection || home != nil
+        let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
+        let reviewing = role != nil || proposal != nil || format != nil || routeCorrection || home != nil
         let enabled = reviewing ? !login.busy && !store.loading : canSend
-        let icon = home?.icon ?? (reviewing ? "doc.text.magnifyingglass" : sendIcon)
+        let icon = role != nil ? "pencil" : home?.icon ?? (reviewing ? "doc.text.magnifyingglass" : sendIcon)
         let reviewLabel =
             routeCorrection
             ? "Review correction" : (format != nil ? "Review format example" : "Review public changes")
-        let label = home?.label ?? (reviewing ? reviewLabel : sendLabel)
+        let label = role != nil ? "Review channel role" : home?.label ?? (reviewing ? reviewLabel : sendLabel)
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
@@ -1155,6 +1161,11 @@ struct Conversation: View {
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("review-follow-ups")
+            } else if let role {
+                Button("Review channel role", systemImage: "pencil") {
+                    focused = false
+                    roleReview = role
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             } else if store.weeklyRevisit == nil, let item = channel.capture {
                 Button(
                     item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
@@ -1349,6 +1360,9 @@ struct Conversation: View {
                         } else {
                             store.submit()
                         }
+                    } else if let role {
+                        focused = false
+                        roleReview = role
                     } else if let home {
                         focused = false
                         homeReview = home
@@ -1428,11 +1442,13 @@ struct Conversation: View {
             .onChange(of: channel.id) { _, _ in
                 separateQuestions = []
                 skippedHome = nil
+                skippedRole = nil
             }
             .onChange(of: channel.draft) { _, _ in
                 declined[channel.id] = nil
                 skippedFormat = nil
                 skippedHome = nil
+                skippedRole = nil
                 separateQuestions = []
             }
         }.padding(.horizontal, 16).padding(.vertical, 8)

@@ -8,6 +8,8 @@ Open **Channels → New channel** and give it a name. You can also describe what
 
 You can also start writing in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
 
+To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
+
 Open **… → Channel brief**. Enable **Use in replies** for the role and any decisions you want included with future requests. Leave private notes switched off. These choices apply only to this channel.
 
 Search the brief by wording or entry type, including completed follow-ups. Tap the hand in the toolbar to open **Brief sharing**. Review what goes into ordinary replies and which follow-ups would be included again if reopened. Tap one entry to edit it, or choose **Turn off for all entries**. Your notes and alerts stay in place. Copies in drafts, past messages and specialist instructions remain separate.

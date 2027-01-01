@@ -965,3 +965,102 @@ private struct ReuseBrief: View {
         .onDisappear { reading?.cancel() }
     }
 }
+
+struct RoleChangeSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let change: RoleChange
+    let useChat: () -> Void
+    @State private var target: UUID?
+    @State private var text: String
+    @State private var shared: Bool
+    @State private var issue: String?
+
+    init(change: RoleChange, useChat: @escaping () -> Void) {
+        self.change = change
+        self.useChat = useChat
+        let original = change.roles.count == 1 ? change.roles.first : nil
+        _target = State(initialValue: original?.id)
+        _shared = State(initialValue: original?.shared == true)
+        _text = State(initialValue: change.text)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if change.roles.count == 1, let current = change.roles.first {
+                    Section("Current role") {
+                        Text(verbatim: current.text)
+                        Label(
+                            current.shared ? "Used in replies" : "Private",
+                            systemImage: current.shared ? "text.bubble" : "lock"
+                        )
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else if !change.roles.isEmpty {
+                    Section {
+                        ForEach(change.roles) { role in
+                            Button {
+                                if target != role.id {
+                                    target = role.id
+                                    shared = role.shared
+                                }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(verbatim: role.text)
+                                        Text(role.shared ? "Used in replies" : "Private")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if target == role.id {
+                                        Image(systemName: "checkmark").accessibilityHidden(true)
+                                    }
+                                }.frame(minHeight: 44).contentShape(Rectangle())
+                            }.foregroundStyle(.primary)
+                                .accessibilityAddTraits(target == role.id ? .isSelected : [])
+                        }
+                    } header: {
+                        Text("Choose one responsibility to replace")
+                    }
+                }
+                Section {
+                    TextField("What should Blot look after?", text: $text, axis: .vertical)
+                        .lineLimit(3...10)
+                    if text.count > 600 { Text("Use up to 600 characters.").font(.footnote) }
+                    Toggle("Use in replies", isOn: $shared)
+                        .disabled(!change.roles.isEmpty && target == nil)
+                } header: {
+                    Text("New role")
+                } footer: {
+                    Text(
+                        shared
+                            ? "Blot will include this role in ordinary requests to OpenAI here. Saving grants no access and starts no work."
+                            : "This role stays on your iPhone. Turn on Use in replies to have Blot follow it in this channel."
+                    )
+                }
+                if let issue { Text(issue).foregroundStyle(.secondary) }
+                Button("Use chat instead") {
+                    useChat()
+                    dismiss()
+                }
+            }
+            .navigationTitle(change.channel).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(change.roles.isEmpty ? "Save" : "Replace") {
+                        do {
+                            try store.applyRole(change, replacing: target, text: text, shared: shared)
+                            dismiss()
+                        } catch {
+                            issue = error.localizedDescription
+                        }
+                    }.disabled(
+                        (!change.roles.isEmpty && target == nil) || text.count > 600
+                            || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+}
