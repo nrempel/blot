@@ -2890,6 +2890,7 @@ final class Store: ObservableObject {
                         : (rows.isEmpty
                             ? "No commits returned in the reviewed window" : "Read-only GitHub review")
                 }
+                await checkAlert(after: worker, saved: true)
             } catch {
                 guard (try? current()) != nil else { return }
                 let problem = (error as? Problem) ?? (error as? URLError).map(Problem.transport)
@@ -2918,7 +2919,8 @@ final class Store: ObservableObject {
                             : "GitHub couldn’t complete the commit check."
                     })
                 {
-                    save()
+                    let saved = save()
+                    await checkAlert(after: worker, saved: saved)
                 }
             }
         }

@@ -149,6 +149,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
     static func run() async throws {
         try await StreamTest.$wire.withValue(StreamWire()) {
             try await journey()
+            try await resultAlerts()
             try await recoverPage()
             try await recoverAfterReply()
             try await recoverPulls()
@@ -233,6 +234,39 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             assert(route.resolve(in: reopened.channel) == result)
             reopened.open(travel.id)
             assert(reopened.channel.draft == "Book the morning train." && reopened.channel.turns.isEmpty)
+        }
+    }
+
+    private static func resultAlerts() async throws {
+        for blocked in [false, true] {
+            try await fixture { store, question, folder in
+                let github = InvestigationGitHub(1, failedPage: blocked ? "1" : nil, held: true)
+                let source = PublicGitHubSource(read: { try await github.read($0) })
+                let model = InvestigationModel()
+                let task = try store.investigate(question, source: source, synthesis: model.stream)
+                let route = route(store.channel)
+                let alert = ResultAlert(channel: store.channel, turn: store.channel.turns.last!)!
+                var notices = [ResultAlert.Notice]()
+                store.postResult = {
+                    let restored = Store(localFolder: folder)
+                    let origin = restored.state.channels.first { $0.id == route.channel }!
+                    assert(route.resolve(in: origin)?.phase == (blocked ? .blocked : .finished))
+                    notices.append($0)
+                }
+                await github.waitForRead()
+                await store.enableResultAlert(alert) { true }
+                let travel = Channel(name: "Travel")
+                store.state.channels.append(travel)
+                store.open(travel.id)
+                await github.release()
+                await task.value
+                assert(store.resultAlerts.isEmpty)
+                assert(
+                    notices == [
+                        ResultAlert.Notice(
+                            turn: route.turn, attempt: alert.attempts[route.worker]!, needsReview: blocked)
+                    ])
+            }
         }
     }
 
