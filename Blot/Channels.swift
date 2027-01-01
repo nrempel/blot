@@ -1066,6 +1066,18 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
+            if !store.tour && !store.sourceTour {
+                Section {
+                    NavigationLink("Your servers") { ConnectionList() }.accessibilityIdentifier(
+                        "your-servers")
+                } header: {
+                    Text("Connections · Remote servers")
+                } footer: {
+                    Text(
+                        "Sign in to a remote MCP server from this iPhone. Read-only, and off until you add one."
+                    )
+                }
+            }
             if !store.testServerMode, let identity = store.accountStatus.identity {
                 Section("ChatGPT") {
                     Text(identity)

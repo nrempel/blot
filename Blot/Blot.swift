@@ -1149,6 +1149,7 @@ struct Conversation: View {
     private struct TranscriptTurns: View, Equatable {
         let channelID: UUID
         let turns: [Turn]
+        let writes: [WriteProposal]
         let expanded: Set<UUID>
         let keep: (BriefItem) -> Void
         let followUp: (AnswerCapture) -> Void
@@ -1160,13 +1161,20 @@ struct Conversation: View {
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
-                lhs.turns.count == rhs.turns.count
+                lhs.writes == rhs.writes, lhs.turns.count == rhs.turns.count
             else { return false }
             if lhs.turns.isEmpty { return true }
             let sameBuffer = lhs.turns.withUnsafeBufferPointer { a in
                 rhs.turns.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
             }
             return sameBuffer || lhs.turns == rhs.turns
+        }
+
+        /// The decisions that belong under one request, or the ones with no request left to sit under.
+        private func reviews(_ items: [WriteProposal]) -> some View {
+            ForEach(items) { item in
+                WriteReview(item: item).padding(.horizontal, 20).id(item.id)
+            }
         }
 
         var body: some View {
@@ -1187,6 +1195,11 @@ struct Conversation: View {
                     }
                     .padding(.horizontal, 20)
                     .id(turn.id)
+                    if !writes.isEmpty { reviews(writes.filter { $0.origin == turn.id }) }
+                }
+                if !writes.isEmpty {
+                    let known = Set(turns.map(\.id))
+                    reviews(writes.filter { !known.contains($0.origin) })
                 }
                 Color.clear.frame(height: 16)
             }.scrollTargetLayout().padding(.top, 16)
@@ -1207,6 +1220,7 @@ struct Conversation: View {
                     TranscriptTurns(
                         channelID: channel.id,
                         turns: channel.turns,
+                        writes: channel.writes ?? [],
                         expanded: expanded,
                         keep: { item in
                             focused = false
@@ -1504,7 +1518,11 @@ struct Conversation: View {
                 } else if store.loading || login.busy {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
-                    Button("Choose another account") { accounts = true }
+                    Button {
+                        accounts = true
+                    } label: {
+                        Text("Choose another account").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 } else if store.label == nil {
                     Button(action: connect) {
                         Text(store.connectTitle)
@@ -1613,14 +1631,21 @@ struct Conversation: View {
                 HStack {
                     ProgressView("Reading file…")
                     Spacer()
-                    Button("Cancel") { store.cancelFileSelection() }
+                    Button {
+                        store.cancelFileSelection()
+                    } label: {
+                        Text("Cancel").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             if let passage = channel.passage {
                 HStack {
-                    Button(passage.name, systemImage: passage.symbol) {
+                    Button {
                         preview = true
-                    }.lineLimit(1)
+                    } label: {
+                        Label(passage.name, systemImage: passage.symbol)
+                            .lineLimit(1).frame(minHeight: 44).contentShape(Rectangle())
+                    }
                     Spacer()
                     Button {
                         _ = store.removeAttachment(passage, from: channel.id)
@@ -1663,14 +1688,17 @@ struct Conversation: View {
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
-                    }.lineLimit(2).contentShape(Rectangle())
+                    }.lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
                     .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
                         "attached-answers")
             }
             if channel.parallelReview == true {
-                Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {
+                Button {
                     store.channel.parallelReview = nil
+                } label: {
+                    Label("Answer + independent review · 2 requests", systemImage: "xmark.circle")
+                        .frame(minHeight: 44).contentShape(Rectangle())
                 }.font(.subheadline).accessibilityHint("Remove the second worker")
             }
             if let targetLabel = channel.recipientLabel {
@@ -1691,12 +1719,14 @@ struct Conversation: View {
                 }.padding(.horizontal, 8)
             } else if let snapshot = channel.selection {
                 HStack {
-                    Button(
-                        snapshot.repo + " · " + String(snapshot.items.count) + " commits",
-                        systemImage: "doc.text"
-                    ) {
+                    Button {
                         reviewSource = true
-                    }.lineLimit(2).accessibilityIdentifier("selection")
+                    } label: {
+                        Label(
+                            snapshot.repo + " · " + String(snapshot.items.count) + " commits",
+                            systemImage: "doc.text"
+                        ).lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("selection")
                     Spacer()
                     Button {
                         declined[channel.id] = snapshot.repo
@@ -1715,10 +1745,14 @@ struct Conversation: View {
                         Button("Stop") { store.endRepositoryCheck(check.id) }
                             .frame(minHeight: 44)
                     } else {
-                        Button(check.summary, systemImage: "doc.text.magnifyingglass") {
+                        Button {
                             focused = false
                             reviewSource = true
-                        }.disabled(channel.parallelReview == true).accessibilityIdentifier("review-check")
+                        } label: {
+                            Label(check.summary, systemImage: "doc.text.magnifyingglass")
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }.disabled(channel.parallelReview == true)
+                            .accessibilityIdentifier("review-check")
                         Spacer()
                         Button {
                             store.endRepositoryCheck(check.id, discard: true)
@@ -1732,19 +1766,30 @@ struct Conversation: View {
                 declined[channel.id] != "multiple"
             {
                 HStack {
-                    Button("Choose a public repository", systemImage: "point.3.connected.trianglepath.dotted")
-                    {
+                    Button {
                         focused = false
                         reviewSource = true
+                    } label: {
+                        Label(
+                            "Choose a public repository",
+                            systemImage: "point.3.connected.trianglepath.dotted"
+                        ).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     Spacer()
-                    Button("Later") { declined[channel.id] = "multiple" }.frame(minHeight: 44)
+                    Button {
+                        declined[channel.id] = "multiple"
+                    } label: {
+                        Text("Later").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
-                    Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {
+                    Button {
                         focused = false
                         reviewSource = true
+                    } label: {
+                        Label("Review changes in " + repo, systemImage: "doc.text.magnifyingglass")
+                            .frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityIdentifier("suggested-source")
                     Spacer()
                     Button(proposal == nil ? "Later" : "Skip check") { declined[channel.id] = repo }
@@ -2138,14 +2183,18 @@ struct PlanNotice: View {
     }
     @ViewBuilder private var actions: some View {
         if reason == .access || reason == .ineligible {
-            Button("Check access…", action: resume)
+            Button(action: resume) {
+                Text("Check access…").frame(minHeight: 44).contentShape(Rectangle())
+            }
         } else {
             if !testServer {
                 Link(destination: PlanPause.usage) {
                     Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
                 }.buttonStyle(.borderedProminent)
             }
-            Button("Resume requests…", action: resume)
+            Button(action: resume) {
+                Text("Resume requests…").frame(minHeight: 44).contentShape(Rectangle())
+            }
         }
     }
 }

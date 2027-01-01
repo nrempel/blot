@@ -612,6 +612,7 @@ try await HistoryChecks.weeklyInstructions()
 try await InferenceChecks.checkBrokenResponses()
 try await InferenceChecks.checkWeb()
 try await InferenceChecks.run()
+try await OAuthChecks.run()
 try await PropertyChecks.run()
 try await RecoveryChecks.run()
 try await SecondMessageChecks.run()
@@ -660,6 +661,7 @@ try await WorkerChecks.checkSpecialists()
 try await WorkerChecks.checkStreamingDirection()
 try await WorkerChecks.checkStressCases()
 try await WorkerChecks.run()
+try await WriteChecks.run()
 try checkAnswerCapture()
 try checkAnswerPair()
 try checkAttention()
@@ -698,6 +700,10 @@ do {
     if CommandLine.arguments.contains("--live-identity") { try await PublicIdentityCheck.run() }
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live-connector") { try await ConnectorChecks.live() }
+    if let flag = CommandLine.arguments.firstIndex(of: "--live-oauth"), CommandLine.arguments.count > flag + 1
+    {
+        try await OAuthChecks.live(CommandLine.arguments[flag + 1])
+    }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
     if CommandLine.arguments.contains("--live-resume") { try await HistoryChecks.resumePulls(live: true) }
