@@ -79,6 +79,7 @@ struct ReplyReview: Identifiable {
     private(set) var snapshot: Channel
     private(set) var planned: Worker
     private(set) var answerVersion: UUID?
+    var continuing = false
     var channel: String { snapshot.name }
 
     // Refresh only this generation's answer. Rebuilding the review from the
@@ -136,7 +137,7 @@ struct ReplyReview: Identifiable {
         {
             copy.planned.previous = []
             copy.planned.answerPositions = []
-        } else if choices.useAnswerEnding, hasLongAnswer, let end = answerExcerpt(ending: true),
+        } else if continuing || choices.useAnswerEnding, hasLongAnswer, let end = answerExcerpt(ending: true),
             let prior = planned.priorContextAnswer
         {
             // This transient request contains only the already bounded excerpt.
@@ -3159,6 +3160,26 @@ final class Store: ObservableObject {
         }
     }
 
+    func reviewContinuation(_ worker: Worker, at route: WorkerRoute) {
+        guard canRequest, !tour, !sourceTour, let label, channel.archived != true,
+            pendingReview == nil, worker.canContinueAnswer,
+            route.resolve(in: channel) == worker, channel.reply(to: worker.id).isEmpty
+        else { return }
+        // Stage the instruction in a copy. Cancellation must leave even an
+        // empty reply field alone, and relaunch must never authorize a send.
+        let message =
+            "Continue the interrupted answer from where it stopped. Avoid repeating the part I already have. Flag any missing context."
+        var preview = channel
+        preview.setReply(message, for: worker.id)
+        guard let planned = preview.revise(worker.id),
+            planned.priorContextAnswer?.text == worker.answer, preserveBeforeReview()
+        else { return }
+        pendingReview = ReplyReview(
+            route: route, original: worker, retry: false, excerpts: [],
+            message: message, account: label, owner: state.owner, model: model,
+            snapshot: channel.requestScope(for: planned), planned: planned, continuing: true)
+    }
+
     func reviewRetry(_ worker: Worker, in turn: UUID) {
         let route = WorkerRoute(channel: channel.id, turn: turn, worker: worker.id)
         guard !tour, canRequest, let label, worker.canRetry,
@@ -3221,12 +3242,22 @@ final class Store: ObservableObject {
             current.passage == source.passage, current.repo == source.repo,
             current.references == source.references,
             current.evidence == source.evidence, current.coverage == source.coverage,
-            review.retry ? current == source : channel.reply(to: current.id) == review.message
+            review.retry || review.continuing
+                ? current == source : channel.reply(to: current.id) == review.message
         else {
             issue = "The request or account changed. Review your reply again before sending."
             return
         }
-        if review.retry {
+        if review.continuing {
+            var next = channel
+            guard next.archived != true, current.canContinueAnswer, next.reply(to: current.id).isEmpty else {
+                issue = "Your draft or task changed. Nothing was sent."
+                return
+            }
+            next.setReply(review.message, for: current.id)
+            guard let revised = next.revise(current.id) else { return }
+            dispatch([revised], in: next, review: review)
+        } else if review.retry {
             var next = channel
             guard let retry = next.retry(current, in: review.route.turn) else { return }
             dispatch([retry], in: next, review: review)

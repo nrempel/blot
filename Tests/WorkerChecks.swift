@@ -826,6 +826,73 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
+    static func checkContinuation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Test")
+        store.channel.parallelReview = true
+        store.channel.draft = "Outline"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let first = Responses.calls.removeValue(forKey: "Outline")!
+        let partial = "Opening" + String(repeating: "a", count: 6100) + "Last line"
+        first.deliver(partial)
+        first.continuation.resume(throwing: Problem.interrupted)
+        try await Responses.waitFor { store.channel.blocked != nil }
+        let turn = store.channel.turns[0]
+        let worker = turn.workers[0]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+        assert(worker.canContinueAnswer)
+        var denied = worker
+        denied.retryable = false
+        assert(!denied.canContinueAnswer)
+        denied.phase = .paused
+        assert(denied.canContinueAnswer)
+        denied.recordTool(Date(), calculation: nil)
+        assert(!denied.canContinueAnswer)
+        store.channel.draft = "Separate"
+        store.reviewContinuation(worker, at: route)
+        let cancelled = store.pendingReview!
+        assert(cancelled.continuing && !cancelled.retry && cancelled.hasLongAnswer)
+        store.dismissReview()
+        store.confirmReview(cancelled.id)
+        let saved = Store(localFolder: root)
+        assert(saved.pendingReview == nil && saved.channel.draft == "Separate")
+        assert(saved.channel.reply(to: worker.id).isEmpty && saved.channel.workers[0] == worker)
+        store.reviewContinuation(worker, at: route)
+        let stale = store.pendingReview!
+        store.channel.setReply("My correction", for: worker.id)
+        store.confirmReview(stale.id)
+        store.reviewContinuation(worker, at: route)
+        assert(store.pendingReview == nil && Responses.calls.count == 1)
+        assert(store.channel.reply(to: worker.id) == "My correction")
+        store.channel.setReply("", for: worker.id)
+        store.reviewContinuation(worker, at: route)
+        let approved = store.pendingReview!
+        let preview = approved.scoped(RequestChoices()).conversation
+        store.confirmReview(approved.id)
+        store.confirmReview(approved.id)
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let sent = Responses.calls[approved.message]!.input
+        assert(sent == preview)
+        let excerpt = sent.first { $0["role"] == "assistant" }!["content"]!
+        assert(excerpt.count == 6000 && excerpt.hasSuffix("Last line") && !excerpt.contains("Opening"))
+        assert(!sent.description.contains("Separate"))
+        assert(store.channel.workers[1] == turn.workers[1])
+        Responses.finish("Outline-review", "Independent")
+        Responses.finish(approved.message, "Remaining points")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let restored = Store(localFolder: root)
+        let completed = route.resolve(in: restored.channel)!
+        assert(completed.answer == "Remaining points" && completed.previous == [partial])
+        assert(completed.instructions == ["Outline", approved.message])
+        assert(restored.channel.draft == "Separate" && restored.channel.workers[1].answer == "Independent")
+        assert(Responses.calls.isEmpty)
+        print("Reviewed continuation sent the partial ending once and preserved both workers and the draft")
+    }
+
     static func checkRetry() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -103,7 +103,9 @@ When usage is limited, Blot pauses new requests across the account. Check [ChatG
 
 If you stop during account checks, **Stopped before sending to OpenAI** means the instruction stayed on your phone. Once Blot hands a request to the network, delivery can be uncertain until OpenAI responds. Reopening Blot never resends an interrupted instruction.
 
-If a connection drops, Blot keeps the text that arrived. Choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.
+If a connection drops, Blot keeps the text that arrived. Open the worker thread and choose **Continue from here** when available. Check the partial answer, earlier instructions and any saved sources. For a long answer Blot includes only the ending, up to 6,000 characters including an omission notice. **Send and continue** starts a new request on your plan. The reply appears separately in the same thread, so you can check for gaps or repetition. Cancel to leave the original untouched.
+
+Under **Other options** or directly in the thread, choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.
 
 If OpenAI marks an answer incomplete, Blot shows the reason when available. For a length limit, keep the partial answer and ask for a shorter version or one section at a time. This does not mean you ran out of ChatGPT plan usage.
 

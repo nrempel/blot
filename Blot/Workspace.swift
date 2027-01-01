@@ -1219,6 +1219,15 @@ struct Worker: Codable, Identifiable, Equatable {
         return "The request may have reached OpenAI and counted toward usage."
     }
 
+    // A continuation is a new reply. Tool results, web searches and
+    // quoted answers have their own approval and recovery paths.
+    var canContinueAnswer: Bool {
+        canRetry && (phase == .blocked || phase == .paused)
+            && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && requestWithheld != true && currentReading == nil && pendingTool == nil
+            && webGeneration == nil && references.isEmpty
+    }
+
     var canRetry: Bool {
         guard !isWebSearch, validReferences, !instructions.isEmpty,
             repo == nil || !coverage.isEmpty

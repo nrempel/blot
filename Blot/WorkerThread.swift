@@ -287,17 +287,41 @@ struct WorkerThread: View {
                     Text("Clear this reply to prepare the device result here.").font(.footnote)
                 }
             }
+            recoveryActions(worker)
+        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
+        let retry = worker.canRetry && store.canRequest && !store.tour
+        if retry && worker.canContinueAnswer && draft.wrappedValue.isEmpty
+            && store.channel.archived != true && !store.sourceTour
+        {
+            HStack(spacing: 12) {
+                Button("Continue from here", systemImage: "arrow.right.circle") {
+                    store.reviewContinuation(worker, at: route)
+                }
+                .buttonStyle(.borderedProminent).tint(.primary)
+                .accessibilityIdentifier("review-continuation")
+                .accessibilityHint("Review the partial answer before starting a new request.")
+                Menu("Other options", systemImage: "ellipsis.circle") {
+                    Button("Keep partial work") { store.resolve(worker, in: route.turn) }
+                    Button("Review retry", systemImage: "arrow.clockwise") {
+                        store.reviewRetry(worker, in: route.turn)
+                    }
+                }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }.controlSize(.large).padding(.top, 6)
+        } else {
             if worker.phase == .blocked || worker.phase == .paused {
                 Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
                     store.resolve(worker, in: route.turn)
                 }.buttonStyle(.bordered).padding(.top, 6)
             }
-            if worker.canRetry && store.canRequest && !store.tour {
+            if retry {
                 Button("Review retry", systemImage: "arrow.clockwise") {
                     store.reviewRetry(worker, in: route.turn)
                 }.buttonStyle(.bordered).padding(.top, 6)
             }
-        }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
+        }
     }
 
     private func composer(_ worker: Worker) -> some View {
@@ -488,7 +512,20 @@ struct ReplyReviewSheet: View {
     }
 
     @ViewBuilder private var previousResponse: some View {
-        if review.isComparisonReply || review.hasLongAnswer || review.original.webGeneration != nil,
+        if review.continuing, let ending = review.answerExcerpt(ending: true) {
+            Section {
+                DisclosureGroup("Review partial answer") {
+                    Text(verbatim: ending).textSelection(.enabled).padding(.vertical, 4)
+                }
+            } header: {
+                Text("Where Blot stopped")
+            } footer: {
+                Text(
+                    review.hasLongAnswer
+                        ? "Only the ending goes with this request. Everything you received stays in the thread."
+                        : "The partial answer goes with this request and stays in the thread.")
+            }
+        } else if review.isComparisonReply || review.hasLongAnswer || review.original.webGeneration != nil,
             let answer = review.answerExcerpt(ending: choices.useAnswerEnding)
         {
             Section {
@@ -529,6 +566,16 @@ struct ReplyReviewSheet: View {
                 }
             }
         }
+    }
+
+    private var reviewTitle: String {
+        if review.continuing { return "Continue from here?" }
+        return review.retry ? "Review retry" : "Reuse saved material?"
+    }
+
+    private var confirmTitle: String {
+        if review.continuing { return "Send and continue" }
+        return review.retry ? "Retry this task" : "Send reply"
     }
 
     private var answerReview: some View {
@@ -650,7 +697,7 @@ struct ReplyReviewSheet: View {
                     )
                 }
             }
-            .navigationTitle(review.retry ? "Review retry" : "Reuse saved material?")
+            .navigationTitle(reviewTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -662,7 +709,7 @@ struct ReplyReviewSheet: View {
                     store.confirmReview(
                         review.id, selected: selected, choices: choices, answerVersion: review.answerVersion)
                 } label: {
-                    Text(review.retry ? "Retry this task" : "Send reply").font(.headline)
+                    Text(confirmTitle).font(.headline)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .background(Color(uiColor: .label), in: Capsule())
