@@ -567,10 +567,14 @@ extension HistoryChecks {
         store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
         guard let permission = store.channel.onReturn else { throw Problem.invalid }
         store.setWorkspaceReturn(true, permission: permission, in: origin)
+        store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: origin)
         let home = store.state.channels[0].id
         store.open(home)
-        store.checkOnReturn(now: now, includingOtherChannels: true)
-        await store.returnPass?.value
+        store.enterBackground()
+        await store.refreshPublicHistory(now: now, available: { true })
+        store.enterForeground()
+        guard store.state.channels.first(where: { $0.id == origin })?.onReturn?.lastInBackground == true
+        else { throw Problem.invalid }
         guard store.channel.id == home else { throw Problem.invalid }
         let deadline = Date().addingTimeInterval(120)
         while let channel = store.state.channels.first(where: { $0.id == origin }) {
@@ -868,5 +872,96 @@ extension HistoryChecks {
         print(
             "App return checks respect per-channel grants, rate limits, unopened drafts and queued revocation"
         )
+    }
+}
+
+extension HistoryChecks {
+    @MainActor static func checkPublicRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let original = Store(localFolder: root)
+        let home = original.channel.id
+        original.channel.draft = "Keep writing"
+        for name in ["First", "Second", "Local", "Archived"] {
+            let repo = "example/" + name
+            let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+            guard original.createChannel(named: name) else { throw Problem.invalid }
+            let id = original.channel.id
+            original.channel.repo = repo
+            original.channel.turns = [
+                Turn(
+                    prompt: "Review",
+                    workers: [
+                        Worker(
+                            title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                            answer: "Complete", coverage: history.range, limitedCoverage: false,
+                            sourceWindow: history.window)
+                    ])
+            ]
+            original.setCheckOnReturn(true, repo: repo, in: id, now: now)
+            original.setBackgroundCheck(true, permission: original.channel.onReturn!, in: id)
+            assert(original.channel.onReturn?.background == nil)
+            original.setWorkspaceReturn(true, permission: original.channel.onReturn!, in: id)
+            if name != "Local" {
+                original.setBackgroundCheck(true, permission: original.channel.onReturn!, in: id)
+            }
+            if name == "Archived" { original.channel.archived = true }
+        }
+        original.open(home)
+        original.enterBackground()
+        let store = Store(localFolder: root)
+        func get(_ name: String) -> Channel { store.state.channels.first { $0.name == name }! }
+        var paths = [String]()
+        let read: PublicHistory.Read = { request in
+            let url = request.url!
+            paths.append(url.path)
+            assert(
+                url.host == "api.github.com" && request.httpBody == nil
+                    && request.value(forHTTPHeaderField: "Authorization") == nil)
+            return (
+                Data("[]".utf8),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        assert(store.nextPublicRefresh(at: now) == now.addingTimeInterval(900))
+        await store.refreshPublicHistory(now: now, available: { false }, read: read)
+        store.state.owner = UUID()
+        await store.refreshPublicHistory(now: now, available: { true }, read: read)
+        store.state.owner = nil
+        assert(paths.isEmpty)
+        store.enterBackground()
+        await store.refreshPublicHistory(now: now, available: { true }, read: read)
+        assert(paths == ["/repos/example/First/commits"])
+        assert(
+            get("First").commitChecks?.first?.result == .unchanged
+                && get("First").onReturn?.lastInBackground == true)
+        assert(get("Second").onReturn?.attempted == nil)
+        let second = get("Second")
+        store.enterForeground()
+        store.open(second.id)
+        store.setWorkspaceReturn(false, permission: second.onReturn!, in: second.id)
+        assert(store.channel.onReturn?.background == nil)
+        store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: second.id)
+        assert(store.nextPublicRefresh(at: now) == now.addingTimeInterval(86400))
+        await store.refreshPublicHistory(now: now, available: { true }, read: read)
+        assert(paths.count == 1)
+        store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: second.id)
+        store.open(home)
+        store.enterBackground()
+        let refresh = Task {
+            await store.refreshPublicHistory(now: now, available: { true }) { request in
+                try await Task.sleep(for: .seconds(10))
+                return try await read(request)
+            }
+        }
+        for _ in 0..<1000 where get("Second").repositoryCheck == nil { await Task.yield() }
+        refresh.cancel()
+        await refresh.value
+        assert(get("Second").repositoryCheck?.stage == .paused && get("Second").commitChecks == nil)
+        assert(store.channel.id == home && store.channel.draft == "Keep writing" && paths.count == 1)
+        let saved = Store(localFolder: root)
+        assert(saved.state.channels.first { $0.id == second.id }?.repositoryCheck?.stage == .paused)
+        print("Background refresh honors independent consent, owner, daily limit, cancellation and recovery")
     }
 }

@@ -233,6 +233,12 @@ While signed out, run **Check in channel** and open a complete list. Deselect on
 
 4. After another complete review, turn on **Also when another channel is open**. Leave an unsent message in a different channel and reopen Blot when the source is due. Verify that the message stays visible, new commits appear only in the source channel, and an unchanged result stays quiet. Repeat with the additional switch off. Confirm disabling this permission leaves the original 24-hour limit intact.
 
+## Verify a background public read
+
+After a complete review, enable both return options and confirm **Check in the background** starts off. Enable it before opening the source channel again. Switch apps, leave the iPhone unlocked and let iOS decide when to deliver Background App Refresh. For a controlled check use Apple’s [background task testing guidance](https://developer.apple.com/documentation/backgroundtasks/starting-and-terminating-tasks-during-development). Record a simulated wake separately from natural delivery.
+
+Check for **Last attempt in background** and inspect the saved dates or review. Verify that returning within 24 hours does not duplicate the request. Repeat with a different active account, a locked phone, expiration during a read and a disabled parent permission. Confirm an interrupted attempt leaves the prior coverage intact. Verify the background launch makes no ChatGPT requests. Never publish credentials, private sources or request logs.
+
 ## Read aloud
 
 Check a short answer and a long multilingual reply, including a second worker. Verify only the selected finished answer plays. Check pause, resume, progress, replay, Stop, swipe dismissal, an unavailable voice, VoiceOver, large text, dark mode and Reduce Motion. Confirm audio stops on device lock, app switching, interruptions and headphone removal. It should stay silent until tapped again. Check that no microphone request, network request to OpenAI or saved audio file appears.

@@ -1465,6 +1465,7 @@ final class Store: ObservableObject {
         else { return }
         var next = state
         next.channels[index].onReturn?.onAppReturn = enabled ? true : nil
+        if !enabled { next.channels[index].onReturn?.background = nil }
         var stop: UUID?
         if !enabled, let check = channel.repositoryCheck, check.active, check.permission == permission.id {
             stop = check.id
@@ -1476,6 +1477,78 @@ final class Store: ObservableObject {
         }
         state = next
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
+    }
+
+    func setBackgroundCheck(_ enabled: Bool, permission: ReturnCheck, in id: UUID) {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch,
+            channel.id == id, channel.onReturn == permission, permission.onAppReturn == true,
+            permission.owner == state.owner, permission.repo == channel.repo, channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == id })
+        else { return }
+        var next = state
+        next.channels[index].onReturn?.background = enabled ? true : nil
+        var stop: UUID?
+        if !enabled, permission.lastInBackground == true, let check = channel.repositoryCheck,
+            check.active, check.permission == permission.id
+        {
+            stop = check.id
+            next.channels[index].repositoryCheck = nil
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return
+        }
+        state = next
+        if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
+    }
+
+    // A system wake grants time, never permission. Recheck the active workspace
+    // and choose at most one due source, giving the oldest attempt priority.
+    private func refreshCandidate(at now: Date) -> Channel? {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch else { return nil }
+        return state.channels.filter { origin in
+            guard let permission = origin.onReturn, permission.background == true,
+                permission.onAppReturn == true, permission.owner == state.owner,
+                permission.repo == origin.repo, origin.archived != true, origin.repositoryCheck == nil,
+                origin.target == nil, !origin.includeSource, origin.parallelReview != true
+            else { return false }
+            return origin.nextReview(for: permission.repo, now: now) != nil
+        }.min { ($0.onReturn?.next ?? .distantPast) < ($1.onReturn?.next ?? .distantPast) }
+    }
+
+    func nextPublicRefresh(at now: Date = .now) -> Date? {
+        guard let candidate = refreshCandidate(at: now) else { return nil }
+        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now)
+    }
+
+    func cancelPublicRefresh() {
+        for channel in state.channels {
+            guard let check = channel.repositoryCheck, check.active, let permission = channel.onReturn,
+                check.permission == permission.id, permission.lastInBackground == true
+            else { continue }
+            repositoryJobs[check.id]?.cancel()
+        }
+    }
+
+    func refreshPublicHistory(
+        now: Date = .now, available: @MainActor () -> Bool,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) async {
+        guard !Task.isCancelled, available(), let candidate = refreshCandidate(at: now),
+            let permission = candidate.onReturn, permission.next.map({ $0 <= now }) ?? true
+        else { return }
+        let owner: UUID?
+        do { owner = try await account.owner() } catch { return }
+        guard !Task.isCancelled, available(), owner == state.owner, responseWindow == nil,
+            repositoryJobs.isEmpty,
+            let origin = refreshCandidate(at: now), origin.id == candidate.id, origin.onReturn == permission,
+            let task = beginReturnCheck(origin, now: now, background: true, read: read)
+        else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     /// Ordinary navigation can only check the channel just opened. On a
@@ -1522,7 +1595,9 @@ final class Store: ObservableObject {
         }
     }
 
-    private func beginReturnCheck(_ origin: Channel, now: Date, read: @escaping PublicHistory.Read)
+    private func beginReturnCheck(
+        _ origin: Channel, now: Date, background: Bool = false, read: @escaping PublicHistory.Read
+    )
         -> Task<Void, Never>?
     {
         guard let permission = origin.onReturn, permission.owner == state.owner,
@@ -1533,7 +1608,7 @@ final class Store: ObservableObject {
         else { return nil }
         do {
             try startRepositoryCheck(
-                source, in: origin.id, automatic: (permission, previous, now), read: read)
+                source, in: origin.id, automatic: (permission, previous, now, background), read: read)
             guard let check = state.channels.first(where: { $0.id == origin.id })?.repositoryCheck
             else { return nil }
             return repositoryJobs[check.id]
@@ -1562,12 +1637,16 @@ final class Store: ObservableObject {
 
     private func startRepositoryCheck(
         _ source: PublicHistory, in destination: UUID,
-        automatic: (permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date)?,
+        automatic: (
+            permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date, background: Bool
+        )?,
         replacing: RepositoryCheck? = nil,
         question: DraftToSave? = nil,
         read: @escaping PublicHistory.Read
     ) throws {
-        guard !locked, !tour, !testingDrafts, !identityMismatch, !away,
+        let background = automatic?.background == true
+        guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
+            !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),
             channel.id == destination || automatic?.permission.onAppReturn == true,
             state.channels[index].archived != true, state.channels[index].repositoryCheck == replacing,
@@ -1587,6 +1666,7 @@ final class Store: ObservableObject {
         if let automatic {
             check.permission = automatic.permission.id
             next.channels[index].onReturn?.attempted = automatic.date
+            next.channels[index].onReturn?.lastInBackground = background ? true : nil
         }
         next.channels[index].repositoryCheck = check
         guard checkpointState(next) else {
@@ -1599,7 +1679,8 @@ final class Store: ObservableObject {
         repositoryJobs[id] = Task {
             defer { repositoryJobs[id] = nil }
             @MainActor func update() -> Bool {
-                guard !Task.isCancelled, !locked, !away, !identityMismatch, owner == state.owner,
+                guard !Task.isCancelled, !locked, !away || background, !identityMismatch,
+                    owner == state.owner,
                     let i = state.channels.firstIndex(where: { $0.id == destination }),
                     state.channels[i].repositoryCheck?.id == id, state.channels[i].archived != true
                 else { return false }
@@ -1628,7 +1709,9 @@ final class Store: ObservableObject {
                     }
                 }
                 state.channels[i].repositoryCheck = check
-                if !check.active && state.selected != destination { state.channels[i].unread = true }
+                if !check.active && (state.selected != destination || (background && away)) {
+                    state.channels[i].unread = true
+                }
                 if !save() {
                     if check.active { state.channels[i].repositoryCheck?.stage = .paused }
                     scheduleSave()
@@ -1646,7 +1729,7 @@ final class Store: ObservableObject {
                 }
             }
             do {
-                guard !Task.isCancelled, !identityMismatch, !away, state.owner == owner,
+                guard !Task.isCancelled, !identityMismatch, !away || background, state.owner == owner,
                     state.channels.contains(where: {
                         $0.id == destination && $0.repositoryCheck?.id == id && $0.archived != true
                     })

@@ -109,9 +109,11 @@ For repeat checks, **Since last complete review** picks up where you stopped. **
 
 You can start without ChatGPT. Choose **Check in channel** or **Save question and check**. Open the finished check, read the commit list and leave every title selected. Choose **Mark as reviewed** and confirm. The repository stays in this channel. Open **Saved checks** under the channel title to revisit the links. Your question stays in Saved drafts if you saved it. A partial commit list can’t start a return check.
 
-After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. The app must be open. It waits if you already have commits to review or attach.
+After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. By default the app must be open. It waits if you already have commits to review or attach.
 
 Turn on **Also when another channel is open** to include this repository when you bring Blot back to the foreground anywhere in the same workspace. You can enable this separately for each channel. Blot checks the current channel first, then checks the other approved sources one at a time. If GitHub limits access or a connection fails, the remaining sources wait for a later visit. Open Channels to see which repositories have changes. Your current draft stays open.
+
+To let your iPhone check while you’re using other apps, turn on **Check in the background** as well. You need Background App Refresh enabled and your phone unlocked. iOS decides whether and when to wake Blot. **Eligible again** shows the earliest allowed time. All three options share one daily limit per channel. Turning off **Also when another channel is open** clears background permission too.
 
 If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 

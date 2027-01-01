@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -6,8 +7,11 @@ struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = WorkspaceHub()
     @Environment(\.scenePhase) private var phase
+    @State private var presented = false
+
     var body: some Scene {
-        WindowGroup {
+        let workspace = hub
+        return WindowGroup {
             let store = hub.current
             if store.historyAvailable {
                 Conversation().id(store.account.slot)
@@ -17,7 +21,9 @@ struct BlotApp: App {
                     .preferredColorScheme(
                         store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
                     )
-                    .task(id: store.account.slot) {
+                    .task(id: presented ? store.account.slot : nil) {
+                        // A cold system wake must never start a ChatGPT catalog request.
+                        guard presented else { return }
                         if phase == .active { store.refreshShare() }
                         await store.loadAccount()
                         #if DEBUG || targetEnvironment(simulator)
@@ -36,18 +42,21 @@ struct BlotApp: App {
                         NotificationCenter.default.publisher(
                             for: UIApplication.protectedDataWillBecomeUnavailableNotification)
                     ) { _ in
+                        store.cancelPublicRefresh()
                         if store.responseWindow != nil { store.interrupt() }
                     }
-                    .onChange(of: phase) { _, value in
+                    .onChange(of: phase, initial: true) { _, value in
                         if value == .active {
                             let returning = store.wasInBackground
                             store.enterForeground()
                             if returning { store.checkOnReturn(includingOtherChannels: true) }
-                            store.refreshShare()
+                            if presented { store.refreshShare() }
+                            presented = true
                         }
-                        if value == .background {
+                        if value == .background && presented {
                             store.enterBackground()
-                        } else if value == .inactive {
+                            PublicRefresh.schedule(store)
+                        } else if value == .inactive && presented {
                             store.save()
                         }
                     }
@@ -55,6 +64,39 @@ struct BlotApp: App {
                 HistoryRecovery(hub: hub)
             }
         }
+        .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
+            await PublicRefresh.run(workspace)
+        }
+    }
+}
+
+@MainActor enum PublicRefresh {
+    static let identifier = (Bundle.main.bundleIdentifier ?? "com.nrempel.blot") + ".public-history"
+
+    static func schedule(_ store: Store) {
+        let scheduler = BGTaskScheduler.shared
+        guard let date = store.nextPublicRefresh() else {
+            scheduler.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = date
+        do {
+            try scheduler.submit(request)
+        } catch {
+            store.issue = "Couldn’t schedule Background App Refresh. Blot can still check when you return."
+        }
+    }
+
+    static func run(_ workspace: WorkspaceHub) async {
+        let store = workspace.current
+        guard store.historyAvailable else { return }
+        defer { if workspace.current === store { schedule(store) } }
+        await store.refreshPublicHistory(available: {
+            workspace.current === store && UIApplication.shared.isProtectedDataAvailable
+                && UIApplication.shared.backgroundRefreshStatus == .available
+                && UIApplication.shared.applicationState == .background
+        })
     }
 }
 

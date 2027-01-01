@@ -9,6 +9,10 @@ from xml.etree import ElementTree
 
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
 ElementTree.parse("Design/Blot.svg")
+info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
+assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
+assert info["UIBackgroundModes"] == ["fetch"]
+assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"

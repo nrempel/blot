@@ -22,6 +22,10 @@ After an unconfirmed identity rejection, **Check access** reads the account cata
 
 The remaining gate is a physical-device walkthrough from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
+## Public history during Background App Refresh
+
+Apple’s [SwiftUI background tasks](https://developer.apple.com/videos/play/wwdc2022/10142/) and [fetch mode](https://developer.apple.com/documentation/bundleresources/information-property-list/uibackgroundmodes) allow the system to offer a short refresh opportunity. The only registered identifier ends in `.public-history`. A separately approved channel can check up to two pages of public commits. The phone uses its own data connection and GitHub’s anonymous rate limit. This path never asks OpenAI for a token, catalog or response. If iOS cancels a read, incomplete dates remain available for review. Device delivery is unverified.
+
 ## Finishing an open response on this iPhone
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) excludes the Responses `background` field. Blot omits it. A separate [UIKit execution extension](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) can give an app a short opportunity to finish an existing network task. Time is discretionary and ends on expiration. It cannot relaunch Blot, resume after termination or run a routine.

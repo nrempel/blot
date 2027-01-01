@@ -345,15 +345,46 @@ private struct ReturnCheckSettings: View {
                             : "Check public commits when you open this channel or return to Blot here. At most once every 24 hours. Blot must be open."
                     )
                 }
+                if let permission = store.channel.onReturn, permission.onAppReturn == true {
+                    Section {
+                        Toggle(
+                            "Check in the background",
+                            isOn: Binding(
+                                get: { store.channel.onReturn?.background == true },
+                                set: { enabled in
+                                    store.setBackgroundCheck(enabled, permission: permission, in: channel)
+                                    PublicRefresh.schedule(store)
+                                }
+                            )
+                        )
+                        .disabled(store.identityMismatch || store.channel.archived == true)
+                        .accessibilityIdentifier("background-public-check")
+                        if UIApplication.shared.backgroundRefreshStatus != .available {
+                            Text("Background App Refresh is unavailable. Check Settings and Low Power Mode.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } footer: {
+                        Text(
+                            "Allow this iPhone to read public commits while you’re away. iOS chooses when, while unlocked. Checks use data and share the same daily limit. No ChatGPT usage."
+                        )
+                    }
+                }
                 Section {
                     if let permission = store.channel.onReturn {
                         if let attempted = permission.attempted, let next = permission.next {
-                            LabeledContent("Last attempt") { Text(attempted.formatted()) }
-                            LabeledContent("Next visit after") { Text(next.formatted()) }
+                            LabeledContent(
+                                permission.lastInBackground == true
+                                    ? "Last attempt in background" : "Last attempt"
+                            ) { Text(attempted.formatted()) }
+                            LabeledContent(
+                                permission.background == true ? "Eligible again" : "Next visit after"
+                            ) { Text(next.formatted()) }
                         } else {
                             Label(
-                                permission.onAppReturn == true
-                                    ? "When you reopen Blot" : "On your next visit",
+                                permission.background == true
+                                    ? "At the next opportunity"
+                                    : (permission.onAppReturn == true
+                                        ? "When you reopen Blot" : "On your next visit"),
                                 systemImage: "arrow.turn.down.left")
                         }
                     }

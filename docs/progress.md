@@ -1020,3 +1020,11 @@ Verified the Swift client across process exits with local HTTPS, real public Wik
 A confirmed pause appears in **Needs you** with the public URL. Once the pause time passes, the item asks to check status until the host confirms an outcome. The route only opens its original channel. It grants no control and disappears for a different owner or a pending stop.
 
 [Portable CI for the browser controls](https://github.com/nrempel/blot/actions/runs/53079066213) passed. Local scripts/test.sh and strict formatting passed with new checks for attention routing, expiry, wrong account, stop, read-only recovery, absent consent and attempts to combine inspection with scheduled work.
+
+## Ask iOS for a public history refresh
+
+The [native build](https://github.com/nrempel/blot/actions/runs/53079065383) passed at 7855c92 with the private browser controls. [Portable CI](https://github.com/nrempel/blot/actions/runs/53079251489) passed at 11e331b with paused-browser routing.
+
+Added a separate opt-in for public GitHub reads via SwiftUI Background App Refresh. Existing permissions grant no background access. One wake considers one due repository in the current local workspace. It verifies the local owner, shares the 24-hour limit with return checks and records the attempt before fetching. Cancellation leaves dates open. Cold background launches skip foreground model discovery.
+
+Linux scripts/test.sh passed, including default-off, wrong owner, unavailable device, oldest due channel, disabling the parent permission, interruption and relaunch. The live channel check used the refresh handler directly on Linux. It saved 12 real commits for the initial review and surfaced 14 in the following window with a different draft selected. The [device walkthrough](device-checks.md#verify-a-background-public-read) remains required for system wake, expiration and lock behavior.

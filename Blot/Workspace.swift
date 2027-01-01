@@ -2052,6 +2052,8 @@ struct ReturnCheck: Codable, Equatable {
     let owner: UUID?
     var attempted: Date?
     var onAppReturn: Bool?
+    var background: Bool?
+    var lastInBackground: Bool?
     var next: Date? { attempted?.addingTimeInterval(86400) }
 }
 
