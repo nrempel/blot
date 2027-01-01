@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blot — Give it a task. Keep talking.</title>
+  <meta name="description" content="Blot is a free, MIT-licensed, open-source native iPhone personal assistant organized by channel.">
+  <link rel="icon" href="assets/blot.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="index.html" aria-label="Blot home">
+        <svg class="brand-mark" viewBox="0 0 1024 1024" aria-hidden="true">
+          <rect width="1024" height="1024" rx="220" fill="var(--wash)"/>
+          <g fill="currentColor">
+            <path d="M663 133 C678 132 687 149 684 171 C660 348 773 425 765 600 C758 753 645 873 479 870 C318 867 204 748 213 591 C223 403 444 327 630 152 Q652 134 663 133 Z"/>
+            <circle cx="260" cy="299" r="58"/>
+          </g>
+          <path fill="var(--paper)" d="M321 590 C326 523 388 457 484 429 C497 425 503 439 493 447 C422 500 405 556 397 602 C389 650 316 642 321 590 Z"/>
+        </svg>
+        <span>Blot</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="https://github.com/nrempel/blot/blob/main/docs/guide.md">Guide</a>
+        <a href="https://github.com/nrempel/blot/blob/main/PRODUCT.md#milestones-and-evidence">Roadmap</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/nrempel/blot">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <svg class="hero-mark" viewBox="0 0 1024 1024" aria-hidden="true">
+          <rect width="1024" height="1024" rx="220" fill="var(--wash)"/>
+          <g fill="currentColor">
+            <path d="M663 133 C678 132 687 149 684 171 C660 348 773 425 765 600 C758 753 645 873 479 870 C318 867 204 748 213 591 C223 403 444 327 630 152 Q652 134 663 133 Z"/>
+            <circle cx="260" cy="299" r="58"/>
+          </g>
+          <path fill="var(--paper)" d="M321 590 C326 523 388 457 484 429 C497 425 503 439 493 447 C422 500 405 556 397 602 C389 650 316 642 321 590 Z"/>
+        </svg>
+
+        <h1>Give it a task. Keep talking.</h1>
+        <p class="lead">Blot is a free, MIT-licensed, open-source native iPhone personal assistant organized by channel. Give each channel a role in your own words, delegate work, and pick it up later without retelling the story.</p>
+
+        <div class="actions">
+          <a class="button-primary" href="https://github.com/nrempel/blot#install-it-yourself">Build it yourself from GitHub</a>
+          <a class="button-secondary" href="https://github.com/nrempel/blot/blob/main/docs/guide.md">Read the user guide</a>
+        </div>
+
+        <p class="meta-line">Native SwiftUI · iOS 26+ · MIT License · Early development</p>
+
+        <figure class="figure-hero">
+          <img src="assets/screenshots/ink.jpg" width="1467" height="1056" alt="Three iPhone screens of Blot: the opening view with the ink drop mark and Continue with ChatGPT button, a dark-mode Checkout review worker thread narrowed to iOS, and the Channels list showing Needs you with a blocked investigation and an upcoming lease decision.">
+          <figcaption>All screenshots use fictional data from the iPhone simulator tour. The current build includes changes since these captures.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="what-blot-does">
+      <div class="wrap">
+        <h2>What Blot does</h2>
+        <p class="section-intro">Blot is in early development. You can try the interface and draft without an account today; physical iPhone ChatGPT sign-in and live inference still need end-to-end verification, and hosted remote capabilities are in progress.</p>
+
+        <div class="card-grid">
+          <article class="card">
+            <div class="card-header">
+              <h3>In the current build</h3>
+              <span class="badge">Available to build</span>
+            </div>
+            <ul class="feature-list">
+              <li><strong>Channel roles and briefs:</strong> Write responsibilities, decisions, and notes in plain language and choose which entries Blot includes in replies.</li>
+              <li><strong>Keep talking while work runs:</strong> Reply to a specific worker, add an independent second-opinion review, save reusable specialists, and check loose ends in <strong>Needs you</strong>.</li>
+              <li><strong>Local and public evidence:</strong> Preview public GitHub commits and pull requests without signing in, search OpenAI Docs, pick pages from a PDF, read photo text on-device, or preview Calendar events.</li>
+              <li><strong>Offline demo and local drafts:</strong> Run the fictional <code>--tour</code> demo in Xcode Simulator or draft across channels without signing in.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>In progress</h3>
+              <span class="badge">Not shipped yet</span>
+            </div>
+            <ul class="feature-list">
+              <li><strong>Physical iPhone sign-in verification:</strong> End-to-end check of Sign in with ChatGPT, live streaming, tool round trips, and revocation on a real device.</li>
+              <li><strong>Hosted VM, browser, and background jobs:</strong> OpenAI-hosted sandbox VMs and browser control (<code>computer_use</code>) via the Agents API using an optional user-owned API key.</li>
+              <li><strong>Scheduled routines and connectors:</strong> Recurring automations, vault-backed background connectors, MCP OAuth login, approved write previews, Outlook and native Calendar/Reminders tools, opt-in iCloud sync, voice, and camera ask.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="shot-grid">
+          <figure class="shot-card">
+            <img src="assets/screenshots/brief.jpg" width="978" height="1056" loading="lazy" alt="Two iPhone screens: a Finance channel brief listing a responsibility, an upcoming lease renewal, a reserve decision, and a note; and a Design channel opening on a review due in one hour.">
+            <figcaption>Channel brief with responsibilities, decisions, and selective reply sharing.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/screenshots/thread.jpg" width="978" height="1056" loading="lazy" alt="Two dark-mode iPhone screens showing a Checkout review worker thread before and after starting a targeted reply to that worker.">
+            <figcaption>Reply directly to one worker without losing your main conversation draft.</figcaption>
+          </figure>
+          <figure class="shot-card shot-card-wide">
+            <img src="assets/screenshots/review.jpg" width="1956" height="1056" loading="lazy" alt="Three iPhone screens showing Blot recognizing a public GitHub link in a draft, previewing a date range, and selecting two of three commits to include as evidence.">
+            <figcaption>Preview public GitHub commits without signing in and choose the exact evidence to include.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="accounts">
+      <div class="wrap">
+        <h2>Two accounts, clear boundaries</h2>
+        <p class="section-intro">Blot has no account of its own, no bundled developer API key, and no silent paid fallback. You always know which account is used and who pays.</p>
+
+        <div class="card-grid">
+          <article class="card">
+            <div class="card-header">
+              <h3>Sign in with ChatGPT</h3>
+              <span class="badge">Required for AI</span>
+            </div>
+            <p>Sign in with your own ChatGPT account and explicitly authorize use of your eligible plan for chat and on-phone tools. Credentials stay in device-local Keychain. If you reach a usage limit, Blot pauses and keeps your draft.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>OpenAI API key</h3>
+              <span class="badge">Optional · In progress</span>
+            </div>
+            <p>For hosted sandbox VMs, browser tasks, and background jobs via OpenAI’s Agents API. Entered once, kept in device-local Keychain, and billed to your own API organization (ChatGPT Pro and Business include monthly API credits; Plus does not). Ordinary chat stays on Sign in with ChatGPT.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <div class="wrap">
+        <h2>Privacy</h2>
+        <p>Blot has no account of its own, no Blot server, no ads, and no analytics. Channel history, unsent drafts, saved notes, and reminders stay on your iPhone, and credentials live in device-local Keychain. When you send a message, Blot sends it directly from your iPhone to OpenAI with only the context and evidence you choose to include; sharing across channels is off by default. Read the full <a href="privacy.html">privacy policy (draft)</a>.</p>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2>Install it yourself</h2>
+        <p class="section-intro">Self-install from GitHub is Blot’s primary distribution. You need a Mac with Xcode 26+, an iPhone running iOS 26+, and a free or paid Apple Account — no third-party dependencies or maintainer accounts required.</p>
+        <div class="actions">
+          <a class="button-primary" href="https://github.com/nrempel/blot#install-it-yourself">Build it yourself from GitHub</a>
+          <a class="button-secondary" href="https://github.com/nrempel/blot/blob/main/PRODUCT.md#milestones-and-evidence">See the roadmap</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/nrempel/blot#install-it-yourself">Install it yourself</a>
+        <a href="https://github.com/nrempel/blot/blob/main/docs/guide.md">User guide</a>
+        <a href="https://github.com/nrempel/blot/blob/main/PRODUCT.md#milestones-and-evidence">Roadmap</a>
+        <a href="privacy.html">Privacy policy (draft)</a>
+        <a href="https://github.com/nrempel/blot">Source on GitHub</a>
+      </nav>
+      <p>Blot is free, open-source software under the <a href="https://github.com/nrempel/blot/blob/main/LICENSE">MIT License</a>. Not affiliated with or endorsed by OpenAI.</p>
+    </div>
+  </footer>
+</body>
+</html>

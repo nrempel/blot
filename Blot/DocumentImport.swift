@@ -91,8 +91,148 @@ struct PhotoText {
     }
 }
 
-#if canImport(Vision)
+struct CameraImage: Codable, Equatable, Sendable {
+    static let maxPixelSize = 1568
+    static let maxBytes = 1_048_576
+
+    let jpeg: Data
+    let width: Int
+    let height: Int
+
+    var dataURL: String {
+        "data:image/jpeg;base64," + jpeg.base64EncodedString()
+    }
+
+    init(jpeg: Data, width: Int, height: Int) throws {
+        guard width > 0, height > 0, width <= Self.maxPixelSize, height <= Self.maxPixelSize else {
+            throw Problem("Couldn’t prepare this photo. Try taking it again.")
+        }
+        let cleaned = try Self.stripMetadata(jpeg)
+        guard !cleaned.isEmpty, cleaned.count <= Self.maxBytes else {
+            throw Problem("This photo is too large to attach. Try taking it again.")
+        }
+        self.jpeg = cleaned
+        self.width = width
+        self.height = height
+    }
+
+    /// Removes APP1..APP15 (EXIF, GPS, XMP, IPTC) and COM metadata segments from a JPEG.
+    static func stripMetadata(_ data: Data) throws -> Data {
+        let invalid = Problem("Couldn’t prepare this photo. Try taking it again.")
+        let bytes = [UInt8](data)
+        guard bytes.count >= 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { throw invalid }
+        var output = Data([0xFF, 0xD8])
+        var index = 2
+        var sawScan = false
+        var sawEnd = false
+        while index < bytes.count {
+            guard bytes[index] == 0xFF else { throw invalid }
+            while index < bytes.count && bytes[index] == 0xFF { index += 1 }
+            guard index < bytes.count else { throw invalid }
+            let marker = bytes[index]
+            index += 1
+            if marker == 0xD9 {
+                output.append(contentsOf: [0xFF, 0xD9])
+                sawEnd = true
+                break
+            }
+            if marker == 0x01 || (0xD0...0xD7).contains(marker) {
+                output.append(contentsOf: [0xFF, marker])
+                continue
+            }
+            guard index + 2 <= bytes.count else { throw invalid }
+            let length = (Int(bytes[index]) << 8) | Int(bytes[index + 1])
+            guard length >= 2, index + length <= bytes.count else { throw invalid }
+            let segmentEnd = index + length
+            if marker == 0xDA {
+                sawScan = true
+                output.append(contentsOf: [0xFF, marker])
+                output.append(contentsOf: bytes[index..<segmentEnd])
+                index = segmentEnd
+                let scanStart = index
+                while index < bytes.count {
+                    if bytes[index] == 0xFF {
+                        guard index + 1 < bytes.count else { throw invalid }
+                        let next = bytes[index + 1]
+                        if next == 0x00 || (0xD0...0xD7).contains(next) {
+                            index += 2
+                            continue
+                        }
+                        if next == 0xFF {
+                            index += 1
+                            continue
+                        }
+                        break
+                    }
+                    index += 1
+                }
+                output.append(contentsOf: bytes[scanStart..<index])
+                continue
+            }
+            let dropMetadata = (0xE1...0xEF).contains(marker) || marker == 0xFE
+            if !dropMetadata {
+                output.append(contentsOf: [0xFF, marker])
+                output.append(contentsOf: bytes[index..<segmentEnd])
+            }
+            index = segmentEnd
+        }
+        guard sawScan, sawEnd else { throw invalid }
+        return output
+    }
+}
+
+#if canImport(ImageIO)
     import ImageIO
+
+    extension CameraImage {
+        static func prepare(_ rawBytes: Data) throws -> CameraImage {
+            try Task.checkCancellation()
+            guard !rawBytes.isEmpty, rawBytes.count <= 20 * 1024 * 1024 else {
+                throw Problem("Choose a photo up to 20 MB.")
+            }
+            guard let source = CGImageSourceCreateWithData(rawBytes as CFData, nil) else {
+                throw Problem("Couldn’t prepare this photo. Try taking it again.")
+            }
+            for maxPixels in [Self.maxPixelSize, 1024] {
+                try Task.checkCancellation()
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+                ]
+                guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+                else {
+                    throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                }
+                for quality in [0.8, 0.65, 0.5, 0.35] {
+                    try Task.checkCancellation()
+                    let encoded = NSMutableData()
+                    guard
+                        let destination = CGImageDestinationCreateWithData(
+                            encoded, "public.jpeg" as CFString, 1, nil)
+                    else {
+                        throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                    }
+                    let properties: [CFString: Any] = [
+                        kCGImageDestinationLossyCompressionQuality: quality
+                    ]
+                    CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+                    guard CGImageDestinationFinalize(destination) else {
+                        throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                    }
+                    if let prepared = try? CameraImage(
+                        jpeg: encoded as Data, width: image.width, height: image.height)
+                    {
+                        return prepared
+                    }
+                }
+            }
+            throw Problem("This photo is too large to attach. Try taking it again.")
+        }
+    }
+#endif
+
+#if canImport(Vision)
     import Vision
 
     @available(macOS 15.0, *)
@@ -258,8 +398,84 @@ struct PhotoText {
 #endif
 
 #if os(iOS)
-    import PhotosUI
+    import AVFoundation
     import CoreTransferable
+    import PhotosUI
+    import UIKit
+
+    enum CameraAccess {
+        @MainActor static func request() async -> String? {
+            guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+                return "Camera isn’t available on this device."
+            }
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                return nil
+            case .notDetermined:
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                return granted
+                    ? nil : "Camera access is off. Allow Camera for Blot in Settings to take a photo."
+            case .denied, .restricted:
+                return "Camera access is off. Allow Camera for Blot in Settings to take a photo."
+            @unknown default:
+                return "Camera access is off. Allow Camera for Blot in Settings to take a photo."
+            }
+        }
+    }
+
+    extension CameraImage {
+        static func passage(from rawBytes: Data) async throws -> Passage {
+            let image = try await Task.detached(priority: .userInitiated) {
+                try CameraImage.prepare(rawBytes)
+            }.value
+            try Task.checkCancellation()
+            let recognized = (try? await PhotoText.recognize(image.jpeg)) ?? ""
+            try Task.checkCancellation()
+            return try Passage(camera: image, recognizedText: recognized)
+        }
+    }
+
+    struct CameraCapture: UIViewControllerRepresentable {
+        let finish: @MainActor (Data?) -> Void
+
+        func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+        func makeUIViewController(context: Context) -> UIImagePickerController {
+            let picker = UIImagePickerController()
+            picker.sourceType = .camera
+            picker.cameraCaptureMode = .photo
+            picker.delegate = context.coordinator
+            return picker
+        }
+
+        func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+        @MainActor
+        final class Coordinator: NSObject, UINavigationControllerDelegate,
+            UIImagePickerControllerDelegate
+        {
+            var finish: (@MainActor (Data?) -> Void)?
+            init(finish: @escaping @MainActor (Data?) -> Void) { self.finish = finish }
+
+            private func complete(_ bytes: Data?) {
+                guard let callback = finish else { return }
+                finish = nil
+                callback(bytes)
+            }
+
+            func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+                complete(nil)
+            }
+
+            func imagePickerController(
+                _ picker: UIImagePickerController,
+                didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+            ) {
+                let image = info[.originalImage] as? UIImage
+                complete(image?.jpegData(compressionQuality: 0.95))
+            }
+        }
+    }
 
     private struct SelectedPhoto: Transferable {
         let bytes: Data

@@ -83,6 +83,10 @@ Since the hosted build, local checks cover the request loop, opt-in cross-channe
 
 The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
 
+## First-run research
+
+Documentation only. [The first-run proposal](research/first-run.md) compares how nine apps open, sign in, ask for permissions and reach a first task, then maps a flow to D3, D6 and D8. The four approved changes are in [the design plan](design.md#first-launch); none is built. Sources were read on 2027-01-01; no competing app was installed. Sign-in time and Safari session reuse on a real iPhone, and cited web search outside the private Simulator check, remain unverified.
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
@@ -210,6 +214,10 @@ Added an isolated Debug UI check that opens SFSafariViewController, follows an H
 ## Fast checks without a Mac
 
 The portable suite now reads the OpenStep project via Foundation and resolves actual source and resource membership. Verified the app and UI test targets, privacy manifest, asset catalog and Calendar usage descriptions on Linux. Manual Debug type checking also passed for portable sources. The new Linux workflow uses the offline test path on pull requests and main without Apple signing, provider credentials or live calls. Workflow execution remains unverified until a matching event.
+
+## Parser property and fuzz checks
+
+Added `Tests/PropertyChecks.swift`, a deterministic seeded pure-Swift property suite covering untrusted input parsers: SSE and Responses stream decoding (`StreamEvent.Reader`, `StreamCompletion`, `WebAnswer`, `Inference`, `LocalBrowserGrant`, `DeviceCall`/`Calculation`), `Protocol.swift` helpers (`Untrusted.visible`/`line`/`publicHost`, `BrowserRequest`, `Callback`, `Retry-After`, discovery), GitHub commit and pull request decoding, portable document/PDF/photo/snapshot import helpers, MCP connector JSON-RPC/SSE decoding and evidence sanitization, and `Workspace`/`Archive` JSON decoding. Exercises arbitrary bytes, invalid UTF-8, truncated JSON, huge numbers, deep nesting, split multi-byte UTF-8 across chunk boundaries, round-trips and hidden-Unicode invariants while keeping runtime under a few seconds. Fixed three bugs found by the suite: `StreamCompletion` now verifies the `data:` prefix and `response.completed` event type, `Connector` evidence sanitization now strips hidden Unicode tag characters via `Untrusted.visible`, and untrusted JSON entry points now reject deeply nested payloads via `Untrusted.withinDepth` before recursive Foundation decoders can overflow the stack on Apple ARM64 cooperative threads.
 
 ## Simulator build recovery
 
@@ -671,6 +679,14 @@ Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP
 
 Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
 
+## Curated remote MCP directory research
+
+Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.
+
+Verified against primary vendor documentation and unauthenticated RFC 9728 / RFC 8414 metadata probes on 2027-01-01. Recommended first 10 entries: Microsoft Learn, Cloudflare Docs (anonymous Wave 1); Linear (`/readonly`), Notion, Vercel, Sentry, PostHog (CIMD public-client Wave 2); Atlassian Rovo, Google Calendar, and GitHub (`/x/repos/readonly` via Device Flow) (Wave 3). Slack, Asana V2, HubSpot, and Box require confidential client secrets (`none` omitted) and Figma restricts access to catalog-allowlisted clients.
+
+Still unverified: every authenticated OAuth handshake, `ASWebAuthenticationSession` redirect handling, CIMD custom-domain trust acceptance, token refresh/revocation, and authenticated tool discovery on a physical iPhone.
+
 ## Delivery confirmation while steering
 
 Checked OpenAI’s [Responses event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events). A response start or in-progress event with an ID, a visible delta or validated completion confirms that OpenAI started responding. Save the local observation time once per attempt without storing the provider ID. Show a confirmed start separately from completion, usage and the success of any later device clock request. Revision and retry begin without that confirmation. A retry preserves it alongside the previous attempt.
@@ -833,6 +849,14 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Talk in the current channel
+
+The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
+
+Apple’s [play-and-record documentation](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playandrecord) permits active audio while locked with the `audio` background mode. Blot’s existing unlocked-only Keychain credentials and complete file protection are required to authorize and save a new turn. This first version pauses when backgrounded or locked instead of weakening those protections or claiming locked-screen support.
+
+The portable checks cover sentence streaming, barge-in, pause and resume, and archive round trips. The debug Simulator-only `--tour --voice-tour` test injects synthetic text and does not exercise the microphone, acoustic echo cancellation, speech synthesis or live plan access. Check real turn timing, lock/unlock, calls, AirPods, denied access, offline recovery, VoiceOver and large text on an iPhone. CarPlay is follow-up work.
+
 ## Combined build and signed-out ChatGPT handoff
 
 At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) and the [combined Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53022121569) passed, including Mac checks. Xcode printed an exit-code-zero diagnostic copying XCTestCore.framework, and the build step succeeded. This covers the article picker, return settings and speech player at compile time. Rechecked existing phone-size captures of the thread, home, suggestion, selection, brief, channel landing and sidebar. The earlier thread has little horizontal room. Check long titles next to playback and export, accessibility sizes and the player on the next combined visual pass. No new screenshot tour.
@@ -908,6 +932,10 @@ The full portable suite, strict formatting, project checks and Swift parsing pas
 Added a single [Photos picker](https://developer.apple.com/documentation/photosui/photospickeritem) import, bounded file read and orientation-aware thumbnail for [Vision](https://developer.apple.com/documentation/vision/recognizetextrequest). Review is editable before attachment. Only confirmed text enters the existing channel attachment flow. Context marks the text untrusted and warns that the image is unavailable. Added portable privacy and persistence checks plus a macOS Vision test using generated text. The [picker walkthrough](device-checks.md#review-text-from-a-photo) still needs iOS.
 
 At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nrempel/blot/actions/runs/53068127605) and [Xcode 26.6 with macOS checks](https://github.com/nrempel/blot/actions/runs/53068126992) passed. Confirmed the Vision recognition assertion ran on macOS. The app and UI tests compiled without launching a simulator. No photo library, user data or model call was involved.
+
+## Point the camera and ask
+
+Verified against [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) that image inputs are supported for ChatGPT plan requests on `/v1/responses` when the selected model accepts them (inline `input_image` data URLs; the Files upload API is unsupported). Added **Camera** to the composer’s attach menu using the system camera (`UIImagePickerController`) with graceful permission-denial handling, no new screens, and no auto-send. Captured JPEGs are downscaled to at most 1568 px and 1 MB, stripped of APP1..APP15 (EXIF/GPS/XMP/IPTC) and COM metadata, optionally scanned for text on device with Vision, and attached as a `Passage` for review before sending. Updated `INFOPLIST_KEY_NSCameraUsageDescription` across Debug and Release to cover both camera capture and browser pairing honestly. Portable tests cover JPEG metadata stripping, dimension/byte limits, passage persistence, and `input_image` request serialization; macOS CI adds an `ImageIO` GPS/EXIF downscale check. Physical iPhone camera capture and live model image acceptance remain unverified.
 
 ## Keep a follow-up directly from the composer
 
@@ -2046,6 +2074,10 @@ Documentation only. No app code, capability or provider was added or enabled.
 - `Tests/Delegation.py` checks the link, required sections, official sources and that no app source names a hosted provider. `scripts/test.sh` passed on Linux.
 - Still unverified: every provider capability and cost in practice, a phone-suitable provider authorization flow, lightweight VM isolation on a Mac, function-tool browser control on the plan route, transferring a ChatGPT credential to a person-controlled runtime, and OpenAI's position on remote runtimes. No account, key or paid service was used. No macOS build or simulator run was needed because no app file changed.
 
+## Agent-browser UX research for hosted VM and browser jobs
+
+Documentation only. Added [agent-browser UX research](research/agent-browser-ux.md) studying ChatGPT agent / Work and Operator history, Perplexity Comet (desktop and iOS), Claude computer use / Claude in Chrome, Manus (web and iOS), Google Project Mariner / Gemini Agent / Chrome auto browse, Opera Neon, and Devin-style async agents across remote visibility, approvals, takeover/handback, interruption/resume, notifications, failure honesty, cost display, and mobile surfaces. Ends with 12 iPhone UI recommendations aligned with [the design plan](design.md). Verified via official docs, release notes, App Store listings, issue trackers, and published reviews on 2027-01-01; direct on-device competitor testing, OpenAI Agents API mobile takeover transport, zero-server iOS push delivery, and live sandbox bot-block/cost rates remain unverified.
+
 ## Hands-on sign-in runbook and grouped device walkthrough
 
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.
@@ -2078,6 +2110,12 @@ Added CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1), SECURITY.m
 
 Local scripts/test.sh, including the Markdown link check, and strict swift-format lint passed on Linux. The issue forms parse as YAML. Not verified: how GitHub renders the issue forms and template chooser until merged to main. Private vulnerability reporting is currently disabled in the repository settings, so SECURITY.md falls back to a detail-free contact request issue until a maintainer enables it. No app change, so no simulator review.
 
+## Static landing site and GitHub Pages workflow
+
+Added a static landing site under `site/` (`index.html`, `privacy.html`, `style.css`, `.nojekyll`, and copied `Design/Blot.svg` and tour screenshots under `site/assets/`) with no JavaScript, trackers, analytics, or external fonts, monochrome ink light and dark mode via `prefers-color-scheme`, and a draft privacy policy rendered from `docs/privacy-policy.md`. Added `.github/workflows/pages.yml` with pinned action SHAs (`pages:write` and `id-token:write`, triggered only on `main` pushes touching `site/**`, `docs/oauth/client-metadata.json`, or the workflow itself and `workflow_dispatch`), staging `docs/oauth/client-metadata.json` to `oauth/client-metadata.json` when present alongside `.nojekyll`. Updated `README.md`, `CONTRIBUTING.md`, and `docs/release.md` with setup instructions for enabling Pages (single GitHub Actions source) and room for a future `site/.well-known/` OAuth client metadata file.
+
+Verified locally on Linux with `python3 -m http.server -d site`, headless Chrome screenshots at phone (390×844) and desktop (1280×900) widths in light and dark mode, `Tests/Project.py`, `Tests/DeviceChecks.py`, `Tests/Delegation.py`, and `Host/test_jobs.py`. Unverified: live GitHub Pages deployment until the maintainer enables **Settings → Pages → Source: GitHub Actions** and merges to `main`. No app change, so no simulator review.
+
 ## Security audit and hardening
 
 [docs/security.md](security.md) records the threat model, controls and residual risks. Three gaps were fixed. Attachments, calendar copies and quoted answers now reach the model without Unicode tag characters or direction overrides, which a review cannot show. Commit, pull request and documentation titles also lose control and zero-width characters. A web citation is refused unless its label names the public host that opens, which rejects percent-encoded separators, IP addresses and local names.
@@ -2094,6 +2132,12 @@ Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and 
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
 
+## Exercise inference flows without an account
+
+The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.
+
+Eight UI tests passed on the local iPhone 17 Simulator (iOS 27.0), covering streamed replies, a clock tool round trip, concurrent workers, steering, draft preservation after stopping and relaunching, plan-limit recovery, revocation and reviewed retry. Inspected all eleven exported screenshots. Real-account authorization and live plan behavior on a physical iPhone remain unverified.
+
 ## Prepare for TestFlight and App Store review
 
 Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.
@@ -2103,3 +2147,17 @@ Local scripts/test.sh passed. The unsigned Debug simulator and Release device bu
 On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
+
+## Accessibility pass on main screens
+
+Audited the conversation, channel brief, sidebar/channels, Needs you, settings/details, Work and results, and sign-in screens in the iPhone 17e Simulator (iOS 26.5) with `XCUIApplication.performAccessibilityAudit` and visual inspection under Increase Contrast and largest accessibility Dynamic Type (`AX5`). Kept PR #4’s four large-text layouts untouched.
+
+Fixed:
+- Expanded `Prepare`, `Set alert`, `Complete`, `Review in Calendar`, `Original request`, `Later`, and `Delete request` tap targets to at least 44pt inside their button labels, eliminating the hit-region audit failures in the channel brief.
+- Excluded the decorative `ChannelSeal` monogram text and decorative chevrons/checkmarks/status icons from the accessibility tree so VoiceOver does not read stray glyphs, and added `.isSelected` to the active account row.
+- Removed fixed line limits on opening follow-up and channel-role text at accessibility Dynamic Type sizes.
+- Added `@Environment(\.colorSchemeContrast)` support for `WritingSurface`, disabled `ComposerKey`, prompt bubbles, task cards, and `BrowserImage` borders, and raised worker-row chevron contrast from `.tertiary` to `.secondary`.
+
+Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsigned generic iOS Simulator `xcodebuild build-for-testing`, and the new deterministic `BlotUITests/AccessibilityTests.swift` suite (`testAuditMainTourScreens` and `testAuditSignInAndEmptyConversation`) passing with zero hit-region, description, detection, or trait audit failures on the iPhone 17e Simulator (iOS 26.5). Visually verified `--tour` captures at `AX5` + Increase Contrast (light and dark) and default size + Increase Contrast.
+
+Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.

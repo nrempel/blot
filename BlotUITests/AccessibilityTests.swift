@@ -1,0 +1,99 @@
+import XCTest
+
+final class AccessibilityTests: XCTestCase {
+    private static let auditTypes: XCUIAccessibilityAuditType = [
+        .hitRegion, .sufficientElementDescription, .elementDetection, .trait,
+    ]
+
+    @MainActor private func audit(_ app: XCUIApplication, screen: String) throws {
+        var issues: [String] = []
+        try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
+            let element =
+                issue.element.map { "\($0.elementType.rawValue):'\($0.label)'(\($0.identifier))" } ?? "none"
+            issues.append("[\(screen)] \(issue.compactDescription) (element=\(element))")
+            return true
+        }
+        XCTAssertTrue(
+            issues.isEmpty, "Accessibility audit failed on \(screen):\n" + issues.joined(separator: "\n"))
+    }
+
+    @MainActor func testAuditSignInAndEmptyConversation() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let signIn = app.buttons["signin"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 12))
+        try audit(app, screen: "sign-in-conversation")
+
+        app.buttons["details"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        try audit(app, screen: "settings-details")
+        app.buttons["Done"].tap()
+
+        signIn.tap()
+        let cancel = app.alerts.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        try audit(app, screen: "sign-in-alert")
+        cancel.tap()
+    }
+
+    @MainActor func testAuditMainTourScreens() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let due = app.buttons["due"]
+        XCTAssertTrue(due.waitForExistence(timeout: 12))
+        try audit(app, screen: "conversation-opening")
+
+        due.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        try audit(app, screen: "channel-brief")
+        app.buttons["Done"].tap()
+
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 8))
+        channels.tap()
+        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        try audit(app, screen: "sidebar-channels")
+
+        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let blocked = app.buttons["attention-Studio"]
+        XCTAssertTrue(blocked.waitForExistence(timeout: 8))
+        try audit(app, screen: "needs-you")
+
+        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let studio = app.buttons["channel-Studio"]
+        XCTAssertTrue(studio.waitForExistence(timeout: 8))
+        studio.tap()
+
+        let assignment = app.buttons["assignment"]
+        XCTAssertTrue(assignment.waitForExistence(timeout: 8))
+        try audit(app, screen: "conversation-assignment-collapsed")
+        assignment.tap()
+        try audit(app, screen: "conversation-assignment-expanded")
+
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        details.tap()
+        let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
+        if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+        XCTAssertTrue(history.waitForExistence(timeout: 8))
+        try audit(app, screen: "settings-studio-details")
+
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Work and results"].waitForExistence(timeout: 8))
+        try audit(app, screen: "work-and-results")
+
+        let saved = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
+        if saved.waitForExistence(timeout: 3) {
+            saved.tap()
+            if app.staticTexts["Text to save or share"].waitForExistence(timeout: 5) {
+                try audit(app, screen: "answer-review")
+            }
+        }
+    }
+}
