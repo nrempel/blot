@@ -939,7 +939,7 @@ final class Store: ObservableObject {
 
     func sidebarPreview(for channel: Channel) -> String {
         guard channel.muteResults != true, channel.repositoryCheck == nil, channel.blocked == nil,
-            let page = pageReview(in: channel)?.file, let source = page.source
+            let page = pageReview(in: channel)?.file, let source = page.source, !channel.quietPageMatch
         else { return channel.preview }
         return PageComparison(saved: channel.comparisonPage, incoming: page)?.summary
             ?? "Review page · " + (source.title.isEmpty ? source.address : source.title)

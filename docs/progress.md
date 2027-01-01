@@ -1170,3 +1170,11 @@ A live browser returned 503 on the status request after confirming Finish. The H
 The private Debug browser now offers optional read-only recovery until one hour after a single scheduled read. Both the host and the phone have to opt in. The phone shows the deadline and requests an extended window only after saving the read key. All control and pairing still end after ten minutes. A second job has its own deadline. A channel can collect the result while another draft remains open. No model call or recurring work runs on the computer.
 
 The complete local Swift suite, strict formatting, syntax and project checks passed. The rerun passed all 15 private HTTPS tests, including the interactive handback, plus eight loopback and one simulator launcher test. The scheduled test used a real public page, isolated Chromium and separate Swift processes. It advanced the listener clock past control expiry and passed the read key through a private pipe in place of Keychain. The normal fresh invitation path also passed. Check [Keychain, real timing and the interface](device-checks.md#one-scheduled-browser-read) on a paired iPhone. No hosted screenshot or sign-in run.
+
+## Keep a matching scheduled read quiet
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53093567821) passed at 29fca51. The private browser now offers **Keep matching reads quiet** for one scheduled read when a comparison page is available. A newer copy with the same address, title and captured text stays in its channel and out of Needs you. The review button reports the match. No page is discarded. The comparison runs locally and ignores images. A missing baseline, incomplete text, a title at the host’s 300-scalar limit or a stale timestamp prevents suppression. No permission carries over to another job.
+
+The [device walkthrough](device-checks.md#one-scheduled-browser-read) includes quiet results, VoiceOver, unrelated decisions and removing a comparison. No new screenshot or sign-in run.
+
+The full local suite, strict formatting, syntax and project checks passed. Swift checks covered saving and reloading the scheduled job, retrieval while drafting elsewhere, preserving both drafts and the review, title and text differences, the title cutoff, partial and stale copies, other URLs, the default behavior and forgetting a baseline.

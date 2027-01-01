@@ -1038,8 +1038,11 @@ struct Conversation: View {
                     focused = false
                     pageReview = page
                 } label: {
-                    Label("Review page · " + host, systemImage: "globe")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    Label(
+                        channel.quietPageMatch ? "Title and text match · " + host : "Review page · " + host,
+                        systemImage: channel.quietPageMatch ? "checkmark.circle" : "globe"
+                    )
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }.accessibilityHint("Saved for review. Not attached.")
                     .accessibilityIdentifier("review-page")
             }
@@ -1495,6 +1498,7 @@ struct PlanNotice: View {
         @State private var reviewed: SnapshotJob?
         @State private var inspecting = false
         @State private var later = false
+        @State private var quietIfMatching = false
         @State private var readDate = Date()
         @State private var submitted = false
         @State private var busy = false
@@ -1539,6 +1543,7 @@ struct PlanNotice: View {
                         inspecting = false
                         recoverAfterClose = false
                         later = false
+                        quietIfMatching = false
                         readDate = Date(
                             timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600)
                         reviewed = job
@@ -1649,7 +1654,10 @@ struct PlanNotice: View {
             }
             if grant.allowLater == true && !inspecting {
                 Toggle("Read later", isOn: $later)
-                    .onChange(of: later) { _, _ in recoverAfterClose = false }
+                    .onChange(of: later) { _, _ in
+                        recoverAfterClose = false
+                        quietIfMatching = false
+                    }
                 if later {
                     DatePicker(
                         "Read once", selection: $readDate,
@@ -1659,6 +1667,17 @@ struct PlanNotice: View {
                         "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
+                    if let saved = store.channel.comparisonPage?.source, saved.address == job.address,
+                        saved.canCompareQuietly, saved.fetched < readDate
+                    {
+                        Toggle("Keep matching reads quiet", isOn: $quietIfMatching)
+                        if quietIfMatching {
+                            Text(
+                                "If the saved title and text match, keep the result here and skip “Needs you”. Images aren’t compared."
+                            )
+                            .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     if readDate.timeIntervalSince1970 >= grant.expires
                         && !(recoverAfterClose && deadline != nil)
                     {
@@ -1770,6 +1789,10 @@ struct PlanNotice: View {
                                             date,
                                             format: .dateTime.month().day().hour().minute().timeZone()
                                         )
+                                    }
+                                    if job.quietIfMatching == true, store.channel.comparisonPage != nil {
+                                        Text("Matching title and text will stay out of Needs you.")
+                                            .font(.footnote).foregroundStyle(.secondary)
                                     }
                                     Text(
                                         "Keep the computer awake and the host open. Check back after the scheduled time."
@@ -1891,7 +1914,14 @@ struct PlanNotice: View {
             guard !busy, candidate(grant) == job else { return }
             var submission = job
             if action == .start && inspecting { submission.inspection = true }
-            if action == .start && later { submission.scheduledFor = Int(readDate.timeIntervalSince1970) }
+            if action == .start && later {
+                submission.scheduledFor = Int(readDate.timeIntervalSince1970)
+                if quietIfMatching, let saved = store.channel.comparisonPage?.source,
+                    saved.address == job.address, saved.canCompareQuietly, saved.fetched < readDate
+                {
+                    submission.quietIfMatching = true
+                }
+            }
             let job = submission
             let recover =
                 recoverAfterClose

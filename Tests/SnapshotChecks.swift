@@ -366,6 +366,55 @@ import Foundation
     assert(PageComparison(saved: file, incoming: partial)?.summary == "Captured excerpts match")
     let otherPage = try Passage(snapshot: receipt("finished", address: BrowserSource.pages[1]))
     assert(PageComparison(saved: file, incoming: otherPage) == nil)
+    do {
+        let folder = root.appendingPathComponent("quiet-check")
+        let monitor = Store(localFolder: folder)
+        let oldData = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "2026-12-01", with: "2026-11-01")
+        let baseline = try Passage(snapshot: Data(oldData.utf8))
+        monitor.channel.comparisonPage = baseline
+        monitor.channel.draft = "Unsent"
+        let scheduledJob = SnapshotJob(
+            id: job.id, address: job.address, channel: monitor.channel.id,
+            owner: monitor.state.owner, computer: host,
+            scheduledFor: Int(file.source!.fetched.timeIntervalSince1970) - 1, quietIfMatching: true)
+        try monitor.reserveSnapshot(scheduledJob)
+        assert(monitor.createChannel(named: "Elsewhere"))
+        monitor.channel.draft = "Keep typing"
+        try monitor.recordSnapshot(scheduledJob, response: data, status: 200)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.draft == "Keep typing" && restored.state.attention(at: now).isEmpty)
+        var origin = restored.state.channels.first { $0.id == scheduledJob.channel }!
+        assert(origin.quietPageMatch && restored.sidebarPreview(for: origin) == "Draft · Unsent")
+        assert(restored.pageReview(in: origin)?.file == file && origin.passage == nil)
+        origin.snapshotJob?.quietIfMatching = nil
+        assert(origin.pageAttention(owner: restored.state.owner)?.kind == .ready)
+        origin.snapshotJob = scheduledJob
+        func titled(_ bytes: String, _ title: String) throws -> Passage {
+            try Passage(snapshot: Data(bytes.replacingOccurrences(of: "Source", with: title).utf8))
+        }
+        let newData = String(decoding: data, as: UTF8.self)
+        let titleChange = try titled(newData, "Different")
+        let atLimit = String(repeating: "🌎", count: 300)
+        let longOld = try titled(oldData, atLimit)
+        let longNew = try titled(newData, atLimit)
+        for (before, after) in [
+            (baseline, titleChange), (longOld, longNew), (baseline, changed), (baseline, partial),
+            (baseline, otherPage),
+            (file, file), (partial, file), (otherPage, file),
+        ] {
+            origin.comparisonPage = before
+            origin.snapshotProgress = SnapshotProgress(step: .ready(after), confirmed: now)
+            assert(!origin.quietPageMatch)
+            if after != otherPage {
+                assert(origin.pageAttention(owner: restored.state.owner)?.kind == .ready)
+            }
+        }
+        restored.open(origin.id)
+        try restored.forgetComparison(baseline, in: origin.id, owner: restored.state.owner)
+        assert(restored.state.attention(at: now).first?.title == "Review scheduled read")
+        assert(restored.pageReview?.job == scheduledJob && restored.channel.draft == "Unsent")
+    }
     let prefix = String(repeating: "🌍", count: 7900)
     let excerpt = PageComparison.Change(prefix, prefix + "late")!
     assert(excerpt.before.count <= 38 && excerpt.after.hasSuffix("late"))

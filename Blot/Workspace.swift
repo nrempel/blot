@@ -1198,6 +1198,9 @@ struct BrowserSource: Codable, Equatable {
 
     var link: URL? { Self.supports(address) ? URL(string: address) : nil }
     var summary: String { truncated ? "Truncated page snapshot" : "Page snapshot" }
+
+    // Earlier hosts clipped titles at 300 scalars without flagging the cut.
+    var canCompareQuietly: Bool { !truncated && title.unicodeScalars.count < 300 }
     var citation: String {
         [summary + " · Imported, unverified", address, ISO8601DateFormatter().string(from: fetched), title]
             .joined(separator: "\n")
@@ -1679,13 +1682,25 @@ struct ActiveAssignment: Identifiable {
 }
 
 extension Channel {
+    // Compare only the captured title and text. A stale or partial read
+    // cannot establish that the scheduled check matched the saved copy.
+    var quietPageMatch: Bool {
+        guard let job = snapshotJob, job.quietIfMatching == true, let due = job.scheduledDate,
+            job.channel == id, let saved = comparisonPage, let old = saved.source,
+            let incoming = snapshotProgress?.preview, let new = incoming.source,
+            job.address == new.address, old.address == new.address, new.link != nil,
+            new.fetched >= due, new.fetched > old.fetched, old.canCompareQuietly, new.canCompareQuietly
+        else { return false }
+        return old.title == new.title && saved.text == incoming.text
+    }
+
     // Only completed remote jobs need a prompt. Local imports already went
     // through the picker and stay available from the original channel.
     func pageAttention(owner: UUID?) -> AttentionItem? {
         guard muteResults != true, archived != true, let job = snapshotJob,
             job.owner == owner, job.channel == id, let progress = snapshotProgress,
             let file = progress.preview, let source = file.source,
-            source.address == job.address, source.link != nil
+            source.address == job.address, source.link != nil, !quietPageMatch
         else { return nil }
         let comparison = PageComparison(saved: comparisonPage, incoming: file)
         return AttentionItem(
@@ -2210,6 +2225,7 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
     var computer: String?
     var scheduledFor: Int?
     var inspection: Bool?
+    var quietIfMatching: Bool?
 
     var scheduledDate: Date? { scheduledFor.map { Date(timeIntervalSince1970: Double($0)) } }
 
