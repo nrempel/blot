@@ -189,6 +189,7 @@ struct Conversation: View {
     @ObservedObject private var intents = IntentCoordinator.shared
     @State private var channels = false
     @State private var channelsNeeds = false
+    @State private var channelsPresentation = UUID()
     @State private var returnReview: ReturnReview?
     @State private var returnChoice: (ReturnReview, ReturnReview.Selection)?
     @State private var reviewingShare: SharedItem?
@@ -531,6 +532,7 @@ struct Conversation: View {
                 }
             ) {
                 Channels(needs: $channelsNeeds, selection: $attentionTarget, pageDestination: $pageDestination)
+                    .id(channelsPresentation)
             }
             .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
                 ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
@@ -592,6 +594,7 @@ struct Conversation: View {
                 guard show else { return }
                 intents.openNeedsYou = false
                 dismissChannelPresentations()
+                channelsPresentation = UUID()
                 channelsNeeds = true
                 channels = true
             }
