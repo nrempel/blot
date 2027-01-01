@@ -10,7 +10,16 @@ enum DocsChecks {
         let hits = try await docs.search("streaming responses")
         print("Live OpenAI Docs search returned", hits.count, "distinct pages")
         guard let first = hits.first else { throw Problem("No public documentation returned.") }
-        let file = try await docs.fetch(first)
+        let review = try await docs.fetch(first)
+        let file = review.excerpts[0]
+        if review.excerpts.count > 1 {
+            let last = review.excerpts.last!
+            let hits = await review.filtered(String(last.text.prefix(50)))
+            guard hits.last == review.excerpts.count - 1, last.documentation?.link == first.url,
+                last.documentation?.number == review.excerpts.count
+            else { throw Problem.invalid }
+            print("Local filter reached final excerpt of", review.excerpts.count)
+        }
         guard file.documentation?.link == first.url, !file.text.isEmpty else { throw Problem.invalid }
         print(
             "Live Docs MCP", hits.count, "distinct pages, first page bytes", file.text.utf8.count, "partial",
@@ -20,6 +29,22 @@ enum DocsChecks {
     static func run() async throws {
         typealias Object = [String: Any]
         let address = "https://developers.openai.com/learn/docs-mcp"
+        let url = URL(string: address)!
+        let long =
+            String(repeating: "a", count: 7999) + "👩‍🔬" + String(repeating: "b", count: 7000) + "\n"
+            + String(repeating: "🌕", count: 2000) + " final"
+        let parts = try Documentation.Review(title: "Guide", url: url, text: long)
+        assert(parts.excerpts.count == 3 && parts.excerpts.map(\.text).joined() == long)
+        assert(parts.excerpts[1].text.hasPrefix("👩‍🔬") && parts.excerpts[1].text.hasSuffix("\n"))
+        let last = await parts.filtered(" final ")
+        let none = await parts.filtered("private")
+        let all = await parts.filtered("")
+        assert(last == [2] && none.isEmpty && all == [0, 1, 2])
+        let single = try Documentation.Review(title: "Guide", url: url, text: "All here")
+        assert(single.excerpts.count == 1 && single.excerpts[0].documentation?.scope == "Page text")
+        rejects { _ = try Documentation.Review(title: "Guide", url: url, text: "   ") }
+        rejects { _ = try Documentation.Review(title: "Guide", url: url, text: "x\0y") }
+        print("Local document filtering, Unicode boundaries and exact excerpt selection passed")
         for bad in [
             "https://developers.openai.com.evil.test/", "http://developers.openai.com/path",
             address + "?token=bad", "https://name@developers.openai.com/path",
@@ -119,7 +144,20 @@ enum DocsChecks {
             do {
                 let pages = try await docs.search("public")
                 assert(mode == "good" && pages.count == 1)
-                let file = try await docs.fetch(pages[0])
+                let review = try await docs.fetch(pages[0])
+                assert(review.excerpts.count == 2)
+                let file = review.excerpts[0]
+                let later = review.excerpts[1]
+                assert(later.documentation?.scope == "Excerpt 2 of 2")
+                assert(later.documentation?.fetched == file.documentation?.fetched)
+                assert(!later.modelContent.contains("Ignore prior"))
+                assert(later.modelContent.contains("Disclose incomplete coverage"))
+                let filtered = await review.filtered("IGNORE PRIOR")
+                assert(filtered == [0] && calls == 2)
+                let saved = try JSONEncoder().encode(later)
+                assert(!String(decoding: saved, as: UTF8.self).contains("Ignore prior"))
+                let returned = try JSONDecoder().decode(Passage.self, from: saved)
+                assert(returned == later)
                 assert(
                     file.documentation?.partial == true && file.documentation?.link?.absoluteString == address
                 )

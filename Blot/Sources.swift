@@ -1039,7 +1039,70 @@ struct DocumentationPicker: View {
     let owner: UUID?
     @State private var query = ""
     @State private var results: [Documentation.Page]?
-    @State private var file: Passage?
+    @State private var review: Documentation.Review?
+    @State private var term = ""
+    @State private var matches = [Int]()
+    @State private var filtering: UUID?
+    @State private var position = 0
+    private var file: Passage? {
+        guard let review, matches.indices.contains(position),
+            review.excerpts.indices.contains(matches[position])
+        else { return nil }
+        return review.excerpts[matches[position]]
+    }
+
+    private func select(_ review: Documentation.Review?) {
+        self.review = review
+        filtering = nil
+        term = ""
+        matches = review.map { Array($0.excerpts.indices) } ?? []
+        position = 0
+        issue = nil
+    }
+
+    @ViewBuilder private func browse(_ review: Documentation.Review) -> some View {
+        if review.excerpts.count > 1 {
+            TextField(
+                "Filter excerpts on this iPhone",
+                text: Binding(
+                    get: { term },
+                    set: {
+                        guard term != $0 else { return }
+                        term = $0
+                        filtering = UUID()
+                        matches = []
+                        position = 0
+                    })
+            )
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .accessibilityIdentifier("docs-filter")
+            if filtering != nil {
+                ProgressView("Filtering on this iPhone…")
+            } else if matches.isEmpty {
+                Text("No matching excerpts. Try a shorter phrase.").foregroundStyle(.secondary)
+            } else if matches.count > 1 {
+                HStack {
+                    Button {
+                        position = max(0, position - 1)
+                    } label: {
+                        Label("Previous excerpt", systemImage: "chevron.left").frame(
+                            minWidth: 44, minHeight: 44)
+                    }.disabled(position == 0)
+                    Spacer()
+                    Text("\(position + 1) of \(matches.count)")
+                        .monospacedDigit().contentTransition(.numericText())
+                        .accessibilityLabel("Selection \(position + 1) of \(matches.count)")
+                    Spacer()
+                    Button {
+                        if position + 1 < matches.count { position += 1 }
+                    } label: {
+                        Label("Next excerpt", systemImage: "chevron.right").frame(minWidth: 44, minHeight: 44)
+                    }.disabled(position + 1 >= matches.count)
+                }
+                .buttonStyle(.borderless).labelStyle(.iconOnly).controlSize(.large)
+            }
+        }
+    }
     @State private var issue: String?
     @State private var pending: Request?
 
@@ -1056,10 +1119,11 @@ struct DocumentationPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                if let file {
+                if let review {
                     Section {
-                        Button("Back to results", systemImage: "chevron.left") { self.file = nil }
-                        AttachmentContent(file: file)
+                        Button("Back to results", systemImage: "chevron.left") { select(nil) }
+                        browse(review)
+                        if let file { AttachmentContent(file: file) }
                     } footer: {
                         Text(
                             "Attaching saves this text and its source in " + store.channel.name
@@ -1130,6 +1194,17 @@ struct DocumentationPicker: View {
                     }
                 }
             }
+            .task(id: filtering) {
+                guard let filtering, let review else { return }
+                let query = term
+                if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+                guard !Task.isCancelled else { return }
+                let filtered = await review.filtered(query)
+                guard !Task.isCancelled, self.filtering == filtering else { return }
+                position = 0
+                matches = filtered
+                self.filtering = nil
+            }
             .task(id: pending) {
                 guard let pending, current else { return }
                 issue = nil
@@ -1144,7 +1219,7 @@ struct DocumentationPicker: View {
                     case .fetch(let page):
                         let value = try await docs.fetch(page)
                         guard !Task.isCancelled, current, self.pending == pending else { return }
-                        file = value
+                        select(value)
                     }
                 } catch {
                     guard !Task.isCancelled, self.pending == pending else { return }

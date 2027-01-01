@@ -79,13 +79,58 @@ struct Documentation {
         return pages
     }
 
-    func fetch(_ page: Page) async throws -> Passage {
+    /// The full page lives only in the picker. An attachment keeps one
+    /// reviewed excerpt and can never expand to include its neighbors.
+    struct Review: Sendable {
+        let excerpts: [Passage]
+
+        init(title: String, url: URL, text: String, fetched: Date = .now) throws {
+            guard Documentation.link(url.absoluteString) == url, !text.contains("\0") else {
+                throw Problem.invalid
+            }
+            var pieces = [Passage]()
+            var start = text.startIndex
+            while start < text.endIndex {
+                try Task.checkCancellation()
+                var end = start
+                var lineBreak: String.Index?
+                var size = 0
+                while end < text.endIndex {
+                    let character = text[end]
+                    size += character.unicodeScalars.count
+                    if size > 8000 { break }
+                    end = text.index(after: end)
+                    if size >= 6000 && character.isNewline { lineBreak = end }
+                }
+                guard end > start else { throw Problem.invalid }
+                if end < text.endIndex, let lineBreak { end = lineBreak }
+                let piece = String(text[start..<end])
+                if !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    pieces.append(try Passage(name: title, bytes: Data(piece.utf8)))
+                }
+                start = end
+            }
+            guard !pieces.isEmpty else { throw Problem("This documentation page has no text.") }
+            let partial = pieces.count > 1 || pieces[0].text != text
+            for index in pieces.indices {
+                pieces[index].documentation = DocumentationSource(
+                    address: url.absoluteString, fetched: fetched, partial: partial,
+                    number: partial ? index + 1 : nil, count: partial ? pieces.count : nil)
+            }
+            excerpts = pieces
+        }
+
+        func filtered(_ query: String) async -> [Int] {
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            return excerpts.indices.filter {
+                term.isEmpty || excerpts[$0].text.localizedCaseInsensitiveContains(term)
+            }
+        }
+    }
+
+    func fetch(_ page: Page) async throws -> Review {
         let text = try await call("fetch_openai_doc", arguments: ["url": page.url.absoluteString])
-        let excerpt = String(text.unicodeScalars.prefix(8000))
-        var file = try Passage(name: page.title, bytes: Data(excerpt.utf8))
-        file.documentation = DocumentationSource(
-            address: page.url.absoluteString, fetched: Date(), partial: text != excerpt)
-        return file
+        return try Review(title: page.title, url: page.url, text: text)
     }
 
     private func call(_ name: String, arguments: Object) async throws -> String {
@@ -181,5 +226,12 @@ struct DocumentationSource: Codable, Equatable {
     let address: String
     let fetched: Date
     let partial: Bool
+    var number: Int?
+    var count: Int?
+    var scope: String {
+        if !partial { return "Page text" }
+        guard let number, let count, count > 1, (1...count).contains(number) else { return "Partial excerpt" }
+        return "Excerpt \(number) of \(count)"
+    }
     var link: URL? { Documentation.link(address) }
 }

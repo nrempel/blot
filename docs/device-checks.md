@@ -59,7 +59,7 @@ For a timing check, leave Safari open beyond five minutes without returning a ca
 
 ## Public documentation without an account
 
-In a signed-out channel, enter a draft, open **+ → OpenAI Docs** and check that the search is blank. Search for “streaming responses”. Stop once, retry, then select a result. Check the URL and read time. Verify long pages show an excerpt warning. Return to the list, then cancel. The draft should be unchanged. Repeat and attach a page. Relaunch and verify the original draft, linked source and identical text. Remove it. Check offline errors and make sure an earlier preview cannot replace a current file. No model request should be made.
+In a signed-out channel, enter a draft, open **+ → OpenAI Docs** and check that the search is blank. Search for “streaming responses”. Stop once, retry, then select a result. Check the URL and read time. Verify long pages show an excerpt warning. Go to a later excerpt, filter by a phrase from it, and check the original excerpt number. Type a nonexistent term, verify Attach disappears and clear the field. Check both arrows with VoiceOver and large text. Return to the list, then cancel. The draft should be unchanged. Repeat and attach a later excerpt. Relaunch and verify the original draft, linked source, excerpt number and identical text without neighboring excerpts. Remove it. Check offline errors and make sure an earlier preview cannot replace a current file. No model request should be made.
 
 ## Optional cited search check
 

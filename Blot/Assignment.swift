@@ -536,7 +536,7 @@ struct AttachmentContent: View {
                 Text(docs.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())
                 Text(
                     docs.partial
-                        ? "OpenAI Docs · Excerpt only. The rest of this page is omitted."
+                        ? "OpenAI Docs · " + docs.scope + ". The rest of this page is omitted."
                         : "OpenAI Docs · Page text"
                 )
                 .font(.subheadline).foregroundStyle(.secondary)

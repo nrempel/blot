@@ -127,6 +127,8 @@ Tap **Open thread** for the original conversation. For a combined update, select
 
 **Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. When replying to a comparison, turn on **Include previous response** if you want Blot to edit or shorten its answer. Separately choose which numbered answers to attach again. Answer 2 keeps its number even when Answer 1 is unavailable. Leave all switches off to reply without attaching any excerpts. For an interrupted original comparison, open **Review retry** and reselect each answer.
 
+**OpenAI Docs.** Write your question, then choose **+ → OpenAI Docs**. Search with public terms only. The search and the page you choose go to OpenAI Docs. Your draft stays in Blot. For a long page, use the arrows or filter the excerpts on your iPhone. The filter checks each excerpt separately, so try a shorter phrase if a match crosses a boundary. Choose **Attach** to keep the displayed text and source with your draft. Only that excerpt goes with your question when you send it.
+
 **Files.** Choose **+ → Attach from Files** to bring a document into the current draft.
 
 - For a screenshot or photo, choose **+ → Text from photo**. Pick one image up to 20 MB. Correct names and amounts and remove private details before tapping **Attach**. You can attach up to 32 KB of text. The conversation gets no picture, so describe anything visual that matters in your message.
