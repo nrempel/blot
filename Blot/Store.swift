@@ -13,6 +13,7 @@ struct RequestChoices {
     var omitPreference = false
     var excluded = Set<UUID>()
     var includeComparisonAnswer = false
+    var omitSearchAnswer = false
     var useAnswerEnding = false
 }
 
@@ -132,7 +133,9 @@ struct ReplyReview: Identifiable {
         copy.snapshot = choices.applying(to: snapshot)
         // A comparison may quote even a now-unavailable source. Suppress
         // only the outgoing copy. The user keeps the full local transcript.
-        if isComparisonReply && (!choices.includeComparisonAnswer || comparisonAnswer == nil) {
+        if (isComparisonReply && (!choices.includeComparisonAnswer || comparisonAnswer == nil))
+            || (original.webGeneration != nil && choices.omitSearchAnswer)
+        {
             copy.planned.previous = []
             copy.planned.answerPositions = []
         } else if choices.useAnswerEnding, hasLongAnswer, let end = answerExcerpt(ending: true),
@@ -2736,7 +2739,7 @@ final class Store: ObservableObject {
         guard canRequest else { return }
         let prior = current.answer.isEmpty ? current.previous.last : current.answer
         if current.passage != nil || current.repo != nil || current.reference != nil
-            || prior?.dropFirst(6000).isEmpty == false
+            || current.webGeneration != nil || prior?.dropFirst(6000).isEmpty == false
         {
             guard let label else { return }
             var preview = channel

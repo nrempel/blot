@@ -1516,3 +1516,9 @@ The local suite, 19 host checks, strict lint, parsing and project checks passed.
 Live OpenAI Docs MCP returned ten distinct pages for “streaming responses”. A local filter on the first result found the last of 287 excerpts. Controlled checks covered Unicode boundaries, empty content, an untrusted instruction in an excluded excerpt and a later selection after encoding and decoding. [Native review](device-checks.md) still needs the keyboard, large text, both arrows, VoiceOver and restoring the exact attachment after relaunch. No new native build or tour.
 
 The first live run timed out in a separate cancellation test before it reached Docs. That test now waits for the pull request lookup to start before stopping it. The local suite, all 19 host checks and three consecutive repeat Swift runs passed, along with strict lint, Swift parsing and project checks.
+
+## Preserve the search boundary across replies
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53131459413) passed on 27b3a31. The private cited search check already sent only the public question. Short replies could previously add unrelated recent messages, shared brief entries and writing preferences. Search threads now skip that automatic context on every generation, including retries. Every follow-up opens the message review. The previous answer can be removed from one outgoing request while its original links stay in the thread. Fresh search still requires separate consent.
+
+Controlled streams verified the serialized request input against both reviews, including one with citations and one without the previous response. Cancellation, duplicate confirmation, relaunch and a separate channel draft were checked. The full local suite, all 19 host checks, lint, parsing and project checks passed. [Private search verification](device-checks.md#optional-cited-search-check) still needs an eligible account, live citation checks and native accessibility review. No tour.

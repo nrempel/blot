@@ -430,6 +430,12 @@ extension InferenceChecks {
         assert(last.phase == .finished && last.isWebSearch && last.webAnswer == result)
         assert(last.answer == result.plain && saved.channel.turns.last?.omitFromContext == true)
         assert(!saved.channel.recentExchanges().contains { $0.id == last.id })
+        try await WorkerChecks.checkSearchReplies(saved)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.workers.last?.webAnswer == result)
+        assert(restored.channel.draft == "Unrelated draft")
+        assert(restored.channel.preference == "Private preference")
+        assert(restored.channel.sharedBrief.first?.text == "Private fact")
         saved.channel.setReply("Follow-up", for: last.id)
         let revision = saved.channel.revise(last.id)!
         assert(!revision.isWebSearch && revision.webAnswer == result)

@@ -42,7 +42,7 @@ The [private continuation check](device-checks.md#finish-one-open-response) is a
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) makes web search subject to model, account and workspace support. The [Responses web search guide](https://developers.openai.com/api/docs/guides/tools-web-search) describes the tool and linked annotations. This gives OpenAI control of retrieval for one question. It grants no computer or browser session to Blot.
 
-The [private check](device-checks.md) requires a completed search action and usable inline HTTPS citations in the final response. Only the final cited result is displayed. Missing evidence or a capability error ends the attempt without fallback. Verify Unicode scalar offsets against a live response before enabling this on phones.
+The [private check](device-checks.md) requires a completed search action and usable inline HTTPS citations in the final response. Only the final cited result is displayed. Missing evidence or a capability error ends the attempt without fallback. Replies and retries in that thread use ordinary inference with a mandatory review. They exclude automatic messages, the channel brief and writing preferences. The user can remove the previous response from the outgoing messages without deleting the local copy. Verify Unicode scalar offsets against a live response before enabling this on phones.
 
 ## An isolated computer and browser for a worker
 

@@ -622,7 +622,7 @@ struct Channel: Codable, Identifiable {
     /// or retrying edits a turn in place, so use the current preview as a
     /// second bound. Never introduce later conversations to an older task.
     func automaticHistory(for worker: Worker) -> [Worker] {
-        guard worker.specialist == nil, worker.passage?.timeOnlyPlan != true else { return [] }
+        guard !worker.isolatesContext else { return [] }
         let earlier = recentExchanges(before: worker.id, excludingSamples: worker.references)
         guard worker.instructions.count > 1 || worker.attempts?.isEmpty == false else { return earlier }
         let visible = Set(contextWindow().flatMap(\.workers).map(\.id))
@@ -849,7 +849,7 @@ extension Channel {
     }
 
     func requestScope(for worker: Worker) -> Channel {
-        guard worker.specialist != nil || worker.passage?.timeOnlyPlan == true else { return self }
+        guard worker.isolatesContext else { return self }
         return withoutAutomaticContext
     }
 
@@ -1066,6 +1066,11 @@ struct Worker: Codable, Identifiable, Equatable {
     var webGeneration: UUID?
     var webAnswer: WebAnswer?
     var isWebSearch: Bool { webGeneration == generation }
+    // Only the original generation searches. Its isolation lasts through
+    // every reply and retry, including those restored from disk.
+    var isolatesContext: Bool {
+        webGeneration != nil || specialist != nil || passage?.timeOnlyPlan == true
+    }
     var retryable: Bool?
     var requestWithheld: Bool?
     // Local observation time only. Never persist an OpenAI response ID.
@@ -1752,7 +1757,7 @@ extension Workspace {
         String]]
     {
         var input = channel.context(for: worker)
-        if worker.specialist == nil && worker.passage?.timeOnlyPlan != true && !channel.sharedBrief.isEmpty {
+        if !worker.isolatesContext && !channel.sharedBrief.isEmpty {
             let background = try BriefItem.encodeBackground(channel.sharedBrief)
             input.insert(
                 [

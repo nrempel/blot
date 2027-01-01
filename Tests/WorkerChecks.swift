@@ -3133,3 +3133,58 @@ extension WorkerChecks {
         print("Stop choice cancels only the selected public lookup and preserves chat, browser and evidence")
     }
 }
+
+extension WorkerChecks {
+    static func checkSearchReplies(_ store: Store) async throws {
+        store.accountStatus = .enabled("Test")
+        store.model = "Current"
+        let turn = store.channel.turns.last!
+        let search = turn.workers[0]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: search.id)
+        store.channel.draft = "Unrelated draft"
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            for (index, message) in ["Explain that citation", "Separate question"].enumerated() {
+                let worker = route.resolve(in: store.channel)!
+                store.channel.setReply(message, for: worker.id)
+                store.submitReply(route, generation: worker.generation)
+                guard let review = store.pendingReview else { fatalError("Search reply skipped review") }
+                assert(wire.calls[message] == nil && review.snapshot.preference.isEmpty)
+                assert(review.snapshot.sharedBrief.isEmpty && review.snapshot.recentExchanges().isEmpty)
+                let choices = RequestChoices(omitSearchAnswer: index == 1)
+                let expected = review.scoped(choices).conversation
+                if index == 0 {
+                    assert(expected.map { $0["content"]! } == ["Public question", search.answer, message])
+                    assert(search.answer.contains("https://example.org/report"))
+                    store.dismissReview()
+                    assert(store.channel.reply(to: worker.id) == message && wire.calls.isEmpty)
+                    store.submitReply(route, generation: worker.generation)
+                } else {
+                    assert(
+                        expected.map { $0["content"]! } == [
+                            "Public question", "Explain that citation", message,
+                        ])
+                }
+                let active = store.pendingReview!
+                store.confirmReview(active.id, choices: choices)
+                store.confirmReview(active.id, choices: choices)
+                try await Responses.waitFor { wire.calls[message] != nil }
+                let data = wire.bodies[message]!
+                let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+                assert(body["input"] as? [[String: String]] == expected)
+                let payload = String(decoding: data, as: UTF8.self)
+                assert(!payload.contains("Private") && !payload.contains("Unrelated draft"))
+                assert(!payload.contains("web_search"))
+                wire.calls[message]!.yield(
+                    #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Explanation"}]}]}}"#
+                )
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                assert(!store.channel.recentExchanges().contains { $0.id == worker.id })
+            }
+        }
+        assert(wire.calls.count == 2 && store.channel.draft == "Unrelated draft")
+        print(
+            "Cited search follow-ups match the preview, omit optional text and exclude private channel context"
+        )
+    }
+}

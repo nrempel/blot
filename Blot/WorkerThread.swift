@@ -95,8 +95,10 @@ struct WorkerThread: View {
                             answer(worker.answer, title: worker.title, worker: worker)
                         }
                         if worker.webGeneration != nil {
-                            Text("Replies here won’t search the web again.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                            Text(
+                                "Replies stay in this thread. Blot won’t search again or add channel context."
+                            )
+                            .font(.footnote).foregroundStyle(.secondary)
                         }
                         if worker.phase == .finished, worker.instructions.count > 1,
                             worker.specialist == nil, !store.tour, !store.sourceTour, !store.identityMismatch,
@@ -412,15 +414,23 @@ struct ReplyReviewSheet: View {
     }
 
     @ViewBuilder private var previousResponse: some View {
-        if review.isComparisonReply || review.hasLongAnswer,
+        if review.isComparisonReply || review.hasLongAnswer || review.original.webGeneration != nil,
             let answer = review.answerExcerpt(ending: choices.useAnswerEnding)
         {
             Section {
                 if review.isComparisonReply {
                     Toggle("Include previous response", isOn: $choices.includeComparisonAnswer)
                         .accessibilityIdentifier("include-comparison-response")
+                } else if review.original.webGeneration != nil {
+                    Toggle(
+                        "Include previous response",
+                        isOn: Binding(
+                            get: { !choices.omitSearchAnswer },
+                            set: { choices.omitSearchAnswer = !$0 })
+                    )
+                    .accessibilityIdentifier("include-search-response")
                 }
-                if review.hasLongAnswer {
+                if review.hasLongAnswer && !choices.omitSearchAnswer {
                     Picker("Part to use", selection: $choices.useAnswerEnding) {
                         Text("Beginning").tag(false)
                         Text("End").tag(true)
@@ -500,6 +510,14 @@ struct ReplyReviewSheet: View {
                 Section((review.retry ? "Retry in " : "Reply in ") + review.channel) {
                     Text(review.original.title).font(.headline)
                     Text(review.message).textSelection(.enabled)
+                    if review.original.webGeneration != nil {
+                        Label("No new web search", systemImage: "globe")
+                            .font(.subheadline.weight(.medium))
+                        Text(
+                            "Only the messages shown below go to ChatGPT. Your channel history, brief and writing preferences stay out."
+                        )
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
                     if review.retry {
                         Text(
                             review.original.deliveryNotice

@@ -67,7 +67,9 @@ After testing a normal streamed answer, quit Blot in the private simulator and r
 
 1. Type a public question in a clean draft, such as “Start with 🌍 Café. When was the latest stable Swift release? Cite swift.org.” Choose **Search the web…** from the plus menu. Check the account, model and exact text. Cancel and verify the draft remains.
 2. Confirm once if you agree to use your plan. Check link placement after the emoji, open the citations, compare the claims to the source and verify the saved answer after relaunch. Check that copied text includes the URLs.
-3. On a restricted account, expect a visible failure with no invented sources or automatic retry. A reply to a search uses ordinary inference. Start another search explicitly for fresh information.
+3. Write a separate draft in the channel and open the search thread. Ask about one citation. Before sending, inspect **Messages in this request**. Verify that it contains the question, the displayed answer excerpt and your reply. Turn off **Include previous response** and check that the answer and its links disappear from the outgoing messages. Cancel and confirm both drafts remain.
+4. Send a reviewed reply and verify the original citations are still available. Reply again after relaunch. Confirm other messages, the channel brief and writing preference stay out. Replies use ordinary inference. Start another search explicitly for fresh information.
+5. On a restricted account, expect a visible failure with no invented sources or automatic retry.
 
 ## Check the signed-out browser handoff
 
