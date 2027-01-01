@@ -2280,8 +2280,14 @@ final class Store: ObservableObject {
         guard canChangeDraft, channel.repo == proposal.source.repo, channel.name == proposal.channelName,
             draftToSave(in: channel.id) == proposal.question
         else { throw Problem("The channel or question changed. Review the source again.") }
-        try checkRepository(
-            proposal.source, in: proposal.question.channel, saving: proposal.question, read: read)
+        if let prior = proposal.prior,
+            channel.nextReview(for: proposal.source.repo, now: .now) != prior
+        {
+            throw Problem("The reviewed dates changed. Check the new window before continuing.")
+        }
+        try startRepositoryCheck(
+            proposal.source, in: proposal.question.channel, automatic: nil,
+            question: proposal.question, comparePrior: proposal.prior != nil, read: read)
     }
 
     /// The only authority granted here is a public, bounded read. Never attach to a
@@ -2337,7 +2343,7 @@ final class Store: ObservableObject {
         resumeLinks: Bool = false,
         reviewedPrefix: CommitCheck? = nil,
         command: String? = nil,
-        question: DraftToSave? = nil,
+        question: DraftToSave? = nil, comparePrior: Bool = false,
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
@@ -2459,7 +2465,7 @@ final class Store: ObservableObject {
                     let result = try await source.read(using: read)
                     check.rows = result.rows
                     check.incomplete = result.incomplete
-                    if !checkLinks {
+                    if !checkLinks || comparePrior {
                         guard let origin = state.channels.first(where: { $0.id == destination }) else {
                             return
                         }

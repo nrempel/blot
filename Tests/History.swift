@@ -2240,3 +2240,84 @@ extension HistoryChecks {
             "lookups without repeating the first or rereading commits")
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func continueQuestion(live: Bool = false) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let now = Date()
+        let project = live ? "nrempel/blot" : "example/project"
+        let source = try PublicHistory(
+            project, since: now.addingTimeInterval(-7200),
+            until: now.addingTimeInterval(-3600))
+        let sha = String(repeating: "b", count: 40)
+        let read: PublicHistory.Read = { request in
+            guard let url = request.url, url.host == "api.github.com", request.httpMethod == "GET",
+                request.value(forHTTPHeaderField: "Authorization") == nil, request.httpBody == nil,
+                !url.absoluteString.contains("Studio")
+            else { throw Problem.invalid }
+            if live { return try await NoRedirect.session.data(for: request) }
+            let rows =
+                url.path.hasSuffix("/pulls")
+                ? "[]"
+                : """
+                [{"sha":"\(sha)","commit":{"message":"Current title"}}]
+                """
+            return (
+                Data(rows.utf8),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        store.channel.name = "Studio"
+        store.channel.repo = project
+        store.channel.draft = "What changed in Studio since my last review?"
+        assert(store.publicQuestion == nil)
+        let baseline = try await source.read(using: read)
+        guard !baseline.incomplete else { throw Problem("A complete baseline is needed.") }
+        store.channel.repositoryCheck = RepositoryCheck(
+            id: UUID(), repo: project, window: source.window, range: source.range,
+            stage: .ready, rows: baseline.rows)
+        try store.markCommitsReviewed(
+            SourceDestination(store.channel, owner: store.state.owner),
+            selected: Set(baseline.rows.map(\.id)))
+        let records = store.channel.commitChecks
+        let proposal = store.publicQuestion!
+        assert(proposal.prior?.through == source.window.end)
+        assert(proposal.source.window.start == source.window.end.addingTimeInterval(-1))
+        assert(proposal.explanation.contains("one second"))
+        let later = try PublicHistory(
+            project, since: now.addingTimeInterval(-1200), until: now.addingTimeInterval(-600))
+        store.channel.commitChecks?.append(
+            CommitCheck(
+                id: UUID(), repo: project, window: later.window,
+                result: .reviewed, date: now, commits: []))
+        let gap = store.publicQuestion!
+        assert(
+            gap.explanation.contains("earliest gap")
+                && gap.source.window.end == later.window.start.addingTimeInterval(1))
+        rejects { try store.checkChanges(proposal, read: { _ in fatalError() }) }
+        store.channel.commitChecks = records
+        rejects { try store.checkChanges(gap, read: { _ in fatalError() }) }
+        assert(store.channel.savedDrafts == nil && store.channel.repositoryCheck == nil)
+        try store.checkChanges(proposal, read: read)
+        store.channel.draft = "Leave this alone"
+        let deadline = Date().addingTimeInterval(live ? 120 : 5)
+        while store.channel.repositoryCheck?.active == true {
+            guard Date() < deadline else { throw Problem.invalid }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let restored = Store(localFolder: root).channel
+        guard let check = restored.repositoryCheck, check.stage == .ready, let rows = check.rows else {
+            throw Problem(restored.repositoryCheck?.message ?? "No review returned.")
+        }
+        assert(check.window == proposal.source.window && restored.commitChecks == records)
+        assert(restored.savedDrafts?.first?.text == proposal.question.text && check.questionID != nil)
+        assert(restored.draft == "Leave this alone" && restored.turns.isEmpty && restored.onReturn == nil)
+        if !live { assert(rows.first?.reviewedBefore == true && rows.first?.pulls?.items.isEmpty == true) }
+        print(
+            live ? "Live" : "Fixture", "continued question:", baseline.rows.count, "baseline,", rows.count,
+            "returned,", rows.filter { $0.reviewedBefore == true }.count, "previously reviewed. Partial:",
+            check.partial)
+    }
+}

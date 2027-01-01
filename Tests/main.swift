@@ -319,6 +319,7 @@ try await HistoryChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.resumePulls()
 try await HistoryChecks.publicQuestion()
+try await HistoryChecks.continueQuestion()
 try await HistoryChecks.checkContinuation()
 try HistoryChecks.revisit()
 try HistoryChecks.revisitVersion()
@@ -657,6 +658,7 @@ do {
     if CommandLine.arguments.contains("--live-split") { try await HistoryChecks.splitReview(live: true) }
     if CommandLine.arguments.contains("--live-question") {
         try await HistoryChecks.publicQuestion(live: true)
+        try await HistoryChecks.continueQuestion(live: true)
     }
     if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 } catch {

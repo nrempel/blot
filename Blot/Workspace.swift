@@ -1274,6 +1274,7 @@ struct PublicQuestion {
     let channelName: String
     let source: PublicHistory
     let zone: TimeZone
+    let prior: Channel.ReviewContinuation?
 
     init?(_ channel: Channel, owner: UUID?, now: Date = .now, calendar: Calendar = .current) {
         guard channel.archived != true, channel.repositoryCheck == nil,
@@ -1287,6 +1288,20 @@ struct PublicQuestion {
         ]
         guard let prefix = prefixes.first(where: { text.hasPrefix($0) }) else { return nil }
         let period = String(text.dropFirst(prefix.count))
+        question = draft
+        channelName = channel.name
+        zone = calendar.timeZone
+        if ["since my last review", "since the last review", "since last review"].contains(
+            period.trimmingCharacters(in: CharacterSet(charactersIn: ".?!"))
+        ) {
+            guard let previous = channel.nextReview(for: repo, now: now),
+                let history = try? previous.history(repo, now: now)
+            else { return nil }
+            prior = previous
+            source = history
+            return
+        }
+        prior = nil
         // No qualifiers or second subject. Let the shared date parser resolve
         // the final day, including the preceding weekday and local DST.
         let qualifier = period.lastIndex(of: " ").map { String(period[..<$0]) } ?? ""
@@ -1300,16 +1315,22 @@ struct PublicQuestion {
             let dates = PublicHistory.suggestedDates(period, now: now, calendar: calendar),
             let history = try? dates.history(repo, now: now, calendar: calendar)
         else { return nil }
-        question = draft
-        channelName = channel.name
         source = history
-        zone = calendar.timeZone
     }
 
     var explanation: String {
         var local = Date.FormatStyle.dateTime.year().month().day().hour().minute().second().timeZone()
         local.timeZone = zone
-        return source.repo + "\n" + source.window.start.formatted(local) + " – "
+        let note: String
+        if let prior {
+            note =
+                prior.nextReviewedStart == nil
+                ? "Continue from the last complete review, with one second of overlap.\n\n"
+                : "Check the earliest gap first. This stops at the next reviewed period and won’t cover later changes.\n\n"
+        } else {
+            note = ""
+        }
+        return note + source.repo + "\n" + source.window.start.formatted(local) + " – "
             + source.window.end.formatted(local)
             + "\n\nBlot saves your question here. GitHub receives the repository and dates for up to 40 public commits, then IDs for up to five pull request lookups. Review the results before sharing with ChatGPT."
     }

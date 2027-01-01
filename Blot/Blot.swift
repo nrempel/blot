@@ -1430,7 +1430,10 @@ struct Conversation: View {
                                 store.issue = error.localizedDescription
                             }
                         }
-                        Button("Edit source or dates") { reviewSource = true }
+                        Button("Edit source or dates") {
+                            freshRepo = review.prior == nil ? nil : review.source.repo
+                            reviewSource = true
+                        }
                         Button("Cancel", role: .cancel) {}
                     } message: { review in
                         Text(verbatim: review.explanation)
