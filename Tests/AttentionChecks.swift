@@ -414,7 +414,25 @@ func checkAttention() throws {
     store.state.channels[0].savedItems?[0].calendarEnd = after(1450)
     assert(suggestions().isEmpty)
     store.state = before
-    store.state.channels[1].savedItems?[0].recurrence = FollowUpRecurrence(.daily, starting: after(5))
+    let daily = FollowUpRecurrence(.daily, starting: after(5), in: TimeZone(secondsFromGMT: 0)!)
+    store.state.channels[1].savedItems?[0].recurrence = daily
+    store.state.channels[1].savedItems?[0].alertOnRepeat = true
+    let repeating = suggestions()
+    assert(repeating.count == 1 && repeating[0].date == after(90))
+    assert(repeating[0].nextOccurrence == after(1445))
+    let copy = Store(localFolder: root.appendingPathComponent("repeat"))
+    copy.state = store.state
+    var removed = [UUID]()
+    copy.clearDueAlert = { removed.append($0) }
+    let moved = try copy.moveFollowUp(repeating[0], now: now)
+    assert(moved.recurrence == daily && moved.alertOnRepeat == true && moved.due == after(90))
+    assert(removed == [task.reminderID] && moved.reminderID != task.reminderID)
+    assert(moved.nextOccurrence(now: after(92))?.due == after(1445))
+    let reopenedRepeat = Store(localFolder: root.appendingPathComponent("repeat"))
+    assert(reopenedRepeat.state.channels[1].brief == [moved])
+    assert(reopenedRepeat.state.channels[1].draft == other.draft)
+    rejects { try copy.moveFollowUp(repeating[0], now: now) }
+    store.state.channels[1].savedItems?[0].calendarReceipt = CalendarReceipt(id: UUID())
     assert(suggestions().isEmpty)
     store.state = before
     store.state.channels[1].savedItems?[0].calendarReceipt = CalendarReceipt(id: UUID())
@@ -551,6 +569,18 @@ func checkAttention() throws {
     func overdue() -> [DayPlan.Move] {
         DayPlan.moves(among: items(), owner: store.state.owner, at: now)
     }
+    // No time for an overdue daily item before the next occurrence.
+    // Keep that next minute free and offer the following slot to a sibling.
+    let zone = TimeZone(secondsFromGMT: 0)!
+    var tight = BriefItem(kind: .commitment, text: "Daily", due: after(15 - 1440))
+    tight.recurrence = FollowUpRecurrence(.daily, starting: tight.due!, in: zone)
+    store.channel.savedItems = [tight]
+    assert(overdue().map(\.entry.id) == [task.id] && overdue()[0].date == after(30))
+    tight.due = after(10 - 1440)
+    tight.recurrence = FollowUpRecurrence(.daily, starting: tight.due!, in: zone)
+    store.channel.savedItems = [tight]
+    assert(overdue().map(\.entry.id) == [task.id] && overdue()[0].date == after(15))
+    store.channel.savedItems = nil
     let single = try DayPlan(items(), in: store.state, now: now)
     assert(single.file.name.hasSuffix("1 follow-up") && single.file.text.contains(task.text))
     assert(single.prompt != DayPlan.question && single.file.timeOnlyPlan == nil)
@@ -566,12 +596,13 @@ func checkAttention() throws {
     store.channel.savedItems = [event, deadline, repeating]
     rejects { try store.moveFollowUp(first, now: now) }
     let suggestions = overdue()
-    assert(suggestions.count == 1 && suggestions[0].date == after(60))
+    assert(suggestions.map(\.date) == [after(60), after(75)])
+    assert(suggestions[1].entry.id == repeating.id && suggestions[1].nextOccurrence != nil)
     var cleared = [UUID]()
     store.clearDueAlert = { cleared.append($0) }
     try store.moveFollowUp(suggestions[0], now: now)
     rejects { try store.moveFollowUp(suggestions[0], now: now) }
-    assert(cleared == [task.reminderID] && overdue().isEmpty)
+    assert(cleared == [task.reminderID] && overdue().map(\.entry.id) == [repeating.id])
     assert(store.channel.id == home && store.homeRequest == request)
     rejects { try store.prepareDay(single, replacing: request, now: now) }
     let entry = items().first { $0.id == event.id }!

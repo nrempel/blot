@@ -817,7 +817,7 @@ struct DayPlan: Identifiable {
         let date: Date
         var id: UUID { item.id }
         var movable: Bool {
-            item.calendarCopy != true && item.calendarReceipt == nil && item.recurrence == nil
+            item.calendarCopy != true && item.calendarReceipt == nil
         }
     }
 
@@ -832,6 +832,8 @@ struct DayPlan: Identifiable {
         let date: Date
         let overdue: Bool
         let channelOnly: UUID?
+        // Part of the approval. A later repeat boundary invalidates the move.
+        let nextOccurrence: Date?
     }
 
     struct Conflict: Equatable {
@@ -879,9 +881,26 @@ struct DayPlan: Identifiable {
         let pending = available.filter { $0.date >= now || ($0.item.calendarEnd ?? .distantPast) > now }
         let conflicts = simultaneous(pending).union(overlaps(pending))
         let flexible = available.filter { $0.movable && ($0.date < now || conflicts.contains($0.id)) }
-        let dates = deadlines(after: flexible.map(\.date), avoiding: pending, now: now)
-        return zip(flexible, dates).map { entry, date in
-            Move(owner: owner, entry: entry, date: date, overdue: entry.date < now, channelOnly: channel)
+        var following = [UUID: Date]()
+        for entry in available {
+            if let rule = entry.item.recurrence {
+                following[entry.id] = rule.next(after: entry.date, now: now)
+            }
+        }
+        let slots = deadlineSlots(
+            after: flexible.map(\.date), avoiding: pending, now: now,
+            reserved: Set(following.values.map(minute))
+        ) { index, date in
+            let entry = flexible[index]
+            guard entry.item.recurrence != nil else { return true }
+            guard let next = following[entry.id] else { return false }
+            return minute(date) < minute(next)
+        }
+        return slots.map { slot in
+            let entry = flexible[slot.index]
+            return Move(
+                owner: owner, entry: entry, date: slot.date, overdue: entry.date < now,
+                channelOnly: channel, nextOccurrence: following[entry.id])
         }
     }
 
@@ -890,6 +909,13 @@ struct DayPlan: Identifiable {
     static func deadlines(after starts: [Date], avoiding pending: [Entry], now: Date, until: Date? = nil)
         -> [Date]
     {
+        deadlineSlots(after: starts, avoiding: pending, now: now, until: until).map(\.date)
+    }
+
+    private static func deadlineSlots(
+        after starts: [Date], avoiding pending: [Entry], now: Date, until: Date? = nil,
+        reserved: Set<Double> = [], allows: (Int, Date) -> Bool = { _, _ in true }
+    ) -> [(index: Int, date: Date)] {
         let quarter: TimeInterval = 900
         func rounded(_ time: Date, up: Bool) -> Date {
             let units = time.timeIntervalSinceReferenceDate / quarter
@@ -899,10 +925,10 @@ struct DayPlan: Identifiable {
         var candidate = rounded(now, up: false)
         // An event starting seconds after a proposed deadline can precede
         // another deadline in the same minute. Check points independently.
-        let occupied = Set(pending.filter { $0.item.calendarEnd == nil }.map { minute($0.date) })
+        let occupied = reserved.union(pending.filter { $0.item.calendarEnd == nil }.map { minute($0.date) })
         var cursor = pending.startIndex
-        var suggestions = [Date]()
-        for start in starts {
+        var suggestions = [(index: Int, date: Date)]()
+        for (index, start) in starts.enumerated() {
             candidate = max(candidate, rounded(start, up: false))
             while candidate <= horizon {
                 if occupied.contains(minute(candidate)) {
@@ -916,7 +942,10 @@ struct DayPlan: Identifiable {
                 cursor += 1
             }
             guard candidate <= horizon else { break }
-            suggestions.append(candidate)
+            // A recurring item that no longer fits must not consume a
+            // free slot another follow-up could use.
+            guard allows(index, candidate) else { continue }
+            suggestions.append((index, candidate))
             candidate.addTimeInterval(quarter)
         }
         return suggestions

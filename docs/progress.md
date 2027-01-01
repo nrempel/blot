@@ -1870,3 +1870,9 @@ Local scripts/test.sh, strict Swift lint, parsing and project checks passed. Tes
 ## Bound the conversation view’s type-checking work
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53176693709) passed on 8f0d65e. [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53176693003) timed out type-checking the large conversation modifier chain near the source review dismissal. Split the navigation, imports, source review, channel and planning sheets into separate opaque view properties and named both dismissal handlers. Preserved the ordering and bindings. Local Swift parsing, strict formatting and project checks passed. Recheck the unsigned build without a simulator.
+
+## Move one occurrence around a conflict
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53177191205) and the [unsigned Xcode build](https://github.com/nrempel/blot/actions/runs/53177191198) passed on 63b6084. The planner now shows the next regular date before moving a repeating follow-up. Single and group moves keep the original schedule and future alert preference. A suggestion cannot reach or pass the next occurrence. Skipping an item leaves room for another follow-up without using a reserved date.
+
+Local scripts/test.sh, strict formatting, parsing and project checks passed. Tested alert replacement, stale approval, relaunch, a preserved draft, the next date after completion and an overdue item too close to its next occurrence. Check both reviews with VoiceOver, a time zone change and actual notification permissions in the next device pass. No hosted Apple run for this change.

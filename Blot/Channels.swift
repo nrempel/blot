@@ -2121,6 +2121,13 @@ private struct ScheduleReviewSheet: View {
                                     Text(verbatim: move.entry.item.text)
                                     Text("From " + formatted(move.entry.date)).foregroundStyle(.secondary)
                                     Text("To " + formatted(move.date)).fontWeight(.medium)
+                                    if let next = move.nextOccurrence {
+                                        Label(
+                                            "This occurrence only · Next " + formatted(next),
+                                            systemImage: "repeat"
+                                        )
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                    }
                                 }.privacySensitive()
                                 Spacer(minLength: 0)
                             }.multilineTextAlignment(.leading).contentShape(Rectangle())
@@ -2334,7 +2341,7 @@ private struct PlanDay: View {
             }
         }
         .alert(
-            "Move this follow-up?",
+            moving?.nextOccurrence == nil ? "Move this follow-up?" : "Move this occurrence only?",
             isPresented: Binding(
                 get: { moving != nil }, set: { if !$0 { moving = nil } }
             ), presenting: moving
@@ -2343,11 +2350,7 @@ private struct PlanDay: View {
             Button("Move without alert") { commit(move, alert: false) }
             Button("Cancel", role: .cancel) {}
         } message: { move in
-            Text(
-                verbatim: move.entry.name + " · " + move.entry.item.text + "\n" + formatted(move.entry.date)
-                    + " → " + formatted(move.date)
-                    + "\n\nBlot checked only the items listed here. Moving clears any old reminder. Choose whether to get one alert at the new time."
-            )
+            Text(verbatim: moveMessage(move))
         }
         .alert("New alert unconfirmed", isPresented: $alertUnconfirmed) {
             Button("OK") { alertUnconfirmed = false }
@@ -2364,6 +2367,17 @@ private struct PlanDay: View {
         } message: {
             Text(problem ?? "")
         }
+    }
+
+    private func moveMessage(_ move: DayPlan.Move) -> String {
+        var message = move.entry.name + " · " + move.entry.item.text + "\n"
+        message += formatted(move.entry.date) + " → " + formatted(move.date)
+        if let next = move.nextOccurrence {
+            message +=
+                "\n\nThe repeat schedule stays the same. Next due " + formatted(next)
+                + " if completed before then."
+        }
+        return message + "\n\nBlot checked only the items listed here. Moving clears the current reminder."
     }
 
     private func commit(_ move: DayPlan.Move, alert: Bool) {
@@ -2444,7 +2458,8 @@ private struct PlanDay: View {
                                 moving = move
                             } label: {
                                 Label(
-                                    "Move to " + formatted(move.date) + "…",
+                                    (move.nextOccurrence == nil ? "Move to " : "Move this one to ")
+                                        + formatted(move.date) + "…",
                                     systemImage: "clock.arrow.circlepath"
                                 )
                                 .font(.subheadline).multilineTextAlignment(.leading)
