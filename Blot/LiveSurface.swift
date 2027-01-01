@@ -7,6 +7,7 @@ import Foundation
 enum BlotLink: Equatable, Hashable {
     case needsYou
     case channel(UUID)
+    case repository(channel: UUID)
     case turn(channel: UUID, turn: UUID)
     case worker(channel: UUID, turn: UUID, worker: UUID)
     case followUp(channel: UUID, item: UUID)
@@ -16,6 +17,7 @@ enum BlotLink: Equatable, Hashable {
         switch self {
         case .needsYou: destination = "needs-you"
         case .channel(let channel): destination = "channel/\(channel)"
+        case .repository(let channel): destination = "channel/\(channel)/repository"
         case .turn(let channel, let turn): destination = "turn/\(channel)/\(turn)"
         case .worker(let channel, let turn, let worker): destination = "worker/\(channel)/\(turn)/\(worker)"
         case .followUp(let channel, let item): destination = "follow-up/\(channel)/\(item)"
@@ -28,11 +30,13 @@ enum BlotLink: Equatable, Hashable {
             components.scheme == "blot"
         else { return nil }
         let path = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
-        let ids = path.dropFirst().compactMap { UUID(uuidString: String($0)) }
-        guard ids.count == path.dropFirst().count else { return nil }
+        let repository = components.host == "channel" && path.last == "repository"
+        let parts = repository ? path.dropFirst().dropLast() : path.dropFirst()
+        let ids = parts.compactMap { UUID(uuidString: String($0)) }
+        guard ids.count == parts.count else { return nil }
         switch (components.host, ids.count) {
         case ("needs-you", 0): self = .needsYou
-        case ("channel", 1): self = .channel(ids[0])
+        case ("channel", 1): self = repository ? .repository(channel: ids[0]) : .channel(ids[0])
         case ("turn", 2): self = .turn(channel: ids[0], turn: ids[1])
         case ("worker", 3): self = .worker(channel: ids[0], turn: ids[1], worker: ids[2])
         case ("follow-up", 2): self = .followUp(channel: ids[0], item: ids[1])
@@ -81,6 +85,8 @@ struct WidgetSnapshot: Codable, Equatable {
                 return .worker(channel: route.channel, turn: route.turn, worker: route.worker)
             case .followUp(let channel, let item, _):
                 return .followUp(channel: channel, item: item)
+            case .repository(let channel, _, _, _):
+                return .repository(channel: channel)
             case .catchUp(let link), .found(let link, _):
                 return .worker(channel: link.channel, turn: link.turn, worker: link.worker)
             default:

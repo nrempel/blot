@@ -19,6 +19,7 @@ enum LiveSurfaceChecks {
         let links: [BlotLink] = [
             .needsYou, .channel(channel), .turn(channel: channel, turn: turn),
             .worker(channel: channel, turn: turn, worker: worker), .followUp(channel: channel, item: item),
+            .repository(channel: channel),
         ]
         for link in links {
             assert(BlotLink(url: link.url) == link)
@@ -31,6 +32,8 @@ enum LiveSurfaceChecks {
             "blot://channel", "blot://channel/not-a-uuid", "blot://channel//\(channel)",
             "blot://channel/\(channel)/\(turn)", "blot://channel/\(channel)%2F\(turn)",
             "blot://worker/\(channel)/\(turn)", "blot://follow-up/\(channel)/",
+            "blot://channel/repository", "blot://channel/\(channel)/repository/\(item)",
+            "blot://channel/\(channel)/repository?check=\(item)",
         ]
         assert(invalid.allSatisfy { BlotLink(url: URL(string: $0)!) == nil })
 
@@ -42,6 +45,9 @@ enum LiveSurfaceChecks {
         assert(BlotLink.forTarget(.found(result, owner: nil)) == links[3])
         assert(BlotLink.forTarget(.followUp(channel: channel, item: item, due: now)) == links[4])
         assert(BlotLink.forTarget(.browser(channel: channel, job: item)) == links[1])
+        assert(
+            BlotLink.forTarget(.repository(channel: channel, check: item, stage: .failed, permission: nil))
+                == links[5])
     }
 
     private static func checkAssignment() {

@@ -840,7 +840,7 @@ struct Conversation: View {
             channelsNeeds = true
             channels = true
             return
-        case .channel(let id):
+        case .channel(let id), .repository(let id):
             channelID = id
         case .turn(let channel, let turn):
             channelID = channel
@@ -858,6 +858,13 @@ struct Conversation: View {
             route.map({ $0.resolve(in: origin) != nil }) ?? true,
             itemID.map({ id in origin.brief.contains { $0.id == id } }) ?? true
         else { return }
+        if case .repository = link {
+            guard origin.repositoryAttention(owner: store.state.owner) != nil else { return }
+            guard !store.identityMismatch else {
+                store.issue = "Check the account for this channel before reviewing its source."
+                return
+            }
+        }
 
         focused = false
         attentionTarget = nil
@@ -876,6 +883,11 @@ struct Conversation: View {
         if let itemID {
             reminderItem = itemID
             brief = true
+        }
+        if case .repository = link {
+            freshRepo = nil
+            sourceAlert = nil
+            reviewSource = true
         }
     }
 
