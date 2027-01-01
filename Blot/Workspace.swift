@@ -440,6 +440,7 @@ struct Channel: Codable, Identifiable {
             return item
         }
         if preferenceSource == turnID { preferenceSource = nil }
+        if onReturn?.sample?.turn == turnID { onReturn?.sample = nil }
         if anchor == turnID { anchor = nil }
         turns.remove(at: index)
     }
@@ -1385,6 +1386,7 @@ struct SourceDestination: Equatable {
     let repo: String?
     let check: RepositoryCheck?
     let question: SavedDraft?
+    let routine: ReturnCheck.Instructions?
 
     init(_ channel: Channel, owner: UUID?) {
         self.owner = owner
@@ -1397,6 +1399,13 @@ struct SourceDestination: Equatable {
         repo = channel.repo
         check = channel.repositoryCheck
         question = channel.savedDrafts?.first { $0.id == channel.repositoryCheck?.questionID }
+        if let check, check.stage == .ready, check.questionID == nil, let rule = channel.onReturn,
+            check.permission == rule.id, check.repo == rule.repo, rule.owner == owner
+        {
+            routine = rule.instructions(in: channel)
+        } else {
+            routine = nil
+        }
     }
 
     func reviewableCommits(at date: Date) -> [Evidence]? {
@@ -1441,7 +1450,9 @@ struct SourceDestination: Equatable {
         )
     }
 
-    var canRestoreQuestion: Bool { file == nil && answers.isEmpty && question != nil }
+    var canRestoreQuestion: Bool {
+        file == nil && answers.isEmpty && (question != nil || routine != nil)
+    }
 }
 
 /// A channel-local, unsent public read. Only a reviewed SourceSelection enters a request.
@@ -3270,6 +3281,46 @@ struct ReturnCheck: Codable, Equatable {
     var alert: CheckAlert?
     var pausedUntil: Date?
     var weekly: WeeklyCheck?
+    var sample: Sample?
+
+    /// Persist identifiers only. Corrections made after the approved version
+    /// must not silently become part of a future investigation.
+    struct Sample: Codable, Equatable {
+        let channel: UUID
+        let turn: UUID
+        let worker: UUID
+        let generation: UUID
+
+        init?(_ review: Revisit?) {
+            guard let review, let original = review.options.first else { return nil }
+            channel = review.channel
+            turn = review.id
+            worker = original.id
+            generation = original.generation
+        }
+    }
+
+    struct Instructions: Equatable {
+        let sample: Sample
+        let text: String
+    }
+
+    func instructions(in channel: Channel) -> Instructions? {
+        guard let sample, sample.channel == channel.id, repo == channel.repo,
+            channel.archived != true, channel.onReturn == self,
+            let turn = channel.turns.first(where: { $0.id == sample.turn }),
+            turn.workers.count == 1, let worker = turn.workers.first,
+            worker.id == sample.worker, worker.repo == repo
+        else { return nil }
+        let versions = worker.savedAnswers.filter { $0.id == .generation(sample.generation) }
+        guard versions.count == 1, let version = versions.first, version.phase == .finished,
+            version.instruction != nil
+        else { return nil }
+        let text = worker.instructions.prefix(through: version.instructionIndex).joined(separator: "\n\n")
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return Instructions(sample: sample, text: text)
+    }
+
     var next: Date? {
         [attempted?.addingTimeInterval(86400), pausedUntil, weekly?.next(after: attempted)]
             .compactMap { $0 }.max()

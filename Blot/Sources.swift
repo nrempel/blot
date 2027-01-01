@@ -94,7 +94,9 @@ struct SourceReview: View {
 
     init(channel: Channel, owner: UUID?, continuing: String? = nil) {
         channelID = channel.id
-        _destination = State(initialValue: SourceDestination(channel, owner: owner))
+        let review = SourceDestination(channel, owner: owner)
+        _destination = State(initialValue: review)
+        _useSaved = State(initialValue: review.routine == nil)
         let pending =
             continuing == nil && channel.selection == nil && channel.repositoryCheck?.active == false
             ? channel.repositoryCheck : nil
@@ -390,8 +392,15 @@ struct SourceReview: View {
         return "Includes both dates in " + zone + "."
     }
 
+    private var availableInstructions: String? {
+        guard let check = destination.check, check.repo == repo else { return nil }
+        if let question = destination.question { return question.text }
+        guard preview?.window == check.window else { return nil }
+        return destination.routine?.text
+    }
+
     private var restoresQuestion: Bool {
-        useSaved && destination.question != nil && destination.check?.repo == repo
+        useSaved && availableInstructions != nil
     }
 
     private var needsFreeComposer: Bool {
@@ -402,23 +411,28 @@ struct SourceReview: View {
 
     private func attachmentLabel(_ preview: Preview) -> String {
         if restoresQuestion && !destination.draft.isEmpty && !needsFreeComposer {
-            return "Save draft and attach to question"
+            return destination.routine == nil
+                ? "Save draft and attach to question" : "Save draft and reuse instructions"
         }
-        if restoresQuestion { return "Attach to saved question" }
+        if restoresQuestion {
+            return destination.routine == nil
+                ? "Attach to saved question" : "Prepare with original instructions"
+        }
         return preview.rows.isEmpty ? "Attach empty result" : "Attach selection (\(selection.count))"
     }
 
     @ViewBuilder private var attachmentDestination: some View {
-        if let question = destination.question, destination.check?.repo == repo {
+        if let instructions = availableInstructions {
+            let routine = destination.routine != nil
             Section {
                 Picker("Attach to", selection: $useSaved) {
-                    Text("Saved question").tag(true)
+                    Text(routine ? "Original instructions" : "Saved question").tag(true)
                     Text(
                         destination.draft.isEmpty && destination.canRestoreQuestion
                             ? "New draft" : "Current draft"
                     ).tag(false)
                 }.pickerStyle(.menu)
-                let text = restoresQuestion ? question.text : destination.draft
+                let text = restoresQuestion ? instructions : destination.draft
                 if !text.isEmpty { Text(text).privacySensitive() }
             } footer: {
                 if needsFreeComposer {
@@ -427,6 +441,12 @@ struct SourceReview: View {
                     )
                 } else if restoresQuestion && !destination.draft.isEmpty {
                     Text("Your current text will move to Saved drafts. Nothing sends automatically.")
+                } else if routine {
+                    Text(
+                        restoresQuestion
+                            ? "Check the wording and dates before sending. You can edit the instructions in your draft."
+                            : "Choose Original instructions to reuse the request and corrections from when you set up this check."
+                    )
                 } else if !restoresQuestion {
                     Text("The original question stays in Saved drafts.")
                 }

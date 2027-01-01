@@ -202,6 +202,10 @@ You can start without ChatGPT. Choose **Check in channel** or **Save question an
 
 **Start a weekly check from chat.** After a complete public review, type “Check every Friday at 9 AM” and choose **Review weekly check**. If the last answer came from a complete review of this repository, you can also say “Do this every Friday. Only bother me if something changed.” Expand **Last answer** to check the example. Choose **Start weekly checks** to look for new public commits when you visit this channel. Blot files unchanged checks quietly. New commits and incomplete checks stay here for review. This doesn’t repeat the model analysis, enable notifications or run in the background.
 
+**Use the same instructions with new evidence.** When you start a weekly check from a finished answer, Blot links that version. See **Original instructions** under **Check when I return**. When the check finds changes, open **Review commits** and choose **Attach to → Original instructions**. Check the wording, especially any old dates, and select the commits to include. Blot prepares an editable message and saves any unrelated text draft first. The original answer and later corrections aren’t copied into the draft. Review the usual message context separately before sending.
+
+The picker starts on your current or a new draft. Stopping checks or deleting the original request removes the link. A schedule created without an answer has no instructions to reuse.
+
 Cancel to edit the wording or time. **Switch to reminder** returns you to the same draft with the reminder bell. A reminder comes due even when nothing changes. **Use chat instead** returns an explicit check request to the regular composer without sending it.
 
 After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. By default the app must be open. It waits if you already have commits to review or attach.

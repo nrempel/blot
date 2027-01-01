@@ -329,6 +329,7 @@ try await HistoryChecks.checkReturns()
 try await HistoryChecks.checkWorkspaceReturns()
 try await HistoryChecks.checkPublicRefresh()
 try await HistoryChecks.checkPause()
+try await HistoryChecks.weeklyInstructions()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.quietChecks()
 try await HistoryChecks.splitReview()
@@ -660,6 +661,7 @@ do {
     if CommandLine.arguments.contains("--live-question") {
         try await HistoryChecks.publicQuestion(live: true)
         try await HistoryChecks.continueQuestion(live: true)
+        try await HistoryChecks.weeklyInstructions(live: true)
     }
     if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 } catch {

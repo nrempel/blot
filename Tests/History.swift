@@ -2406,3 +2406,105 @@ extension HistoryChecks {
             check.partial)
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func weeklyInstructions(live: Bool = false) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = Store(localFolder: folder)
+        let now = Date()
+        let repo = live ? "nrempel/blot" : "example/project"
+        let initial = try PublicHistory(repo, until: now.addingTimeInterval(-7200))
+        let worker = Worker(
+            title: "Review", instructions: ["Describe changes", "Only include visible changes"],
+            repo: repo, phase: .finished, answer: "Prior answer", coverage: initial.range,
+            limitedCoverage: false, sourceWindow: initial.window)
+        app.channel.repo = repo
+        app.channel.turns = [Turn(prompt: worker.instructions[0], workers: [worker])]
+        let setup = now.addingTimeInterval(-3600)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+        let day = days[calendar.component(.weekday, from: now) - 1]
+        let time = String(
+            format: "%02d:%02d", calendar.component(.hour, from: now), calendar.component(.minute, from: now))
+        app.channel.draft = "Do this every " + day + " at " + time + ". Only bother me if something changed."
+        let start = app.weeklyStart(now: setup, calendar: calendar)!
+        try app.startWeekly(start, now: setup, calendar: calendar)
+        let grant = app.channel.onReturn!
+        let record = String(decoding: try JSONEncoder().encode(grant), as: UTF8.self)
+        assert(!record.contains("Describe changes") && !record.contains("Prior answer"))
+        app.channel.setReply("Later correction", for: worker.id)
+        guard app.channel.revise(worker.id) != nil else { throw Problem.invalid }
+        app.channel.turns[0].workers[0].phase = .finished
+        app.channel.turns[0].workers[0].answer = "Later answer"
+        app.channel.draft = "An unrelated thought"
+        guard app.save() else { throw Problem.invalid }
+        let store = Store(localFolder: folder)
+        var calls = 0
+        store.checkOnReturn(
+            now: now,
+            read: { request in
+                calls += 1
+                let url = request.url!
+                guard request.httpMethod == "GET", url.host == "api.github.com",
+                    request.value(forHTTPHeaderField: "Authorization") == nil, request.httpBody == nil,
+                    !url.absoluteString.contains("Describe")
+                else { throw Problem.invalid }
+                if live { return try await NoRedirect.session.data(for: request) }
+                let data = try JSONSerialization.data(withJSONObject: [
+                    ["sha": String(repeating: "a", count: 40), "commit": ["message": "New title"]]
+                ])
+                return (
+                    data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                )
+            })
+        let deadline = Date().addingTimeInterval(live ? 90 : 5)
+        while store.channel.repositoryCheck?.active == true {
+            guard Date() < deadline else { throw Problem.invalid }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let check = store.channel.repositoryCheck, check.stage == .ready, let rows = check.rows,
+            !rows.isEmpty, calls == 1
+        else { throw Problem("Expected one public read with changes.") }
+        let before = store.channel
+        let expected = worker.instructions.joined(separator: "\n\n")
+        func destination() -> SourceDestination { SourceDestination(store.channel, owner: store.state.owner) }
+        let review = destination()
+        assert(review.routine?.text == expected && review.question == nil)
+        assert(store.channel.savedDrafts == nil && store.channel.draft == "An unrelated thought")
+        let source = try SourceSelection(
+            repo: repo, rows: rows, selected: Set(rows.prefix(1).map(\.id)),
+            range: check.range, incomplete: check.incomplete, window: check.window)
+        let other = try SourceSelection(
+            repo: repo, rows: rows, selected: Set(rows.map(\.id)),
+            range: initial.range, incomplete: false, window: initial.window)
+        rejects { try store.attachSource(other, to: review, useQuestion: true) }
+        store.channel.turns[0].workers[0].revisions = nil
+        assert(destination().routine == nil)
+        rejects { try store.attachSource(source, to: review, useQuestion: true) }
+        store.channel = before
+        store.channel.removeRequest(before.turns[0].id)
+        assert(store.channel.onReturn?.sample == nil && destination().routine == nil)
+        store.channel = before
+        store.channel.onReturn = nil
+        rejects { try store.attachSource(source, to: review, useQuestion: true) }
+        store.channel = before
+        store.state.owner = UUID()
+        assert(destination().routine == nil)
+        store.state.owner = grant.owner
+        store.channel.draft += "!"
+        rejects { try store.attachSource(source, to: review, useQuestion: true) }
+        store.channel = before
+        try store.attachSource(source, to: review, useQuestion: true)
+        let restored = Store(localFolder: folder).channel
+        assert(restored.draft == expected && restored.savedDrafts?.first?.text == "An unrelated thought")
+        assert(
+            restored.selection == source && restored.repositoryCheck == nil && restored.turns == before.turns)
+        assert(restored.onReturn == before.onReturn && restored.reference == nil && restored.passage == nil)
+        print(
+            live ? "Live" : "Fixture", "scheduled read restored original instructions with one of",
+            rows.count,
+            "commits, keeping the later correction and unrelated draft separate")
+    }
+}

@@ -1439,6 +1439,9 @@ final class Store: ObservableObject {
         created.turns = moved
         created.anchor = preview.id
         let workers = Set(moved.flatMap(\.workers).map(\.id))
+        if let sample = channel.onReturn?.sample, selected.contains(sample.turn) {
+            next.channels[index].onReturn?.sample = nil
+        }
         next.channels[index].turns.removeAll { selected.contains($0.id) }
         next.channels[index].updates?.removeAll { workers.contains($0) }
         if let anchor = channel.anchor, selected.contains(anchor) { next.channels[index].anchor = nil }
@@ -1994,7 +1997,8 @@ final class Store: ObservableObject {
         else { throw Problem("The source, draft or time changed. Review the schedule again.") }
         var next = state
         next.channels[index].onReturn = ReturnCheck(
-            repo: proposal.repo, owner: state.owner, weekly: proposal.weekly)
+            repo: proposal.repo, owner: state.owner, weekly: proposal.weekly,
+            sample: ReturnCheck.Sample(proposal.sample))
         next.channels[index].draft = ""
         guard checkpointState(next) else {
             scheduleSave()
@@ -2568,11 +2572,21 @@ final class Store: ObservableObject {
         else { throw Problem("The draft or check changed. Open the latest review in this channel.") }
         var next = state
         if useQuestion {
-            guard canChangeDraft, reviewed.canRestoreQuestion, let question = reviewed.question,
-                reviewed.check?.repo == source.repo,
-                next.channels[index].openSavedDraft(
-                    question, saving: channel.draftToSave(owner: state.owner), owner: state.owner)
-            else { throw Problem("Check the saved question and current attachments before continuing.") }
+            guard canChangeDraft, reviewed.canRestoreQuestion, reviewed.check?.repo == source.repo
+            else { throw Problem("Check the question and current attachments before continuing.") }
+            let saving = channel.draftToSave(owner: state.owner)
+            if let question = reviewed.question {
+                guard next.channels[index].openSavedDraft(question, saving: saving, owner: state.owner)
+                else { throw Problem("Check the saved question and current attachments before continuing.") }
+            } else if let routine = reviewed.routine {
+                guard let check = reviewed.check, source.window == check.window,
+                    next.channels[index].makeRoom(saving: saving, owner: state.owner)
+                else { throw Problem("Review the scheduled dates and current draft again.") }
+                next.channels[index].draft = routine.text
+                next.channels[index].preparedFollowUps = nil
+            } else {
+                throw Problem.invalid
+            }
         }
         if let old = channel.repo, old != source.repo {
             guard !channel.workers.contains(where: { $0.repo != nil && $0.phase == .running }) else {

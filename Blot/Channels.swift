@@ -635,6 +635,8 @@ struct WeeklyStartReview: View {
                             Text(verbatim: sample.text(for: worker))
                             Text(verbatim: worker.answer).textSelection(.enabled)
                         }
+                        Text("Blot links this version so you can reuse its instructions when changes arrive.")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Label(proposal.weekly.summary, systemImage: "calendar")
                     LabeledContent(
@@ -713,6 +715,15 @@ private struct ReturnCheckSettings: View {
                     )
                     .disabled(store.identityMismatch || store.channel.archived == true)
                     if let permission = store.channel.onReturn {
+                        if !store.identityMismatch, permission.owner == store.state.owner,
+                            let instructions = permission.instructions(in: store.channel)
+                        {
+                            DisclosureGroup("Original instructions") {
+                                Text(verbatim: instructions.text).privacySensitive().textSelection(.enabled)
+                                Text("Available when you review changes. Nothing sends automatically.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                         NavigationLink {
                             CheckFrequency(channel: channel, permission: permission)
                         } label: {
