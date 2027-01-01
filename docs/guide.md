@@ -16,6 +16,10 @@ Open **… → Channel brief**. Enable **Use in replies** for the role and any d
 
 Search the brief by wording or entry type, including completed follow-ups. Tap the hand in the toolbar to open **Brief sharing**. Review what goes into ordinary replies and which follow-ups would be included again if reopened. Tap one entry to edit it, or choose **Turn off for all entries**. Your notes and alerts stay in place. Copies in drafts, past messages and specialist instructions remain separate.
 
+**Correct an old decision.** Edit the entry and open **Exclude from recent context**. When recent messages are enabled, Blot shows eligible exchanges from the last six requests. It marks the original request when linked and looks for the old wording on this iPhone. Check for paraphrases yourself. Expand **Review messages** and switch on the exchanges to exclude. Saving, replacing a role or confirming **Forget** applies your selection together with the edit. Cancel leaves both unchanged.
+
+The selected requests and all their answers stay readable. Direct replies, manually attached answers and later messages may still include earlier details. To include an exchange again while it’s in the six-request window, open **Review recent context** in the channel settings.
+
 Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
 
 ### Keep a specialist

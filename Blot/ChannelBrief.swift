@@ -1,6 +1,75 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct BriefContextPicker: View {
+    @EnvironmentObject private var store: Store
+    let item: BriefItem
+    @Binding var excluded: [BriefExchange]
+    @State private var expanded = false
+
+    var body: some View {
+        let recent = store.channel.briefExchanges(for: item, owner: store.state.owner)
+        let stale = !excluded.allSatisfy(recent.contains)
+        if !recent.isEmpty || stale {
+            Section {
+                DisclosureGroup(isExpanded: $expanded) {
+                    ForEach(recent) { exchange in
+                        Toggle(
+                            isOn: Binding(
+                                get: { excluded.contains(exchange) },
+                                set: { enabled in
+                                    excluded.removeAll { $0.id == exchange.id }
+                                    if enabled { excluded.append(exchange) }
+                                }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let hint = exchange.hint {
+                                    Text(hint).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                }
+                                Text(verbatim: exchange.prompt).lineLimit(3)
+                            }
+                        }
+                        .accessibilityLabel("Exclude " + exchange.prompt)
+                        .accessibilityHint("Turn on to leave this whole request out of recent context.")
+                        DisclosureGroup("Review messages") {
+                            ForEach(exchange.replies) { reply in
+                                Text(verbatim: reply.request).font(.subheadline.weight(.medium))
+                                Text(verbatim: reply.answer).font(.subheadline).textSelection(.enabled)
+                            }
+                        }.font(.footnote)
+                    }
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Exclude from recent context")
+                            if !excluded.isEmpty {
+                                Text("\(excluded.count) selected").font(.caption).foregroundStyle(.secondary)
+                            } else if recent.contains(where: { $0.hint != nil }) {
+                                Text("Review related messages").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "text.bubble")
+                    }
+                }
+                .accessibilityIdentifier("brief-context")
+                if stale {
+                    Text("A selected exchange changed. Review the list again before saving.")
+                    Button("Clear changed selections") { excluded.removeAll { !recent.contains($0) } }
+                }
+            } footer: {
+                if expanded || !excluded.isEmpty {
+                    Text(
+                        "Saving or forgetting the entry excludes each selected request and all its answers from recent context. The messages stay here. Direct replies can still use them."
+                    )
+                }
+            }
+            .privacySensitive()
+        }
+    }
+}
+
 struct BriefEditor: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -13,6 +82,7 @@ struct BriefEditor: View {
     @State private var frequency: FollowUpRecurrence.Frequency?
     @State private var failed = false
     @State private var forgetting = false
+    @State private var excluded: [BriefExchange] = []
     @State private var alertAtDue = false
     @State private var alertOnRepeat: Bool
     @State private var scheduling = false
@@ -171,6 +241,9 @@ struct BriefEditor: View {
                         )
                     }
                 }
+                if let original {
+                    BriefContextPicker(item: original, excluded: $excluded)
+                }
                 if item.calendarReceipt != nil {
                     Text("Editing or forgetting this entry won’t change events in Calendar.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -202,7 +275,9 @@ struct BriefEditor: View {
                 }
             }
             .confirmationDialog(
-                "Forget this entry and remove its alerts? Messages and previously shared data remain.",
+                excluded.isEmpty
+                    ? "Forget this entry and remove its alerts? Messages and previously shared data remain."
+                    : "Forget this entry, remove its alerts and exclude the selected exchanges from recent context? Messages stay in the channel.",
                 isPresented: $forgetting, titleVisibility: .visible
             ) {
                 Button("Forget", role: .destructive) { commit(nil) }
@@ -230,7 +305,8 @@ struct BriefEditor: View {
     private func commit(_ value: BriefItem?) {
         guard
             store.reviseBrief(
-                in: channelID, replacing: original, with: value, consuming: draft, answer: answer)
+                in: channelID, replacing: original, with: value, consuming: draft, answer: answer,
+                excluding: excluded)
         else {
             failed = true
             return
@@ -1089,6 +1165,7 @@ struct RoleChangeSheet: View {
     @State private var target: UUID?
     @State private var text: String
     @State private var shared: Bool
+    @State private var excluded: [BriefExchange] = []
     @State private var issue: String?
 
     init(change: RoleChange, useChat: @escaping () -> Void) {
@@ -1117,6 +1194,7 @@ struct RoleChangeSheet: View {
                         ForEach(change.roles) { role in
                             Button {
                                 if target != role.id {
+                                    excluded = []
                                     target = role.id
                                     shared = role.shared
                                 }
@@ -1154,6 +1232,9 @@ struct RoleChangeSheet: View {
                             : "This role stays on your iPhone. Turn on Use in replies to have Blot follow it in this channel."
                     )
                 }
+                if let original = change.roles.first(where: { $0.id == target }) {
+                    BriefContextPicker(item: original, excluded: $excluded)
+                }
                 if let issue { Text(issue).foregroundStyle(.secondary) }
                 Button("Use chat instead") {
                     useChat()
@@ -1166,7 +1247,8 @@ struct RoleChangeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(change.roles.isEmpty ? "Save" : "Replace") {
                         do {
-                            try store.applyRole(change, replacing: target, text: text, shared: shared)
+                            try store.applyRole(
+                                change, replacing: target, text: text, shared: shared, excluding: excluded)
                             dismiss()
                         } catch {
                             issue = error.localizedDescription

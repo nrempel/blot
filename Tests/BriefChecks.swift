@@ -1,6 +1,7 @@
 import Foundation
 
 @MainActor func checkBrief() throws {
+    try checkBriefCorrections()
     try checkRoleChanges()
     try checkBriefSharing()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1054,4 +1055,64 @@ import Foundation
         body.contains("Keep a field journal.") && !body.contains(old.text) && !body.contains(privateRole.text)
     )
     print("Reviewed role changes replace only one responsibility and survive relaunch without dispatch")
+}
+
+@MainActor private func checkBriefCorrections() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    func exchange(_ question: String, _ answer: String) -> Turn {
+        Turn(
+            prompt: question,
+            workers: [
+                Worker(
+                    title: "Blot", instructions: [question],
+                    phase: .finished, answer: answer)
+            ])
+    }
+    let original = exchange("When do we open?", "At noon.")
+    let quote = exchange("What should I print?", "Doors open at noon.")
+    let keep = exchange("Where?", "The garden")
+    store.channel.turns = [
+        exchange("Outside window", "Stays out"), original, quote, keep,
+        exchange("Hidden", "Private"), exchange("Unfinished", "Pending"), exchange("Other", "Unrelated"),
+    ]
+    store.channel.turns[4].omitFromContext = true
+    store.channel.turns[5].workers[0].phase = .running
+    let decision = BriefItem(kind: .decision, text: "Open at noon", source: original.id, shared: true)
+    assert(store.reviseBrief(in: id, replacing: nil, with: decision))
+    let choices = store.channel.briefExchanges(for: decision, owner: nil)
+    assert(choices.count == 4 && choices.last?.hint == "Original request")
+    let selected = choices.filter { $0.hint != nil }
+    assert(selected.map(\.id) == [quote.id, original.id])
+    var corrected = decision
+    corrected.text = "Open at three"
+    store.channel.draft = "Write an invitation"
+    let prior = store.channel
+    let ask = Worker(title: "Blot", instructions: [prior.draft])
+    store.channel.turns[1].workers[0].generation = UUID()
+    assert(!store.reviseBrief(in: id, replacing: decision, with: corrected, excluding: selected))
+    assert(store.channel.brief == [decision] && store.channel.turns[2].omitFromContext != true)
+    store.channel = prior
+    store.state.owner = UUID()
+    assert(!store.reviseBrief(in: id, replacing: decision, with: nil, excluding: selected))
+    store.state.owner = nil
+    store.channel.recentMessages = false
+    assert(store.channel.briefExchanges(for: decision, owner: nil).isEmpty)
+    store.channel = prior
+    assert(store.reviseBrief(in: id, replacing: decision, with: corrected, excluding: selected))
+    rejects { try store.state.checkContext(for: ask, from: prior) }
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.draft == prior.draft && restored.channel.brief == [corrected])
+    assert(restored.channel.turns[1].workers == original.workers)
+    let body = try restored.state.input(for: ask, in: restored.channel).compactMap { $0["content"] }.joined()
+    assert(body.contains("Open at three") && body.contains("The garden") && !body.contains("noon"))
+    assert(!body.contains("Private") && !body.contains("Outside window"))
+    restored.setContext(true, for: original.id)
+    let remove = restored.channel.briefExchanges(for: corrected, owner: nil).filter { $0.id == original.id }
+    assert(
+        remove.count == 1 && restored.reviseBrief(in: id, replacing: corrected, with: nil, excluding: remove))
+    assert(restored.channel.brief.isEmpty && restored.channel.turns[1].omitFromContext == true)
+    print("Brief corrections and forgetting exclude only reviewed exchanges without erasing history")
 }

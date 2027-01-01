@@ -1162,3 +1162,50 @@ struct BriefSharingReview: Equatable {
         entries = channel.brief.filter(\.shared)
     }
 }
+
+/// Local preview only. Capture precisely the recent messages that could be
+/// sent, so a later answer cannot be excluded by an earlier selection.
+struct BriefExchange: Identifiable, Equatable {
+    struct Reply: Identifiable, Equatable {
+        let id: UUID
+        let generation: UUID
+        let request: String
+        let answer: String
+    }
+    let id: UUID
+    let channel: UUID
+    let owner: UUID?
+    let entry: UUID
+    let prompt: String
+    let replies: [Reply]
+    let hint: String?
+}
+
+extension Channel {
+    func briefExchanges(for item: BriefItem, owner: UUID?) -> [BriefExchange] {
+        guard usesRecentMessages, brief.contains(item) else { return [] }
+        return contextWindow().reversed().compactMap { turn in
+            guard turn.omitFromContext != true else { return nil }
+            let replies = turn.workers.filter(\.isConversationContext).map {
+                BriefExchange.Reply(
+                    id: $0.id, generation: $0.generation,
+                    request: $0.contextRequest, answer: $0.contextAnswer)
+            }
+            guard !replies.isEmpty else { return nil }
+            let hint: String?
+            if turn.id == item.source {
+                hint = "Original request"
+            } else if replies.contains(where: {
+                $0.request.localizedStandardContains(item.text)
+                    || $0.answer.localizedStandardContains(item.text)
+            }) {
+                hint = "Contains earlier wording"
+            } else {
+                hint = nil
+            }
+            return BriefExchange(
+                id: turn.id, channel: id, owner: owner, entry: item.id,
+                prompt: turn.prompt, replies: replies, hint: hint)
+        }
+    }
+}

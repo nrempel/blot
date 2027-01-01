@@ -908,7 +908,7 @@ final class Store: ObservableObject {
 
     func reviseBrief(
         in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil,
-        answer: AnswerCapture? = nil, now: Date = .now
+        answer: AnswerCapture? = nil, now: Date = .now, excluding exchanges: [BriefExchange] = []
     ) -> Bool {
         guard state.selected == id, let index = state.channels.firstIndex(where: { $0.id == id }),
             let key = old?.id ?? value?.id, channel.brief.first(where: { $0.id == key }) == old
@@ -921,6 +921,17 @@ final class Store: ObservableObject {
             return false
         }
         var next = state
+        if !exchanges.isEmpty {
+            guard let old, !identityMismatch else { return false }
+            let recent = channel.briefExchanges(for: old, owner: state.owner)
+            guard exchanges.allSatisfy(recent.contains) else { return false }
+            for exchange in exchanges {
+                guard let turn = next.channels[index].turns.firstIndex(where: { $0.id == exchange.id }) else {
+                    return false
+                }
+                next.channels[index].turns[turn].omitFromContext = true
+            }
+        }
         var successor: BriefItem?
         if let draft {
             guard channel.draft == draft, channel.draftRole != nil, value != nil else { return false }
@@ -2798,7 +2809,10 @@ final class Store: ObservableObject {
         return RoleChange(state)
     }
 
-    func applyRole(_ change: RoleChange, replacing target: UUID?, text: String, shared: Bool) throws {
+    func applyRole(
+        _ change: RoleChange, replacing target: UUID?, text: String, shared: Bool,
+        excluding exchanges: [BriefExchange] = []
+    ) throws {
         let original = change.roles.first { $0.id == target }
         guard roleChange == change, change.roles.isEmpty ? target == nil : original != nil else {
             throw Problem("The channel or role changed. Review your draft again.")
@@ -2807,7 +2821,9 @@ final class Store: ObservableObject {
             id: original?.id ?? UUID(), kind: .remit,
             text: text.trimmingCharacters(in: .whitespacesAndNewlines), shared: shared)
         guard value.valid,
-            reviseBrief(in: change.id, replacing: original, with: value, consuming: change.draft)
+            reviseBrief(
+                in: change.id, replacing: original, with: value, consuming: change.draft, excluding: exchanges
+            )
         else {
             throw Problem("Couldn’t save the role. Check available storage and the 12-entry sharing limit.")
         }
