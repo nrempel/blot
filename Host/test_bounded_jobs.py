@@ -151,6 +151,33 @@ class BoundedJobs(unittest.TestCase):
         fetch.assert_called_once()
         docker.assert_not_called()
 
+    @patch("jobs.fetch", return_value=b"public")
+    @patch("jobs.docker")
+    def test_browser_recovery_scopes_container_to_storage_root(self, docker, fetch):
+        other_root = self.root / "other"
+        other_root.mkdir()
+        other_read = dict(self.read, url=jobs.PAGES[1])
+        self.submit(self.read)
+        bounded.submit_job(other_root, self.key, [other_read])
+        first = bounded.browser_folder(self.folder, self.read).name
+        second = bounded.browser_folder(other_root / self.key, other_read).name
+        self.assertNotEqual(first, second)
+        alias = self.root / "alias"
+        alias.symlink_to(other_root)
+        self.assertEqual(bounded.browser_folder(alias / self.key, other_read).name, second)
+        docker.return_value = "first-container"
+        self.assertEqual(self.recover()["status"], "running")
+        docker.reset_mock()
+        missing = subprocess.CalledProcessError(1, "docker", stderr=f"No such container: blot-{second}")
+        with patch("jobs.launch", side_effect=OSError("creation acknowledgement lost")):
+            self.assertEqual(bounded.recover_jobs(other_root)[0]["status"], "running")
+        docker.side_effect = missing
+        recovered = bounded.recover_jobs(other_root)[0]
+        self.assertEqual(recovered["reason"], "read_interrupted")
+        self.assertEqual(recovered["results"], {})
+        docker.assert_called_once_with("container", "inspect", "blot-" + second)
+        fetch.assert_called_once_with(self.read["url"])
+
     @patch("jobs.inspect", return_value=("container", {"Running": True}))
     @patch("jobs.docker", return_value="container")
     @patch("jobs.fetch", return_value=b"public")

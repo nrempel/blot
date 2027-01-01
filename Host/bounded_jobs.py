@@ -223,7 +223,8 @@ def reject_approval(folder, state):
 
 
 def browser_folder(folder, step):
-    return folder / str(uuid5(UUID(folder.name), step["stepId"]))
+    scope = encoded([str(folder.parent.resolve()), step["stepId"]]).decode("ascii")
+    return folder / str(uuid5(UUID(folder.name), scope))
 
 
 def inspect_browser(browser, intent):
