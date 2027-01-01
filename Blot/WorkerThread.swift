@@ -320,6 +320,8 @@ struct WorkerThread: View {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
                     Button("Choose another account", action: connect)
+                } else if let deadline = store.renewalDeadline, store.label != nil {
+                    RenewalNotice(deadline: deadline)
                 } else if let reason = store.state.requestPause, store.label != nil {
                     PlanNotice(reason: reason, resume: connect)
                 } else if store.needsModelChoice {

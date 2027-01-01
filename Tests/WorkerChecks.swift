@@ -10,7 +10,11 @@ private enum StreamTest {
 
 @MainActor private final class StreamWire {
     var duringAccess: (() -> Void)?
-    func accessing() { duringAccess?() }
+    var renewalDeadline: Date?
+    func accessing() throws {
+        duringAccess?()
+        if let renewalDeadline { throw Problem.renewalDelayed(until: renewalDeadline) }
+    }
     var calls = [String: AsyncStream<String>.Continuation]()
     var bodies = [String: Data]()
 
@@ -66,7 +70,7 @@ actor Account: PlanGrant {
     func disconnect() throws {}
     func access() async throws -> String {
         guard let wire = StreamTest.wire else { fatalError("Unexpected network request") }
-        await wire.accessing()
+        try await wire.accessing()
         return "fictional-stream"
     }
 }
@@ -285,6 +289,44 @@ extension Inference {
         print("Grouped results and per-thread reading survive switching and relaunch")
     }
 
+    private static func checkRenewalWait() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = Model(slug: "available", displayName: "Available", visibility: "list")
+        let store = Store(localFolder: folder)
+        await store.loadAccount { _ in [model] }
+        try await Responses.waitFor { !store.loading }
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            let until = Date().addingTimeInterval(60)
+            wire.renewalDeadline = until
+            store.channel.draft = "First attempt"
+            store.submit()
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            let held = store.channel.workers[0]
+            assert(held.phase == .blocked && held.requestWithheld == true && held.canRetry)
+            assert(store.renewalDeadline == until && !store.canRequest && !store.suspended)
+            store.channel.draft = "Keep writing"
+            store.submit()
+            store.reviewRetry(held, in: store.channel.turns[0].id)
+            assert(store.pendingReview == nil && store.channel.turns.count == 1)
+            assert(store.channel.draft == "Keep writing" && store.save())
+            let restored = Store(localFolder: folder)
+            let short = Date().addingTimeInterval(0.5)
+            await restored.loadAccount { _ in throw Problem.renewalDelayed(until: short) }
+            try await Responses.waitFor { !restored.loading }
+            assert(restored.renewalDeadline == short && restored.issue == nil && !restored.canRequest)
+            try await Responses.waitFor { restored.renewalDeadline == nil }
+            assert(restored.model.isEmpty && !restored.canRequest && restored.channel.draft == "Keep writing")
+            assert(store.renewalDeadline == until)
+            await store.loadAccount(afterSignIn: true) { _ in [model] }
+            try await Responses.waitFor { !store.loading }
+            assert(store.renewalDeadline == nil && store.canRequest && store.channel.workers == [held])
+            assert(wire.calls.isEmpty && store.channel.draft == "Keep writing")
+        }
+        print("A session wait preserves new drafts, blocks retries and expires without sending")
+    }
+
     private static func checkModelChoice() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -329,6 +371,7 @@ extension Inference {
 
     static func run() async throws {
         try await checkModelChoice()
+        try await checkRenewalWait()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = Store(localFolder: folder)

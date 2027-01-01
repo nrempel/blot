@@ -22,7 +22,8 @@ struct Problem: LocalizedError {
     enum Recovery: Equatable {
         case none, login, consent, declined, callbackFailed, interrupted, contextChanged, catalog
         case pause(PlanPause)
-        case renewalDelayed, toolNeedsForeground
+        case renewalDelayed(Date)
+        case toolNeedsForeground
     }
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
@@ -64,11 +65,15 @@ struct Problem: LocalizedError {
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
+    var renewalDeadline: Date? {
+        guard case .renewalDelayed(let deadline) = recovery else { return nil }
+        return deadline
+    }
     static func renewalDelayed(until date: Date) -> Problem {
         let time = date.formatted(date: .abbreviated, time: .standard)
         return Problem(
             "OpenAI asked Blot to wait before renewing this session. Try again after " + time + ".",
-            recovery: .renewalDelayed)
+            recovery: .renewalDelayed(date))
     }
     static let uncertainRenewal = Problem(
         "Blot couldn’t confirm the renewed session. Sign in again with the same ChatGPT account.",

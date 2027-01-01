@@ -207,6 +207,7 @@ struct Conversation: View {
     private var canWelcome: Bool {
         !store.tour && !store.sourceTour && !store.loading && !store.identityMismatch
             && !login.busy && !accounts && store.issue == nil && store.label != nil && !store.suspended
+            && store.renewalDeadline == nil
     }
     private var ineligible: Bool { store.state.requestPause == .ineligible }
     private var checkingAccess: Bool { store.state.requestPause == .access || ineligible }
@@ -1189,7 +1190,9 @@ struct Conversation: View {
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
                         .accessibilityHint("Review plan access. Your draft stays unsent.")
                 } else {
-                    if let reason = store.state.requestPause {
+                    if let deadline = store.renewalDeadline {
+                        RenewalNotice(deadline: deadline)
+                    } else if let reason = store.state.requestPause {
                         PlanNotice(reason: reason) { resume = true }
                     } else if store.needsModelChoice {
                         PlanModelMenu()
@@ -1623,6 +1626,25 @@ struct PlanModelMenu: View {
         }
         .disabled(store.loading || store.suspended)
         .accessibilityIdentifier("plan-model")
+    }
+}
+
+struct RenewalNotice: View {
+    let deadline: Date
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Try ChatGPT again after " + deadline.formatted(date: .omitted, time: .standard))
+                    .font(.subheadline.weight(.medium))
+                Text("Session renewal is on hold. Nothing will send automatically.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: "clock")
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("session-wait")
     }
 }
 

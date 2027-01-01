@@ -1107,7 +1107,9 @@ extension SessionChecks {
                     _ = try await session.access(.primary)
                     fatalError("Renewed during a requested delay")
                 } catch let problem as Problem {
-                    assert(problem.recovery == .renewalDelayed && problem.message.contains("Try again after"))
+                    assert(
+                        problem.renewalDeadline != nil && problem.renewalDeadline == storage.record.renewAfter
+                            && problem.message.contains("Try again after"))
                 }
             }
             try await held(coordinator)

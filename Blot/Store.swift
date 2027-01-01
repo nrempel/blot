@@ -263,6 +263,28 @@ final class Store: ObservableObject {
     var label: String? { accountStatus.planLabel }
     @Published var models = [Model]()
     @Published var model = ""
+    // The session owns the persisted deadline. Wake only the interface when
+    // the wait ends. Never start a request from the timer.
+    @Published private(set) var renewalDeadline: Date?
+    private var renewalTimer: Task<Void, Never>?
+
+    private func waitForRenewal(until deadline: Date?) {
+        guard renewalDeadline != deadline else { return }
+        renewalTimer?.cancel()
+        renewalTimer = nil
+        renewalDeadline = deadline
+        guard let deadline else { return }
+        renewalTimer = Task { [weak self] in
+            while deadline > Date() {
+                let delay = max(0.01, deadline.timeIntervalSinceNow)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard self != nil else { return }
+            }
+            guard !Task.isCancelled, self?.renewalDeadline == deadline else { return }
+            self?.renewalDeadline = nil
+        }
+    }
+
     var suspended: Bool { state.requestPause != nil }
     @Published private(set) var identityMismatch = false
     @Published var loading = false
@@ -1613,6 +1635,7 @@ final class Store: ObservableObject {
         do {
             try await validateOwner()
             accountStatus = try await account.status()
+            if afterSignIn || label == nil { waitForRenewal(until: nil) }
             loading = false
             if label == nil {
                 models = []
@@ -1639,7 +1662,7 @@ final class Store: ObservableObject {
             try await Inference(account: $0).catalog()
         }
     ) {
-        guard suspended, !loading, !identityMismatch, label != nil else { return }
+        guard suspended, renewalDeadline == nil, !loading, !identityMismatch, label != nil else { return }
         if state.requestPause == .access || state.requestPause == .ineligible {
             loadCatalog(checkingAccess: true, loadModels: loadModels)
             return
@@ -1672,7 +1695,7 @@ final class Store: ObservableObject {
     }
 
     func discover() {
-        guard !suspended, !identityMismatch, label != nil else { return }
+        guard !suspended, renewalDeadline == nil, !identityMismatch, label != nil else { return }
         loadCatalog(checkingAccess: false) { try await Inference(account: $0).catalog() }
     }
 
@@ -1687,6 +1710,7 @@ final class Store: ObservableObject {
                 guard let first = list.first, !first.slug.isEmpty else {
                     throw Problem("No eligible models were listed for this account.", recovery: .catalog)
                 }
+                waitForRenewal(until: nil)
                 if checkingAccess, reviewedPause == state.requestPause, label != nil, !identityMismatch {
                     var next = state
                     next.planEligibilityDenied = nil
@@ -1713,7 +1737,9 @@ final class Store: ObservableObject {
                 handle(error)
                 let problem = error as? Problem
                 let diagnostic = problem?.diagnostic.map { "\n\n" + $0.summary } ?? ""
-                issue = (problem?.message ?? "Couldn’t load models. Check your connection.") + diagnostic
+                if problem?.renewalDeadline == nil {
+                    issue = (problem?.message ?? "Couldn’t load models. Check your connection.") + diagnostic
+                }
             }
             loading = false
         }
@@ -1722,6 +1748,10 @@ final class Store: ObservableObject {
     private func handle(_ error: Error) {
         guard let failure = error as? Problem else { return }
         switch failure.recovery {
+        case .renewalDelayed(let deadline):
+            if label != nil, deadline > (renewalDeadline ?? .distantPast) {
+                waitForRenewal(until: deadline)
+            }
         case .catalog:
             // Keep the saved choice for a later valid catalog. The last list
             // no longer establishes eligibility for a new request.
@@ -1742,6 +1772,7 @@ final class Store: ObservableObject {
             }
             save()
         case .login, .consent:
+            waitForRenewal(until: nil)
             model = ""
             models = []
             if failure.recovery == .consent, let identity = accountStatus.identity {
@@ -1754,6 +1785,7 @@ final class Store: ObservableObject {
     }
 
     func disconnect() {
+        waitForRenewal(until: nil)
         dueAlertSession = UUID()
         interrupt()
         catalogTask?.cancel()
@@ -3028,7 +3060,10 @@ final class Store: ObservableObject {
     }
 
     var canRequest: Bool {
-        !away && (tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil))
+        !away
+            && (tour
+                || (!suspended && renewalDeadline == nil && !identityMismatch && !loading && !model.isEmpty
+                    && label != nil))
     }
 
     // Commit the unsent draft and its recipient before a review can interrupt
@@ -3763,13 +3798,13 @@ final class Store: ObservableObject {
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
                         problem?.retryDenied != true
-                        && (recovery == .interrupted || recovery == .renewalDelayed
+                        && (recovery == .interrupted || problem?.renewalDeadline != nil
                             || recovery == .contextChanged || recovery == .toolNeedsForeground
                             || recovery == .login || recovery == .consent
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))
                     $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
-                    if recovery == .renewalDelayed {
+                    if problem?.renewalDeadline != nil {
                         $0.note +=
                             $0.currentReading == nil
                             ? " Your request stayed on this iPhone."
