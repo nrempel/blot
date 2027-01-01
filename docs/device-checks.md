@@ -228,6 +228,12 @@ Prepare a plan for two follow-ups, edit the text and switch to a worker reply. R
 3. Attach a plain text file. In **+ → Review saved page**, verify that Attach is unavailable and explains why. Cancel a discard. Confirm both copies remain.
 4. Remove the text file. Attach the saved page and check its contents from the composer. No message should have been sent. Reopen the app and remove the attachment. Import it again and discard the preview. Verify the original file still exists.
 
+## Open a local review from the first conversation
+
+Before signing in, type “Plan my day” and “Catch me up” separately. Verify the sun and quotation mark actions with VoiceOver and large text. Check the empty states and the ink character with Reduce Motion. Add two follow-ups for the next hour from the planner, verifying that the second opens the selection list. Choose **Use chat** and confirm no message sends. Editing the text should restore the shortcut. In a different channel, with attachments or with a longer sentence, verify normal chat remains available.
+
+Repeat with two due follow-ups and two unread shared results. Verify nothing starts selected. Cancel and check the text. Open a source thread and return. Prepare each type of draft and relaunch. Confirm only selected material appears, Calendar copies start with Time only, other channels retain their drafts and the shortcut does not accumulate in Saved Drafts. Check that a reminder tap waits until the review closes.
+
 ## Choose between similar tasks
 
 Start an independent review and a second assignment with the same first sentence. Add a correction to one worker and leave an unsent reply on another. Use **+ → Reply to running task…** and check that the full requests, latest correction, distinct task numbers and source are readable at large text sizes. Check VoiceOver reads the action and assignment together. Cancel by swiping down and verify the draft. Choose a worker with a saved file and confirm that its review appears after the picker closes. Cancel and check the targeted reply remains. Finish a task while the reply picker is open. Choose **Finished · Move draft to thread**. Confirm the thread opens on the completed answer, the correction is unsent and other tasks continue. Go back, terminate Blot and check the thread draft after relaunch. Repeat with a replaced attempt and a partial result. The move should be unavailable in each case.

@@ -162,6 +162,8 @@ struct Conversation: View {
     @State private var reminderRequest: Turn?
     @State private var weeklyReview: WeeklyRevisit?
     @State private var formatReview: FormatRequest?
+    @State private var homeReview: HomeRequest?
+    @State private var skippedHome: HomeRequest?
     @State private var skippedFormat: FormatRequest?
     @State private var revisit: Revisit?
     @State private var historyRequest: Revisit?
@@ -420,6 +422,11 @@ struct Conversation: View {
                 returnReview = nil
             }
         }
+        .sheet(item: $homeReview, onDismiss: openAttention) { request in
+            HomeReview(request: request, skip: { skippedHome = request }) { link in
+                attentionTarget = .catchUp(link)
+            }
+        }
         .sheet(isPresented: $channels, onDismiss: openAttention) {
             Channels(selection: $attentionTarget, pageDestination: $pageDestination)
         }
@@ -553,7 +560,7 @@ struct Conversation: View {
             returnReview == nil, returnChoice == nil, !channels, attentionTarget == nil,
             pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, questionReview == nil,
-            addingToCheck == nil,
+            addingToCheck == nil, homeReview == nil,
             movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
@@ -1072,8 +1079,14 @@ struct Conversation: View {
         let format = request == skippedFormat ? nil : request
         let additions = store.questionAdditions
         let routeCorrection = !additions.isEmpty && separateQuestions != additions
-        let enabled =
-            proposal == nil && format == nil && !routeCorrection ? canSend : !login.busy && !store.loading
+        let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
+        let reviewing = proposal != nil || format != nil || routeCorrection || home != nil
+        let enabled = reviewing ? !login.busy && !store.loading : canSend
+        let icon = home?.icon ?? (reviewing ? "doc.text.magnifyingglass" : sendIcon)
+        let reviewLabel =
+            routeCorrection
+            ? "Review correction" : (format != nil ? "Review format example" : "Review public changes")
+        let label = home?.label ?? (reviewing ? reviewLabel : sendLabel)
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
@@ -1336,6 +1349,9 @@ struct Conversation: View {
                         } else {
                             store.submit()
                         }
+                    } else if let home {
+                        focused = false
+                        homeReview = home
                     } else if routeCorrection {
                         focused = false
                         addingToCheck = SavedQuestionChoice(options: additions)
@@ -1367,63 +1383,56 @@ struct Conversation: View {
                         store.discover()
                     }
                 } label: {
-                    Image(
-                        systemName: proposal == nil && format == nil && !routeCorrection
-                            ? sendIcon : "doc.text.magnifyingglass"
-                    ).font(
-                        .headline.bold()
-                    )
-                    .foregroundStyle(Color(uiColor: .systemBackground))
-                    .frame(width: 36, height: 36)
-                    .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle()).frame(
-                        width: 44, height: 44
-                    ).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(
-                    routeCorrection
-                        ? "Review correction"
-                        : (format != nil
-                            ? "Review format example"
-                            : (proposal == nil ? sendLabel : "Review public changes"))
-                )
-                .accessibilityIdentifier("send").disabled(!enabled)
-                .alert(
-                    "Check public changes?",
-                    isPresented: Binding(
-                        get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
-                    ), presenting: questionReview
-                ) { review in
-                    Button("Save question and check") {
-                        do { try store.checkChanges(review) } catch {
-                            store.issue = error.localizedDescription
+                    Image(systemName: icon).font(.headline.bold())
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle()).frame(
+                            width: 44, height: 44
+                        ).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(Text(label))
+                    .accessibilityIdentifier("send").disabled(!enabled)
+                    .alert(
+                        "Check public changes?",
+                        isPresented: Binding(
+                            get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
+                        ), presenting: questionReview
+                    ) { review in
+                        Button("Save question and check") {
+                            do { try store.checkChanges(review) } catch {
+                                store.issue = error.localizedDescription
+                            }
                         }
+                        Button("Edit source or dates") { reviewSource = true }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { review in
+                        Text(verbatim: review.explanation)
                     }
-                    Button("Edit source or dates") { reviewSource = true }
-                    Button("Cancel", role: .cancel) {}
-                } message: { review in
-                    Text(verbatim: review.explanation)
-                }
-                .alert(
-                    timing?.prompt ?? "Automatic checks",
-                    isPresented: Binding(
-                        get: { timing != nil }, set: { if !$0 { timing = nil } }
-                    ), presenting: timing
-                ) { proposal in
-                    Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
-                        PublicRefresh.apply(proposal, to: store)
+                    .alert(
+                        timing?.prompt ?? "Automatic checks",
+                        isPresented: Binding(
+                            get: { timing != nil }, set: { if !$0 { timing = nil } }
+                        ), presenting: timing
+                    ) { proposal in
+                        Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
+                            PublicRefresh.apply(proposal, to: store)
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { proposal in
+                        Text(proposal.explanation)
                     }
-                    Button("Cancel", role: .cancel) {}
-                } message: { proposal in
-                    Text(proposal.explanation)
-                }
             }
             .padding(5).modifier(WritingSurface())
             .sheet(item: $addingToCheck) { choice in
                 SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
             }
-            .onChange(of: channel.id) { _, _ in separateQuestions = [] }
+            .onChange(of: channel.id) { _, _ in
+                separateQuestions = []
+                skippedHome = nil
+            }
             .onChange(of: channel.draft) { _, _ in
                 declined[channel.id] = nil
                 skippedFormat = nil
+                skippedHome = nil
                 separateQuestions = []
             }
         }.padding(.horizontal, 16).padding(.vertical, 8)

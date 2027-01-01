@@ -1454,3 +1454,11 @@ Local Swift checks cancelled a suspended pull request lookup, recovered the comm
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53124320625) passed on 243a0ce. A stopped manual investigation with a saved commit list or an unavailable lookup now offers **Resume pull request checks**. The confirmation identifies the outstanding commits from the first five. Continuing creates a fresh attempt with the original evidence and question. Completed lookups stay intact. Automatic checks, partial commit lists, narrowed selections and edited previews are excluded.
 
 The offline suite and `scripts/test.sh --live-resume` each verified a single commit list read, one completed lookup, explicit interruption, workspace reload and four remaining lookups while another channel was open. Verified all five IDs in order, preserved drafts and no automatic attachment. The public test uses a fixed period in nrempel/blot. No account or model request. The 19 host tests, lint, parsing and project checks passed. Pending native review includes confirming, cancelling, deselection, large text and VoiceOver. No screenshot tour.
+
+## Plan the day and catch up from the first conversation
+
+The [iOS build and Mac checks](https://github.com/nrempel/blot/actions/runs/53125038988) and [portable checks](https://github.com/nrempel/blot/actions/runs/53125039910) passed on 5c7ad62.
+
+In the first channel a standalone “Plan my day” or “Catch me up” opens the corresponding local review. Nothing starts selected. The existing selection and time-only controls still apply. **Use chat** restores ordinary sending for the same draft. Preparing replaces only the exact shortcut in the same account and channel. The empty planner can add a follow-up through the existing brief editor. The empty views use the ink character and respect Reduce Motion.
+
+The local suite covered both paths, relaunch, matching, edited messages, other channels, muted results, account switching and private event text. All 19 host tests, lint, parsing and project checks passed. Pending combined native review includes the sun and quotation mark controls, empty states, returning from the brief editor, VoiceOver, Reduce Motion and large text. No model request or screenshot tour.

@@ -653,6 +653,32 @@ struct CalendarDraft: Identifiable {
     }
 }
 
+/// A local shortcut only in the first conversation. The complete plain
+/// draft stays in place until the user prepares an explicit selection.
+struct HomeRequest: Equatable, Identifiable {
+    enum Kind { case day, catchUp }
+    let kind: Kind
+    let draft: DraftToSave
+    var id: UUID { draft.channel }
+    var icon: String { kind == .day ? "sun.max" : "text.quote" }
+    var label: String { kind == .day ? "Review my day" : "Review recent answers" }
+
+    init?(_ workspace: Workspace) {
+        guard let home = workspace.channels.first, home.id == workspace.selected,
+            home.archived != true, let draft = home.draftToSave(owner: workspace.owner),
+            draft.followUps == nil, draft.text.utf8.count <= 80
+        else { return nil }
+        let command = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?")).lowercased()
+        switch command {
+        case "plan my day", "help me plan my day": kind = .day
+        case "catch me up", "what did i miss": kind = .catchUp
+        default: return nil
+        }
+        self.draft = draft
+    }
+}
+
 /// Transient selection for a deliberate, one-time copy. Channel names, source
 /// links and reminder identifiers stay out of the attachment.
 struct DayPlan: Identifiable {

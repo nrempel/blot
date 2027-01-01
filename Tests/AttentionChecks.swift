@@ -365,3 +365,80 @@ func checkAttention() throws {
     assert(restored.state.channels[1].draft == other.draft)
     print("Conflict move, clock change, stale suggestions, storage failure and reminder retirement passed")
 }
+
+@MainActor func checkHomeRequests() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let now = Date.now
+    let store = Store(localFolder: folder)
+    let home = store.channel.id
+    for text in [
+        "Plan my day around meetings", "Catch me up on rent", "what did I miss in Design?",
+        "Don't plan my day",
+    ] {
+        store.channel.draft = text
+        assert(store.homeRequest == nil)
+    }
+    store.channel.draft = "  PLAN MY DAY! "
+    let day = store.homeRequest!
+    assert(day.kind == .day && store.channel.draft == day.draft.text)
+    store.channel.parallelReview = true
+    assert(store.homeRequest == nil)
+    store.channel.parallelReview = nil
+    store.channel.passage = try Passage(name: "Private", bytes: Data("File".utf8))
+    assert(store.homeRequest == nil)
+    store.channel.passage = nil
+    var other = Channel(name: "Other", draft: "Catch me up")
+    let worker = Worker(
+        title: "Result", instructions: ["Private prompt"], phase: .finished, answer: "Available")
+    other.turns = [Turn(prompt: "Private prompt", workers: [worker])]
+    other.recordUpdate(worker.id)
+    other.savedItems = [BriefItem(kind: .commitment, text: "Private event", due: now, calendarCopy: true)]
+    store.channel.savedItems = [
+        BriefItem(kind: .commitment, text: "Review notes", due: now.addingTimeInterval(60))
+    ]
+    store.state.channels.append(other)
+    assert(store.state.catchUp.isEmpty)
+    let entries = DayPlan.available(in: store.state, at: now)
+    let plan = try DayPlan(entries, in: store.state, now: now, timeOnly: [entries[0].id])
+    store.open(other.id)
+    assert(store.homeRequest == nil)
+    rejects { try store.prepareDay(plan, replacing: day, now: now) }
+    store.open(home)
+    store.channel.draft = "Help me plan my day"
+    assert(store.homeRequest?.kind == .day)
+    rejects { try store.prepareDay(plan, replacing: day, now: now) }
+    let updated = store.homeRequest!
+    rejects { try store.prepareDay(plan, saving: updated.draft, replacing: updated, now: now) }
+    try store.prepareDay(plan, replacing: updated, now: now)
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.savedDrafts == nil && restored.channel.turns.isEmpty)
+    assert(restored.channel.passage == plan.file && !plan.file.text.contains("Private event"))
+    assert(restored.channel.draft == plan.prompt && restored.homeRequest == nil)
+    restored.channel.passage = nil
+    restored.channel.draft = "What did I miss?"
+    let request = restored.homeRequest!
+    assert(request.kind == .catchUp)
+    rejects { try restored.prepareDay(plan, replacing: request, now: now) }
+    restored.state.channels[1].sharingGrant = UUID()
+    let answers = restored.state.catchUp
+    assert(answers.count == 1)
+    restored.state.owner = UUID()
+    rejects { try restored.prepareCatchUp(answers, in: home, replacing: request) }
+    restored.state.owner = request.draft.owner
+    restored.state.channels[1].muteResults = true
+    rejects { try restored.prepareCatchUp(answers, in: home, replacing: request) }
+    assert(restored.channel.draft == request.draft.text && restored.channel.references.isEmpty)
+    restored.state.channels[1].muteResults = nil
+    restored.channel.draft = "Catch me up"
+    let latest = restored.homeRequest!
+    rejects { try restored.prepareCatchUp(answers, in: home, replacing: request) }
+    try restored.prepareCatchUp(answers, in: home, replacing: latest)
+    let final = Store(localFolder: folder)
+    assert(final.channel.savedDrafts == nil && final.channel.turns.isEmpty && final.homeRequest == nil)
+    assert(final.channel.references == answers.map(\.link) && final.state.channels[1].draft == other.draft)
+    assert(final.state.catchUp == answers)
+    print(
+        "First-channel shortcuts prepare reviewed selections only and leave other drafts and unread answers intact"
+    )
+}

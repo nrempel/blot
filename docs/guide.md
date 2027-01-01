@@ -106,6 +106,8 @@ Only channels with **Allow result selection** turned on contribute answers. Mute
 
 ## Catch up across channels
 
+In the first conversation, type **Catch me up** or **What did I miss?** and tap the quotation mark button. You can review eligible results before signing in. Nothing starts selected. Open a thread to return to its channel or choose answers and prepare a draft. **Use chat** brings back the send arrow for your original question without adding answers or sending it. These English shortcuts require a plain draft and match the whole message.
+
 Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.
 
 Tap **Open thread** for the original conversation. For a combined update, select up to four answers in the order you want them numbered. Expand each excerpt to check it. Tap **Draft in General** to prepare an editable request in your first channel. If you were writing there, use **Save draft and prepare** to set that text aside. Review before sending. Preparing a draft leaves the source updates and pending decisions in place.
@@ -198,6 +200,8 @@ In **Channels**, turn on **Needs you** to see blocked requests, interrupted work
 **Ready for review** counts returned pages and public changes separately. When only results are waiting, the switch reads **Ready for review**. Mute routine result updates under the channel title. Due follow-ups and decisions stay visible.
 
 If a public check stopped before returning any commits, open it in **Needs you**. **Check the same dates** repeats the commit read for the exact original window. You can keep chatting while it runs. **Change source or dates** lets you preview another range. For a partial result, inspect the evidence already available before requesting more. Opening the item leaves it pending. A complete read appears in the channel for review.
+
+In the first conversation, type **Plan my day** or **Help me plan my day** and tap the sun. You’ll see the same local review as in Channels. If fewer than two follow-ups are due and this channel is unmuted, use **Add follow-up** here to save another. Cancel to keep your message, or choose **Use chat** to ask without the planner. Preparing a selection replaces the shortcut with an editable request and leaves your other drafts alone.
 
 Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. If two items overlap, **Plan my day** also appears directly in Channels. The row previews the next timing conflict without displaying titles. Open it to see the items together at the top, with nothing selected. An ongoing meeting can appear with the next follow-up that falls inside it. Other meetings underway appear under **In progress**. Blot flags follow-ups due in the same minute and overlaps with copied Calendar events. Back-to-back events are fine. Blot checks only the items on this list, so an empty stretch may still be busy. Choose up to eight across channels.
 

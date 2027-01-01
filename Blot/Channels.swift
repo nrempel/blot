@@ -1513,7 +1513,93 @@ struct ChannelFromDraft: View {
     }
 }
 
+struct HomeReview: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let request: HomeRequest
+    let skip: () -> Void
+    let open: (ResultLink) -> Void
+
+    @State private var newFollowUp: BriefItem?
+
+    private func empty(_ title: String, detail: String, canAdd: Bool = false) -> some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                InkCompanion(writing: false, upcoming: canAdd)
+                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(detail).foregroundStyle(.secondary)
+                if canAdd {
+                    Button("Add follow-up", systemImage: "plus") {
+                        newFollowUp = BriefItem(
+                            kind: .commitment, text: "", due: Date.now.addingTimeInterval(3600))
+                    }.buttonStyle(.glass).controlSize(.large)
+                }
+            }
+            .multilineTextAlignment(.center).frame(maxWidth: 360).padding(24)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    @ViewBuilder private var planning: some View {
+        let count = DayPlan.available(in: store.state, at: .now).count
+        if count < 2 {
+            empty(
+                count == 0 ? "No follow-ups due" : "One follow-up so far",
+                detail:
+                    "Choose at least two follow-ups to make a plan. Blot checks overdue items and the next 24 hours in active, unmuted channels.",
+                canAdd: store.channel.muteResults != true)
+        } else {
+            PlanDay(request: request) { dismiss() }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if store.homeRequest != request {
+                    ContentUnavailableView(
+                        "Message changed", systemImage: "pencil",
+                        description: Text("Return to the conversation to review your draft."))
+                } else if request.kind == .catchUp {
+                    if store.state.catchUpCount == 0 {
+                        empty(
+                            "All caught up",
+                            detail:
+                                "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
+                        )
+                    } else {
+                        CatchUpReview(request: request) { link in
+                            if let link { open(link) }
+                            dismiss()
+                        }
+                    }
+                } else {
+                    planning
+                }
+            }
+            .sheet(item: $newFollowUp) { item in
+                BriefEditor(channelID: request.id, item: item)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Use chat") {
+                        skip()
+                        dismiss()
+                    }
+                    .disabled(store.homeRequest != request)
+                    .accessibilityHint(
+                        "Return to your original message without selecting anything or sending.")
+                }
+            }
+        }
+    }
+}
+
 private struct CatchUpReview: View {
+    var request: HomeRequest? = nil
     @EnvironmentObject private var store: Store
     @State private var chosen: [ResultSummary] = []
     @State private var problem: String?
@@ -1541,8 +1627,8 @@ private struct CatchUpReview: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
-                let saving = store.draftToSave(in: home.id)
-                if !home.emptyComposer && saving == nil {
+                let saving = request == nil ? store.draftToSave(in: home.id) : nil
+                if request == nil && !home.emptyComposer && saving == nil {
                     Text(
                         "There’s already a draft in " + home.name + ". Finish it first to prepare a summary."
                     )
@@ -1552,7 +1638,7 @@ private struct CatchUpReview: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Button {
                         do {
-                            try store.prepareCatchUp(chosen, in: home.id, saving: saving)
+                            try store.prepareCatchUp(chosen, in: home.id, saving: saving, replacing: request)
                             finish(nil)
                         } catch { problem = error.localizedDescription }
                     } label: {
@@ -1620,6 +1706,7 @@ extension DayPlan.Conflict {
 }
 
 private struct PlanDay: View {
+    var request: HomeRequest? = nil
     @EnvironmentObject private var store: Store
     @State private var chosen = [DayPlan.Entry]()
     @State private var timeOnly = Set<UUID>()
@@ -1707,15 +1794,15 @@ private struct PlanDay: View {
             }
             .safeAreaBar(edge: .bottom) {
                 if let home = store.state.channels.first {
-                    let saving = store.draftToSave(in: home.id)
-                    if !home.emptyComposer && saving == nil {
+                    let saving = request == nil ? store.draftToSave(in: home.id) : nil
+                    if request == nil && !home.emptyComposer && saving == nil {
                         Text("Finish the draft in " + home.name + " first.")
                             .font(.subheadline).padding()
                     } else {
                         Button {
                             do {
                                 if let review {
-                                    try store.prepareDay(review, saving: saving)
+                                    try store.prepareDay(review, saving: saving, replacing: request)
                                     finish()
                                 } else {
                                     review = try DayPlan(

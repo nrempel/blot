@@ -2421,7 +2421,30 @@ final class Store: ObservableObject {
         clearDueAlert(move.entry.item.reminderID)
     }
 
-    func prepareDay(_ review: DayPlan, saving: DraftToSave? = nil, now: Date = .now) throws {
+    var homeRequest: HomeRequest? {
+        guard canChangeDraft, !testingDrafts, !loading else { return nil }
+        return HomeRequest(state)
+    }
+
+    private func prepareHome(
+        _ next: inout Workspace, for kind: HomeRequest.Kind,
+        replacing request: HomeRequest?, saving: DraftToSave?
+    ) throws {
+        if let request {
+            guard saving == nil, request.kind == kind, homeRequest == request else {
+                throw Problem("The original message changed. Review it again.")
+            }
+            next.channels[0].draft = ""
+        }
+        guard next.channels[0].makeRoom(saving: saving, owner: state.owner) else {
+            throw Problem("Review the existing draft in the first channel.")
+        }
+    }
+
+    func prepareDay(
+        _ review: DayPlan, saving: DraftToSave? = nil,
+        replacing request: HomeRequest? = nil, now: Date = .now
+    ) throws {
         guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil, draftReview == nil, direction == nil, state.owner == review.owner,
             let home = state.channels.first, home.id == review.destination, home.name == review.name,
@@ -2432,9 +2455,7 @@ final class Store: ObservableObject {
             throw Problem("A follow-up changed. Review the selection again.")
         }
         var next = state
-        guard next.channels[0].makeRoom(saving: saving, owner: state.owner) else {
-            throw Problem("Review the existing draft in " + home.name + " first.")
-        }
+        try prepareHome(&next, for: .day, replacing: request, saving: saving)
         next.open(home.id)
         next.channels[0].draft = review.prompt
         next.channels[0].passage = review.file
@@ -2446,7 +2467,10 @@ final class Store: ObservableObject {
         state = next
     }
 
-    func prepareCatchUp(_ answers: [ResultSummary], in destination: UUID, saving: DraftToSave? = nil) throws {
+    func prepareCatchUp(
+        _ answers: [ResultSummary], in destination: UUID, saving: DraftToSave? = nil,
+        replacing request: HomeRequest? = nil
+    ) throws {
         guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil,
             draftReview == nil, direction == nil
@@ -2454,9 +2478,8 @@ final class Store: ObservableObject {
             throw Problem("Finish the current review before preparing a catch-up.")
         }
         var next = state
-        guard next.channels.first?.id == destination,
-            next.channels[0].makeRoom(saving: saving, owner: state.owner)
-        else { throw Problem("Review the existing draft in the first channel.") }
+        guard next.channels.first?.id == destination else { throw Problem("Check the destination again.") }
+        try prepareHome(&next, for: .catchUp, replacing: request, saving: saving)
         try next.prepareCatchUp(answers, in: destination)
         guard checkpointState(next) else {
             scheduleSave()
