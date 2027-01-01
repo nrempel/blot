@@ -1582,6 +1582,7 @@ struct AttentionItem: Identifiable {
         case task(WorkerRoute, generation: UUID)
         case active(WorkerRoute, generation: UUID)
         case catchUp(ResultLink)
+        case found(ResultLink, owner: UUID?)
         case browser(channel: UUID, job: UUID)
         case reconnect(channel: UUID, job: UUID, stopping: Bool)
         case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage)
@@ -1590,7 +1591,7 @@ struct AttentionItem: Identifiable {
         var channelID: UUID {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel
-            case .catchUp(let link): return link.channel
+            case .catchUp(let link), .found(let link, _): return link.channel
             case .browser(let channel, _), .reconnect(let channel, _, _): return channel
             case .followUp(let channel, _, _), .repository(let channel, _, _): return channel
             }
@@ -1609,6 +1610,14 @@ struct AttentionItem: Identifiable {
                     channel.selection == nil
                 else { return false }
                 return check.attentionKind != nil
+            case .found(let link, let owner):
+                guard workspace.owner == owner, channel.allowsSidebarSearch,
+                    channel.sharingGrant == link.grant
+                else { return false }
+                let route = WorkerRoute(channel: link.channel, turn: link.turn, worker: link.worker)
+                guard let worker = route.resolve(in: channel) else { return false }
+                return worker.generation == link.generation && worker.phase == .finished
+                    && !worker.answer.isEmpty
             case .catchUp(let link): return workspace.catchUp.contains { $0.link == link }
             case .active(let route, let generation):
                 // A result can finish between the tap and the sheet dismissing.

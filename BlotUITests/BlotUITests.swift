@@ -320,6 +320,30 @@ final class BlotUITests: XCTestCase {
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
         XCTAssertFalse(app.buttons["assignment"].exists)
+
+        // Verify routing without another launch or capture. The draft and the
+        // remaining answer reference must survive a visit to another channel.
+        app.buttons["channels"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        if !search.isHittable { app.swipeDown() }
+        search.tap()
+        search.typeText("shorebirds")
+        let match = app.buttons["sidebar-answer"]
+        XCTAssertTrue(match.waitForExistence(timeout: 8))
+        XCTAssertTrue(match.label.contains("Field notes"))
+        match.tap()
+        let reply = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 8))
+        app.buttons["channels"].tap()
+        let general = app.buttons["channel-General"]
+        XCTAssertTrue(general.waitForExistence(timeout: 8))
+        general.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        XCTAssertTrue(review.label.contains("Friends"))
+        XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
     }
 }
 

@@ -609,6 +609,10 @@ struct Conversation: View {
             store.issue = "This item changed. Open Channels to see its current status."
             return
         }
+        if case .found = target, store.identityMismatch {
+            store.issue = "Check the account before opening this result."
+            return
+        }
         store.open(target.channelID)
         switch target {
         case .browser, .reconnect:
@@ -621,7 +625,7 @@ struct Conversation: View {
             focused = false
             freshRepo = nil
             reviewSource = true
-        case .catchUp(let link):
+        case .catchUp(let link), .found(let link, _):
             expanded.insert(link.turn)
             store.channel.anchor = link.turn
             path = [WorkerRoute(channel: link.channel, turn: link.turn, worker: link.worker)]

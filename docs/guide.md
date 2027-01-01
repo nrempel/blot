@@ -74,6 +74,12 @@ Try “Use the calculator to check the change from 80 to 60.” If the model cal
 
 A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.
 
+## Find an answer across channels
+
+Open **Channels** and search for a word from a question, correction or finished answer. Tap a match under **Answers** to open its original thread. Your drafts stay in their own channels. The sidebar shows up to 30 recent matches. A longer phrase narrows the search.
+
+Only channels with **Allow result selection** turned on contribute answers. Muted and archived channels stay out. To search a private channel or an earlier version, open that channel and choose **Work and results** under its title.
+
 ## Catch up across channels
 
 Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.

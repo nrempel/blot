@@ -103,6 +103,12 @@ Use an isolated test calendar without other members or invitees. Start with cale
 
 On another item terminate Blot while the editor is open. Verify **Save unconfirmed** survives relaunch. Check Calendar before reporting the outcome. Exercise both recovery choices on separate test items. Neither should create an event. Repeat with Calendar access denied and then with full access. Check VoiceOver labels, maximum Dynamic Type, an imported event without an add button, and an unrelated unsent draft.
 
+## Search across channels
+
+Leave drafts in two channels. Enable result selection for one with a long finished answer. With **Needs you** off, search for a phrase near the end of the answer. Verify a short highlighted excerpt and the channel name at large text sizes, in dark mode and with VoiceOver. Change the query quickly and verify only current matches open. Return to both drafts and confirm neither changed. Reading the result should leave other pending decisions intact.
+
+Mute, archive and revoke selection separately. Each should hide answers from that channel. Confirm a private draft, file body and superseded version never appear as answer matches. Check the existing combined answers UI test for cross-channel navigation with a selected result in the original draft.
+
 ## Catch Up
 
 Enable **Allow result selection** in two channels. Start a request in each and switch to a third before completion. Write a draft. Verify that **Channels → Catch Up** lists the two finished answers and that **Open thread** goes to the selected source. Check a muted channel, an archived channel and a channel with result selection off. Keep a blocked task visible in **Needs you**.

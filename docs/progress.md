@@ -1090,3 +1090,11 @@ The controlled identity journey now follows actual HTTP redirects using URLSessi
 Both sign-in entry points save pending edits before opening Safari. The [private simulator check](device-checks.md#observe-a-private-session) observes sheet dismissal and separately verifies an unchanged nonempty draft in memory and on disk after cancellation. Tests reject stale text, a changed owner and missing saved state. No account details or draft text leave the app through these markers.
 
 The portable listener uses POSIX sockets. Safari, the app’s NWListener, Keychain access and real plan authorization still need private verification on Apple hardware. No hosted sign-in or screenshot tour was run.
+
+## Find the original thread from Channels
+
+[macOS checks](https://github.com/nrempel/blot/actions/runs/53086166558) and [Linux CI](https://github.com/nrempel/blot/actions/runs/53086166737) passed for the loopback changes at 15a32f8. The macOS run used checks only.
+
+Sidebar search now includes requests, corrections and the latest finished answers in channels that allow result selection. Muted and archived channels contribute no answers. Search is local, cancellable and limited to 30 displayed matches. A tap rechecks the workspace, sharing grant, channel and result generation before opening the source thread. The original drafts and other outstanding decisions remain in place.
+
+The portable suite passed with a match beyond 6,000 characters, accent-insensitive search, corrected requests, privacy exclusions, revision changes, stale routes, drafts and a blocked sibling. Formatting, parsing and project checks passed. Extended the existing combined answers UI test after its last capture. Run it with the next combined [device review](device-checks.md#search-across-channels) to check navigation, match emphasis and Dynamic Type. No new tour was launched.

@@ -84,6 +84,17 @@ struct Channels: View {
                         group("", visible.filter { $0.id == home }, first)
                         group("Pinned", normal.filter(\.pinned), first)
                         group("Recent", normal.filter { !$0.pinned }, first)
+                        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                            !store.identityMismatch
+                        {
+                            SidebarAnswers(
+                                search: SidebarSearch(store.state, query: query),
+                                hasChannelMatch: !visible.isEmpty
+                            ) { target in
+                                selection = target
+                                dismiss()
+                            }
+                        }
                         let archived = visible.filter { $0.archived == true }
                         if !archived.isEmpty {
                             if !query.isEmpty || showArchive {
@@ -96,7 +107,7 @@ struct Channels: View {
                 }
             }
             .navigationTitle("Channels").searchable(
-                text: $query, prompt: needs ? "Find a request or channel" : "Find a channel"
+                text: $query, prompt: needs ? "Find a request or channel" : "Find a channel or answer"
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -327,6 +338,79 @@ struct Channels: View {
     }
 }
 
+private struct SidebarAnswers: View {
+    let search: SidebarSearch
+    let hasChannelMatch: Bool
+    let open: (AttentionItem.Target) -> Void
+
+    @State private var completed: SidebarSearch?
+    @State private var rows: [SidebarSearch.Match] = []
+    private let limit = 30
+
+    var body: some View {
+        Section {
+            if completed != search {
+                ProgressView("Finding answers…")
+            } else if rows.isEmpty && !hasChannelMatch {
+                ContentUnavailableView.search(text: search.query)
+            } else {
+                ForEach(rows.prefix(limit)) { row in
+                    Button {
+                        open(row.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ViewThatFits(in: .horizontal) {
+                                HStack {
+                                    source(row)
+                                }.fixedSize(horizontal: true, vertical: false)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    source(row)
+                                }
+                            }
+                            Text(highlighted(row.title, matching: search.query))
+                                .font(.body.weight(.medium)).lineLimit(2)
+                            Text(highlighted(row.snippet, matching: search.query))
+                                .foregroundStyle(.secondary).lineLimit(3)
+                        }
+                        .multilineTextAlignment(.leading).padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityHint("Open the original thread")
+                    .accessibilityIdentifier("sidebar-answer")
+                }
+            }
+        } header: {
+            if completed == search && !rows.isEmpty { Text("Answers") }
+        } footer: {
+            if completed == search {
+                if rows.count > limit { Text("Showing the latest 30 matches. Try a longer phrase.") }
+                if !rows.isEmpty || !hasChannelMatch {
+                    Text(
+                        "Only channels with Allow result selection appear here. Muted and archived channels stay out."
+                    )
+                }
+            }
+        }
+        .task(id: search) {
+            let request = search
+            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            let count = limit + 1
+            let task = Task.detached(priority: .userInitiated) { request.matches(limit: count) }
+            let found = await withTaskCancellationHandler(
+                operation: { await task.value }, onCancel: { task.cancel() })
+            guard !Task.isCancelled else { return }
+            rows = found
+            completed = request
+        }
+    }
+
+    @ViewBuilder private func source(_ row: SidebarSearch.Match) -> some View {
+        Text(verbatim: row.channel).font(.subheadline.weight(.semibold))
+        Text(row.date, format: .relative(presentation: .named))
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
 private struct ReturnCheckSettings: View {
     @EnvironmentObject private var store: Store
     let channel: UUID
@@ -545,7 +629,7 @@ struct Details: View {
                     get: { store.channel.sharingGrant != nil }, set: store.setSharing))
         } footer: {
             Text(
-                "Other channels can find finished answers here. New results can appear in Catch Up unless muted or archived. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
+                "Other channels can find finished answers here. Sidebar search and Catch Up include them unless muted or archived. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain."
             )
         }
     }

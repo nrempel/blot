@@ -382,3 +382,88 @@ struct SpokenAnswer: Identifiable, Equatable {
         Self(route, in: channel) == self
     }
 }
+
+/// An in-memory snapshot for a single sidebar query. Only opted-in, finished
+/// threads participate. No file contents, private notes or older versions.
+struct SidebarSearch: Equatable {
+    struct Match: Identifiable, Equatable {
+        let id: AttentionItem.Target
+        let channel: String
+        let title: String
+        let snippet: String
+        let date: Date
+    }
+
+    private struct Candidate: Equatable {
+        let link: ResultLink
+        let channel: String
+        let prompt: String
+        let instructions: [String]
+        let answer: String
+        let date: Date
+    }
+
+    let query: String
+    private let owner: UUID?
+    private var candidates: [Candidate] = []
+
+    init(_ workspace: Workspace, query: String) {
+        self.query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        owner = workspace.owner
+        guard !self.query.isEmpty else { return }
+        for channel in workspace.channels where channel.allowsSidebarSearch {
+            for turn in channel.turns {
+                for worker in turn.workers where worker.phase == .finished && !worker.answer.isEmpty {
+                    let link = ResultLink(
+                        channel: channel.id, turn: turn.id, worker: worker.id, generation: worker.generation,
+                        grant: channel.sharingGrant)
+                    let label =
+                        turn.workers.count == 1 && worker.specialist == nil
+                        ? turn.prompt : worker.title + " · " + turn.prompt
+                    candidates.append(
+                        Candidate(
+                            link: link, channel: channel.name, prompt: label,
+                            instructions: worker.instructions, answer: worker.answer,
+                            date: worker.updated ?? turn.date))
+                }
+            }
+        }
+    }
+
+    func matches(limit: Int = 30) -> [Match] {
+        guard limit > 0, !query.isEmpty, !Task.isCancelled else { return [] }
+        let ordered = candidates.sorted {
+            if $0.date != $1.date { return $0.date > $1.date }
+            return $0.link.id.uuidString < $1.link.id.uuidString
+        }
+        var rows = [Match]()
+        for candidate in ordered {
+            if Task.isCancelled { return [] }
+            let snippet: String
+            if candidate.answer.localizedStandardContains(query) {
+                snippet = WorkMatch.excerpt(candidate.answer, matching: query)
+            } else if candidate.prompt.localizedStandardContains(query) {
+                snippet = WorkMatch.excerpt(candidate.answer, matching: "")
+            } else if let instruction = candidate.instructions.last(where: {
+                $0.localizedStandardContains(query)
+            }) {
+                snippet = "You · " + WorkMatch.excerpt(instruction, matching: query)
+            } else {
+                continue
+            }
+            rows.append(
+                Match(
+                    id: .found(candidate.link, owner: owner), channel: candidate.channel,
+                    title: WorkMatch.excerpt(candidate.prompt, matching: query), snippet: snippet,
+                    date: candidate.date))
+            if rows.count == limit { break }
+        }
+        return rows
+    }
+}
+
+extension Channel {
+    var allowsSidebarSearch: Bool {
+        sharingGrant != nil && archived != true && muteResults != true
+    }
+}

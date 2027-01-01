@@ -235,3 +235,66 @@ func checkSnapshots() async throws {
     rejects { _ = try restored.state.input(for: request, in: preview) }
     print("Catch Up privacy, stale selections, draft preservation, ordered evidence and revocation passed")
 }
+
+@MainActor func checkSidebarSearch() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    store.channel.draft = "Keep this draft"
+    let home = store.channel.id
+    var channel = Channel(name: "Field notes", sharingGrant: UUID())
+    let first = Worker(
+        title: "Review", instructions: ["Compare plans", "Use a short checklist"],
+        updated: Date(timeIntervalSince1970: 500), phase: .finished,
+        answer: String(repeating: "Long paragraph. ", count: 500) + "Café opening in May.",
+        previous: ["Old version"])
+    let second = Worker(
+        title: "Review", instructions: ["Next steps"],
+        updated: Date(timeIntervalSince1970: 1000), phase: .finished, answer: "Check the café next week")
+    var blocked = Worker(title: "Review", instructions: ["Blocked"], phase: .blocked, answer: "Café")
+    blocked.note = "Keep this decision"
+    channel.turns = [
+        Turn(prompt: "Compare plans", workers: [first]),
+        Turn(prompt: "Next steps", workers: [second, blocked]),
+    ]
+    channel.draft = "Unsent café draft"
+    channel.savedItems = [BriefItem(kind: .fact, text: "Hidden note")]
+    channel.recordUpdate(first.id)
+    store.state.channels.append(channel)
+    let search = SidebarSearch(store.state, query: "  CAFE ")
+    let hits = search.matches()
+    assert(hits.count == 2 && hits[0].date > hits[1].date)
+    assert(hits[1].snippet.contains("Café opening") && hits[1].snippet.count < 190)
+    assert(search.matches(limit: 1) == [hits[0]])
+    assert(SidebarSearch(store.state, query: "checklist").matches().first?.snippet.hasPrefix("You ·") == true)
+    assert(SidebarSearch(store.state, query: "compare plans").matches().count == 1)
+    for phrase in ["  ", "Unsent", "Hidden note", "Old version", "Blocked"] {
+        assert(SidebarSearch(store.state, query: phrase).matches().isEmpty)
+    }
+    let target = hits[1].id
+    assert(target.available(in: store.state, now: .now))
+    assert(store.channel.id == home && store.channel.draft == "Keep this draft")
+    assert(store.state.channels[1].changes.count == 1)
+    for action in 0...6 {
+        var changed = store.state
+        switch action {
+        case 0: changed.channels[1].sharingGrant = nil
+        case 1: changed.channels[1].muteResults = true
+        case 2: changed.channels[1].archived = true
+        case 3: changed.channels[1].sharingGrant = UUID()
+        case 4: changed.channels[1].turns[0].workers[0].generation = UUID()
+        case 5: changed.channels[1].turns.removeFirst()
+        default: changed.owner = UUID()
+        }
+        assert(!target.available(in: changed, now: .now))
+        let revised = SidebarSearch(changed, query: search.query)
+        assert(revised != search)
+        if action < 3 { assert(revised.matches().isEmpty) }
+    }
+    guard case .found(let link, _) = target else { fatalError() }
+    store.open(link.channel)
+    store.readThread(WorkerRoute(channel: link.channel, turn: link.turn, worker: link.worker))
+    assert(store.channel.draft == channel.draft && store.channel.changes.isEmpty)
+    assert(store.channel.blocked == blocked && store.state.channels[0].draft == "Keep this draft")
+    print("Sidebar search isolates opted-in finished results and rechecks permission before navigation")
+}
