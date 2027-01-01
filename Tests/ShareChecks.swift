@@ -9,6 +9,8 @@ import Foundation
         store.channel.draft = "Keep me"
         let target = Channel(name: "Notes")
         store.state.channels.append(target)
+        store.refreshShare(in: nil)
+        assert(store.incoming == nil && store.channel.draft == "Keep me")
         store.refreshShare(in: inbox)
         let home = store.channel.id
         assert(inbox.active == home)
@@ -29,6 +31,8 @@ import Foundation
         rejects { try inbox.save(selection("replacement", .text)) }
         store.refreshShare(in: inbox)
         assert(store.incoming == item)
+        rejects { try store.reviewShare(item, destination: target, in: nil) }
+        assert(store.incoming == item && store.channel.draft == "Keep me")
         var stale = store.channel
         stale.draft = "An older question"
         rejects { try store.reviewShare(item, destination: stale, in: inbox) }

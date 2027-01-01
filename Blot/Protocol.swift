@@ -111,6 +111,21 @@ enum PlanPause: String, Codable {
 }
 
 struct Problem: LocalizedError {
+    enum StreamInterruption: String, Sendable {
+        case offline = "Connection unavailable"
+        case lost = "Connection lost"
+        case changed = "Network changed"
+        case stalled = "Stream stalled"
+        case ended = "Connection ended"
+        case unreachable = "Couldn’t reach OpenAI"
+
+        var problem: Problem {
+            var problem = Problem(rawValue + ". The reply may be incomplete.", recovery: .interrupted)
+            problem.streamInterruption = self
+            return problem
+        }
+    }
+
     enum Recovery: Equatable {
         case none, login, consent, declined, callbackFailed, interrupted, contextChanged, catalog
         case pause(PlanPause)
@@ -120,11 +135,13 @@ struct Problem: LocalizedError {
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
     var planRetryAfter: Date?
+    var streamInterruption: StreamInterruption?
 
     func received(_ response: URLResponse, now: Date = .now) -> Self {
         var problem = self
         let http = response as? HTTPURLResponse
-        problem.retryDenied = http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
+        problem.retryDenied =
+            retryDenied || http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
         // A retry delay is a lower bound for another attempt. It says
         // nothing about the account’s remaining allowance or reset time.
         if let http, http.statusCode == 429 || http.statusCode == 503,
@@ -163,7 +180,8 @@ struct Problem: LocalizedError {
     var errorDescription: String? { message }
     static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
     static let limit = Problem(
-        "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
+        "Usage limit reached. Review your plan or Blot’s limit in ChatGPT settings.",
+        recovery: .pause(.limit))
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
@@ -196,16 +214,18 @@ struct Problem: LocalizedError {
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    static let session: URLSession = {
+    static let session = makeSession(requestTimeout: 60)
+
+    static func makeSession(requestTimeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForRequest = requestTimeout
         configuration.timeoutIntervalForResource = 300
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-    }()
+    }
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
@@ -290,9 +310,9 @@ struct AuthorizationUnavailable: Error {
 
     // Accept bounded delta-seconds and the standard HTTP date format.
     // Never persist or display arbitrary response header text.
-    static func retryDelay(_ value: String, now: Date = .now) -> Int? {
-        if value.utf8.count <= 4, value.utf8.allSatisfy({ (48...57).contains($0) }),
-            let seconds = Int(value), (1...3600).contains(seconds)
+    static func retryDelay(_ value: String, now: Date = .now, maximum: Int = 3600) -> Int? {
+        if value.utf8.count <= String(maximum).utf8.count, value.utf8.allSatisfy({ (48...57).contains($0) }),
+            let seconds = Int(value), (1...maximum).contains(seconds)
         {
             return seconds
         }
@@ -303,7 +323,7 @@ struct AuthorizationUnavailable: Error {
         parser.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
         guard let date = parser.date(from: value), parser.string(from: date) == value else { return nil }
         let delay = Int(date.timeIntervalSince(now).rounded(.up))
-        return (1...3600).contains(delay) ? delay : nil
+        return (1...maximum).contains(delay) ? delay : nil
     }
 
     static func check(_ response: URLResponse, code: String? = nil) throws {
@@ -693,6 +713,62 @@ struct StreamCompletion {
     }
 }
 
+actor PublicHistoryCache {
+    struct Entry: Codable {
+        let key: String
+        let etag: String
+        let body: Data
+        let hasNextPage: Bool
+    }
+
+    static let shared = PublicHistoryCache(
+        file: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Blot", isDirectory: true).appendingPathComponent("public-github-v1.json")
+    )
+
+    private let file: URL?
+    private let byteLimit: Int
+    private let entryLimit = 32
+
+    init(file: URL?, byteLimit: Int = 512 * 1024) {
+        self.file = file
+        self.byteLimit = byteLimit
+    }
+
+    private func entries() -> [Entry] {
+        guard let file, let handle = try? FileHandle(forReadingFrom: file) else { return [] }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: byteLimit + 1), data.count <= byteLimit
+        else { return [] }
+        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+    }
+
+    func entry(for key: String) -> Entry? {
+        entries().first { $0.key == key }
+    }
+
+    func replace(_ key: String, with entry: Entry?) {
+        guard let file else { return }
+        var entries = entries()
+        let previousCount = entries.count
+        entries.removeAll { $0.key == key }
+        if let entry, entry.body.count <= byteLimit { entries.insert(entry, at: 0) }
+        if entry == nil && previousCount == entries.count { return }
+        entries = Array(entries.prefix(entryLimit))
+        let encoder = JSONEncoder()
+        while let data = try? encoder.encode(entries) {
+            if data.count <= byteLimit {
+                try? FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: file, options: [.atomic, .completeFileProtection])
+                return
+            }
+            guard !entries.isEmpty else { return }
+            entries.removeLast()
+        }
+    }
+}
+
 struct PublicHistory {
     struct Commit: Decodable {
         struct Detail: Decodable {
@@ -702,6 +778,12 @@ struct PublicHistory {
         }
         let sha: String
         let commit: Detail
+    }
+
+    private struct CommitPreview: Codable {
+        let id: String
+        let title: String
+        let committed: Date?
     }
     let repo: String
     let until: Date
@@ -843,33 +925,113 @@ struct PublicHistory {
     }
 
     func decode(_ data: Data) throws -> [Evidence] {
+        try evidence(from: Self.commitPreviews(data))
+    }
+
+    private static func commitPreviews(_ data: Data) throws -> [CommitPreview] {
         guard Untrusted.withinDepth(data) else { throw Problem("Invalid commit information.") }
         return try JSONDecoder().decode([Commit].self, from: data).map { item in
-            guard item.sha.utf8.count == 40, item.sha.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-                let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)")
+            guard item.sha.utf8.count == 40, item.sha.allSatisfy({ $0.isASCII && $0.isHexDigit })
             else {
                 throw Problem("Invalid commit information.")
             }
             let title = Self.title(item.commit.message)
             let committed = item.commit.committer?.date.flatMap { ISO8601DateFormatter().date(from: $0) }
-            return Evidence(id: item.sha, title: title, url: url, committed: committed)
+            return CommitPreview(id: item.sha, title: title, committed: committed)
+        }
+    }
+
+    private func evidence(from rows: [CommitPreview]) throws -> [Evidence] {
+        try rows.map { row in
+            guard let url = URL(string: "https://github.com/\(repo)/commit/\(row.id)") else {
+                throw Problem("Invalid commit information.")
+            }
+            return Evidence(id: row.id, title: row.title, url: url, committed: row.committed)
         }
     }
 
     typealias Read = (URLRequest) async throws -> (Data, URLResponse)
 
+    struct RateLimit: Error {
+        let reset: Date?
+
+        init?(_ response: HTTPURLResponse, now: Date = .now) {
+            let exhausted = response.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+            guard exhausted || [403, 429].contains(response.statusCode) else { return nil }
+            let reset: Date? =
+                exhausted
+                ? response.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap { value in
+                    guard value.utf8.count <= 10, let epoch = Int64(value) else { return nil }
+                    let date = Date(timeIntervalSince1970: TimeInterval(epoch))
+                    return date > now ? date : nil
+                } : nil
+            let retry = response.value(forHTTPHeaderField: "Retry-After")
+                .flatMap { AuthorizationUnavailable.retryDelay($0, now: now, maximum: 7 * 86400) }
+                .map { now.addingTimeInterval(TimeInterval($0)) }
+            self.reset = [reset, retry].compactMap { $0 }.max()
+        }
+
+        var message: String {
+            guard let reset else { return "GitHub limited access. Try later or paste changes." }
+            let time = reset.formatted(
+                date: Calendar.current.isDateInToday(reset) ? .omitted : .abbreviated, time: .shortened)
+            return "GitHub allows more checks at \(time)."
+        }
+    }
+
     struct Result {
         let rows: [Evidence]
         let incomplete: Bool
         var missingSecondPage = false
+        var rateLimit: RateLimit?
     }
 
-    func read(using read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> Result {
-        try await readPages(using: read)
+    private func response<Value: Codable>(
+        for original: URLRequest, cache: PublicHistoryCache, using read: Read,
+        failure: (Int?) -> Problem, decode: (Data) throws -> Value
+    ) async throws -> (value: Value, more: Bool, rateLimit: RateLimit?) {
+        var request = original
+        var parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+        parts.path = parts.path.lowercased()
+        let key = parts.string!
+        let cached = await cache.entry(for: key)
+        let cachedValue = cached.flatMap { try? JSONDecoder().decode(Value.self, from: $0.body) }
+        if cachedValue != nil { request.setValue(cached?.etag, forHTTPHeaderField: "If-None-Match") }
+        try Task.checkCancellation()
+        let (data, response) = try await read(request)
+        try Task.checkCancellation()
+        let http = response as? HTTPURLResponse
+        let limit = http.flatMap { RateLimit($0) }
+        let link = http?.value(forHTTPHeaderField: "Link")
+        let more = link.map { $0.contains("rel=\"next\"") }
+        if http?.statusCode == 304, let cachedValue {
+            return (cachedValue, more ?? cached?.hasNextPage ?? false, limit)
+        }
+        guard http?.statusCode == 200 else {
+            if let limit { throw limit }
+            throw failure(http?.statusCode)
+        }
+        let value = try decode(data)
+        var entry: PublicHistoryCache.Entry?
+        if let etag = http?.value(forHTTPHeaderField: "ETag"), !etag.isEmpty, etag.utf8.count <= 1024,
+            let body = try? JSONEncoder().encode(value)
+        {
+            entry = .init(key: key, etag: etag, body: body, hasNextPage: more == true)
+        }
+        await cache.replace(key, with: entry)
+        try Task.checkCancellation()
+        return (value, more == true, limit)
+    }
+
+    func read(
+        cache: PublicHistoryCache = .shared,
+        using read: Read = { try await NoRedirect.session.data(for: $0) }
+    ) async throws -> Result {
+        try await readPages(cache: cache, using: read)
     }
 
     func readPages(
-        after first: [Evidence] = [], using read: Read,
+        after first: [Evidence] = [], cache: PublicHistoryCache = .shared, using read: Read,
         checkpoint: @MainActor ([Evidence]) -> Bool = { _ in true }
     ) async throws -> Result {
         var results = first
@@ -894,35 +1056,45 @@ struct PublicHistory {
             var request = URLRequest(url: parts.url!)
             request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
             do {
-                let (data, response) = try await read(request)
-                try Task.checkCancellation()
-                switch (response as? HTTPURLResponse)?.statusCode {
-                case 200: break
-                case 401: throw Problem("GitHub denied this public read. Try again later or paste changes.")
-                case 403, 429: throw Problem("GitHub limited access. Try later or paste changes.")
-                default: throw Problem("Can’t read this public repository. Check the name or paste changes.")
-                }
-                let rows = try decode(data)
-                let more =
-                    (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Link")?
-                    .contains("rel=\"next\"") == true
+                let (value, more, limit) = try await response(
+                    for: request, cache: cache, using: read,
+                    failure: { status in
+                        if status == 401 {
+                            return Problem(
+                                "GitHub denied this public read. Try again later or paste changes.")
+                        }
+                        return Problem("Can’t read this public repository. Check the name or paste changes.")
+                    }, decode: Self.commitPreviews)
+                let rows = try evidence(from: value)
                 guard rows.count <= 20, !rows.isEmpty || !more else {
                     throw Problem("GitHub returned inconsistent pages. Check a shorter period.")
                 }
                 // The default branch can move between reads. A repeated SHA
                 // may displace a different commit, leaving an unseen gap.
-                for row in rows {
+                for row in rows where row.committed.map(window.contains) != false {
                     if seen.insert(row.id.lowercased()).inserted {
                         results.append(row)
                     } else {
                         inconsistent = true
                     }
                 }
-                if rows.count < 20 && !more { return Result(rows: results, incomplete: inconsistent) }
+                let dates = rows.compactMap(\.committed)
+                let covered =
+                    dates.count == rows.count && dates.last.map { $0 < window.start } == true
+                    && zip(dates, dates.dropFirst()).allSatisfy { $0 >= $1 }
+                if covered || !more {
+                    return Result(rows: results, incomplete: inconsistent, rateLimit: limit)
+                }
+                if let limit {
+                    return Result(
+                        rows: results, incomplete: true, missingSecondPage: page == 1, rateLimit: limit)
+                }
             } catch {
                 try Task.checkCancellation()
+                let limit = error as? RateLimit
+                if results.isEmpty, let limit { throw Problem(limit.message) }
                 if results.isEmpty { throw error }
-                return Result(rows: results, incomplete: true, missingSecondPage: true)
+                return Result(rows: results, incomplete: true, missingSecondPage: true, rateLimit: limit)
             }
         }
         return Result(rows: results, incomplete: true)
@@ -931,7 +1103,7 @@ struct PublicHistory {
 
 enum AccessFailure: Error, Equatable {
     case revoked, limit, unavailable, restricted, ineligible, unsupported, configuration, permission,
-        identity, route
+        identity, route, throttled
 
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
@@ -952,7 +1124,8 @@ enum AccessFailure: Error, Equatable {
             switch status {
             case 401: return .identity
             case 403: return .restricted
-            case 429: return .limit
+            // Only the documented code establishes a usage limit.
+            case 429: return .throttled
             case 503: return .unavailable
             default: return nil
             }
@@ -966,6 +1139,10 @@ enum AccessFailure: Error, Equatable {
         case .unavailable:
             return Problem(
                 "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
+        case .throttled:
+            return Problem(
+                "OpenAI is limiting requests right now. Nothing was resent. Try later.",
+                recovery: .pause(.unavailable))
         case .ineligible:
             return Problem(
                 "This ChatGPT account or workspace isn’t eligible for plan use in Blot. Choose another account or check your workspace policy.",
@@ -1174,6 +1351,10 @@ enum PendingDeviceTool: Codable, Equatable, Error {
 
 /// One locally permitted function per user request. No dynamic dispatch.
 struct DeviceCall {
+    enum Effect {
+        case readOnly, sideEffect
+    }
+
     let id: String
     private enum Action {
         case clock
@@ -1181,6 +1362,12 @@ struct DeviceCall {
         case worksheet([String: Any])
     }
     private let action: Action
+
+    var effect: Effect {
+        switch action {
+        case .clock, .calculate, .worksheet: .readOnly
+        }
+    }
 
     init?(output: [[String: Any]], round: Int, allowSecond: Bool = false) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
@@ -1253,7 +1440,7 @@ struct DeviceCall {
 }
 
 extension PublicHistory {
-    private struct PullRecord: Decodable {
+    private struct PullRecord: Codable {
         let number: Int
         let title: String
         let state: String
@@ -1266,9 +1453,20 @@ extension PublicHistory {
 
     /// One explicit lookup for one reviewed commit. Provider-supplied URLs,
     /// descriptions, author profiles and branch metadata are never retained.
-    func pulls(for commit: Evidence, using read: Read = { try await NoRedirect.session.data(for: $0) })
-        async throws -> PullReview
-    {
+    func pulls(
+        for commit: Evidence, cache: PublicHistoryCache = .shared,
+        using read: Read = { try await NoRedirect.session.data(for: $0) }
+    ) async throws -> PullReview {
+        do {
+            return try await linkedPulls(for: commit, cache: cache, using: read).review
+        } catch let limit as RateLimit {
+            throw Problem(limit.message)
+        }
+    }
+
+    func linkedPulls(
+        for commit: Evidence, cache: PublicHistoryCache, using read: Read
+    ) async throws -> (review: PullReview, rateLimit: RateLimit?) {
         try Task.checkCancellation()
         guard commit.id.utf8.count == 40, commit.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
             commit.url.absoluteString == "https://github.com/\(repo)/commit/\(commit.id)",
@@ -1278,13 +1476,21 @@ extension PublicHistory {
         var request = URLRequest(url: url)
         request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await read(request)
-        try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw Problem("Couldn’t check linked pull requests. Your commit selection is unchanged.")
-        }
-        guard Untrusted.withinDepth(data) else { throw Problem("GitHub returned an invalid pull request.") }
-        let rows = try JSONDecoder().decode([PullRecord].self, from: data)
+        let (rows, more, limit) = try await response(
+            for: request, cache: cache, using: read,
+            failure: { _ in
+                Problem("Couldn’t check linked pull requests. Your commit selection is unchanged.")
+            },
+            decode: { data in
+                guard Untrusted.withinDepth(data) else {
+                    throw Problem("GitHub returned an invalid pull request.")
+                }
+                return try JSONDecoder().decode([PullRecord].self, from: data).prefix(11).map {
+                    PullRecord(
+                        number: $0.number, title: Self.title($0.title), state: $0.state,
+                        mergedAt: $0.mergedAt == nil ? nil : "")
+                }
+            })
         var items = [PullReview.Item]()
         for row in rows.prefix(10) {
             guard row.number > 0, row.state == "open" || row.state == "closed",
@@ -1293,11 +1499,10 @@ extension PublicHistory {
             else { throw Problem("GitHub returned an invalid pull request.") }
             items.append(
                 .init(
-                    id: row.number, title: Self.title(row.title),
+                    id: row.number, title: row.title,
                     status: row.mergedAt == nil ? row.state : "merged", url: link))
         }
-        let more = http.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true
-        return PullReview(items: items, limited: more || rows.count > 10)
+        return (PullReview(items: items, limited: more || rows.count > 10), limit)
     }
 }
 
@@ -1315,31 +1520,37 @@ struct PullLookup: Identifiable {
 
     init(repo: String, selected: [Evidence]) {
         self.repo = repo
-        commits = Array(
-            selected.lazy.filter {
-                $0.pulls == nil || $0.pulls?.unavailable == true
-            }.prefix(5))
+        var seen = Set(
+            selected.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.map { $0.id.lowercased() })
+        commits = Array(selected.filter { seen.insert($0.id.lowercased()).inserted }.prefix(5))
     }
 
     @MainActor
     func run(
+        cache: PublicHistoryCache = .shared,
         using read: PublicHistory.Read = { try await NoRedirect.session.data(for: $0) },
         current: (Evidence) -> Bool, starting: (Int) -> Void,
-        received: (Evidence, PullReview) -> Void
+        received: (Evidence, PullReview) -> Void, limited: (String) -> Void = { _ in }
     ) async {
         guard let source = try? PublicHistory(repo) else { return }
         for (index, commit) in commits.enumerated() {
             guard !Task.isCancelled, current(commit) else { return }
             starting(index)
             let result: PullReview
+            let limit: PublicHistory.RateLimit?
             do {
-                result = try await source.pulls(for: commit, using: read)
+                (result, limit) = try await source.linkedPulls(for: commit, cache: cache, using: read)
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 result = PullReview(items: [], limited: true, unavailable: true)
+                limit = error as? PublicHistory.RateLimit
             }
             guard !Task.isCancelled, current(commit) else { return }
             received(commit, result)
+            if let limit, result.unavailable == true || index + 1 < commits.count {
+                limited(limit.message)
+                return
+            }
             if result.unavailable == true { return }
         }
     }
