@@ -134,7 +134,8 @@ struct Problem: LocalizedError {
     var errorDescription: String? { message }
     static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
     static let limit = Problem(
-        "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
+        "Usage limit reached. Review your plan or Blot’s limit in ChatGPT settings.",
+        recovery: .pause(.limit))
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
@@ -896,7 +897,7 @@ struct PublicHistory {
 
 enum AccessFailure: Error, Equatable {
     case revoked, limit, unavailable, restricted, ineligible, unsupported, configuration, permission,
-        identity, route
+        identity, route, throttled
 
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
@@ -917,7 +918,8 @@ enum AccessFailure: Error, Equatable {
             switch status {
             case 401: return .identity
             case 403: return .restricted
-            case 429: return .limit
+            // Only the documented code establishes a usage limit.
+            case 429: return .throttled
             case 503: return .unavailable
             default: return nil
             }
@@ -931,6 +933,10 @@ enum AccessFailure: Error, Equatable {
         case .unavailable:
             return Problem(
                 "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
+        case .throttled:
+            return Problem(
+                "OpenAI is limiting requests right now. Nothing was resent. Try later.",
+                recovery: .pause(.unavailable))
         case .ineligible:
             return Problem(
                 "This ChatGPT account or workspace isn’t eligible for plan use in Blot. Choose another account or check your workspace policy.",

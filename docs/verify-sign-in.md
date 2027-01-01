@@ -14,18 +14,21 @@ A Simulator pass never counts as a verified device login. Nothing here is verifi
 
 ## What OpenAI documents
 
-Checked on 2027-01-01 against [Sign in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), [Errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [Profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions). Read them again on the day. If OpenAI now documents something different from this table, record **Fail: docs changed** for the affected step and continue with the others.
+Checked on 2027-01-01 against [Sign in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), [Errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), [Token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference), [UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines), [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [Profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions). Read them again on the day. If OpenAI now documents something different from this table, record **Fail: docs changed** for the affected step and continue with the others.
 
 | Step | What OpenAI documents | What you should see in Blot |
 | --- | --- | --- |
 | Registration | The first sign-in registers the app under its own name and later sign-ins reuse the issued client. | The OpenAI page names Blot. A second sign-in on the same install doesn't register again. |
 | Callback | The browser returns to `http://127.0.0.1:<port>/auth/callback` with PKCE `S256` and a fresh `state` and nonce. A denial returns `access_denied` and no code is exchanged. | The sheet closes by itself and the account appears. Cancelling or denying keeps the draft and adds no account. |
+| Flow | Open-source apps use dynamic registration with the loopback callback. [Universal Links](https://developers.openai.com/siwc/native-mobile) are for clients registered with OpenAI. | Sign-in opens in Safari inside Blot and returns by itself. Blot never asks you to open a link or paste a code. |
 | Plan consent | Plan use needs its own `chatgpt.tokens.use.direct` permission. Identity alone doesn't authorize plan requests. | Without the plan permission Blot shows **Enable ChatGPT plan** and sends nothing. |
 | Models | The selected account's token lists models from `/v1/models`. Refresh the list after switching accounts or workspaces. | The model menu shows only models from that account's list. |
 | Response | `POST /v1/responses` with `store:false` and `stream:true`. An answer is complete only after `response.completed`. | Text arrives in pieces and the answer is marked finished only at the end. |
 | Tools | Local function tools are supported. Hosted MCP, connectors and `tool_search` aren't. | Blot runs its own clock tool on the device and shows a receipt. |
 | Revocation | Sign-out revokes the refresh token and gets HTTP 200 even if it was already invalid. Disconnecting in ChatGPT Settings isn't pushed to the app. The next refresh or request fails. | **Sign out** confirms revocation or says it couldn't. A disconnected session asks you to sign in again. |
-| Limits | `subscription_sharing_usage_limit_exceeded` (429): pause, link to usage settings, don't guess a reset time. `subscription_sharing_usage_unavailable` (503): retry later. `subscription_sharing_user_not_eligible` (403): explain, don't loop. | A persistent plan-pause banner with **Manage usage** and a manual **Resume requests…**. Nothing sends automatically. |
+| Disclosures | The action reads **Continue with ChatGPT**. A one-time confirmation explains that eligible requests use your plan and that usage is managed in ChatGPT settings. **Using ChatGPT plan** and **Manage usage** sit by the model selector. | Those exact labels. The confirmation appears once per account and not on later sign-ins. |
+| Renewal | Access tokens last one hour and refresh tokens rotate. The token response carries `earliest_refresh_at`. `invalid_grant`, `invalid_refresh_token`, `token_expired`, `refresh_token_expired`, `refresh_token_invalidated` and `refresh_token_reused` end the session. | No renewal before the time OpenAI returned. An ended session shows **Continue with ChatGPT** with drafts and history kept. |
+| Limits | `subscription_sharing_usage_limit_exceeded` (429): pause, keep the draft, link to usage settings, don't guess a reset time. The limit may be the plan's or one set for the app, and on Plus the five-hour limit is shared across apps. `subscription_sharing_usage_unavailable` and `subscription_sharing_user_unavailable` (503): retry later. `subscription_sharing_user_not_eligible` (403): explain, don't loop. `subscription_sharing_invalid_user` (401) or a `{"detail"}` body: check the account. | A persistent plan-pause banner with **Manage usage** and a manual **Resume requests…** or **Check access…**. Nothing sends automatically. The full table is in [provider compatibility](providers.md#openai-error-and-refresh-contract). |
 
 ## Part A: Mac Simulator
 
@@ -110,11 +113,18 @@ Press Control-C and run `python3 scripts/sign-in.py --verify-session` again.
 
 ### A9. Usage limit and the plan-pause banner
 
-Don't use up your allowance to test this. First open **Options → Using ChatGPT plan → Manage usage** and check it opens ChatGPT's usage settings.
+Don't use up your allowance to test this. To see the banner and the first-sign-in confirmation without an account, use the synthetic tour in a Debug Simulator build. It is labelled **Tour**, sends nothing and proves nothing about a real account:
 
-The banner above the composer appears only after a real response from OpenAI: **ChatGPT plan limit reached**, **ChatGPT plan availability unknown**, **This workspace isn’t eligible for ChatGPT plan use** or **Check your ChatGPT account**. If you have a ChatGPT workspace that isn't eligible, switching to it through **ChatGPT accounts** is a harmless way to see one. If a banner appears at any point during this runbook or the walkthrough:
+```sh
+xcrun simctl launch booted "$BLOT_BUNDLE_ID" --tour --plan-limit-tour
+xcrun simctl launch booted "$BLOT_BUNDLE_ID" --tour --plan-welcome-tour
+```
 
-- Expect: the draft stays, nothing retries by itself, **Manage usage** and **Resume requests…** (or **Check access…**) are shown, and a wait time reads “Nothing will send automatically.” The same banner appears in an open task thread and is still there after relaunch.
+With a real account, first open **Options → Using ChatGPT plan → Manage usage** and check it opens ChatGPT's usage settings.
+
+The banner above the composer appears only after a real response from OpenAI: **Usage limit reached**, **ChatGPT plan availability unknown**, **This workspace isn’t eligible for ChatGPT plan use** or **Check your ChatGPT account**. If you have a ChatGPT workspace that isn't eligible, switching to it through **ChatGPT accounts** is a harmless way to see one. If a banner appears at any point during this runbook or the walkthrough:
+
+- Expect: the draft stays, nothing retries by itself, a usage limit says it may be your plan’s limit or one set for Blot and names no reset time, **Manage usage** and **Resume requests…** (or **Check access…**) are shown, and a wait time reads “Nothing will send automatically.” The same banner appears in an open task thread and is still there after relaunch.
 - Take the same three screenshots as in A7, named `plan-pause-default.png`, `plan-pause-largest.png` and `plan-pause-dark.png`.
 - Recover: once ChatGPT's usage page shows you have usage again, tap **Resume requests…** and then **Resume**. Send one fictional question and expect it to complete.
 - Record: the banner title, the error category, the three screenshots and whether recovery worked. If you never see a banner, record **Not observed**. Usage-limit recovery then stays unverified with a real account.
