@@ -458,10 +458,11 @@ struct ResultAlertButton: View {
     @State private var requesting = false
 
     var body: some View {
-        if store.resultAlerts[turn.id] != nil {
+        if let active = store.resultAlerts[turn.id] {
             Button("Cancel result alert", systemImage: "bell.slash") {
                 store.cancelResultAlert(turn.id)
             }
+            .accessibilityValue(active.timing == .needsAttention ? "Only if needed" : "When all finish")
         } else if let alert = ResultAlert(channel: store.channel, turn: turn) {
             Button("Alert me in other channels", systemImage: "bell") {
                 confirming = alert
@@ -469,26 +470,29 @@ struct ResultAlertButton: View {
             .disabled(requesting)
             .deferReminderNavigation(while: confirming != nil || requesting)
             .alert(
-                "Alert when this request ends?",
+                "When should Blot alert you?",
                 isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                 presenting: confirming
             ) { selection in
-                Button("Allow one alert") {
-                    requesting = true
-                    Task {
-                        defer { requesting = false }
-                        await store.enableResultAlert(selection) {
-                            try await UNUserNotificationCenter.current().requestAuthorization(options: [
-                                .alert
-                            ])
-                        }
-                    }
-                }
+                Button("Only if needed") { request(selection, timing: .needsAttention) }
+                Button("When all finish") { request(selection, timing: .completion) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text(
-                    "If you switch channels, Blot can show one notification when these tasks finish or need attention. It hides the details. Keep Blot open. Leaving the app pauses work and cancels this alert."
+                    "Get one private alert at the first blocker or partial answer, or wait for all tasks to end. Alerts work while you’re in another channel. Leaving Blot cancels this alert."
                 )
+            }
+        }
+    }
+
+    private func request(_ selection: ResultAlert, timing: ResultAlert.Timing) {
+        requesting = true
+        Task {
+            defer { requesting = false }
+            var alert = selection
+            alert.timing = timing
+            await store.enableResultAlert(alert) {
+                try await ReminderDelegate.requestDueAccess()
             }
         }
     }

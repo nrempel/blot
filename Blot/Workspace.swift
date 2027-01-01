@@ -2461,12 +2461,14 @@ extension Channel {
 /// A foreground-only request to alert once for the exact attempts in progress.
 /// No account, channel name, prompt or result text goes into the notification.
 struct ResultAlert: Identifiable, Equatable {
+    enum Timing { case completion, needsAttention }
+    var timing: Timing = .completion
     let id: UUID
     let channel: UUID
     let attempts: [UUID: UUID]
 
     init?(channel: Channel, turn: Turn) {
-        guard channel.muteResults != true else { return nil }
+        guard channel.muteResults != true, channel.archived != true else { return nil }
         let running = turn.workers.filter { $0.phase == .running }
         guard !running.isEmpty else { return nil }
         id = turn.id
@@ -2477,9 +2479,10 @@ struct ResultAlert: Identifiable, Equatable {
     func canEnable(in workspace: Workspace) -> Bool {
         guard workspace.selected == channel,
             let current = workspace.channels.first(where: { $0.id == channel }),
-            let turn = current.turns.first(where: { $0.id == id })
+            let turn = current.turns.first(where: { $0.id == id }),
+            let active = ResultAlert(channel: current, turn: turn)
         else { return false }
-        return self == ResultAlert(channel: current, turn: turn)
+        return attempts == active.attempts
     }
 
     struct Notice: Equatable {
@@ -2504,18 +2507,23 @@ struct ResultAlert: Identifiable, Equatable {
 
     func outcome(in workspace: Workspace) -> Outcome {
         guard let current = workspace.channels.first(where: { $0.id == channel }),
-            current.muteResults != true,
+            current.muteResults != true, current.archived != true,
             let turn = current.turns.first(where: { $0.id == id })
         else { return .quiet }
         let workers = turn.workers.filter { attempts[$0.id] == $0.generation }
         guard workers.count == attempts.count,
             !workers.contains(where: { [.stopped, .paused, .closed].contains($0.phase) })
         else { return .quiet }
-        if workers.contains(where: { $0.phase == .running }) { return .waiting }
-        guard workspace.selected != channel,
-            let lead = workers.first(where: { $0.phase == .blocked })
-                ?? workers.first(where: { $0.phase == .partial }) ?? workers.first
-        else { return .quiet }
+        let problem =
+            workers.first(where: { $0.phase == .blocked })
+            ?? workers.first(where: { $0.phase == .partial })
+        // A decision can arrive while a sibling keeps working. Consume the
+        // one-shot choice even if the user is already looking at the channel.
+        if timing == .completion || problem == nil {
+            if workers.contains(where: { $0.phase == .running }) { return .waiting }
+            if timing == .needsAttention { return .quiet }
+        }
+        guard workspace.selected != channel, let lead = problem ?? workers.first else { return .quiet }
         return .deliver(Notice(turn: id, attempt: lead.generation, needsReview: lead.phase != .finished))
     }
 }

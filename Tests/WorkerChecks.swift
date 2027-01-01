@@ -1190,13 +1190,54 @@ extension WorkerChecks {
         assert(reopened.channel.resultThread(for: tap) == nil)
         assert(reopened.state.reminderDestination(tap.id) == .request(channel: original))
         print("Result taps prioritize the blocked worker and preserve sibling replies, decisions and drafts")
+        var quiet = try await start("Finish quietly", parallel: true)
+        quiet.timing = .needsAttention
+        await store.enableResultAlert(quiet) { true }
+        store.open(other.id)
+        Responses.finish("Finish quietly", "Done")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 1 }
+        assert(store.resultAlerts[quiet.id] == quiet)
+        Responses.finish("Finish quietly-review", "Checked")
+        try await Responses.waitFor { store.resultAlerts.isEmpty }
+        assert(delivered.count == 2)
+
+        let completion = try await start("Decision", parallel: true)
+        var early = completion
+        early.timing = .needsAttention
+        await store.enableResultAlert(early) { true }
+        store.open(other.id)
+        Responses.calls.removeValue(forKey: "Decision-review")!.continuation.resume(
+            throwing: Problem.interrupted)
+        try await Responses.waitFor { store.state.channels[0].runningCount == 1 }
+        assert(completion.outcome(in: store.state) == .waiting)
+        assert(store.resultAlerts.isEmpty && delivered.count == 3)
+        let decisionNotice = delivered[2]
+        assert(decisionNotice.needsReview && decisionNotice.turn == early.id)
+        let decisionTap = ReminderTap(
+            identifier: decisionNotice.identifier, attempt: decisionNotice.attempt.uuidString)!
+        let origin = store.state.channels[0]
+        let thread = origin.resultThread(for: decisionTap)!
+        assert(thread.worker == origin.turns.last!.workers[1].id)
+        assert(store.channel.draft == "Keep this")
+        var alternate = store.state
+        alternate.channels[0].turns[alternate.channels[0].turns.count - 1].workers[1].phase = .partial
+        assert(early.outcome(in: alternate) == .deliver(decisionNotice))
+        alternate.selected = original
+        assert(early.outcome(in: alternate) == .quiet)
+        alternate.selected = other.id
+        alternate.channels[0].archived = true
+        assert(early.outcome(in: alternate) == .quiet)
+        Responses.finish("Decision", "Sibling finished")
+        try await Responses.waitFor { store.state.channels[0].runningCount == 0 }
+        assert(delivered.count == 3)
+        print("Attention-only alerts open the first blocker mid-assignment and skip successful completions")
         let paused = try await start("Pause")
         await store.enableResultAlert(paused) { true }
         store.open(other.id)
         assert(store.interrupt() && store.resultAlerts.isEmpty)
         Responses.finish("Pause", "Late")
         let restored = Store(localFolder: folder)
-        assert(restored.resultAlerts.isEmpty && delivered.count == 2)
+        assert(restored.resultAlerts.isEmpty && delivered.count == 3)
         assert(restored.state.channels[0].workers.last?.phase == .paused)
         print(
             "Opt-in result alerts, grouped completion, stale permission, muting, blocking and interruption passed"

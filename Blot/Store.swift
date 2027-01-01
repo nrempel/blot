@@ -239,17 +239,22 @@ final class Store: ObservableObject {
     }
 
     func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
-        guard !tour, !sourceTour, alert.canEnable(in: state), resultAlerts[alert.id] == nil else { return }
+        let owner = state.owner
+        func eligible() -> Bool {
+            !tour && !sourceTour && !away && !locked && !identityMismatch && !Task.isCancelled
+                && owner == state.owner && alert.canEnable(in: state) && resultAlerts[alert.id] == nil
+        }
+        guard eligible() else { return }
         do {
             let allowed = try await authorize()
-            guard !Task.isCancelled, alert.canEnable(in: state) else { return }
+            guard eligible() else { return }
             guard allowed else {
                 issue = "To receive result alerts, allow notifications for Blot in Settings."
                 return
             }
             resultAlerts[alert.id] = alert
         } catch {
-            issue = "Couldn’t enable result alerts. Check notification settings."
+            if eligible() { issue = "Couldn’t enable result alerts. Check notification settings." }
         }
     }
 

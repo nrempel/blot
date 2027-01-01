@@ -1492,3 +1492,11 @@ The local suite passed for reservation and acceptance across relaunch, muted and
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53128469595) passed on 975543b. The private continuation check now offers a separate, default-off notification for the selected response. The user must first opt into [brief iOS execution time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). Only a saved result, partial answer or blocker for that generation can request the generic alert while away. Returning before completion, muting or losing the time grant retires the option. This grants no new tools or requests.
 
 Controlled streams verified saved destinations during notification submission, a paused sibling, a blocked tool call, permission denial, a late grant after stopping, muting, returning and expiration. The local suite, 19 host checks, strict lint, parsing and project checks passed. [Device checks](device-checks.md#optional-alert-while-away) still require a private login, actual iOS time and notification delivery, plus VoiceOver and large text. No new native build or tour.
+
+## Ask for a decision before a sibling finishes
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53128995277) passed on 7f0fefa. Expanded assignments offer two one-shot notification choices. **Only if needed** opens the first blocked worker or partial answer while a sibling continues. Success stays quiet. **When all finish** preserves the grouped result. Both choices apply to the reviewed attempts in this session while working in a different channel. The permission callback rechecks ownership, channel, mute, archive and attempt state. A stale or competing callback cannot replace an active choice.
+
+The [device walkthrough](device-checks.md#one-result-alert) covers banner timing, sibling progress and quiet completion. Actual iOS delivery, VoiceOver and the alert layout still need private device review.
+
+The local suite passed with controlled parallel responses, a blocked review before primary completion, partial-result routing, archive and current-channel suppression, draft preservation and no second alert. All 19 host checks, strict lint, parsing and project checks passed.

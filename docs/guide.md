@@ -64,7 +64,12 @@ A revision stops receiving the old answer on this iPhone. Open the worker thread
 
 **If more text arrives during review**, choose **Include newer text** to update just that task’s answer. Read the excerpt before sending. For answers longer than 6,000 characters, **Part to use** starts at **Beginning**. Choose **End** to continue from the last lines. Expand **Review text** to see exactly which part will go with your reply. New text stays out until you refresh. Choose again on a retry. For a comparison, choose **Review newer text** and then turn on **Include previous response** if you want to share that version. Refreshing clears that switch. Your other context choices stay in place. If the task finishes, you can cancel to read the completed answer or send a new request. The original stays in the thread.
 
-To get one notification while working in another channel, expand a running assignment and choose **Alert me in other channels**. Confirm and allow notifications if prompted. For two workers, the alert waits until both have ended. Keep Blot open. Tap the alert to go straight to the thread that needs a decision, then use Back to see both results. If neither needs a decision, Blot opens a partial result first or the main answer when both succeeded. If you already retried the task, the alert opens the original assignment. To change your mind, choose **Cancel result alert** before the task ends.
+To get one private notification while working in another channel, expand a running assignment and choose **Alert me in other channels**.
+
+- **Only if needed** alerts you as soon as a worker gets blocked or returns a partial answer. Other workers keep going. If everything succeeds, Blot stays quiet.
+- **When all finish** waits until the last worker finishes. Tapping the banner opens a blocked worker first, then a partial result, or the primary answer if both succeeded.
+
+Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
 
