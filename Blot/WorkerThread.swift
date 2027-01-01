@@ -714,6 +714,7 @@ struct TaskChoice: Identifiable {
         case newQuestion
         case task(RunningTask)
         case moveDraft(RunningTask)
+        case combine(ThreadDraftPair)
     }
     let id = UUID()
     let direction: UUID?
@@ -727,6 +728,7 @@ struct RunningTaskPicker: View {
     let choice: TaskChoice
     let select: (TaskChoice.Action) -> Void
     private var stopping: Bool { choice.direction == nil }
+    @State private var combination: ThreadDraftPair?
 
     var body: some View {
         let live = store.channel.runningTasks
@@ -744,9 +746,15 @@ struct RunningTaskPicker: View {
                     ForEach(choice.options) { task in
                         let current = live.contains(task)
                         let finished = !stopping && task.finishedRoute(in: store.channel) != nil
-                        let occupied = !stopping && !store.channel.reply(to: task.worker).isEmpty
+                        let reply = store.channel.reply(to: task.worker)
+                        let occupied = !stopping && !reply.isEmpty
                         Button {
-                            select(finished ? .moveDraft(task) : .task(task))
+                            if occupied {
+                                combination = ThreadDraftPair(
+                                    task: task, reply: reply, message: choice.message)
+                            } else {
+                                select(finished ? .moveDraft(task) : .task(task))
+                            }
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(task.label).font(.subheadline.weight(.semibold)).foregroundStyle(
@@ -759,7 +767,11 @@ struct RunningTaskPicker: View {
                                 if let source = task.source {
                                     Label(source, systemImage: "paperclip").font(.footnote)
                                 }
-                                if finished && !occupied {
+                                if occupied && (current || finished) && store.channel.preparedFollowUps == nil
+                                {
+                                    Label("Review both drafts", systemImage: "doc.on.doc")
+                                        .font(.subheadline.weight(.medium))
+                                } else if finished && !occupied {
                                     Label(
                                         "Finished · Move draft to thread",
                                         systemImage: "arrow.turn.down.right"
@@ -783,10 +795,13 @@ struct RunningTaskPicker: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 6).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled((!current && !finished) || occupied)
-                            .accessibilityHint(
-                                finished && !occupied
-                                    ? "Opens the finished answer with your draft unsent." : "")
+                        }.buttonStyle(.plain).disabled(
+                            (!current && !finished) || (occupied && store.channel.preparedFollowUps != nil)
+                        )
+                        .accessibilityHint(
+                            occupied
+                                ? "Preview both drafts without sending."
+                                : finished ? "Opens the finished answer with your draft unsent." : "")
                     }
                 } header: {
                     Text(stopping ? "Stop one task" : "Reply to a task")
@@ -797,6 +812,32 @@ struct RunningTaskPicker: View {
                             : "Revising starts a new answer. Both requests may count toward usage. Moving a draft opens the finished answer without sending."
                     )
                 }
+            }
+            .navigationDestination(item: $combination) { pair in
+                List {
+                    Section(pair.task.label) {
+                        Text(verbatim: pair.task.prompt)
+                    }
+                    Section {
+                        Text(verbatim: pair.combined).textSelection(.enabled)
+                    } header: {
+                        Text("Combined reply")
+                    } footer: {
+                        Text(
+                            "Your channel message goes below the existing reply. You can edit both in the thread before sending."
+                        )
+                    }
+                    if pair.destination(in: store.channel) != nil {
+                        Button("Combine in thread", systemImage: "arrow.turn.down.right") {
+                            select(.combine(pair))
+                        }
+                    } else {
+                        Text("The task or a draft changed. Go back to check both drafts.")
+                    }
+                }
+                .privacySensitive()
+                .navigationTitle("Review drafts")
+                .navigationBarTitleDisplayMode(.inline)
             }
             .navigationTitle(stopping ? "Which task?" : "Where should this go?")
             .navigationBarTitleDisplayMode(.inline)

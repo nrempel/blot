@@ -1222,3 +1222,9 @@ Local checks cover the repeated fall hour, same-minute reminders, nested meeting
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53097992030) passed at 54acd23. In the private Debug browser, tapping **Hand back this screen** now saves the attempt before sending the command. Needs you shows an unconfirmed handback until the same job confirms a current pause, progress or a terminal outcome. A stale reply cannot restore the old controls. Reopening the app only checks status.
 
 The local Swift suite, formatting and project checks passed. A controlled disconnect survived relaunch and a late status left the other channel’s draft intact. All 17 local HTTPS checks passed. The handback test used a real paused Chromium screen, checked stale and current replies in Swift, restarted the listener, finished a sibling job and recovered the selected viewport after the handback response was withheld from Swift. [Device checks](device-checks.md#an-uncertain-browser-result) remain open for private networking, VoiceOver and large text. No hosted tour or account session.
+
+## Keep both drafts when steering a worker
+
+[Portable CI](https://github.com/nrempel/blot/actions/runs/53098634422) passed on 2d7466f. In the reply picker, a thread with an existing draft now offers **Review both drafts**. Combining opens the thread with the channel message below the existing reply. The move saves both sides together and starts no request. The review is valid if the same attempt finishes. Changing either draft or replacing the attempt invalidates the review.
+
+The full local suite, formatting and project checks passed. Two controlled streams stayed active during the move, a changed reply was preserved and the combined text survived relaunch. Queue [thread navigation, cancellation and VoiceOver](device-checks.md) for combined device review. Live steering on an eligible ChatGPT account remains open.

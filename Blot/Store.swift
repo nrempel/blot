@@ -2484,14 +2484,27 @@ final class Store: ObservableObject {
     func moveDraftToFinishedThread(_ id: UUID, task: RunningTask) -> WorkerRoute? {
         guard let choice = takeDirection(id) else { return nil }
         guard choice.options.contains(task), let route = task.finishedRoute(in: channel),
-            channel.reply(to: task.worker).isEmpty,
-            let index = state.channels.firstIndex(where: { $0.id == task.channel })
+            channel.reply(to: task.worker).isEmpty
         else {
             issue = "The task or its draft changed. Your message is still here."
             return nil
         }
+        return moveUnsentReply(choice.draft.text, to: route)
+    }
+
+    func combineDrafts(_ id: UUID, pair: ThreadDraftPair) -> WorkerRoute? {
+        guard let choice = takeDirection(id) else { return nil }
+        guard choice.options.contains(pair.task), let route = pair.destination(in: channel) else {
+            issue = "The task or a draft changed. Nothing was combined."
+            return nil
+        }
+        return moveUnsentReply(pair.combined, to: route)
+    }
+
+    private func moveUnsentReply(_ text: String, to route: WorkerRoute) -> WorkerRoute? {
+        guard let index = state.channels.firstIndex(where: { $0.id == route.channel }) else { return nil }
         var next = state
-        next.channels[index].setReply(choice.draft.text, for: task.worker)
+        next.channels[index].setReply(text, for: route.worker)
         next.channels[index].draft = ""
         guard checkpointState(next) else {
             scheduleSave()

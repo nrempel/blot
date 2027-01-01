@@ -601,6 +601,11 @@ struct Conversation: View {
             if let turn = store.directDraft(id, to: task) {
                 withAnimation(reduceMotion ? nil : .snappy) { position = turn }
             }
+        case .combine(let pair):
+            if let route = store.combineDrafts(id, pair: pair) {
+                expanded.insert(route.turn)
+                path = [route]
+            }
         case .moveDraft(let task):
             if let route = store.moveDraftToFinishedThread(id, task: task) {
                 expanded.insert(route.turn)

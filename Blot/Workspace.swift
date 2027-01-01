@@ -830,7 +830,28 @@ struct AssignmentStop {
     }
 }
 
-struct RunningTask: Identifiable, Equatable {
+/// The two texts are frozen while the user reviews the proposed reply.
+/// Streaming more words or finishing the same generation is harmless.
+struct ThreadDraftPair: Hashable {
+    let task: RunningTask
+    let reply: String
+    let message: String
+
+    var combined: String { reply + "\n\n" + message }
+
+    func destination(in channel: Channel) -> WorkerRoute? {
+        let route = WorkerRoute(channel: task.channel, turn: task.turn, worker: task.worker)
+        guard channel.archived != true, channel.preparedFollowUps == nil,
+            channel.movableDraft?.text == message, !reply.isEmpty,
+            channel.reply(to: task.worker) == reply,
+            let worker = route.resolve(in: channel), worker.generation == task.generation,
+            worker.phase == .running || task.finishedRoute(in: channel) != nil
+        else { return nil }
+        return route
+    }
+}
+
+struct RunningTask: Identifiable, Hashable {
     var id: UUID { generation }
     let channel: UUID
     let turn: UUID

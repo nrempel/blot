@@ -1499,6 +1499,36 @@ extension WorkerChecks {
         assert(store.channel.reply(to: sibling.id) == "Private unsent reply")
         store.issue = nil
         store.submit()
+        let review = store.direction!
+        let pair = ThreadDraftPair(task: review.options[1], reply: "Private unsent reply", message: message)
+        var different = store.channel
+        different.turns[0].workers[1].generation = UUID()
+        assert(pair.destination(in: different) == nil)
+        different = store.channel
+        different.turns[0].workers[1].phase = .finished
+        different.turns[0].workers[1].answer = "Finished during review"
+        assert(pair.destination(in: different)?.worker == sibling.id)
+        different.draft = "Changed"
+        assert(pair.destination(in: different) == nil)
+        store.channel.setReply("Newer reply", for: sibling.id)
+        assert(store.combineDrafts(review.id, pair: pair) == nil)
+        assert(store.channel.reply(to: sibling.id) == "Newer reply" && store.channel.draft == message)
+        store.issue = nil
+        store.channel.setReply(pair.reply, for: sibling.id)
+        store.submit()
+        let merge = store.direction!
+        let combined = store.combineDrafts(merge.id, pair: pair)
+        assert(combined?.worker == sibling.id && store.channel.emptyComposer)
+        assert(store.combineDrafts(merge.id, pair: pair) == nil)
+        assert(store.channel.workers == [primary, sibling] && Responses.calls.count == 2)
+        let saved = Store(localFolder: folder)
+        assert(saved.channel.reply(to: sibling.id) == "Private unsent reply\n\n" + message)
+        assert(saved.channel.emptyComposer && saved.direction == nil && saved.pendingReview == nil)
+        assert(saved.channel.reply(to: primary.id).isEmpty)
+        print("Combining two unsent drafts preserves both streams, rejects stale text and survives relaunch")
+        store.channel.setReply(pair.reply, for: sibling.id)
+        store.channel.draft = message
+        store.submit()
         let choice = store.direction!
         Responses.calls["Compare both options"]!.deliver("Early text")
         let changedTurn = store.directDraft(choice.id, to: choice.options[0])
