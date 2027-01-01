@@ -334,6 +334,12 @@ extension Channel {
         return BriefItem(kind: .remit, text: text)
     }
 
+    var draftFollowUp: BriefItem? {
+        guard let draft = movableDraft, preparedFollowUps == nil else { return nil }
+        if let item = capture, item.kind == .commitment { return item }
+        return BriefItem(kind: .commitment, text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     var capture: BriefItem? {
         guard target == nil, !includeSource, reference == nil, passage == nil, parallelReview != true else {
             return nil
@@ -341,7 +347,8 @@ extension Channel {
         let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         for (prefix, kind) in [
             ("remember that ", BriefItem.Kind.fact), ("remember ", .fact), ("we decided ", .decision),
-            ("remind me to ", .commitment), ("keep track of ", .commitment), ("look after ", .remit),
+            ("remind me to ", .commitment), ("remind me ", .commitment), ("keep track of ", .commitment),
+            ("look after ", .remit),
             ("act as ", .remit), ("your role is ", .remit),
         ] where line.lowercased().hasPrefix(prefix) {
             let text = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)

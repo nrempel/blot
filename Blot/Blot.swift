@@ -791,6 +791,12 @@ struct Conversation: View {
             }
             if !store.readingFile, let draft = channel.movableDraft {
                 Section {
+                    if let followUp = channel.draftFollowUp {
+                        Button("Make follow-up", systemImage: "calendar.badge.plus") {
+                            focused = false
+                            capture = Capture(channel: channel.id, draft: channel.draft, item: followUp)
+                        }.accessibilityIdentifier("draft-follow-up")
+                    }
                     if let role = channel.draftRole {
                         Button("Use draft as channel role", systemImage: "bookmark") {
                             focused = false
@@ -871,10 +877,14 @@ struct Conversation: View {
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("review-follow-ups")
             } else if let item = channel.capture {
-                Button("Keep in brief · " + item.kind.rawValue, systemImage: "bookmark") {
+                Button(
+                    item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
+                    systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
+                ) {
                     focused = false
                     capture = Capture(channel: channel.id, draft: channel.draft, item: item)
-                }.font(.subheadline.weight(.medium)).accessibilityIdentifier("keep-draft")
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44).accessibilityIdentifier(
+                    "keep-draft")
             }
             if !focused, channel.passage == nil, channel.target == nil, let page = store.pageReview,
                 let host = page.file.source?.link?.host

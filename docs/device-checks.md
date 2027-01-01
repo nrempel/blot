@@ -247,3 +247,7 @@ Set a monthly follow-up on the 31st and a weekly follow-up before a daylight sav
 ## Review text from a photo
 
 In a channel with an unsent draft, choose **+ → Text from photo**. Cancel once. Confirm the draft is unchanged. Retry with a rotated image, an iCloud screenshot and a blank photo. Check loading, retry, a narrow screen with the keyboard open, VoiceOver and accessibility sizes. Edit an amount and delete a private line. Verify Attach keeps the draft, the preview contains only the edited text, and reopening restores it. Remove it without sending. Try switching accounts or opening a notification during review and confirm nothing can land in another channel.
+
+## Save a draft with an alert
+
+Before signing in, type a plain draft and use **+ → Make follow-up**. Cancel and confirm the original draft survives. Repeat with “Remind me to call tomorrow at noon”. Review the detected date. Check large text, VoiceOver and the keyboard. Turn on **Alert me when due**. Deny permission and reopen the app. Expect one saved item, no sent request, no notification and an empty composer. With permission enabled, repeat with a new item due in two minutes. Verify the notification hides the text and opens the right item. Complete a repeating follow-up and check that the new occurrence has no alert.

@@ -681,3 +681,61 @@ import Foundation
     assert(Store(localFolder: folder).channel.upcoming.isEmpty)
     print("Recurring follow-ups, wall time, short months, overdue completion and stale taps passed")
 }
+
+@MainActor func checkDueAlerts() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    store.channel.draft = "Remind me tomorrow at nine to review"
+    assert(store.channel.draftFollowUp?.text == "tomorrow at nine to review")
+    store.channel.draft = "  Relancer le projet jeudi à midi  "
+    store.channel.parallelReview = true
+    assert(store.channel.draftFollowUp == nil)
+    store.channel.parallelReview = nil
+    var item = store.channel.draftFollowUp!
+    assert(item.text == "Relancer le projet jeudi à midi" && !item.shared)
+    item.due = now.addingTimeInterval(3600)
+    assert(store.reviseBrief(in: id, replacing: nil, with: item, consuming: store.channel.draft))
+    assert(store.channel.draft.isEmpty && store.channel.turns.isEmpty)
+    func attempt(_ authorize: () async -> Bool, at instant: Date = now) async {
+        do {
+            try await store.scheduleDueAlert(
+                item, in: id, owner: nil, authorize: authorize,
+                add: { _, _ in fatalError("Unexpected notification") },
+                clear: { _ in fatalError("Unexpected removal") }, now: { instant })
+            fatalError("Expected rejection")
+        } catch is Problem {} catch { fatalError("Unexpected error") }
+    }
+    await attempt({ false })
+    await attempt({ fatalError("Expired") }, at: item.due!)
+    await attempt({
+        store.state.owner = UUID()
+        return true
+    })
+    store.state.owner = nil
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.upcoming == [item] && restored.channel.draft.isEmpty)
+    var added = [UUID]()
+    var cleared = [UUID]()
+    try await store.scheduleDueAlert(
+        item, in: id, owner: nil, authorize: { true },
+        add: { key, schedule in
+            assert(!schedule.weekly && schedule.components.date == item.due)
+            added.append(key)
+        }, clear: { cleared.append($0) }, now: { now })
+    assert(added == [item.reminderID] && cleared.isEmpty)
+    do {
+        try await store.scheduleDueAlert(
+            item, in: id, owner: nil, authorize: { true },
+            add: { _, _ in
+                var changed = item
+                changed.due = now.addingTimeInterval(7200)
+                assert(store.reviseBrief(in: id, replacing: item, with: changed))
+            }, clear: { cleared.append($0) }, now: { now })
+        fatalError("Stale reminder")
+    } catch is Problem {}
+    assert(cleared == [item.reminderID] && store.channel.upcoming.first?.reminderID != item.reminderID)
+    print("Draft follow-up, denied permission, account change and stale due alert passed")
+}

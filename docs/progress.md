@@ -870,3 +870,9 @@ The full portable suite, strict formatting, project checks and Swift parsing pas
 Added a single [Photos picker](https://developer.apple.com/documentation/photosui/photospickeritem) import, bounded file read and orientation-aware thumbnail for [Vision](https://developer.apple.com/documentation/vision/recognizetextrequest). Review is editable before attachment. Only confirmed text enters the existing channel attachment flow. Context marks the text untrusted and warns that the image is unavailable. Added portable privacy and persistence checks plus a macOS Vision test using generated text. The [picker walkthrough](device-checks.md#review-text-from-a-photo) still needs iOS.
 
 At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nrempel/blot/actions/runs/53068127605) and [Xcode 26.6 with macOS checks](https://github.com/nrempel/blot/actions/runs/53068126992) passed. Confirmed the Vision recognition assertion ran on macOS. The app and UI tests compiled without launching a simulator. No photo library, user data or model call was involved.
+
+## Keep a follow-up directly from the composer
+
+Choose **Make follow-up** for a plain draft in any language. Review the text, due date and optional one-time alert together. Save persists the entry and consumes the reviewed draft before requesting permission. Denial leaves the entry available. Blot rechecks ownership, deadline and the saved entry around notification scheduling, clearing superseded requests.
+
+Local suite, Swift parsing, strict formatting and project checks passed. Portable checks covered a French draft, denial, account change, late dates, rescheduling during submission and reopening. [Device review](device-checks.md#save-a-draft-with-an-alert) still needs native permission and delivery checks.

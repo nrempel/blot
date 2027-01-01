@@ -617,6 +617,36 @@ final class Store: ObservableObject {
         return true
     }
 
+    /// A saved follow-up survives denied permission. Never schedule for a
+    /// replacement entry, even if it has the same deadline.
+    func scheduleDueAlert(
+        _ item: BriefItem, in id: UUID, owner: UUID?,
+        authorize: () async throws -> Bool, add: (UUID, ReminderSchedule) async throws -> Void,
+        clear: (UUID) -> Void, now: () -> Date = { .now }
+    ) async throws {
+        let changed = Problem("The follow-up changed. Check the channel brief.")
+        func current() -> Bool {
+            !locked && !identityMismatch && !tour && !sourceTour && state.owner == owner
+                && channel.id == id && channel.upcoming.contains(item)
+        }
+        guard item.kind == .commitment, let due = item.due, current() else { throw changed }
+        let schedule = ReminderSchedule(date: due, weekly: false, zone: .current)
+        let late = Problem("Choose a future minute in the brief.")
+        guard let minute = schedule.components.date, minute > now() else { throw late }
+        guard try await authorize() else {
+            throw Problem("Allow notifications for Blot in Settings, then set an alert from the brief.")
+        }
+        guard current() else { throw changed }
+        guard minute > now() else { throw late }
+        try await add(item.reminderID, schedule)
+        guard state.owner == owner,
+            state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true
+        else {
+            clear(item.reminderID)
+            throw changed
+        }
+    }
+
     /// Keep dispatch gated until the device has an authorized host. A client
     /// that loses the acknowledgement must reconcile the saved ID first.
     func reserveSnapshot(_ job: SnapshotJob) throws {

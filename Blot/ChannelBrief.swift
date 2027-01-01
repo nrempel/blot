@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 struct BriefEditor: View {
     @EnvironmentObject private var store: Store
@@ -13,6 +14,18 @@ struct BriefEditor: View {
     @State private var frequency: FollowUpRecurrence.Frequency?
     @State private var failed = false
     @State private var forgetting = false
+    @State private var alertAtDue = false
+    @State private var scheduling = false
+    @State private var alertFailure: String?
+
+    private var canOfferAlert: Bool {
+        original == nil && item.kind == .commitment && !item.done && !store.tour && !store.sourceTour
+    }
+
+    private var alertIsLate: Bool {
+        canOfferAlert && alertAtDue
+            && Calendar.current.compare(date, to: .now, toGranularity: .minute) != .orderedDescending
+    }
 
     init(
         channelID: UUID, item: BriefItem, editing: Bool = false, draft: String? = nil,
@@ -84,6 +97,10 @@ struct BriefEditor: View {
                     if item.kind == .commitment {
                         DatePicker("Due", selection: $date)
                         Toggle("Completed", isOn: $item.done)
+                        if canOfferAlert {
+                            Toggle("Alert me when due", isOn: $alertAtDue)
+                                .accessibilityIdentifier("alert-at-due")
+                        }
                     }
                 } footer: {
                     if item.kind == .remit {
@@ -91,9 +108,17 @@ struct BriefEditor: View {
                             "Describe the role in your own words. What matters, what should Blot watch for, and when should it ask you?"
                         )
                     } else if item.kind == .commitment {
-                        Text(
-                            "Check the date and time. Blot highlights this a day ahead. Set an optional alert in the brief. Changing the date or completing this removes its alert."
-                        )
+                        if alertIsLate {
+                            Text("Choose a future minute or turn off the alert.")
+                        } else if canOfferAlert && alertAtDue {
+                            Text(
+                                "One alert on this iPhone. The notification says “Open Blot to revisit a request.” Blot saves the follow-up even if notifications are off."
+                            )
+                        } else {
+                            Text(
+                                "Blot highlights this a day ahead. Changing the date or completing this removes its alert."
+                            )
+                        }
                     }
                 }
                 repeatSettings
@@ -135,9 +160,13 @@ struct BriefEditor: View {
                     Button("Forget", role: .destructive) { forgetting = true }
                 }
             }
+            .disabled(scheduling || alertFailure != nil)
+            .interactiveDismissDisabled(scheduling)
             .navigationTitle(store.channel.name + " brief").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(scheduling)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         var saved = item
@@ -147,7 +176,8 @@ struct BriefEditor: View {
                         saved.recurrence = recurrence
                         commit(saved)
                     }.disabled(
-                        item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        scheduling || alertFailure != nil || alertIsLate
+                            || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || item.text.count > 600)
                 }
             }
@@ -156,6 +186,16 @@ struct BriefEditor: View {
                 isPresented: $forgetting, titleVisibility: .visible
             ) {
                 Button("Forget", role: .destructive) { commit(nil) }
+            }
+            .alert(
+                "Follow-up saved without an alert",
+                isPresented: Binding(
+                    get: { alertFailure != nil }, set: { if !$0 { alertFailure = nil } }
+                )
+            ) {
+                Button("OK") { dismiss() }
+            } message: {
+                Text(alertFailure ?? "")
             }
             .alert("Couldn’t update the brief", isPresented: $failed) {
                 Button("OK") {}
@@ -168,12 +208,44 @@ struct BriefEditor: View {
     }
 
     private func commit(_ value: BriefItem?) {
-        if store.reviseBrief(
-            in: channelID, replacing: original, with: value, consuming: draft, answer: answer)
-        {
-            dismiss()
-        } else {
+        guard
+            store.reviseBrief(
+                in: channelID, replacing: original, with: value, consuming: draft, answer: answer)
+        else {
             failed = true
+            return
+        }
+        guard canOfferAlert, alertAtDue, let value else {
+            dismiss()
+            return
+        }
+        scheduling = true
+        let owner = store.state.owner
+        Task {
+            defer { scheduling = false }
+            do {
+                let center = UNUserNotificationCenter.current()
+                try await store.scheduleDueAlert(
+                    value, in: channelID, owner: owner,
+                    authorize: { try await center.requestAuthorization(options: [.alert]) },
+                    add: { key, schedule in
+                        let trigger = UNCalendarNotificationTrigger(
+                            dateMatching: schedule.components, repeats: false)
+                        guard trigger.nextTriggerDate() != nil else {
+                            throw Problem("Choose a future minute in the brief.")
+                        }
+                        let content = UNMutableNotificationContent()
+                        content.body = "Open Blot to revisit a request."
+                        try await center.add(
+                            UNNotificationRequest(
+                                identifier: key.uuidString, content: content, trigger: trigger))
+                    }, clear: { ReminderDelegate.clear([$0]) })
+                dismiss()
+            } catch {
+                alertFailure =
+                    (error as? Problem)?.message
+                    ?? "Check notification settings and try again from the brief."
+            }
         }
     }
 }
