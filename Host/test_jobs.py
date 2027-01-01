@@ -58,6 +58,28 @@ class Jobs(unittest.TestCase):
             self.assertEqual(jobs.reconcile(self.root, key, "stop"), receipt)
         launch.assert_not_called()
 
+    @patch("jobs.docker")
+    def test_cancel_missing_needs_both_checks(self, docker):
+        with self.assertRaises(ValueError):
+            jobs.cancel_missing(self.root, self.key, "https://example.org/")
+        docker.assert_not_called()
+        for statuses in [["renamed"], ["", "unlabelled"], [OSError("offline")]]:
+            docker.side_effect = statuses
+            with self.assertRaises((ValueError, OSError)):
+                jobs.cancel_missing(self.root, self.key, self.page)
+            self.assertFalse(self.folder.exists())
+        def race(*args):
+            if args[-1].startswith("name="):
+                self.folder.mkdir()
+                jobs.persist(self.folder / "source.json", {"id": self.key, "url": self.page})
+            return ""
+        docker.side_effect = race
+        with self.assertRaises(FileExistsError):
+            jobs.cancel_missing(self.root, self.key, self.page)
+        with self.assertRaises(ValueError):
+            jobs.cancel_missing(self.root, self.key, self.page)
+        self.assertFalse((self.folder / "evidence.json").exists())
+
     def test_titles(self):
         for title in ("Design_thinking", "Mercury_(planet)", "3D_printing", "A" * 160):
             self.assertTrue(jobs.supported(jobs.WIKIPEDIA + title))

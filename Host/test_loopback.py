@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from loopback import session, PAGES
+from jobs import cancel_missing
 from live_client import CHECK, client
 
 
@@ -23,6 +24,27 @@ def send(grant, method, *, key=None, url=None, origin=None):
 
 
 class Transport(unittest.TestCase):
+    @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
+    @patch("jobs.docker", return_value="")
+    @patch("jobs.fetch")
+    def test_cancel_before_delivery(self, fetch, docker):
+        key, page = str(uuid4()), PAGES[0]
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
+            root = Path(folder)
+            with session(root, key, page) as grant:
+                with patch("loopback.submit", side_effect=OSError("Never reached the host")):
+                    with self.assertRaises(RuntimeError):
+                        client("submit", archive, grant)
+                self.assertFalse((root / key).exists())
+                self.assertEqual(send(grant, "GET"), 404)
+                cancel_missing(root, key, page)
+                self.assertEqual(send(grant, "PUT", url=page), 503)
+            with session(root, key, page) as fresh:
+                self.assertFalse(fresh["canStart"])
+                self.assertEqual(client("status", archive, fresh), "ended")
+            fetch.assert_not_called()
+            self.assertEqual(docker.call_count, 2)
+
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("loopback.reconcile")
     @patch("loopback.submit")

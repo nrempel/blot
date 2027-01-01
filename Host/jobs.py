@@ -96,6 +96,21 @@ def submit(root, identifier, url):
     return launch(folder, url)
 
 
+def cancel_missing(root, identifier, url):
+    """Explicit local recovery only. Never infer cancellation from a missing HTTP reply."""
+    identifier = str(UUID(identifier))
+    folder = root / identifier
+    if not supported(url) or folder.exists():
+        raise ValueError("Check the existing job first")
+    for selector in ("label=" + LABEL + "=" + identifier, "name=^/blot-" + identifier + "$"):
+        if docker("container", "ls", "--all", "--quiet", "--filter", selector):
+            raise ValueError("A browser still exists for this ID")
+    # Compete with immediate and delayed submission for the same reservation.
+    # If either won in the meantime, leave its state untouched.
+    folder.mkdir(mode=0o700)
+    persist(folder / "evidence.json", {"id": identifier, "url": url, "status": "interrupted"})
+
+
 def schedule(root, identifier, url, due):
     if not supported(url) or type(due) is not int or not time.time() < due <= time.time() + 86400:
         raise ValueError("Choose one public read within the next day")
@@ -226,7 +241,7 @@ def reconcile(root, identifier, action="status"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["submit", "status", "stop", "release"])
+    parser.add_argument("action", choices=["submit", "status", "stop", "release", "cancel-missing"])
     parser.add_argument("identifier", type=UUID)
     parser.add_argument("url", nargs="?", type=page_arg)
     args = parser.parse_args()
@@ -234,7 +249,12 @@ def main():
     root = Path.home() / ".blot-jobs"
     root.mkdir(mode=0o700, exist_ok=True)
     identifier = str(args.identifier)
-    if args.action == "submit":
+    if args.action == "cancel-missing":
+        if not args.url:
+            parser.error("Name the exact public page shown with the missing job ID")
+        cancel_missing(root, identifier, args.url)
+        print("Reserved the missing ID as cancelled. Reconnect with this same ID.")
+    elif args.action == "submit":
         if not args.url:
             parser.error("Name the exact public page to read")
         print(submit(root, identifier, args.url))

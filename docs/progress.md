@@ -986,3 +986,9 @@ Local Swift suite, strict lint, parsing and project checks passed. Tests covered
 ## Reduce SwiftUI type checking cost
 
 [Linux checks for scheduling](https://github.com/nrempel/blot/actions/runs/53076540818) passed. [Xcode 26.6 at 88bf190](https://github.com/nrempel/blot/actions/runs/53076548764) timed out type-checking the channel details body at Channels.swift line 612. Extracted the warning strings and settings form, and split the browser details and scheduling controls out of the host view. Local parsing, lint and project checks passed. Native build needs verification including the comparison UI.
+
+## Recover a reservation that never reached the computer
+
+An operator can [cancel an unused browser job ID](../Host/README.md#cancel-a-missing-submission) after checking the original computer. The command checks host storage and Docker by both label and name, then competes with any delayed submission for the exclusive job directory. Only a successful reservation records a stopped receipt. A new invitation returns the receipt without another browser start.
+
+Eleven offline host tests and eight local Swift transport tests passed. Tests cover a competing reservation, unavailable daemon, renamed container, late submission and Swift relaunch with the original draft. A disposable ID on rootless Docker accepted cancellation and refused both immediate and scheduled submission afterward. This does not recover lost host storage.

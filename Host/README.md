@@ -58,6 +58,19 @@ Use a running private tailnet, MagicDNS, rootless Docker with the image above, P
 5. For the manual path, leave reconnection off. The detached container can finish without the app. For a fresh invitation, close the listener and run `python3 Host/private_phone.py --resume JOB_ID` with the same ID. Launch again with the same argument. In the original channel, choose **Reconnect private browser**. Check the job ID and enter the new code. The new invitation allows status and stop only. Verify the saved preview survives closing the host. Confirm the draft stays unchanged until attachment and no message sends automatically.
 6. End access with Control-C. Use the CLI above to check, stop or release the container. Closing the listener does not stop a running container. If the host has no record after a lost acknowledgment, inspect the original ID locally before doing anything else. Blot cannot resolve a lost reservation on another computer.
 
+### Cancel a missing submission
+
+A phone can save its job ID and lose connectivity before the host receives anything. Check the ID and page under **Reconnect private browser**. Use the original machine, user, storage and Docker daemon. If any of these changed or records were deleted, investigate first. A missing file cannot establish what a different computer did.
+
+Try `python3 Host/jobs.py status JOB_ID` first. If a job exists, use its normal stop or recovery path. If you’ve confirmed there is no job directory, cancel the unused ID explicitly. Copy the exact URL from Blot in place of the example and quote it.
+
+```sh
+python3 Host/jobs.py cancel-missing JOB_ID 'https://www.iana.org/help/example-domains'
+python3 Host/private_phone.py --resume JOB_ID
+```
+
+The first command refuses an existing directory, a matching Docker label or container name, or an unavailable Docker daemon. It reserves the unused ID with a stopped receipt. A delayed submission cannot start that ID afterward. Use the new invitation in the original channel to retrieve the receipt. A mismatched URL will prevent recovery. No replacement browser starts. Keep the stopped receipt on the host.
+
 ### Schedule one public read
 
 In the private Debug setup above, allow the paired phone to pick a time within 24 hours.
