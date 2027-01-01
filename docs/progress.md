@@ -1990,14 +1990,6 @@ Local scripts/test.sh, strict Swift lint, parsing, project and diff checks passe
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.
 
 Tests/DeviceChecks.py checks four things. Every earlier check is still present. The results table matches the walkthrough. Links into both pages resolve. The runbook names only milestones and options the launcher supports. This change is documentation only and used no account, so nothing in the runbook has been verified yet.
-||||||| parent of 37ec067 (Cover experience review stress cases and explain sign-out pauses)
-
-||||||| parent of f762382 (Cover experience review stress cases and explain sign-out pauses)
-
-||||||| parent of fe959f7 (Cover experience review stress cases and explain sign-out pauses)
-
-||||||| parent of a7bbe92 (Cover experience review stress cases and explain sign-out pauses)
-
 
 ## Check the experience review stress cases
 
