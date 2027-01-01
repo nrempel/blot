@@ -397,6 +397,10 @@ final class Store: ObservableObject {
         }
     }
 
+    func flushProactiveReconcile() async {
+        await proactiveReconcileTask?.value
+    }
+
     func reconcileProactiveUpdates(
         inBackground: Bool = false, suppressedTurns: Set<UUID> = []
     ) async {

@@ -431,15 +431,13 @@ enum ProactiveChecks {
         )
         reloaded.state.channels[0].savedItems = [dueFollowUp]
         reloaded.save()
-        await Task.yield()
-        await Task.yield()
+        await reloaded.flushProactiveReconcile()
         assert(autoScheduled.contains { $0.itemID == dueFollowUp.reminderID && $0.kind == .dueReminder })
 
         // Completing the follow-up and saving cancels its pending proactive alert
         reloaded.state.channels[0].savedItems?[0].done = true
         reloaded.save()
-        await Task.yield()
-        await Task.yield()
+        await reloaded.flushProactiveReconcile()
         let expectedID = "proactive.due.\(dueFollowUp.reminderID.uuidString)"
         assert(autoCancelled.contains(expectedID))
     }
