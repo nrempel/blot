@@ -180,6 +180,7 @@ enum ProactiveChecks {
         assert(mutedPlan.schedule[0].itemID == mutedDecisionTurn.id)
 
         // Suppressed turn (already delivered via manual ResultAlert) is not duplicated
+        // even on a subsequent evaluation with empty suppressedTurns.
         var supWorker = Worker(title: "Review", instructions: ["Review"], note: "Blocked")
         supWorker.phase = .blocked
         let supTurn = Turn(prompt: "Already alerted", workers: [supWorker])
@@ -187,6 +188,27 @@ enum ProactiveChecks {
         let suppressedPlan = scheduler.evaluate(
             workspace: workspace, now: now, suppressedTurns: [supTurn.id])
         assert(suppressedPlan.schedule.isEmpty)
+        let afterSwitchSuppressed = scheduler.evaluate(workspace: workspace, now: now)
+        assert(afterSwitchSuppressed.schedule.isEmpty)
+
+        // Work finished while viewing the channel in foreground is marked seen and
+        // does not fire after switching to another channel.
+        workspace.selected = studio.id
+        workspace.channels[1].muteResults = false
+        var seenWorker = Worker(title: "Live", instructions: ["Live"], note: "Done")
+        seenWorker.phase = .finished
+        workspace.channels[1].turns.append(Turn(prompt: "Watched live", workers: [seenWorker]))
+        let whileViewing = scheduler.evaluate(workspace: workspace, now: now, inBackground: false)
+        assert(whileViewing.schedule.isEmpty)
+        workspace.selected = home.id
+        let afterLeaving = scheduler.evaluate(workspace: workspace, now: now, inBackground: false)
+        assert(afterLeaving.schedule.isEmpty)
+
+        // Timed alert that already fired (now >= deliverAt) is not re-sent immediately
+        // on the next evaluation.
+        let pastRoutineTime = makeDate(2027, 1, 12, 9, 5, timeZone: pacific)
+        let afterTimedDelivery = scheduler.evaluate(workspace: workspace, now: pastRoutineTime)
+        assert(afterTimedDelivery.schedule.isEmpty)
 
         // Baseline marking prevents replaying historical turns when enabling notifications
         var freshScheduler = ProactiveScheduler()

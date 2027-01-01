@@ -278,6 +278,16 @@ struct ProactiveScheduler {
         suppressedTurns: Set<UUID> = []
     ) -> Plan {
         let quiet = workspace.quietHours ?? QuietHours()
+
+        // Any previously scheduled timed notification whose delivery time has passed
+        // has already been delivered by the OS; record it so it never fires again.
+        for (identifier, previous) in scheduled {
+            if let deliverAt = previous.deliverAt, deliverAt <= now {
+                deliveredKeys.insert(previous.deduplicationKey)
+                scheduled.removeValue(forKey: identifier)
+            }
+        }
+
         var desired = [String: ProactiveNotification]()
 
         for channel in workspace.channels where channel.archived != true {
@@ -292,6 +302,7 @@ struct ProactiveScheduler {
                     let deliverAt: Date?
                     if dueDate <= now {
                         if !inBackground && workspace.selected == channel.id && !quiet.isQuiet(at: now, calendar: calendar) {
+                            deliveredKeys.insert(key)
                             continue
                         }
                         deliverAt = quiet.isQuiet(at: now, calendar: calendar)
@@ -318,6 +329,7 @@ struct ProactiveScheduler {
                     if effectiveDue <= now {
                         if !inBackground && workspace.selected == channel.id && !quiet.isQuiet(at: now, calendar: calendar) {
                             // User is already looking at this channel in foreground.
+                            deliveredKeys.insert(key)
                             deliverAt = nil
                         } else {
                             deliverAt = quiet.isQuiet(at: now, calendar: calendar)
@@ -349,15 +361,37 @@ struct ProactiveScheduler {
             }
 
             // 2. Assigned work finished & needs decision.
-            // Suppress immediate/pending alerts when user is actively viewing the channel in foreground.
+            // When the user is actively viewing this channel in foreground, mark finished/decision
+            // work as already seen so switching away later does not alert for work they saw,
+            // and any pending deferred notification for this channel is cancelled.
             let viewingInForeground = !inBackground && workspace.selected == channel.id
-            guard !viewingInForeground else { continue }
+            if viewingInForeground {
+                for turn in channel.turns {
+                    if let info = Self.decisionKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                    if let info = Self.workFinishedKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                }
+                continue
+            }
 
             let deferred = quiet.isQuiet(at: now, calendar: calendar)
                 ? quiet.nextDeliveryDate(after: now, calendar: calendar)
                 : nil
 
-            for turn in channel.turns where !suppressedTurns.contains(turn.id) {
+            for turn in channel.turns {
+                if suppressedTurns.contains(turn.id) {
+                    if let info = Self.decisionKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                    if let info = Self.workFinishedKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                    continue
+                }
+
                 if prefs.needsDecision, let info = Self.decisionKey(channelID: channel.id, turn: turn) {
                     let notice = ProactiveNotification(
                         kind: .needsDecision,
