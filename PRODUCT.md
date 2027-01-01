@@ -8,7 +8,7 @@ A channel can take on any role the user describes. Its name is for navigation. T
 
 This is the intended experience. The [current build](README.md#development-status) implements part of this experience. See [verification notes](docs/progress.md). The [architecture](ARCHITECTURE.md) covers what still needs to be proven.
 
-See the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
+See the [design plan](docs/design.md) for the target interface and the order of work, and the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
 
 ## Who am I talking to?
 
@@ -75,6 +75,8 @@ Keep one inline card per assignment. Summarize workers together. Opening the car
 | Stopping | Distinguish a requested stop from a confirmed stop. Report changes already made. |
 | Finished, partial or failed | Show the result, evidence, missing pieces and a targeted recovery action. A failed source must never appear as “nothing changed.” |
 
+Show these states with five words: **Working**, **Needs you**, **Paused**, **Ready** and **Stopped**. Follow the word with one fact and its age, so waiting for a device, a lost connection and a usage limit stay distinguishable. Never call a failure Ready. See the [design plan](docs/design.md#honest-status).
+
 When two tasks could match “stop that,” ask which one. If a user replies directly to a card, use its task. On relaunch, restore pending decisions and reconcile work before offering another attempt.
 
 ### Steering without managing a team
@@ -132,7 +134,7 @@ Treat the time as a proposal until confirmed. Use the reviewed result as a sampl
 
 On the channel list use the preview line to show the most useful outcome or the exact outstanding decision. “Approve the reply to Sam?” is more useful than “Task updated.” Put a small **Needs you** indicator on blocked channels. Keep unread results distinct from decisions. Reading a message never dismisses a decision.
 
-On returning to a busy channel, offer a short **Since you left** summary with links to the original results. Lead with the one thing that needs attention. Keep unrelated work moving. A notification opens the exact request. If it was resolved elsewhere, show who handled it and the outcome.
+List finished results and real changes under **Since you left** in the sidebar, below **Needs you**. On returning to a busy channel, a small pill leads to the exact result or question. Put the one thing that needs attention first. Keep unrelated work moving. A notification opens the exact request. If it was resolved elsewhere, show who handled it and the outcome.
 
 ### Give a worker its own computer
 
@@ -168,7 +170,7 @@ Interaction references include [Grok Bot onboarding](https://docs.grok.com/grok-
 
 ### Managing attention and history
 
-- Prioritize decisions over finished work in the sidebar. A compact **Needs you** filter appears when decisions exist. Resolve the same decision from any entry point. No separate inbox tab.
+- Prioritize decisions over finished work in the sidebar. **Needs you** lists the actual decisions at the top of the sidebar when any exist. Upcoming dates do not count as decisions. Resolve the same decision from any entry point. No separate inbox tab.
 - Let people mute updates without cancelling work. Bundle related successes. Do not send a push for each worker. Hide sensitive details on the lock screen by default.
 - Archive removes a channel from the recent list. It does not silently cancel work. Explain any continuing routines and keep pending decisions discoverable. Before deletion, show affected tasks, local and synced history, and any external objects the action cannot remove.
 - Keep “exclude from other channels” separate from “store only on this device.” Explain when selected material will be sent to a model or connected service even with sync disabled.
