@@ -921,6 +921,10 @@ Added a single [Photos picker](https://developer.apple.com/documentation/photosu
 
 At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nrempel/blot/actions/runs/53068127605) and [Xcode 26.6 with macOS checks](https://github.com/nrempel/blot/actions/runs/53068126992) passed. Confirmed the Vision recognition assertion ran on macOS. The app and UI tests compiled without launching a simulator. No photo library, user data or model call was involved.
 
+## Point the camera and ask
+
+Verified against [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) that image inputs are supported for ChatGPT plan requests on `/v1/responses` when the selected model accepts them (inline `input_image` data URLs; the Files upload API is unsupported). Added **Camera** to the composer’s attach menu using the system camera (`UIImagePickerController`) with graceful permission-denial handling, no new screens, and no auto-send. Captured JPEGs are downscaled to at most 1568 px and 1 MB, stripped of APP1..APP15 (EXIF/GPS/XMP/IPTC) and COM metadata, optionally scanned for text on device with Vision, and attached as a `Passage` for review before sending. Updated `INFOPLIST_KEY_NSCameraUsageDescription` across Debug and Release to cover both camera capture and browser pairing honestly. Portable tests cover JPEG metadata stripping, dimension/byte limits, passage persistence, and `input_image` request serialization; macOS CI adds an `ImageIO` GPS/EXIF downscale check. Physical iPhone camera capture and live model image acceptance remain unverified.
+
 ## Keep a follow-up directly from the composer
 
 Choose **Make follow-up** for a plain draft in any language. Review the text, due date and optional one-time alert together. Save persists the entry and consumes the reviewed draft before requesting permission. Denial leaves the entry available. Blot rechecks ownership, deadline and the saved entry around notification scheduling, clearing superseded requests.

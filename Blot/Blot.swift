@@ -237,6 +237,7 @@ struct Conversation: View {
     @State private var selectionID: UUID?
     @State private var document: DocumentChoice?
     @State private var photo: PhotoChoice?
+    @State private var capturingPhoto = false
     @State private var preview = false
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
@@ -417,14 +418,40 @@ struct Conversation: View {
             .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
             .sheet(item: $photo) { PhotoReview(choice: $0) }
             .sheet(item: $document) { DocumentImport(choice: $0) }
+            .fullScreenCover(isPresented: $capturingPhoto) {
+                CameraCapture { bytes in
+                    capturingPhoto = false
+                    guard let id = selectionID else { return }
+                    selectionID = nil
+                    guard let bytes else {
+                        store.cancelFileSelection(id)
+                        return
+                    }
+                    Task {
+                        if await store.attachFile(id, read: { try await CameraImage.passage(from: bytes) }) {
+                            if channel.passage != nil { preview = true }
+                        }
+                    }
+                }
+                .ignoresSafeArea()
+                .onDisappear {
+                    if let id = selectionID {
+                        selectionID = nil
+                        store.cancelFileSelection(id)
+                    }
+                }
+            }
             .sheet(isPresented: $preview) {
                 if let passage = channel.passage {
                     NavigationStack {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
+                                let subject =
+                                    passage.cameraImage == nil
+                                    ? "this text"
+                                    : (passage.text.isEmpty ? "this photo" : "this photo and recognized text")
                                 Text(
-                                    "On send, this text goes to OpenAI with your message in " + channel.name
-                                        + "."
+                                    "On send, \(subject) goes to OpenAI with your message in \(channel.name)."
                                 )
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 Divider()
@@ -1244,6 +1271,18 @@ struct Conversation: View {
                 }
                 if channel.passage == nil && !store.readingFile {
                     if !store.tour && !store.sourceTour {
+                        Button("Camera", systemImage: "camera") {
+                            focused = false
+                            let origin = channel.id
+                            Task {
+                                if let problem = await CameraAccess.request() {
+                                    store.issue = problem
+                                } else if store.channel.id == origin, let id = store.beginFileSelection() {
+                                    selectionID = id
+                                    capturingPhoto = true
+                                }
+                            }
+                        }
                         Button("Text from photo", systemImage: "text.viewfinder") {
                             focused = false
                             photo = PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner)
