@@ -99,7 +99,81 @@ struct StorageChecks {
         try checkAtomicWritesAndLowDiskSpace()
         try checkLazyLoadingAndLargeWorkspaceInvariants()
         try checkReviewFindings()
+        try checkDeferredHistory()
     }
+
+    @MainActor static func runStore() throws {
+        let fs = FileManager.default
+        let root = fs.temporaryDirectory.appendingPathComponent("store-\(UUID().uuidString)")
+        defer { try? fs.removeItem(at: root) }
+        // Find where this account keeps its index, then replace it with a large workspace.
+        let first = Store(localFolder: root)
+        first.channel.draft = "Find me"
+        assert(first.save())
+        let found = fs.enumerator(at: root, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.first { $0.lastPathComponent == "workspace.json" }
+        guard let file = found else { fatalError("No workspace index") }
+        var ws = Workspace(makeChannel(name: "General", turnCount: 64, draft: "Home"))
+        for i in 1..<40 { ws.channels.append(makeChannel(name: "Room \(i)", turnCount: 64)) }
+        ws.channels[7].turns[9].workers[0].phase = .blocked
+        ws.channels[7].turns[9].workers[0].note = "Approve the plan"
+        ws.channels[8].savedItems = [BriefItem(kind: .commitment, text: "Call back", due: Date())]
+        ws.channels[9].sharingGrant = UUID()
+        try Archive(file: file).save(ws)
+
+        // Launch, the sidebar, previews and a running answer never read deferred history.
+        let store = Store(localFolder: root)
+        assert(store.state.channels.filter(\.turnsDeferred).count == 37)
+        assert(!store.state.channels[7].turnsDeferred && !store.state.channels[8].turnsDeferred)
+        let sidebar = store.state.sidebar(at: Date())
+        assert(sidebar.attention.contains { $0.id.channelID == ws.channels[7].id })
+        assert(sidebar.attention.contains { $0.id.channelID == ws.channels[8].id })
+        for channel in store.state.channels { _ = store.sidebarPreview(for: channel) }
+        assert(store.sidebarPreview(for: store.state.channels[5]) == "Room 5 answer 63")
+        _ = store.state.catchUpCount
+        _ = store.state.scheduledReads(at: Date())
+        _ = store.state.update(UUID(), generation: UUID()) { $0.note = "Not here" }
+        store.draft = "Typing in the open channel"
+        assert(store.save() && store.deferredLoads == 0)
+
+        // Opening a deferred channel shows all of it. Asking there keeps every earlier page.
+        store.open(ws.channels[5].id)
+        assert(store.deferredLoads == 1 && store.channel.turns == ws.channels[5].turns)
+        store.state.channels[5].draft = "One more question"
+        _ = store.state.channels[5].submit()
+        assert(store.save() && store.channel.turns.count == 65)
+        // Search reads only channels that allow it.
+        store.ensureChannelsLoaded(where: \.allowsSidebarSearch)
+        assert(store.deferredLoads == 2)
+        assert(!SidebarSearch(store.state, query: "Room 9 answer 12").matches().isEmpty)
+        // A reminder for an unopened channel still resolves to its request.
+        let reminder = ws.channels[20].turns[4].id
+        assert(store.state.reminderDestination(reminder) == .request(channel: ws.channels[20].id))
+        // Clearing and deleting report and remove the whole deferred history.
+        store.open(ws.channels[30].id)
+        assert(store.erase(.delete, in: ws.channels[30].id))
+        store.open(ws.channels[31].id)
+        assert(store.erase(.clear, in: ws.channels[31].id))
+        assert(store.save())
+
+        let saved = try Archive(file: file).load()
+        assert(saved.channels.count == 39 && !saved.channels.contains { $0.id == ws.channels[30].id })
+        for channel in saved.channels {
+            guard let original = ws.channels.first(where: { $0.id == channel.id }) else { fatalError() }
+            switch original.name {
+            case "Room 5":
+                assert(Array(channel.turns.prefix(64)) == original.turns && channel.turns.count == 65)
+            case "Room 31": assert(channel.turns.isEmpty)
+            case "Room 7": assert(channel.turns.count == 64)
+            default: assert(channel.turns == original.turns)
+            }
+        }
+        let pages = try fs.contentsOfDirectory(atPath: file.appendingPathExtension("pages").path)
+        assert(pages.count == 38 * 2 + 1)
+        print("Store launch, sidebar, search, reminders, clear and delete handle deferred history")
+    }
+
+    private static func ok(_ condition: Bool) { assert(condition) }
 
     private static func makeChannel(name: String, turnCount: Int, draft: String = "") -> Channel {
         var ch = Channel(name: name)
@@ -557,7 +631,8 @@ struct StorageChecks {
             expect(
                 Array(saved.channels[2].turns.prefix(40)) == ws.channels[2].turns,
                 "append to a deferred channel rewrote its earlier pages")
-            expect(saved.channels[2].turns.last?.workers[0].answer == "Edited answer", "edited turn not saved")
+            expect(
+                saved.channels[2].turns.last?.workers[0].answer == "Edited answer", "edited turn not saved")
         }
 
         // 2. A strict reload on the same archive must not turn deferred channels into empty ones.
@@ -572,7 +647,8 @@ struct StorageChecks {
             try archive.save(state)
             let saved = try Archive(file: file).load()
             expect(
-                saved.channels[1].turns == ws.channels[1].turns && saved.channels[2].turns == ws.channels[2].turns,
+                saved.channels[1].turns == ws.channels[1].turns
+                    && saved.channels[2].turns == ws.channels[2].turns,
                 "saving a lazily loaded workspace after load() erased deferred channels")
         }
 
@@ -594,7 +670,8 @@ struct StorageChecks {
                 loaded.attention(at: Date()).contains { $0.id.channelID == ws.channels[1].id },
                 "blocked work in an index without summaries vanished from Needs you")
             expect(
-                loaded.channels[2].turns.count == 40 && loaded.channels[2].turns[7].workers[0].phase == .paused,
+                loaded.channels[2].turns.count == 40
+                    && loaded.channels[2].turns[7].workers[0].phase == .paused,
                 "running work in an index without summaries was not reconciled at launch")
         }
 
@@ -632,7 +709,8 @@ struct StorageChecks {
             var ws = quiet()
             ws.channels[0].turns.insert(Turn(prompt: "A note with no reply", workers: []), at: 3)
             try Archive(file: file).save(ws)
-            let bad = file.appendingPathExtension("pages").appendingPathComponent(try pageLists(file)[1][1] + ".json")
+            let bad = file.appendingPathExtension("pages").appendingPathComponent(
+                try pageLists(file)[1][1] + ".json")
             try Data("{".utf8).write(to: bad)
             let loaded = try Archive(file: file).loadRecovering()
             expect(loaded.recovery?.droppedPages == 1, "corrupt page was not reported")
@@ -640,7 +718,9 @@ struct StorageChecks {
                 loaded.workspace.channels[0].turns == ws.channels[0].turns,
                 "recovery removed a valid turn from an undamaged channel")
             let saved = try Archive(file: file).load()
-            expect(saved.channels[0].turns == ws.channels[0].turns, "recovery saved an undamaged channel with a turn missing")
+            expect(
+                saved.channels[0].turns == ws.channels[0].turns,
+                "recovery saved an undamaged channel with a turn missing")
         }
 
         // 6. A damaged backup index is copied before page rebuild replaces it.
@@ -662,7 +742,8 @@ struct StorageChecks {
         do {
             let file = try fresh("repeat")
             try Archive(file: file).save(quiet())
-            let bad = file.appendingPathExtension("pages").appendingPathComponent(try pageLists(file)[1][0] + ".json")
+            let bad = file.appendingPathExtension("pages").appendingPathComponent(
+                try pageLists(file)[1][0] + ".json")
             try Data("{".utf8).write(to: bad)
             let before = try Data(contentsOf: file)
             var copies: [Int] = []
@@ -677,7 +758,9 @@ struct StorageChecks {
                 expect(loaded.recovery?.droppedPages == 1, "damaged page not reported on relaunch")
                 copies.append(try corruptCopies(file).count)
             }
-            expect(copies[0] > 0 && copies[2] == copies[0], "each relaunch added another .corrupt copy of the same bytes")
+            expect(
+                copies[0] > 0 && copies[2] == copies[0],
+                "each relaunch added another .corrupt copy of the same bytes")
             expect(try Data(contentsOf: file) == before, "failed repair changed the committed index")
         }
 
@@ -694,7 +777,8 @@ struct StorageChecks {
             expect(
                 loaded.channels[2].preview == "Travel answer 39",
                 "deferred channel showed a stale preview: " + loaded.channels[2].preview)
-            expect(loaded.channels[1].preview == "Studio answer 39", "deferred channel showed another preview")
+            expect(
+                loaded.channels[1].preview == "Studio answer 39", "deferred channel showed another preview")
         }
 
         // 9. A backup written by a newer version is never replaced by a rebuild.
@@ -734,7 +818,8 @@ struct StorageChecks {
             } catch {}
             expect(try corruptCopies(file).isEmpty, "an unreadable page was reported as damaged")
             expect(
-                try Data(contentsOf: file) == index && Set(try fs.contentsOfDirectory(atPath: pages.path)) == names,
+                try Data(contentsOf: file) == index
+                    && Set(try fs.contentsOfDirectory(atPath: pages.path)) == names,
                 "an unreadable page changed the archive")
             let later = try Archive(file: file).load()
             expect(later.channels[0].turns.count == 40, "history was lost after a temporary read failure")
@@ -750,7 +835,9 @@ struct StorageChecks {
             let names = Set(try fs.contentsOfDirectory(atPath: pages.path))
             let index = try Data(contentsOf: file)
             let archive = Archive(file: file) { data, destination, options in
-                if destination.lastPathComponent.contains(".corrupt") { throw CocoaError(.fileWriteOutOfSpace) }
+                if destination.lastPathComponent.contains(".corrupt") {
+                    throw CocoaError(.fileWriteOutOfSpace)
+                }
                 try data.write(to: destination, options: options)
             }
             do {
@@ -758,12 +845,158 @@ struct StorageChecks {
                 expect(false, "recovery continued without a copy of the damaged page")
             } catch {}
             expect(
-                try Data(contentsOf: file) == index && Set(try fs.contentsOfDirectory(atPath: pages.path)) == names,
+                try Data(contentsOf: file) == index
+                    && Set(try fs.contentsOfDirectory(atPath: pages.path)) == names,
                 "recovery replaced files without a copy of the damaged page")
         }
 
         for failure in failures { FileHandle.standardError.write(Data(("FAILED: " + failure + "\n").utf8)) }
         assert(failures.isEmpty)
         print("Deferred history, recovery copies, read failures and preview checks passed")
+    }
+
+    private static func checkDeferredHistory() throws {
+        let fs = FileManager.default
+        let base = fs.temporaryDirectory.appendingPathComponent("deferred-\(UUID().uuidString)")
+        defer { try? fs.removeItem(at: base) }
+        func fresh(_ name: String) throws -> URL {
+            let root = base.appendingPathComponent(name)
+            try fs.createDirectory(at: root, withIntermediateDirectories: true)
+            return root.appendingPathComponent("workspace.json")
+        }
+        func quiet() -> Workspace {
+            var ws = Workspace(makeChannel(name: "General", turnCount: 40, draft: "Home"))
+            ws.channels.append(makeChannel(name: "Studio", turnCount: 70))
+            ws.channels.append(makeChannel(name: "Travel", turnCount: 40))
+            return ws
+        }
+        func pageLists(_ file: URL) throws -> [[String]] {
+            let index = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+            return index["pages"] as! [[String]]
+        }
+        final class Gate: @unchecked Sendable {
+            private let lock = NSLock()
+            private var name: String?
+            var blocked: String? {
+                get { lock.withLock { name } }
+                set { lock.withLock { name = newValue } }
+            }
+        }
+
+        // A deferred page that cannot be read yet: show what can be read, refuse to save over
+        // the rest, and merge once the page is readable again.
+        do {
+            let file = try fresh("unreadable-later")
+            let ws = quiet()
+            try Archive(file: file).save(ws)
+            let lists = try pageLists(file)
+            let gate = Gate()
+            gate.blocked = lists[1][1] + ".json"
+            let archive = Archive(
+                file: file,
+                readData: { url in
+                    if url.lastPathComponent == gate.blocked { throw CocoaError(.fileReadNoPermission) }
+                    return try Data(contentsOf: url)
+                })
+            var state = try archive.loadRecovering(lazyThreshold: 1).workspace
+            assert(state.channels[1].turnsDeferred && state.channels[1].turns.count == 38)
+            assert(archive.drainNotices().unreadable && !archive.drainNotices().unreadable)
+            // Still deferred: a save keeps the committed pages.
+            state.channels[0].draft = "Typed while a page was unreadable"
+            try archive.save(state)
+            ok(try pageLists(file)[1] == lists[1])
+            // A new turn on top of the partial history cannot replace the unread page.
+            state.channels[1].draft = "Asked while a page was unreadable"
+            _ = state.channels[1].submit()
+            assert(!state.channels[1].turnsDeferred && state.channels[1].turns.count == 39)
+            let index = try Data(contentsOf: file)
+            do {
+                try archive.save(state)
+                fatalError("Saved over history that could not be read")
+            } catch CocoaError.fileReadNoPermission {}
+            ok(try Data(contentsOf: file) == index)
+            ok(try Archive(file: file).load().channels[1].turns == ws.channels[1].turns)
+            gate.blocked = nil
+            try archive.save(state)
+            let saved = try Archive(file: file).load()
+            assert(saved.channels[1].turns.count == 71)
+            assert(Array(saved.channels[1].turns.prefix(70)) == ws.channels[1].turns)
+            assert(saved.channels[1].turns[70].prompt == "Asked while a page was unreadable")
+            ok(
+                try fs.contentsOfDirectory(atPath: file.deletingLastPathComponent().path).allSatisfy {
+                    !$0.contains(".corrupt")
+                })
+        }
+
+        // A damaged deferred page is copied, reported once and dropped without touching the rest.
+        do {
+            let file = try fresh("damaged-later")
+            let ws = quiet()
+            try Archive(file: file).save(ws)
+            let bad = file.appendingPathExtension("pages").appendingPathComponent(
+                try pageLists(file)[1][1] + ".json")
+            try Data("{".utf8).write(to: bad)
+            let archive = Archive(file: file)
+            let state = try archive.loadRecovering(lazyThreshold: 1).workspace
+            assert(state.channels[1].turnsDeferred && archive.drainNotices().recovery == nil)
+            assert(state.channels[1].turns.count == 38)
+            let notices = archive.drainNotices()
+            assert(notices.recovery?.droppedPages == 1 && notices.recovery?.backups.count == 1)
+            let copy = try Data(contentsOf: notices.recovery!.backups[0])
+            assert(copy == Data("{".utf8) && archive.drainNotices().recovery == nil)
+            try archive.save(state)
+            let saved = try Archive(file: file).load()
+            assert(saved.channels[1].turns.count == 38 && saved.channels[2].turns == ws.channels[2].turns)
+            assert(saved.channels[1].preview == "Studio answer 69")
+        }
+
+        // Readers on other threads and queued saves never deadlock or see partial history.
+        do {
+            let file = try fresh("threads")
+            var ws = quiet()
+            for i in 0..<12 { ws.channels.append(makeChannel(name: "Room \(i)", turnCount: 70)) }
+            try Archive(file: file).save(ws)
+            let archive = Archive(file: file)
+            let state = try archive.loadRecovering(lazyThreshold: 1).workspace
+            let expected = ws.channels.map(\.turns)
+            let done = DispatchSemaphore(value: 0)
+            for round in 0..<8 {
+                var edited = state
+                edited.channels[0].draft = "Draft \(round)"
+                archive.enqueue(edited) { success in
+                    assert(success)
+                    done.signal()
+                }
+            }
+            DispatchQueue.concurrentPerform(iterations: 64) { i in
+                let channel = 1 + i % (state.channels.count - 1)
+                assert(state.channels[channel].turns == expected[channel])
+            }
+            for _ in 0..<8 { done.wait() }
+            assert(archive.deferredLoads == state.channels.count - 1)
+            let saved = try Archive(file: file).load()
+            assert(saved.channels[0].draft == "Draft 7" && saved.channels.map(\.turns) == expected)
+        }
+
+        // A snapshot taken before a channel was opened and edited cannot roll its pages back.
+        do {
+            let file = try fresh("stale-snapshot")
+            let ws = quiet()
+            try Archive(file: file).save(ws)
+            let archive = Archive(file: file)
+            let stale = try archive.loadRecovering(lazyThreshold: 1).workspace
+            var current = stale
+            current.channels[2].draft = "A later question"
+            _ = current.channels[2].submit()
+            try archive.save(current)
+            try archive.save(stale)
+            let saved = try Archive(file: file).load()
+            assert(saved.channels[2].turns.count == 41 && saved.channels[1].turns == ws.channels[1].turns)
+            // Another archive reading the same value saves its whole history, not an empty channel.
+            let copy = try fresh("copy")
+            try Archive(file: copy).save(stale)
+            ok(try Archive(file: copy).load().channels[1].turns == ws.channels[1].turns)
+        }
+        print("Deferred history survives unreadable and damaged pages, threads and stale snapshots")
     }
 }

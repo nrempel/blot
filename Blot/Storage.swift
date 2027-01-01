@@ -67,6 +67,8 @@ final class Archive: @unchecked Sendable {
     private var cache: [UUID: Page] = [:]
     // Channels whose pages could not all be read. Their history is merged, never replaced.
     private var unreadable = Set<UUID>()
+    // Channels that lost a page. Their remaining pages are renumbered by the next save.
+    private var ragged = Set<UUID>()
     private var pendingRecovery: RecoveryReport?
     private var readFailed = false
     private var loads = 0
@@ -170,6 +172,7 @@ final class Archive: @unchecked Sendable {
         summaries = [:]
         cache = [:]
         unreadable = []
+        ragged = []
     }
 
     private func deferred(_ channel: UUID) -> History.Deferred {
@@ -204,6 +207,7 @@ final class Archive: @unchecked Sendable {
             if found.dropped > 0 {
                 committed[channel] = found.ids
                 summaries[channel] = nil
+                ragged.insert(channel)
                 let earlier = pendingRecovery
                 pendingRecovery = RecoveryReport(
                     backups: (earlier?.backups ?? []) + copies,
@@ -320,7 +324,9 @@ final class Archive: @unchecked Sendable {
         } catch let error where Self.missing(error) {
             guard allowNew else { throw CocoaError(.fileReadNoSuchFile) }
             var hasBackup = true
-            do { _ = try readData(backupFile) } catch let error where Self.missing(error) { hasBackup = false }
+            do { _ = try readData(backupFile) } catch let error where Self.missing(error) {
+                hasBackup = false
+            }
             if try pageIDs().isEmpty && !hasBackup {
                 reset()
                 return LoadResult(workspace: Workspace(), recovery: nil)
@@ -380,6 +386,7 @@ final class Archive: @unchecked Sendable {
         var listed: [UUID: [UUID]] = [:]
         var damaged: [UUID] = []
         var dropped = 0
+        var gaps = Set<UUID>()
         for i in state.channels.indices {
             let channel = state.channels[i].id
             state.channels[i].turns = []
@@ -398,6 +405,7 @@ final class Archive: @unchecked Sendable {
             loaded.merge(found.pages) { first, _ in first }
             damaged += found.damaged
             dropped += found.dropped
+            if found.dropped > 0 { gaps.insert(channel) }
         }
 
         guard dropped > 0 || repair || !copies.isEmpty else {
@@ -432,6 +440,7 @@ final class Archive: @unchecked Sendable {
         committedTurns = turnsCache
         summaries = index.summaries ?? [:]
         cache = loaded
+        ragged = gaps
         // Orphans stay until a clean launch. A failed write is retried by the next save.
         try? write(state)
         return LoadResult(
@@ -458,15 +467,13 @@ final class Archive: @unchecked Sendable {
         }
 
         // 2. Try rebuilding channels from surviving page files on disk.
-        let fs = FileManager.default
-        var byChannel: [UUID: [(id: UUID, page: Page, modified: Date)]] = [:]
+        var byChannel: [UUID: [(id: UUID, page: Page)]] = [:]
         var damagedPages: [UUID] = []
         var dropped = 0
         for (id, result) in decodePagesParallel(try pageIDs()) {
             switch result {
             case .success(let page) where !page.turns.isEmpty:
-                let modified = (try? fs.attributesOfItem(atPath: url(id).path))?[.modificationDate] as? Date
-                byChannel[page.channel, default: []].append((id, page, modified ?? .distantPast))
+                byChannel[page.channel, default: []].append((id, page))
             case .success:
                 damagedPages.append(id)
                 dropped += 1
@@ -492,13 +499,17 @@ final class Archive: @unchecked Sendable {
             var loaded: [UUID: Page] = [:]
             var references: [UUID: [UUID]] = [:]
             var turnsCache: [UUID: [Turn]] = [:]
-            for (position, channelID) in byChannel.keys.sorted(by: { $0.uuidString < $1.uuidString }).enumerated() {
-                // A stale page can share an offset with its replacement. The newer file leads,
-                // and a repeated turn keeps the first copy seen.
+            for (position, channelID) in byChannel.keys.sorted(by: { $0.uuidString < $1.uuidString })
+                .enumerated()
+            {
+                // A stale page can share an offset with its replacement. Both are kept in
+                // order, and a repeated turn keeps the first copy seen.
                 let entries = byChannel[channelID]!.sorted {
-                    $0.page.offset == $1.page.offset ? $0.modified > $1.modified : $0.page.offset < $1.page.offset
+                    $0.page.offset == $1.page.offset
+                        ? $0.id.uuidString < $1.id.uuidString : $0.page.offset < $1.page.offset
                 }
-                var channel = Channel(id: channelID, name: position == 0 ? "General" : "Recovered \(position)")
+                var channel = Channel(
+                    id: channelID, name: position == 0 ? "General" : "Recovered \(position)")
                 var turns: [Turn] = []
                 for entry in entries {
                     turns += entry.page.turns
@@ -518,6 +529,7 @@ final class Archive: @unchecked Sendable {
             committed = references
             committedTurns = turnsCache
             cache = loaded
+            ragged = Set(references.keys)
             try? write(state)
             return LoadResult(
                 workspace: state,
@@ -676,7 +688,6 @@ final class Archive: @unchecked Sendable {
         return salvaged
     }
 
-
     /// Removes only what `restore()` would reject, so one damaged page never costs an
     /// intact turn elsewhere. Returns the channels whose history changed.
     private func sanitizeRecovered(_ state: inout Workspace) -> Set<UUID> {
@@ -824,7 +835,10 @@ final class Archive: @unchecked Sendable {
                 index.workspace.channels[i].turns = []
                 index.workspace.channels[i].cachedPreview = nil
                 let old = committed[channel.id] ?? []
-                if let source = channel.$turns, source.owner === self {
+                let renumber = ragged.contains(channel.id)
+                if let source = channel.$turns, source.owner === self,
+                    !renumber || committedTurns[channel.id] == nil
+                {
                     // Still deferred: the committed pages are this channel's history.
                     references[channel.id] = old
                     index.pages.append(old)
@@ -836,17 +850,28 @@ final class Archive: @unchecked Sendable {
                         summaries[channel.id] ?? committedTurns[channel.id].map(Self.summarize)
                     continue
                 }
-                var turns = channel.turns
+                var turns: [Turn]
+                if let source = channel.$turns, source.owner === self, let known = committedTurns[channel.id]
+                {
+                    turns = known
+                } else {
+                    turns = channel.turns
+                }
                 if unreadable.contains(channel.id) {
                     // Memory holds only the part that could be read. Keep the rest from disk
                     // or fail this save and leave the committed pages alone.
                     let found = gather(old, channel: channel.id, from: decode(old))
                     guard !found.unreadable else { throw CocoaError(.fileReadNoPermission) }
                     for id in found.damaged { _ = try preserve(url(id)) }
-                    let present = Set(turns.map(\.id))
-                    turns = found.turns.filter { !present.contains($0.id) } + turns
+                    // Disk order, with the version in memory of any turn both hold, then new turns.
+                    let current = Dictionary(
+                        turns.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    let saved = Set(found.turns.map(\.id))
+                    turns = found.turns.map { current[$0.id] ?? $0 } + turns.filter { !saved.contains($0.id) }
                     readable.insert(channel.id)
-                } else if let previous = committedTurns[channel.id], Self.turnsUnchanged(turns, previous) {
+                } else if !renumber, let previous = committedTurns[channel.id],
+                    Self.turnsUnchanged(turns, previous)
+                {
                     references[channel.id] = old
                     nextTurns[channel.id] = previous
                     for id in old {
@@ -905,6 +930,7 @@ final class Archive: @unchecked Sendable {
         committedTurns = nextTurns
         summaries = nextSummaries
         unreadable = unreadable.subtracting(readable).intersection(references.keys)
+        ragged = []
     }
 
     /// Only a clean load calls this. Pages of deferred channels are named by `committed`.

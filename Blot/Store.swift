@@ -530,7 +530,9 @@ final class Store: ObservableObject {
     /// Reading deferred history loads it. Do that where a pause is expected, such as
     /// opening a channel, and report damage or a failed read found on the way.
     func ensureChannelLoaded(_ id: UUID) {
-        guard let channel = state.channels.first(where: { $0.id == id }), channel.turnsDeferred else { return }
+        guard let channel = state.channels.first(where: { $0.id == id }), channel.turnsDeferred else {
+            return
+        }
         _ = channel.turns
         reportStorageNotices(channelOnly: true)
     }
@@ -542,6 +544,9 @@ final class Store: ObservableObject {
         reportStorageNotices(channelOnly: false)
     }
 
+    /// How many channels had deferred history read from disk since launch.
+    var deferredLoads: Int { archive?.deferredLoads ?? 0 }
+
     private func reportStorageNotices(channelOnly: Bool) {
         guard let notices = archive?.drainNotices() else { return }
         if let report = notices.recovery {
@@ -551,7 +556,8 @@ final class Store: ObservableObject {
                 ? "Recovered this channel after a storage error. A backup of the bad file was kept."
                 : "Recovered your workspace after a storage error. A backup of the bad file was kept."
         } else if notices.unreadable {
-            issue = "Some earlier messages couldn’t be read right now. They are still saved. Try again after unlocking."
+            issue =
+                "Some earlier messages couldn’t be read right now. They are still saved. Try again after unlocking."
         }
     }
 
@@ -2002,11 +2008,12 @@ final class Store: ObservableObject {
     func disconnect() {
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
-        let running = Set(state.channels.flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
+        let running = Set(
+            state.channels.flatMap(\.liveTurns).flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
         interrupt()
         if !running.isEmpty {
             var next = state
-            for i in next.channels.indices {
+            for i in next.channels.indices where !next.channels[i].turnsDeferred {
                 for j in next.channels[i].turns.indices {
                     for k in next.channels[i].turns[j].workers.indices
                     where running.contains(next.channels[i].turns[j].workers[k].id)
@@ -2230,7 +2237,7 @@ final class Store: ObservableObject {
         var cancelled = Set(removed.flatMap(\.workers).map(\.id))
         // A draft reference must stay visibly invalid. Removing it silently
         // would allow an unrelated send without the user's chosen evidence.
-        let dependents = next.channels.flatMap(\.workers).filter { worker in
+        let dependents = next.channels.flatMap(\.liveTurns).flatMap(\.workers).filter { worker in
             worker.phase == .running
                 && worker.references.contains {
                     $0.channel == channelID && deleted.contains($0.turn)
