@@ -583,9 +583,10 @@ struct Channel: Codable, Identifiable {
                 check.references = references
                 check.role =
                     "Independently check the request for risks, missing evidence and assumptions. Be brief."
-                turns.append(Turn(prompt: draft, workers: [worker, check]))
+                turns.append(
+                    Turn(prompt: draft, omitFromContext: passage?.timeOnlyPlan, workers: [worker, check]))
             } else {
-                turns.append(Turn(prompt: draft, workers: [worker]))
+                turns.append(Turn(prompt: draft, omitFromContext: passage?.timeOnlyPlan, workers: [worker]))
             }
         }
         draft = ""
@@ -617,7 +618,7 @@ struct Channel: Codable, Identifiable {
     /// or retrying edits a turn in place, so use the current preview as a
     /// second bound. Never introduce later conversations to an older task.
     func automaticHistory(for worker: Worker) -> [Worker] {
-        guard worker.specialist == nil else { return [] }
+        guard worker.specialist == nil, worker.passage?.timeOnlyPlan != true else { return [] }
         let earlier = recentExchanges(before: worker.id)
         guard worker.instructions.count > 1 || worker.attempts?.isEmpty == false else { return earlier }
         let visible = Set(contextWindow().flatMap(\.workers).map(\.id))
@@ -844,7 +845,11 @@ extension Channel {
     }
 
     func requestScope(for worker: Worker) -> Channel {
-        guard worker.specialist != nil else { return self }
+        guard worker.specialist != nil || worker.passage?.timeOnlyPlan == true else { return self }
+        return withoutAutomaticContext
+    }
+
+    var withoutAutomaticContext: Channel {
         var isolated = self
         isolated.recentMessages = false
         isolated.savedItems = nil
@@ -1416,6 +1421,8 @@ struct Passage: Codable, Equatable {
     var photoText: Bool?
     var documentation: DocumentationSource?
     var dayPlan: Bool?
+    // Never store which source entries were hidden in an attachment.
+    var timeOnlyPlan: Bool?
     var comparisonAddress: String?
     var symbol: String {
         if photoText == true { return "text.viewfinder" }
@@ -1587,7 +1594,7 @@ extension Workspace {
         String]]
     {
         var input = channel.context(for: worker)
-        if worker.specialist == nil && !channel.sharedBrief.isEmpty {
+        if worker.specialist == nil && worker.passage?.timeOnlyPlan != true && !channel.sharedBrief.isEmpty {
             let background = try BriefItem.encodeBackground(channel.sharedBrief)
             input.insert(
                 [

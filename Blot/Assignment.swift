@@ -519,7 +519,9 @@ struct AttachmentContent: View {
             }
             if file.dayPlan == true {
                 Text(
-                    "Saved copy. Check the dates before sending. Changes to the originals won’t appear here."
+                    file.timeOnlyPlan == true
+                        ? "This copy includes private times. Blot skips automatic channel context for this task. Check dates and anything you add before sending."
+                        : "Saved copy. Check the dates before sending. Changes to the originals won’t appear here."
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()

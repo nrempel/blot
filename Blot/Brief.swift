@@ -741,6 +741,11 @@ struct DayPlan: Identifiable {
     let destination: UUID
     let name: String
     let entries: [Entry]
+    var prompt: String {
+        guard file.timeOnlyPlan == true else { return Self.question }
+        return
+            "Plan my next 24 hours. Flag conflicts and suggest a practical order. Respect private times without guessing what they are. Don’t take any actions."
+    }
     let file: Passage
 
     static func available(in workspace: Workspace, at now: Date) -> [Entry] {
@@ -757,12 +762,15 @@ struct DayPlan: Identifiable {
         }
     }
 
-    init(_ choices: [Entry], in workspace: Workspace, now: Date, zone: TimeZone = .current) throws {
+    init(
+        _ choices: [Entry], in workspace: Workspace, now: Date, zone: TimeZone = .current,
+        timeOnly: Set<UUID> = []
+    ) throws {
         guard let home = workspace.channels.first, (2...Self.limit).contains(choices.count),
             Set(choices.map(\.id)).count == choices.count
         else { throw Problem("Choose two to eight different follow-ups.") }
         let current = Self.available(in: workspace, at: now).filter(choices.contains)
-        guard current.count == choices.count else {
+        guard current.count == choices.count, timeOnly.isSubset(of: Set(current.map(\.id))) else {
             throw Problem("The follow-ups changed. Check your selection again.")
         }
         owner = workspace.owner
@@ -777,13 +785,18 @@ struct DayPlan: Identifiable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         for (index, entry) in current.enumerated() {
+            var when = formatter.string(from: entry.date)
+            if let end = entry.item.calendarEnd { when += " to " + formatter.string(from: end) }
+            if timeOnly.contains(entry.id) {
+                let label = entry.item.calendarEnd == nil ? "Private deadline" : "Private time block"
+                lines.append("\(index + 1). " + when + " · " + label)
+                continue
+            }
             let origin =
                 entry.item.calendarCopy == true
                 ? (entry.item.calendarEnd == nil ? "Calendar start" : "Calendar event")
                 : (entry.item.answerCopy == true ? "From an answer" : "Follow-up")
             let title = String(decoding: try encoder.encode(entry.item.text), as: UTF8.self)
-            var when = formatter.string(from: entry.date)
-            if let end = entry.item.calendarEnd { when += " to " + formatter.string(from: end) }
             lines.append("\(index + 1). " + when + " · " + origin + "\n" + title)
         }
         let data = Data(lines.joined(separator: "\n\n").utf8)
@@ -792,6 +805,7 @@ struct DayPlan: Identifiable {
         }
         var passage = try Passage(name: "Day plan · " + String(current.count) + " follow-ups", bytes: data)
         passage.dayPlan = true
+        passage.timeOnlyPlan = timeOnly.isEmpty ? nil : true
         file = passage
     }
 }

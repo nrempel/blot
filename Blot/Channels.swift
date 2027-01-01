@@ -1568,6 +1568,7 @@ extension DayPlan.Conflict {
 private struct PlanDay: View {
     @EnvironmentObject private var store: Store
     @State private var chosen = [DayPlan.Entry]()
+    @State private var timeOnly = Set<UUID>()
     @State private var review: DayPlan?
     @State private var problem: String?
     let finish: () -> Void
@@ -1584,7 +1585,7 @@ private struct PlanDay: View {
             List {
                 if let review {
                     Section("Question in " + review.name) {
-                        Text(DayPlan.question)
+                        Text(review.prompt)
                     }
                     Section {
                         AttachmentContent(file: review.file).privacySensitive()
@@ -1592,8 +1593,10 @@ private struct PlanDay: View {
                         Text("Copy to " + review.name)
                     } footer: {
                         Text(
-                            "Only this copy goes into the draft. Sending shares it with OpenAI alongside the usual context in "
-                                + review.name + ". The original follow-ups and alerts stay as they are.")
+                            review.file.timeOnlyPlan == true
+                                ? "Sending shares this copy, your message and anything you add with OpenAI. Blot leaves out the channel’s brief, writing preference and recent messages. This conversation stays out of future replies by default."
+                                : "Only this copy goes into the draft. Sending shares it with OpenAI alongside the usual context in "
+                                    + review.name + ". The original follow-ups and alerts stay as they are.")
                     }
                     Button("Change selection") { self.review = nil }
                 } else {
@@ -1601,13 +1604,14 @@ private struct PlanDay: View {
                         HStack(spacing: 14) {
                             Ink(finished: chosen.count >= 2)
                             Text(
-                                "Choose two to eight follow-ups to plan together. You’ll review the copy first."
+                                "Choose two to eight follow-ups. Calendar items start with Time only."
                             )
                             .font(.subheadline)
                         }
                         if stale {
                             Button("Remove changed selections") {
                                 chosen.removeAll { !available.contains($0) }
+                                timeOnly.formIntersection(chosen.map(\.id))
                             }
                         }
                     }
@@ -1652,7 +1656,8 @@ private struct PlanDay: View {
                                     try store.prepareDay(review, saving: saving)
                                     finish()
                                 } else {
-                                    review = try DayPlan(chosen, in: store.state, now: .now)
+                                    review = try DayPlan(
+                                        chosen, in: store.state, now: .now, timeOnly: timeOnly)
                                 }
                             } catch { problem = error.localizedDescription }
                         } label: {
@@ -1692,37 +1697,61 @@ private struct PlanDay: View {
             Section(title) {
                 ForEach(entries) { entry in
                     let selected = chosen.contains(entry)
-                    Button {
-                        if selected {
-                            chosen.removeAll { $0 == entry }
-                        } else if chosen.count < DayPlan.limit {
-                            chosen.append(entry)
-                        }
-                    } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .font(.title2).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: entry.name).font(.subheadline.weight(.semibold))
-                                Text(verbatim: entry.item.text)
-                                EventTiming(start: entry.date, end: entry.item.calendarEnd)
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                                if overlaps.contains(entry.id) {
-                                    Label("Overlapping times", systemImage: "calendar.badge.exclamationmark")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button {
+                            if selected {
+                                chosen.removeAll { $0 == entry }
+                                timeOnly.remove(entry.id)
+                            } else if chosen.count < DayPlan.limit {
+                                chosen.append(entry)
+                                if entry.item.calendarCopy == true { timeOnly.insert(entry.id) }
+                            }
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.title2).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: entry.name).font(.subheadline.weight(.semibold))
+                                    Text(verbatim: entry.item.text)
+                                    EventTiming(start: entry.date, end: entry.item.calendarEnd)
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                    if overlaps.contains(entry.id) {
+                                        Label(
+                                            "Overlapping times", systemImage: "calendar.badge.exclamationmark"
+                                        )
                                         .font(.footnote.weight(.medium))
-                                } else if simultaneous.contains(entry.id) {
-                                    Label(
-                                        "Another follow-up at this time",
-                                        systemImage: "clock.badge.exclamationmark"
-                                    )
-                                    .font(.footnote.weight(.medium))
-                                }
-                            }.privacySensitive()
-                            Spacer(minLength: 0)
-                        }.multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .disabled(!selected && chosen.count >= DayPlan.limit)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                                    } else if simultaneous.contains(entry.id) {
+                                        Label(
+                                            "Another follow-up at this time",
+                                            systemImage: "clock.badge.exclamationmark"
+                                        )
+                                        .font(.footnote.weight(.medium))
+                                    }
+                                }.privacySensitive()
+                                Spacer(minLength: 0)
+                            }.multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .disabled(!selected && chosen.count >= DayPlan.limit)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        if selected {
+                            Toggle(
+                                "Time only",
+                                isOn: Binding(
+                                    get: { timeOnly.contains(entry.id) },
+                                    set: { enabled in
+                                        if enabled {
+                                            timeOnly.insert(entry.id)
+                                        } else {
+                                            timeOnly.remove(entry.id)
+                                        }
+                                    })
+                            )
+                            .font(.subheadline)
+                            .accessibilityLabel(Text("Time only for " + entry.item.text))
+                            .accessibilityHint("Leaves the title and source out of the copy.")
+                            .privacySensitive()
+                        }
+                    }
                 }
             }
         }

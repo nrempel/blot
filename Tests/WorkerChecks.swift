@@ -2661,3 +2661,48 @@ extension WorkerChecks {
         print("Review checkpoints preserve composer, target and thread drafts without restoring consent")
     }
 }
+
+extension WorkerChecks {
+    static func checkPrivatePlan() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date()
+        let first = Store(localFolder: root)
+        let meeting = BriefItem(
+            kind: .commitment, text: "Hidden appointment", due: now, calendarCopy: true,
+            calendarEnd: now.addingTimeInterval(1200))
+        let task = BriefItem(kind: .commitment, text: "Bring notebooks", due: now.addingTimeInterval(900))
+        let fact = BriefItem(kind: .fact, text: "Hidden background", shared: true)
+        first.channel.savedItems = [meeting, task, fact]
+        first.channel.setPreference("Hidden preference")
+        let prior = Worker(
+            title: "Earlier", instructions: ["Hidden question"], phase: .finished, answer: "Hidden answer")
+        first.channel.turns = [Turn(prompt: "Hidden question", workers: [prior])]
+        let plan = try DayPlan(
+            DayPlan.available(in: first.state, at: now), in: first.state, now: now, timeOnly: [meeting.id])
+        try first.prepareDay(plan, now: now)
+        let store = Store(localFolder: root)
+        assert(store.channel.passage == plan.file && store.channel.draft == plan.prompt)
+        assert(store.channel.recentExchanges() == [prior])
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        store.reviewDraft()
+        let review = store.draftReview!
+        assert(
+            review.history.isEmpty && review.snapshot.sharedBrief.isEmpty
+                && review.snapshot.preference.isEmpty)
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            store.confirmDraft(review.id, choices: .init())
+            try await Responses.waitFor { !wire.calls.isEmpty }
+            let body = String(decoding: wire.bodies.values.first!, as: UTF8.self)
+            assert(
+                !body.contains("Hidden") && body.contains(task.text) && body.contains("Private time block"))
+            assert(store.channel.turns.last?.omitFromContext == true)
+            assert(store.channel.sharedBrief == [fact] && store.channel.preference == "Hidden preference")
+            wire.calls.values.first!.finish()
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+        }
+        print("Time-only plan restored and sent without hidden titles or automatic context")
+    }
+}

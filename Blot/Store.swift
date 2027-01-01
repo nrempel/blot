@@ -2238,7 +2238,7 @@ final class Store: ObservableObject {
             throw Problem("Review the existing draft in " + home.name + " first.")
         }
         next.open(home.id)
-        next.channels[0].draft = DayPlan.question
+        next.channels[0].draft = review.prompt
         next.channels[0].passage = review.file
         guard checkpointState(next) else {
             scheduleSave()
@@ -2475,8 +2475,9 @@ final class Store: ObservableObject {
             return
         }
         guard preserveBeforeReview() else { return }
+        let snapshot = channel.passage?.timeOnlyPlan == true ? channel.withoutAutomaticContext : channel
         draftReview = DraftReview(
-            snapshot: channel, account: label, owner: state.owner,
+            snapshot: snapshot, account: label, owner: state.owner,
             model: model, excerpts: sources)
     }
 

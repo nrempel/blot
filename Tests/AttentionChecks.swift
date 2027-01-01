@@ -242,6 +242,16 @@ func checkAttention() throws {
     let timed = try DayPlan(selected, in: timeline, now: now, zone: zone)
     assert(timed.file.text.contains("01:00 (-04:00) to ") && timed.file.text.contains("01:30 (-05:00)"))
     assert(timed.file.text.contains("Calendar event"))
+    let masked = try DayPlan(selected, in: timeline, now: now, zone: zone, timeOnly: [meeting.id])
+    assert(masked.file.text.contains("01:00 (-04:00) to ") && masked.file.text.contains("01:30 (-05:00)"))
+    assert(masked.file.text.contains("Private time block") && masked.file.text.contains(later.text))
+    for secret in ["Meet", "secrets", "Calendar event", meeting.id.uuidString] {
+        assert(!masked.file.text.contains(secret))
+    }
+    rejects { _ = try DayPlan(selected, in: timeline, now: now, timeOnly: [nested.id]) }
+    let both = try DayPlan(selected, in: timeline, now: now, timeOnly: [meeting.id, later.id])
+    assert(both.file.text.contains("Private deadline") && !both.file.text.contains("From an answer"))
+    assert(!both.file.text.contains(later.text))
     assert(timed.file.modelContent.contains("Use only explicit end times for durations"))
     assert(review.file.modelContent.contains("Never infer availability from gaps"))
     assert(!timed.file.text.contains("Nested") && !timed.file.text.contains("Back to back"))
