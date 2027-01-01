@@ -165,7 +165,7 @@ struct ComposerKey: View {
     var body: some View {
         if available {
             Button(action: action) {
-                Image(systemName: icon).font(.headline.bold())
+                Image(systemName: icon).font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .frame(width: 36, height: 36)
                     .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())

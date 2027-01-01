@@ -26,7 +26,7 @@ cd blot
 open Blot.xcodeproj
 ```
 
-Select the **Blot** scheme and an iPhone simulator, then press **⌘R**. For a physical iPhone, set your own bundle identifier as described in [Run locally](README.md#run-locally).
+Select the **Blot** scheme and an iPhone simulator, then press **⌘R**. For a physical iPhone, follow [Install it yourself](README.md#install-it-yourself).
 
 You can work on portable code and docs on Linux or macOS with Swift 6 and Python 3.10+. Linux can't build the app or run UI tests.
 

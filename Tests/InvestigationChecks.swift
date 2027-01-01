@@ -66,9 +66,12 @@ private actor InvestigationGitHub {
         }
         let status: Int
         let payload: [[String: Any]]
+        let headers: [String: String]?
         if let page {
             status = page == failedPage ? 503 : 200
             let offset = page == "1" ? 0 : 20
+            let nextPage = url.absoluteString.replacingOccurrences(of: "page=1", with: "page=2")
+            headers = page == "1" && count > 20 ? ["Link": "<\(nextPage)>; rel=\"next\""] : nil
             payload = (offset..<max(offset, min(offset + 20, count))).map {
                 [
                     "sha": Self.sha($0),
@@ -79,6 +82,7 @@ private actor InvestigationGitHub {
         } else {
             assert(url.path.hasSuffix("/pulls"))
             status = failedPull.map(url.path.contains) == true ? 503 : 200
+            headers = nil
             payload =
                 url.path.contains(Self.sha(0))
                 ? [["number": 17, "title": "Confirm checkout", "state": "closed", "merged_at": "now"]]
@@ -86,7 +90,7 @@ private actor InvestigationGitHub {
         }
         return (
             try JSONSerialization.data(withJSONObject: payload),
-            HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+            HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         )
     }
 }
@@ -96,7 +100,14 @@ private actor InvestigationGitHub {
     var answer = "Checkout changed in commit 70000000 and PR #17. Not reviewed: commit deadbeef or PR #404."
     private(set) var inputs = [[String]]()
 
-    var stream: ReadOnlyInvestigation.Synthesis { ReadOnlyInvestigation.streaming(open: open) }
+    var stream: ReadOnlyInvestigation.Synthesis {
+        let synthesize = ReadOnlyInvestigation.streaming(open: open)
+        return { inference, model, input, started, deliver in
+            var inference = inference
+            inference.retryPolicy.maxRetries = 0
+            try await synthesize(inference, model, input, started, deliver)
+        }
+    }
 
     private func open(_ request: URLRequest) throws -> InferenceChecks.Feed {
         assert(request.url?.absoluteString == "https://api.openai.com/v1/responses")
@@ -355,7 +366,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let partial = route.resolve(in: store.channel)!
             let wire = StreamTest.wire!
             @MainActor func reply(_ correction: String, generation: UUID) async throws
-                -> AsyncStream<String>.Continuation
+                -> AsyncThrowingStream<String, Error>.Continuation
             {
                 store.channel.setReply(correction, for: route.worker)
                 store.submitReply(route, generation: generation)

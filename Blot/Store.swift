@@ -423,6 +423,20 @@ final class Store: ObservableObject {
     }
 
     private(set) var returnPass: Task<Void, Never>?
+    private var publicHistoryRetryAt: Date?
+
+    func publicGitHubTransport(
+        using read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) -> PublicHistory.Read {
+        { [self] request in
+            let (data, response) = try await read(request)
+            if let http = response as? HTTPURLResponse, let reset = PublicHistory.RateLimit(http)?.reset {
+                publicHistoryRetryAt = max(publicHistoryRetryAt ?? .distantPast, reset)
+            }
+            return (data, response)
+        }
+    }
+
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     private var investigationGenerations = Set<UUID>()
@@ -452,6 +466,11 @@ final class Store: ObservableObject {
                 tour = true
                 archive = nil
                 state = .example
+                if ProcessInfo.processInfo.arguments.contains("--plan-limit-tour") {
+                    // Synthetic pause for visual checks. No account or request exists.
+                    state.planPause = .limit
+                    accountStatus = .enabled("Tour")
+                }
                 return
             }
         #endif
@@ -473,6 +492,12 @@ final class Store: ObservableObject {
             state = Workspace()
             locked = true
         }
+        #if DEBUG && targetEnvironment(simulator)
+            if StreamFixture.enabled {
+                accountStatus = .enabled("Synthetic stream test")
+                model = "Synthetic model"
+            }
+        #endif
     }
 
     var channel: Channel {
@@ -1749,8 +1774,8 @@ final class Store: ObservableObject {
             try await Inference(account: $0).catalog()
         }
     ) {
-        guard suspended, !state.waitingToResume, renewalDeadline == nil, !loading, !identityMismatch,
-            label != nil
+        guard suspended, !tour, !state.waitingToResume, renewalDeadline == nil, !loading,
+            !identityMismatch, label != nil
         else { return }
         if state.requestPause == .access || state.requestPause == .ineligible {
             loadCatalog(checkingAccess: true, loadModels: loadModels)
@@ -2081,7 +2106,10 @@ final class Store: ObservableObject {
         for task in repositoryJobs.values { task.cancel() }
         repositoryJobs.removeAll()
         for id in Array(jobs.keys) where !allowed.contains(id) { jobs.removeValue(forKey: id)?.cancel() }
-        for i in state.channels.indices { state.channels[i].pauseRunning(except: allowed) }
+        let background = away ? Date() : nil
+        for i in state.channels.indices {
+            state.channels[i].pauseRunning(except: allowed, background: background)
+        }
         return save()
     }
 
@@ -2381,7 +2409,7 @@ final class Store: ObservableObject {
 
     func nextPublicRefresh(at now: Date = .now) -> Date? {
         guard let candidate = refreshCandidate(at: now) else { return nil }
-        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now)
+        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now, publicHistoryRetryAt ?? now)
     }
 
     func cancelPublicRefresh() {
@@ -2397,7 +2425,8 @@ final class Store: ObservableObject {
         now: Date = .now, available: @MainActor () -> Bool,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) async {
-        guard !Task.isCancelled, available(), let candidate = refreshCandidate(at: now),
+        guard !Task.isCancelled, available(), publicHistoryRetryAt.map({ $0 <= now }) ?? true,
+            let candidate = refreshCandidate(at: now),
             let permission = candidate.onReturn, permission.next.map({ $0 <= now }) ?? true
         else { return }
         let owner: UUID?
@@ -2569,13 +2598,9 @@ final class Store: ObservableObject {
             : []
         var halt = false
         let checked: PublicHistory.Read = { request in
-            guard !halt else { throw Problem("GitHub limited access. Try later or paste changes.") }
             do {
                 let (data, response) = try await read(request)
-                if let http = response as? HTTPURLResponse,
-                    [403, 429].contains(http.statusCode)
-                        || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
-                {
+                if let http = response as? HTTPURLResponse, PublicHistory.RateLimit(http) != nil {
                     halt = true
                 }
                 return (data, response)
@@ -2604,7 +2629,8 @@ final class Store: ObservableObject {
     )
         -> Task<Void, Never>?
     {
-        guard let permission = origin.onReturn, permission.owner == state.owner,
+        guard publicHistoryRetryAt.map({ $0 <= now }) ?? true,
+            let permission = origin.onReturn, permission.owner == state.owner,
             permission.repo == origin.repo, permission.next.map({ $0 <= now }) ?? true,
             let previous = origin.nextReview(for: permission.repo, now: now, watching: permission.alert),
             let source = try? previous.history(permission.repo, now: now),
@@ -3131,6 +3157,7 @@ final class Store: ObservableObject {
         let id = check.id
         repositoryJobs[id] = Task {
             defer { repositoryJobs[id] = nil }
+            let checked = publicGitHubTransport(using: read)
             @MainActor func update() -> Bool {
                 guard !Task.isCancelled, !locked, !away || background, !identityMismatch,
                     owner == state.owner,
@@ -3191,8 +3218,9 @@ final class Store: ObservableObject {
                     })
                 else { return }
                 let checkLinks = resumeLinks || (automatic == nil && replacing == nil && command == nil)
+                var limit: PublicHistory.RateLimit?
                 if !resumeLinks {
-                    let result = try await source.readPages(after: check.rows ?? [], using: read) { rows in
+                    let result = try await source.readPages(after: check.rows ?? [], using: checked) { rows in
                         guard automatic == nil else { return true }
                         check.rows = rows
                         check.incomplete = true
@@ -3202,6 +3230,8 @@ final class Store: ObservableObject {
                     check.rows = result.rows
                     check.incomplete = result.incomplete
                     check.missingSecondPage = automatic == nil && result.missingSecondPage ? true : nil
+                    limit = result.rateLimit
+                    if result.incomplete { check.message = limit?.message }
                     if (!checkLinks && !resumePage) || comparePrior {
                         guard let origin = state.channels.first(where: { $0.id == destination }) else {
                             return
@@ -3212,16 +3242,26 @@ final class Store: ObservableObject {
                 }
                 // A partial commit read can be caused by rate limiting. Stop there.
                 if checkLinks, !check.incomplete, let rows = check.rows {
-                    for (index, commit) in rows.prefix(5).enumerated() {
-                        guard commit.pulls == nil || commit.pulls?.unavailable == true else { continue }
+                    let batch = PullLookup(repo: source.repo, selected: Array(rows.prefix(5)))
+                    let pending = resumeLinks ? Set(replacing?.unfinishedPulls.map(\.id) ?? []) : nil
+                    for commit in batch.commits {
+                        guard pending?.contains(commit.id) ?? true else { continue }
+                        if let limit {
+                            check.message = limit.message
+                            break
+                        }
+                        guard let index = rows.firstIndex(of: commit) else { continue }
                         check.stage = .linking
                         guard update() else { return }
                         do {
-                            let pulls = try await source.pulls(for: commit, using: read)
-                            check.rows?[index].pulls = pulls
+                            let result = try await source.linkedPulls(
+                                for: commit, cache: .shared, using: checked)
+                            check.rows?[index].pulls = result.review
+                            limit = result.rateLimit
                         } catch {
                             try Task.checkCancellation()
                             check.rows?[index].pulls = PullReview(items: [], limited: true, unavailable: true)
+                            check.message = (error as? PublicHistory.RateLimit)?.message
                             break
                         }
                     }
@@ -3737,7 +3777,7 @@ final class Store: ObservableObject {
 
     var canRequest: Bool {
         !away
-            && (tour
+            && ((tour && !suspended)
                 || (!suspended && renewalDeadline == nil && !identityMismatch && !loading && !model.isEmpty
                     && label != nil))
     }
@@ -4356,7 +4396,11 @@ final class Store: ObservableObject {
         failures[worker.id] = nil
         #if DEBUG
             if tour {
-                finishExample(worker)
+                if ProcessInfo.processInfo.arguments.contains("--stream-tour") {
+                    streamExample(worker)
+                } else {
+                    finishExample(worker)
+                }
                 return
             }
         #endif
@@ -4394,7 +4438,11 @@ final class Store: ObservableObject {
                     worker.isWebSearch
                     ? [] : try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
                 change { $0.note = "Waiting for ChatGPT" }
-                let grant = CheckedGrant(account: account) { [weak self] in
+                var plan: any PlanGrant = account
+                #if DEBUG && targetEnvironment(simulator)
+                    if StreamFixture.enabled { plan = StreamFixture() }
+                #endif
+                let grant = CheckedGrant(account: plan) { [weak self] in
                     guard let self else { throw CancellationError() }
                     guard !self.away else { throw Problem.interrupted }
                     if let reason = self.state.requestPause {
@@ -4433,8 +4481,14 @@ final class Store: ObservableObject {
                                 "Couldn’t save delivery status. Blot held the request on this iPhone.")
                         }
                         self.state = sending
+                    },
+                    mayRetryStream: { [weak self] in
+                        self?.away == false
                     })
                 if worker.isWebSearch {
+                    #if DEBUG && targetEnvironment(simulator)
+                        guard !StreamFixture.enabled else { throw Problem.invalid }
+                    #endif
                     guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
                     let result = try await inference.lookup(
                         model: selectedModel, question: worker.instructions[0])
@@ -4491,10 +4545,7 @@ final class Store: ObservableObject {
                             return calculation
                         },
                         deliver: { text in
-                            change {
-                                $0.note = "Writing"
-                                $0.answer += text
-                            }
+                            change { $0.appendStreamText(text) }
                         })
                     change {
                         $0.completeToolResponse()
@@ -4537,6 +4588,15 @@ final class Store: ObservableObject {
                         return
                     }
                     let recovery = problem?.recovery
+                    if !worker.isWebSearch, let reason = problem?.streamInterruption,
+                        recovery == .interrupted, problem?.retryDenied != true
+                    {
+                        $0.phase = .paused
+                        $0.networkPaused = true
+                        $0.retryable = true
+                        $0.note = $0.pauseNote(reason.rawValue, at: .now)
+                        return
+                    }
                     // Only offer a review. Login or consent clears the model
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
@@ -4580,6 +4640,7 @@ final class Store: ObservableObject {
                     let result = state.channels[i].workers.first(where: { $0.id == worker.id }),
                     result.generation == worker.generation,
                     state.channels[i].muteResults != true || result.phase == .blocked
+                        || result.phase == .paused
                 {
                     state.channels[i].recordUpdate(worker.id)
                     state.channels[i].unread = state.selected != window.route.channel
@@ -4619,6 +4680,7 @@ final class Store: ObservableObject {
                     return investigationExample
                 }
             #endif
+            if ProcessInfo.processInfo.arguments.contains("--stream-tour") { return Workspace() }
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
             let funnel = Worker(
@@ -4722,6 +4784,29 @@ final class Store: ObservableObject {
     }
 
     extension Store {
+        private func streamExample(_ worker: Worker) {
+            jobs[worker.id] = Task {
+                for line in 1...240 {
+                    guard !Task.isCancelled,
+                        state.update(
+                            worker.id, generation: worker.generation,
+                            { current in
+                                current.requestWithheld = true
+                                current.appendStreamText(
+                                    "Field note \(line): The tide was low when the shorebird survey began.\n\n"
+                                )
+                            })
+                    else { return }
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                }
+                state.update(worker.id, generation: worker.generation) {
+                    $0.phase = .finished
+                    $0.note = "Example complete"
+                }
+                jobs[worker.id] = nil
+            }
+        }
+
         func finishExample(_ worker: Worker) {
             state.update(worker.id, generation: worker.generation) {
                 $0.phase = .finished

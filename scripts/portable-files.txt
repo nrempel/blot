@@ -5,6 +5,7 @@ Blot/DocumentImport.swift
 Blot/Documentation.swift
 Blot/Identity.swift
 Blot/Inference.swift
+Blot/Ink/InkCore.swift
 Blot/IntentRouting.swift
 Blot/Investigation.swift
 Blot/Protocol.swift
