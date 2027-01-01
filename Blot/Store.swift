@@ -2876,11 +2876,14 @@ final class Store: ObservableObject {
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
                         problem?.retryDenied != true
-                        && (recovery == .interrupted || recovery == .login || recovery == .consent
+                        && (recovery == .interrupted || recovery == .contextChanged
+                            || recovery == .login || recovery == .consent
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))
                     $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
-                    if recovery == .interrupted {
+                    if recovery == .contextChanged {
+                        $0.withholdChangedContext()
+                    } else if recovery == .interrupted {
                         if problem?.retryDenied == true {
                             $0.note = "OpenAI couldn’t finish this request and advised against retrying it."
                         } else if $0.currentReading != nil {

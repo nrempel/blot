@@ -146,10 +146,6 @@ struct Inference {
             // Each HTTP response has its own acknowledgement. The tool call
             // alone says nothing about delivery of the follow-up request.
             var acknowledged = false
-            var request = try await request("responses")
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
             var body: [String: Any] = [
                 "model": model, "input": history, "stream": true, "store": false,
                 "tools": round == 0 ? [tools] : [],
@@ -176,7 +172,13 @@ struct Inference {
             ]
             // A worker has one local tool budget. Separate workers can still stream concurrently.
             if round == 0 { body["parallel_tool_calls"] = false }
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            // Prepare even large attachments before the final grant and context checks.
+            let payload = try JSONSerialization.data(withJSONObject: body)
+            var request = try await request("responses")
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+            request.httpBody = payload
             let (lines, response, close) = try await open(request)
             defer { close() }
             if (response as? HTTPURLResponse)?.statusCode != 200 {

@@ -584,6 +584,8 @@ struct ToolReceipt: View {
                 Text(reading.timestamp).monospacedDigit()
                 if reading.responseCompleted {
                     Text("Follow-up response received")
+                } else if reading.followUpWithheld == true {
+                    Text("Device result kept on this iPhone")
                 } else if let started = reading.followUpStarted {
                     Text("Follow-up started " + started.formatted())
                     if !waiting { Text("Completion unconfirmed") }

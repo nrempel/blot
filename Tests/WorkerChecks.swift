@@ -9,6 +9,8 @@ private enum StreamTest {
 }
 
 @MainActor private final class StreamWire {
+    var duringAccess: (() -> Void)?
+    func accessing() { duringAccess?() }
     var calls = [String: AsyncStream<String>.Continuation]()
     var bodies = [String: Data]()
 
@@ -62,8 +64,9 @@ actor Account: PlanGrant {
         return slot.id
     }
     func disconnect() throws {}
-    func access() throws -> String {
-        guard StreamTest.wire != nil else { fatalError("Unexpected network request") }
+    func access() async throws -> String {
+        guard let wire = StreamTest.wire else { fatalError("Unexpected network request") }
+        await wire.accessing()
         return "fictional-stream"
     }
 }
@@ -1689,6 +1692,70 @@ extension WorkerChecks {
 extension WorkerChecks {
     // Only the HTTP boundary is controlled. Use production serialization, grant
     // checks, event parsing, cancellation, dispatch, and the on-disk archive.
+    static func checkRoleWithdrawal() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for point in 0...2 {
+            let archive = folder.appendingPathComponent(String(point))
+            let store = Store(localFolder: archive)
+            store.accountStatus = .enabled("Fixture")
+            store.model = "Current"
+            let channel = store.channel.id
+            let role = BriefItem(kind: .remit, text: "Track the archive", shared: true)
+            assert(store.reviseBrief(in: channel, replacing: nil, with: role))
+            let wire = StreamWire()
+            let clock =
+                #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"clock"}]}}"#
+            let done =
+                #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}]}}"#
+            try await StreamTest.$wire.withValue(wire) {
+                let withdraw = {
+                    var local = role
+                    local.shared = false
+                    assert(store.reviseBrief(in: channel, replacing: role, with: local))
+                }
+                if point == 0 { wire.duringAccess = withdraw }
+                store.channel.draft = "Plan"
+                store.submit()
+                if point > 0 {
+                    try await Responses.waitFor { wire.calls["Plan"] != nil }
+                    assert(String(decoding: wire.bodies["Plan"]!, as: UTF8.self).contains(role.text))
+                    if point == 1 { withdraw() } else { wire.duringAccess = withdraw }
+                    wire.calls["Plan"]!.yield(clock)
+                }
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                wire.duringAccess = nil
+                let restored = Store(localFolder: archive)
+                let turn = restored.channel.turns[0]
+                let held = turn.workers[0]
+                assert(held.phase == .blocked && held.canRetry && restored.channel.sharedBrief.isEmpty)
+                assert((held.requestWithheld == true) == (point == 0))
+                assert((held.responseStarted != nil) == (point > 0))
+                assert((held.currentReading?.followUpWithheld == true) == (point == 2))
+                assert((held.currentReading == nil) == (point != 2))
+                assert(wire.calls.count == (point == 0 ? 0 : 1))
+                if point == 0 { assert(held.deliveryNotice.contains("didn’t send this request")) }
+                if point == 1 { assert(held.note.contains("before running")) }
+                if point == 2 { assert(held.deliveryNotice.contains("didn’t send the device result")) }
+                store.reviewRetry(held, in: turn.id)
+                let review = store.pendingReview!
+                assert(review.snapshot.sharedBrief.isEmpty)
+                wire.calls.removeAll()
+                store.confirmReview(review.id)
+                try await Responses.waitFor { wire.calls["Plan"] != nil }
+                assert(!String(decoding: wire.bodies["Plan"]!, as: UTF8.self).contains(role.text))
+                wire.calls["Plan"]!.yield(done)
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                let result = store.channel.workers[0]
+                assert(result.phase == .finished && result.requestWithheld == nil)
+                assert(result.attempts?.first?.note == held.note && result.currentReading == nil)
+            }
+        }
+        print(
+            "Role withdrawal during account access, before tool use and before follow-up held the correct request"
+        )
+    }
+
     static func checkIncompleteResponse() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

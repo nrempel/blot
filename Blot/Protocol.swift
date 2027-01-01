@@ -19,7 +19,7 @@ enum PlanPause: String, Codable {
 
 struct Problem: LocalizedError {
     enum Recovery: Equatable {
-        case none, login, consent, declined, callbackFailed, interrupted
+        case none, login, consent, declined, callbackFailed, interrupted, contextChanged
         case pause(PlanPause)
     }
     var diagnostic: RequestDiagnostic?

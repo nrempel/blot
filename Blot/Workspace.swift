@@ -501,6 +501,7 @@ struct Channel: Codable, Identifiable {
         revised.updated = Date()
         revised.phase = .running
         revised.retryable = nil
+        revised.requestWithheld = nil
         revised.note = "Revising with your instruction"
         revised.answerPositions = positionsBeforeReply
         if !revised.answer.isEmpty {
@@ -537,6 +538,7 @@ struct Channel: Codable, Identifiable {
         worker.answer = ""
         worker.note = "Preparing another attempt"
         worker.retryable = nil
+        worker.requestWithheld = nil
         turns[i].workers[j] = worker
         updates?.removeAll { $0 == worker.id }
         return worker
@@ -926,6 +928,7 @@ struct ToolReading: Codable, Equatable {
     let date: Date
     var calculation: Calculation?
     var followUpStarted: Date?
+    var followUpWithheld: Bool?
     var responseCompleted = false
 
     var timestamp: String {
@@ -974,6 +977,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var webAnswer: WebAnswer?
     var isWebSearch: Bool { webGeneration == generation }
     var retryable: Bool?
+    var requestWithheld: Bool?
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
     var requestModel: String?
@@ -988,7 +992,23 @@ struct Worker: Codable, Identifiable, Equatable {
             : "OpenAI started the follow-up. No complete answer was saved."
     }
 
+    mutating func withholdChangedContext() {
+        if currentReading != nil, let index = readings?.indices.last {
+            readings?[index].followUpWithheld = true
+            note = "Channel context changed. The device result stayed on this iPhone."
+        } else if responseStarted != nil {
+            note = "Channel context changed. Blot stopped before running the device tool."
+        } else {
+            requestWithheld = true
+            note = "Channel context changed. Blot held this request for review."
+        }
+    }
+
     var deliveryNotice: String {
+        if requestWithheld == true { return "Blot didn’t send this request to OpenAI." }
+        if currentReading?.followUpWithheld == true {
+            return "The first request may count toward usage. Blot didn’t send the device result."
+        }
         if let reading = currentReading, !reading.responseCompleted {
             return toolInterruption + " Usage may still count."
         }
@@ -1488,7 +1508,7 @@ extension Workspace {
         guard stillIncluded, snapshot.sharedBrief.allSatisfy(current.sharedBrief.contains),
             snapshot.preference.isEmpty || snapshot.preference == current.preference
         else {
-            throw Problem("Channel context changed. Check the request before trying again.")
+            throw Problem("Channel context changed. Review the request again.", recovery: .contextChanged)
         }
         _ = try quotes(for: worker, in: snapshot.id)
     }
