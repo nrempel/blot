@@ -3075,11 +3075,13 @@ extension WorkerChecks {
         try store.reserveSnapshot(browser)
         let history = try PublicHistory("example/project")
         store.channel.draft = "Original question"
+        var readingPulls = false
         var cancelled = false
         try store.checkRepository(
             history, in: store.channel.id, saving: store.draftToSave(in: store.channel.id)
         ) { request in
             if request.url!.path.hasSuffix("/pulls") {
+                readingPulls = true
                 defer { cancelled = Task.isCancelled }
                 try await Task.sleep(for: .seconds(10))
             }
@@ -3108,7 +3110,10 @@ extension WorkerChecks {
         store.confirmReadStop(review)
         assert(store.browserForStop(review) == nil && store.channel.draft == review.command)
         store.state.owner = owner
-        try await Responses.waitFor { store.channel.repositoryCheck?.stage == .linking }
+        // The archive can show linking before the first lookup starts.
+        // Wait for the pending read whose cancellation is asserted below.
+        try await Responses.waitFor { readingPulls }
+        assert(store.channel.repositoryCheck?.stage == .linking)
         store.confirmReadStop(review)
         try await Responses.waitFor { cancelled }
         assert(store.channel.draft.isEmpty && store.channel.runningCount == 1)
