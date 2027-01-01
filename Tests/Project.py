@@ -56,12 +56,17 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# A push to main should spend only Linux minutes, even for workflow changes.
-for workflow in ["native", "simulator", "tour", "sign-in"]:
+# Pull requests run the unsigned macOS build without secrets; pushes to main spend only Linux minutes.
+native = Path(".github/workflows/native.yml").read_text()
+native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
+assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
+for workflow in ["simulator", "tour", "sign-in"]:
     definition = Path(f".github/workflows/{workflow}.yml").read_text()
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
-print("Hosted Apple builds and tours require manual dispatch")
+print("PR macOS build is secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]

@@ -379,6 +379,12 @@ The README, gallery, app, tests and guides now live together on main. The clone 
 
 Continue work directly on main. GitHub [portable checks](https://github.com/nrempel/blot/actions/runs/52968935659) and the [compile-only iOS build](https://github.com/nrempel/blot/actions/runs/52968944710) passed at 8e4997c. Xcode 26.6 compiled Blot and its UI test target for the simulator in about 98 seconds without starting a simulator. Xcode logged warnings about stripping signed XCTest binaries and two exit-code-zero copy diagnostics for XCUnit and XCTestSupport. The build step returned success and there were no Swift source errors. This does not exercise UI behavior, device sign-in or live model access. The project checks now guard against automatic macOS dispatch.
 
+## Run unsigned macOS build, portable tests and strict lint on pull requests
+
+Extended `.github/workflows/native.yml` to run on `pull_request` when build-relevant paths change (`Blot/**`, `Share/**`, `BlotShare/**`, `BlotUITests/**`, `Blot.xcodeproj/**`, `Tests/**`, `scripts/test.sh`, `.swift-format`, `.github/workflows/native.yml`) so docs-only PRs skip it, in addition to manual `workflow_dispatch` (while pushes to `main` keep spending only Linux minutes). Added `concurrency` cancellation, a 10-minute timeout, strict parallel `xcrun swift-format lint --strict` against `.swift-format`, and an Xcode + iOS Simulator SDK version-keyed module cache for the unsigned `xcodebuild build-for-testing` (`CODE_SIGNING_ALLOWED=NO`) step, followed by `scripts/test.sh` on macOS. Kept credentials and secrets out of the workflow and kept Xcode Cloud (`tour.yml`), `simulator.yml` and `sign-in.yml` manual-only. Updated `Tests/Project.py`, `CONTRIBUTING.md` and `docs/tours.md`.
+
+Verified locally on Linux with `scripts/test.sh`, `Tests/Project.py` and `swift format lint --strict`. Verified end-to-end on GitHub Actions `macos-latest` and `ubuntu-24.04` on the pull request; cache-hit timing will be observable on subsequent PR runs with the same Xcode and SDK image. No simulator UI tour, Xcode Cloud run or device check.
+
 ## Review interrupted work
 
 Replies that reuse saved material and single-task retries now share the draft review’s one-send controls. The message preview uses the same filtered history as the request. The unfinished answer is available separately for local reading. Strict formatting and scripts/test.sh passed, including a transport check for preserved attachments, filtered background, unchanged sibling output and local-only partial text. Check the disclosure and switches at accessibility sizes on the next combined review.
@@ -2016,7 +2022,6 @@ The main composer labels the selected worker and names that worker in the send c
 Local `scripts/test.sh`, strict Swift formatting and the unsigned simulator build passed. Portable checks confirmed that a targeted correction leaves the sibling worker untouched, an ordinary Blot question starts a separate turn, and both drafts survive switching channels and reopening. They also covered labels and explicit choices for corrections and descriptive stops.
 
 On an iPhone 17 simulator (iOS 26.5), the fictional UI test confirmed that the composer names the worker, clearing restores the Blot draft, returning to the worker restores its unsent reply, and sending returns to Blot. Inspected both composer states with the keyboard open. Live steering, physical-device authorization, accessibility text sizes and VoiceOver remain unverified. No hosted tour.
-
 ## Contributor guide and community files
 
 Added CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1), SECURITY.md, bug and feature issue forms and a pull request template, linked from the README. The contributing guide now holds setup, the `--tour` demo, `scripts/test.sh` and its live flags, strict swift-format and pull request expectations, with the product principles from AGENTS.md in brief. Docs only.
