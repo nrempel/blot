@@ -13,9 +13,11 @@
         @Published private(set) var preparing = false
         private(set) var hasStarted = false
 
-        var onUtterance: ((String) -> WorkerRoute?)?
+        var onUtterance: ((String) -> (route: WorkerRoute, generation: UUID)?)?
         var onAvailability: (() -> VoicePauseReason?)?
+        var onInterrupt: ((WorkerRoute, UUID) -> Void)?
         private(set) var route: WorkerRoute?
+        private var generation: UUID?
         private var monitor: NWPathMonitor?
         private var online = true
         private var startup: Task<Void, Never>?
@@ -265,13 +267,14 @@
                 pause(reason)
                 return
             }
-            guard let route = onUtterance?(text) else {
+            guard let attempt = onUtterance?(text) else {
                 conversation.receivePartialTranscript(text)
                 pause(.unavailable("The message wasn’t sent. Return to the channel and try again."))
                 return
             }
-            self.route = route
-            conversation.commitUserUtterance(text, turnID: route.turn)
+            route = attempt.route
+            generation = attempt.generation
+            conversation.commitUserUtterance(text, turnID: attempt.route.turn)
         }
 
         func sample() {
@@ -280,7 +283,8 @@
         }
 
         func update(_ worker: Worker?) {
-            guard let route, conversation.turnID == route.turn, let worker else { return }
+            guard let route, conversation.turnID == route.turn, let worker, worker.generation == generation
+            else { return }
             guard let sentences = conversation.receiveAssistantSnapshot(worker.answer, turnID: route.turn)
             else {
                 pause(.unavailable("The answer changed. Read it in the channel."))
@@ -373,9 +377,13 @@
         }
 
         func interruptSpeech(_ text: String = "") {
+            let previous = route
+            let attempt = generation
             conversation.bargeIn(partialText: text)
             route = nil
+            generation = nil
             stopPlayback()
+            if let previous, let attempt { onInterrupt?(previous, attempt) }
         }
 
         func interruption(_ notification: Notification) {
@@ -408,6 +416,7 @@
             monitor = nil
             onUtterance = nil
             onAvailability = nil
+            onInterrupt = nil
         }
 
         private func stopInput() {
@@ -436,6 +445,7 @@
             attempt = UUID()
             preparing = false
             route = nil
+            generation = nil
             startup?.cancel()
             startup = nil
             silence?.cancel()
@@ -515,6 +525,9 @@
                     return store.voicePause
                 }
                 audio.onUtterance = { [weak store] text in store?.sendVoice(text, in: channelID) }
+                audio.onInterrupt = { [weak store] route, generation in
+                    store?.interruptVoice(route, generation: generation)
+                }
                 audio.enter(sampleMode: Self.synthetic, reason: reason)
             }
             .onDisappear { audio.end() }

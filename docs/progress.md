@@ -835,7 +835,7 @@ The full local suite, strict lint and project checks passed. Tests reject stream
 
 ## Talk in the current channel
 
-The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the complete text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback, not the saved text response. Approvals still require an on-screen tap.
+The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
 
 Apple’s [play-and-record documentation](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playandrecord) permits active audio while locked with the `audio` background mode. Blot’s existing unlocked-only Keychain credentials and complete file protection are required to authorize and save a new turn. This first version pauses when backgrounded or locked instead of weakening those protections or claiming locked-screen support.
 

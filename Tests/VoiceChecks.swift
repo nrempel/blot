@@ -1,6 +1,6 @@
 import Foundation
 
-func checkVoiceConversation() throws {
+@MainActor func checkVoiceConversation() async throws {
     var buffer = VoiceSentenceBuffer()
     assert(buffer.append("").isEmpty)
     assert(buffer.append("The value is 3.").isEmpty)
@@ -101,5 +101,40 @@ func checkVoiceConversation() throws {
     assert(restored.turns[0].prompt == prompt && restored.turns[0].ordinaryAnswer?.answer == reply)
     assert(route.resolve(in: restored)?.instructions == [prompt])
     assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: restored))
+    try await checkVoiceCorrection()
     print("Voice conversation checks passed.")
+}
+
+@MainActor private func checkVoiceCorrection() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    store.accountStatus = .enabled("Fictional")
+    store.model = "Fixture"
+    let channel = store.channel.id
+    for partial in ["", "Take the train from "] {
+        let prompt = "How do I get to the pier?"
+        let correction = "Actually, I meant the other pier."
+        let first = store.sendVoice(prompt, in: channel)!
+        try await Responses.waitFor { Responses.calls[prompt] != nil }
+        Responses.calls[prompt]?.deliver(partial)
+        store.interruptVoice(first.route, generation: UUID())
+        assert(first.route.resolve(in: store.channel)?.phase == .running)
+        store.interruptVoice(first.route, generation: first.generation)
+        assert(first.route.resolve(in: store.channel)?.phase == .stopped)
+        Responses.finish(prompt, "A late delta")
+        assert(first.route.resolve(in: store.channel)?.answer == partial)
+
+        let next = store.sendVoice(correction, in: channel)!
+        try await Responses.waitFor { Responses.calls[correction] != nil }
+        var expected = [["role": "user", "content": prompt]]
+        if !partial.isEmpty { expected.append(["role": "assistant", "content": partial]) }
+        expected.append(["role": "user", "content": correction])
+        assert(Responses.calls[correction]?.input.suffix(expected.count).elementsEqual(expected) == true)
+        Responses.finish(correction, "Got it.")
+        try await Responses.waitFor { next.route.resolve(in: store.channel)?.phase == .finished }
+        store.channel.recentMessages = false
+        assert(store.channel.automaticHistory(for: next.route.resolve(in: store.channel)!).isEmpty)
+        store.channel.recentMessages = true
+    }
 }

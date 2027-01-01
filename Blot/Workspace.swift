@@ -665,7 +665,7 @@ struct Channel: Codable, Identifiable {
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
-            input.append(["role": "assistant", "content": prior.contextAnswer])
+            if !prior.answer.isEmpty { input.append(["role": "assistant", "content": prior.contextAnswer]) }
         }
         if let specialist = worker.specialist {
             input.append(["role": "user", "content": specialist.context])
@@ -1309,7 +1309,12 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     var previous: [String] = []
-    var isConversationContext: Bool { specialist == nil && phase == .finished && !answer.isEmpty }
+    var voiceInterruptedContext: Bool?
+    var isConversationContext: Bool {
+        specialist == nil
+            && ((phase == .finished && !answer.isEmpty)
+                || (phase == .stopped && voiceInterruptedContext == true))
+    }
     var contextRequest: String { instructions.joined(separator: "\n") }
     var contextAnswer: String { String(answer.prefix(6000)) }
     // Older archives omitted empty runs. Keep unknown positions unassigned.
