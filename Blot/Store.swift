@@ -2805,7 +2805,6 @@ final class Store: ObservableObject {
                 }
             }
 
-            var received = ""
             var instructions = [String]()
             var modelPhase = false
             defer { investigationGenerations.remove(worker.generation) }
@@ -2839,7 +2838,7 @@ final class Store: ObservableObject {
                     repeat {
                         let live = try current()
                         instructions = live.instructions
-                        received = ""
+                        var hasDelivered = false
                         try record { $0.note = "Waiting for ChatGPT" }
                         let inference = Inference(
                             account: grant, allowTools: false,
@@ -2857,24 +2856,27 @@ final class Store: ObservableObject {
                                 { try? record { $0.recordResponseStart(.now) } },
                                 { text in
                                     guard (try? current().instructions) == instructions else { return }
-                                    received += text
                                     if self.state.update(
                                         worker.id, generation: worker.generation, reading: self.reading,
                                         reviewingUpdates: self.reviewingUpdates,
                                         {
                                             $0.note = "Writing"
-                                            $0.answer = received
-                                            $0.investigation?.answerEvidence = nil
+                                            if !hasDelivered {
+                                                $0.answer = ""
+                                                $0.investigation?.answerEvidence = nil
+                                            }
+                                            $0.answer += text
                                         })
                                     {
+                                        hasDelivered = true
                                         self.scheduleSave()
                                     }
                                 })
                         } catch is InvestigationCorrection {
                             continue
                         }
+                        answer = hasDelivered ? try current().answer : ""
                     } while try current().instructions != instructions
-                    answer = received
                     info.modelPending = false
                     info.answerEvidence = nil
                 }
@@ -2911,7 +2913,6 @@ final class Store: ObservableObject {
                         {
                             if modelPhase {
                                 $0.investigation?.modelRetryDenied = problem?.retryDenied == true
-                                if $0.answer.isEmpty, $0.instructions == instructions { $0.answer = received }
                             }
                             if let info = $0.investigation { $0.coverage = info.coverage(for: $0.evidence) }
                             $0.limitedCoverage = true
