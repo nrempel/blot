@@ -93,7 +93,9 @@ print("PR macOS build is path-filtered, secretless and unsigned; simulator tours
 portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
 assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
 for entry in portable_list:
-    assert re.fullmatch(r"Blot/[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), f"Invalid portable file {entry}"
+    assert re.fullmatch(r"Blot/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), (
+        f"Invalid portable file {entry}"
+    )
 assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
 suite_block = Path("Tests/main.swift").read_text().split(
     "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
