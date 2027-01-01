@@ -2,6 +2,14 @@
   "rules": [
     {
       "match": "Check retry behavior",
+      "role_match": "saved ending of an interrupted answer",
+      "steps": [
+        {"disconnect": true},
+        {"disconnect": true}
+      ]
+    },
+    {
+      "match": "Check retry behavior",
       "steps": [
         {
           "chunks": [

@@ -187,6 +187,14 @@ class FakeResponsesTests(unittest.TestCase):
             self.assertEqual([event["type"] for event in stream],
                              ["response.created", "response.output_text.delta"])
             self.assertEqual(deltas(stream), "Partial answer before disconnect.")
+        continuation = {"role": "developer", "content": "The preceding assistant text is the saved ending of an interrupted answer."}
+        for _ in range(2):
+            with responses(self.origin, "review-retry", prompt, continuation) as result:
+                self.assertEqual(result.status, 200)
+                with self.assertRaises(http.client.IncompleteRead) as dropped:
+                    result.read()
+                self.assertEqual([event["type"] for event in events(dropped.exception.partial.splitlines())],
+                                 ["response.created"])
         with responses(self.origin, "review-retry", prompt) as result:
             stream = list(events(result))
             self.assertEqual(deltas(stream), "The reviewed retry completed.")
