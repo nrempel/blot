@@ -49,6 +49,7 @@ struct Workspace: Codable {
         else { throw CocoaError(.fileReadCorruptFile) }
         for i in channels.indices {
             channels[i].pauseRunning()
+            channels[i].recoverWrites()
         }
     }
 
@@ -150,6 +151,8 @@ struct Channel: Codable, Identifiable {
     /// Nil until the person answers the first request to open a web page.
     /// Only true lets the model's `open_page` requests run in this channel.
     var webPages: Bool?
+    /// Decisions about actions outside Blot. See WriteApproval.swift.
+    var writes: [WriteProposal]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -511,6 +514,7 @@ struct Channel: Codable, Identifiable {
         var revised = turns[i].workers[j]
         if continuing && (!revised.canContinueAnswer || reviewedBytes != nil) { return nil }
         updates?.removeAll { $0 == target }
+        if !continuing { withdrawWrites(from: turns[i].id) }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
         if !revised.answer.isEmpty {
