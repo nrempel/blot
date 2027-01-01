@@ -1187,11 +1187,13 @@ struct ComputerRunner: Sendable {
                 guard !task.settled else { return }
                 switch failure {
                 case .missing:
-                    task.remote = .deleted
+                    // Another project’s key also gets a 404, so this is not proof of deletion.
+                    task.remote = .uncertain
                     task.state = .stopped
                     task.failed = !task.hasFinalAnswer
                     task.actions = []
-                    task.note = "Stopped. OpenAI no longer has this session. Saved results kept."
+                    task.note =
+                        "Stopped. OpenAI can’t find this session with this key. It was deleted or belongs to another project. Saved results kept."
                 case .unauthorized, .forbidden:
                     task.state = .paused
                     task.actions = []
