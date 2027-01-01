@@ -21,6 +21,15 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot \
+            -derivedDataPath "$RUNNER_TEMP/BlotBuild" \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+          python3 - <<'PY'
+          import os, pathlib, plistlib
+          app = pathlib.Path(os.environ["RUNNER_TEMP"]) / "BlotBuild/Build/Products/Debug-iphonesimulator/Blot.app"
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          assert info["UIBackgroundModes"] == ["fetch"]
+          assert info["BGTaskSchedulerPermittedIdentifiers"] == [info["CFBundleIdentifier"] + ".public-history"]
+          assert info["NSCalendarsFullAccessUsageDescription"]
+          PY
       - name: Exercise PDFKit and portable checks on macOS
         run: scripts/test.sh
