@@ -88,7 +88,67 @@ struct TestIssuer {
         return (keys, InferenceChecks.response(request, 200))
     }
 
+    private func checkKeyRecovery() async throws {
+        for (status, headers, seconds) in [
+            (503, [:], 1), (502, ["Retry-After": "2"], 2), (429, ["Retry-After": "3"], 3),
+            (429, [:], 0), (503, ["Retry-After": "4"], 0), (503, ["Retry-After": "bad"], 0),
+            (500, ["x-should-retry": "false"], 0), (501, [:], 0), (401, [:], 0),
+        ] {
+            var reads = 0
+            var waits = [Int]()
+            do {
+                let data = try await Identity.signingKeys(
+                    read: { request in
+                        reads += 1
+                        if reads == 2 { return try await self.read(request) }
+                        return (
+                            Data(),
+                            HTTPURLResponse(
+                                url: request.url!, statusCode: status,
+                                httpVersion: nil, headerFields: headers)!
+                        )
+                    }, wait: { waits.append($0) })
+                assert(seconds > 0 && data == keys)
+            } catch {
+                assert(seconds == 0)
+                if status == 401 {
+                    assert(error is Problem)
+                } else {
+                    assert(error is AuthorizationUnavailable)
+                }
+            }
+            assert(reads == (seconds > 0 ? 2 : 1) && waits == (seconds > 0 ? [seconds] : []))
+        }
+        for code in [
+            URLError.Code.networkConnectionLost, .timedOut, .cancelled, .notConnectedToInternet,
+            .serverCertificateUntrusted,
+        ] {
+            var reads = 0
+            do {
+                _ = try await Identity.signingKeys(
+                    read: { _ in
+                        reads += 1
+                        throw URLError(code)
+                    }, wait: { assert($0 == 1) })
+                fatalError()
+            } catch let error as URLError { assert(error.code == code) }
+            assert(reads == ([.networkConnectionLost, .timedOut].contains(code) ? 2 : 1))
+        }
+        var reads = 0
+        do {
+            _ = try await Identity.signingKeys(
+                read: { request in
+                    reads += 1
+                    return (Data(), InferenceChecks.response(request, 503))
+                }, wait: { _ in throw CancellationError() })
+            fatalError()
+        } catch is CancellationError {}
+        assert(reads == 1)
+        print("Signing key transport respects retry bounds, cancellation, throttling and certificate errors")
+    }
+
     func check() async throws {
+        try await checkKeyRecovery()
         let valid = try sign("fresh", replacing: ["aud": ["issued"], "azp": "issued"])
         let identity = try await Identity.verify(valid, client: "issued", nonce: "fresh", read: read)
         assert(identity.sub == "subject" && identity.email == "Example")
@@ -116,7 +176,7 @@ struct TestIssuer {
     }
 }
 
-/// Opt-in interoperability check. Only two public, fixed, credential-free GETs.
+/// Opt-in interoperability check. Only public, fixed, credential-free GETs.
 /// No account, browser, dynamic registration, token exchange or revocation.
 enum PublicIdentityCheck {
     static func run() async throws {
@@ -138,7 +198,13 @@ enum PublicIdentityCheck {
             (document["id_token_signing_alg_values_supported"] as? [String])?.contains("RS256") == true,
             (try? ChatGPTIdentity.revocation(in: metadata)) != nil
         else { throw Problem("Check Blot’s configuration against OpenAI’s published sign-in metadata.") }
-        let keys = try JSONDecoder().decode(Identity.Keys.self, from: await get(ChatGPTIdentity.keys)).keys
+        let published = try await Identity.signingKeys { request in
+            guard request.httpMethod == "GET", request.url == ChatGPTIdentity.keys,
+                request.value(forHTTPHeaderField: "Authorization") == nil, request.httpBody == nil
+            else { throw Problem.invalid }
+            return try await NoRedirect.session.data(for: request)
+        }
+        let keys = try JSONDecoder().decode(Identity.Keys.self, from: published).keys
         guard Set(keys.map(\.kid)).count == keys.count, keys.contains(where: \.supportsVerification) else {
             throw Problem("No compatible, unambiguous OpenAI signing key was found.")
         }

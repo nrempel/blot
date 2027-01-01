@@ -4,7 +4,7 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 
 ## Sign-in without a phone
 
-On Linux or macOS, run `scripts/test.sh --live-identity` for a public configuration check. It compares Blot’s issuer and endpoints with [OpenAI discovery](https://auth.openai.com/.well-known/openid-configuration), checks the advertised PKCE and ID token signing methods and reads the public signing-key list. It never opens an authorization URL, registers a client, presents a login, exchanges a code or uses a plan.
+On Linux or macOS, run `scripts/test.sh --live-identity` for a public configuration check. It compares Blot’s issuer and endpoints with [OpenAI discovery](https://auth.openai.com/.well-known/openid-configuration), checks the advertised PKCE and ID token signing methods and reads the public signing-key list through the same loader as sign-in. That final GET can retry once after a short outage. It never opens an authorization URL, registers a client, presents a login, exchanges a code or uses a plan.
 
 You can try the real browser flow before arranging a signed device build. Use a private Mac with Xcode 26+, Python 3.10+ and an available iPhone simulator running iOS 26 or later. From the repository root, run the following command.
 

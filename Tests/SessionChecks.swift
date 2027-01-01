@@ -767,6 +767,8 @@ extension SessionChecks {
             problem.recovery == .declined, storage.saves == 0
         else { throw Problem.invalid }
 
+        var exchanges = 0
+        var keyReads = 0
         func authorize(plan: Bool) async throws {
             let listener = try CallbackListener()
             let flow = try await sessions.begin(.primary, redirect: listener.redirect)
@@ -783,6 +785,7 @@ extension SessionChecks {
                 .primary, flow, callback,
                 exchange: { exchange in
                     try await exchange.perform { request in
+                        exchanges += 1
                         assert(request.url?.host == "auth.openai.com")
                         let payload = try JSONSerialization.data(withJSONObject: [
                             "scope": plan ? scope : "openid profile", "expires_in": 3600,
@@ -796,7 +799,12 @@ extension SessionChecks {
                 verify: { token, client, nonce in
                     assert(token == signed && nonce == flow.nonce && client == "issued")
                     let identity = try await Identity.verify(
-                        token, client: client, nonce: nonce, read: issuer.read)
+                        token, client: client, nonce: nonce,
+                        read: { request in
+                            keyReads += 1
+                            if plan && keyReads == 2 { throw URLError(.networkConnectionLost) }
+                            return try await issuer.read(request)
+                        })
                     return (identity.sub, identity.email)
                 }, saved: { [] })
         }
@@ -812,6 +820,7 @@ extension SessionChecks {
             fatalError()
         } catch let problem as Problem { assert(problem.recovery == .login) }
         try await authorize(plan: true)
+        assert(exchanges == 2 && keyReads == 3)
         assert(owner != nil && storage.record.owner == owner && storage.record.revocationOnly == nil)
         storage.record = try JSONDecoder().decode(
             Registration.self, from: JSONEncoder().encode(storage.record))

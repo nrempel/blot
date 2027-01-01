@@ -66,6 +66,50 @@ struct Identity {
         let keys: [Key]
     }
 
+    /// Only the public GET may repeat after the one-use code has been exchanged.
+    /// Keep parsing and signature validation outside the transport retry.
+    static func signingKeys(
+        read: (URLRequest) async throws -> (Data, URLResponse),
+        wait: (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    ) async throws -> Data {
+        let request = URLRequest(url: ChatGPTIdentity.keys, timeoutInterval: 12)
+        for attempt in 0...1 {
+            try Task.checkCancellation()
+            let result: (Data, URLResponse)
+            do {
+                result = try await read(request)
+            } catch let error as URLError
+                where attempt == 0
+                && [.timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed].contains(
+                    error.code)
+            {
+                try Task.checkCancellation()
+                try await wait(1)
+                continue
+            }
+            try Task.checkCancellation()
+            guard let http = result.1 as? HTTPURLResponse, http.url == request.url else {
+                throw Problem.invalid
+            }
+            if http.statusCode == 200 { return result.0 }
+            do {
+                try AuthorizationUnavailable.check(http)
+                throw Problem.invalid
+            } catch let failure as AuthorizationUnavailable {
+                guard attempt == 0, [429, 500, 502, 503, 504].contains(http.statusCode),
+                    http.value(forHTTPHeaderField: "x-should-retry")?.lowercased() != "false"
+                else { throw failure }
+                if http.value(forHTTPHeaderField: "Retry-After") != nil || failure.throttled {
+                    guard let seconds = failure.retryAfter, seconds <= 3 else { throw failure }
+                    try await wait(seconds)
+                } else {
+                    try await wait(1)
+                }
+            }
+        }
+        throw Problem.invalid
+    }
+
     static func verify(
         _ jwt: String, client: String, nonce: String,
         read: (URLRequest) async throws -> (Data, URLResponse) = {
@@ -77,11 +121,7 @@ struct Identity {
         guard parts.count == 3, !client.isEmpty, !nonce.isEmpty else { throw Problem.invalid }
         let header = try JSONDecoder().decode(Header.self, from: Data(urlEncoded: parts[0]))
         guard header.alg == "RS256", !header.kid.isEmpty else { throw Problem.invalid }
-        let endpoint = ChatGPTIdentity.keys
-        let (data, response) = try await read(URLRequest(url: endpoint))
-        try Task.checkCancellation()
-        try AuthorizationUnavailable.check(response)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
+        let data = try await signingKeys(read: read)
         let keys = try JSONDecoder().decode(Keys.self, from: data).keys.filter { $0.kid == header.kid }
         guard keys.count == 1, let key = keys.first, key.supportsVerification,
             let modulus = key.n, let exponent = key.e
