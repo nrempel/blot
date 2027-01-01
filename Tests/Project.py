@@ -56,17 +56,20 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# Pull requests run the unsigned macOS build without secrets; pushes to main spend only Linux minutes.
+# Pull requests run the unsigned macOS build without secrets when build-relevant paths change; pushes to main spend only Linux minutes.
 native = Path(".github/workflows/native.yml").read_text()
 native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
 assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert "    paths:\n" in native_events
+for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
+    assert path in native_events, path
 assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
 assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
 for workflow in ["simulator", "tour", "sign-in"]:
     definition = Path(f".github/workflows/{workflow}.yml").read_text()
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
-print("PR macOS build is secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
+print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]

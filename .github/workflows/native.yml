@@ -1,6 +1,16 @@
 name: iOS build
 on:
   pull_request:
+    paths:
+      - 'Blot/**'
+      - 'Share/**'
+      - 'BlotShare/**'
+      - 'BlotUITests/**'
+      - 'Blot.xcodeproj/**'
+      - 'Tests/**'
+      - 'scripts/test.sh'
+      - '.swift-format'
+      - '.github/workflows/native.yml'
   workflow_dispatch:
     inputs:
       checks_only:
@@ -15,7 +25,7 @@ concurrency:
 jobs:
   compile:
     runs-on: macos-latest
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
