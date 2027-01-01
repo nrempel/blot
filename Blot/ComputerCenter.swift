@@ -47,6 +47,7 @@ struct ComputerSetup: Identifiable, Equatable {
     private var key: String?
     private var loaded = false
     private var following = [UUID: Task<Void, Never>]()
+    private var creating = [UUID: Task<Void, Never>]()
     private var active = true
 
     var testServer: Bool { services.configuration.testServer }
@@ -219,10 +220,14 @@ struct ComputerSetup: Identifiable, Equatable {
             store.issue = "Couldn’t save the task, so nothing was sent to OpenAI."
             return
         }
-        following[task.id] = Task { [weak self] in
-            await runner.create(task.id)
-            await runner.follow(task.id)
-            self?.following[task.id] = nil
+        let id = task.id
+        let create = Task { _ = await runner.create(id) }
+        creating[id] = create
+        following[id] = Task { [weak self] in
+            await create.value
+            self?.creating[id] = nil
+            if self?.task(id)?.stopRequested != true { await runner.follow(id) }
+            self?.following[id] = nil
         }
     }
 
@@ -248,6 +253,10 @@ struct ComputerSetup: Identifiable, Equatable {
                         $0.note = "Paused. Connect your API key again to check this task."
                     }
                 }
+            } else if task.stopRequested == true {
+                // Stop was asked for before the session was known. Finish it instead of following.
+                let id = task.id
+                Task { [weak self] in await self?.stop(id) }
             } else {
                 follow(task.id)
             }
@@ -290,6 +299,15 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     func stop(_ id: UUID) async {
+        if let create = creating[id] {
+            // The session may be about to exist. Wait for the answer, then cancel it.
+            _ = update(id) {
+                $0.stopRequested = true
+                $0.actions = []
+                $0.note = "Stopping. Waiting for OpenAI to answer the start request."
+            }
+            await create.value
+        }
         following[id]?.cancel()
         following[id] = nil
         guard let runner = runner() else {

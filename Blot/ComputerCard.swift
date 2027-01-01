@@ -42,8 +42,11 @@ private struct ComputerCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "desktopcomputer").accessibilityHidden(true)
-                    Text(stopping ? "Stopping…" : task.failed ? "Stopped · Failed" : task.state.rawValue)
-                        .font(.headline).accessibilityIdentifier("computer-state")
+                    Text(
+                        stopping || (task.stopRequested == true && !task.settled)
+                            ? "Stopping…" : task.failed ? "Stopped · Failed" : task.state.rawValue
+                    )
+                    .font(.headline).accessibilityIdentifier("computer-state")
                     if task.state == .working || busy { ProgressView().controlSize(.small) }
                 }
                 Text(source).font(.footnote).foregroundStyle(.secondary)
@@ -58,7 +61,7 @@ private struct ComputerCard: View {
                 Text(task.note).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("computer-note")
             }
-            if task.state == .working && !stopping {
+            if task.state == .working && !stopping && task.stopRequested != true {
                 // A quiet stream must not look like progress.
                 HStack(spacing: 4) {
                     Text("Last confirmed")

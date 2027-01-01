@@ -1088,12 +1088,16 @@ struct ComputerRunner: Sendable {
         }
         do {
             let session = try await api.create(prompt: task.prompt, request: id)
-            return await update(id) {
+            let saved = await update(id) {
+                guard $0.session == nil else { return }
                 $0.session = session
                 $0.creation = .confirmed
                 $0.remote = .active
-                $0.note = "Starting OpenAI’s computer"
+                if $0.stopRequested != true { $0.note = "Starting OpenAI’s computer" }
             }
+            // Stop arrived while the request was in flight. The session exists and bills until it is cancelled.
+            guard saved?.stopRequested == true else { return saved }
+            return await stop(id)
         } catch let failure as ComputerFailure where failure.definite {
             return await update(id) {
                 $0.creation = .refused
