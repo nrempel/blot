@@ -31,7 +31,11 @@ struct Workspace: Codable {
             Set(channels.map(\.id)).count == channels.count,
             channels.allSatisfy({ channel in
                 let workers = channel.workers
-                return channel.validBrief && channel.validReferences && channel.validSavedDrafts
+                let profiles = channel.specialists ?? []
+                let ids = Set(profiles.map(\.id))
+                return profiles.allSatisfy(\.valid) && profiles.count == ids.count
+                    && (channel.specialistDrafts ?? [:]).keys.allSatisfy(ids.contains)
+                    && channel.validBrief && channel.validReferences && channel.validSavedDrafts
                     && workers.allSatisfy { !$0.instructions.isEmpty && $0.validReferences }
                     && (channel.target == nil || channel.recipient != nil)
             })
@@ -172,6 +176,8 @@ struct Channel: Codable, Identifiable {
             + latest.filter { !$0.needsAttention }
     }
 
+    var specialists: [Specialist]?
+    var specialistDrafts: [UUID: String]?
     var savedDrafts: [SavedDraft]?
     var preparedFollowUps: PreparedFollowUps?
     var draft = "" {
@@ -589,6 +595,7 @@ struct Channel: Codable, Identifiable {
     /// or retrying edits a turn in place, so use the current preview as a
     /// second bound. Never introduce later conversations to an older task.
     func automaticHistory(for worker: Worker) -> [Worker] {
+        guard worker.specialist == nil else { return [] }
         let earlier = recentExchanges(before: worker.id)
         guard worker.instructions.count > 1 || worker.attempts?.isEmpty == false else { return earlier }
         let visible = Set(contextWindow().flatMap(\.workers).map(\.id))
@@ -600,6 +607,9 @@ struct Channel: Codable, Identifiable {
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
             input.append(["role": "assistant", "content": prior.contextAnswer])
+        }
+        if let specialist = worker.specialist {
+            input.append(["role": "user", "content": specialist.context])
         }
         if let role = worker.role { input.append(["role": "developer", "content": role]) }
         // Keep the most recent available answer beside the instruction it answered.
@@ -699,6 +709,78 @@ struct ResponseWindow: Identifiable, Equatable {
     }
 }
 
+/// One channel owns this profile. Assignments freeze the user-approved text
+/// so renames never rewrite a prior conversation or change a running reply.
+struct Specialist: Identifiable, Codable, Equatable {
+    let id: UUID
+    let name: String
+    let role: String
+    let preferences: String
+
+    init(id: UUID = UUID(), name: String, role: String, preferences: String = "") {
+        self.id = id
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.role = role.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.preferences = preferences.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var valid: Bool {
+        (1...40).contains(name.count) && !name.contains(where: { $0.isNewline })
+            && (1...600).contains(role.count) && preferences.count <= 1200
+    }
+
+    var context: String {
+        var text =
+            "My specialist for this assignment is " + name + ". This grants no additional access.\nRole: "
+            + role
+        if !preferences.isEmpty { text += "\nWorking preferences: " + preferences }
+        return text
+    }
+}
+
+struct SpecialistHome: Equatable {
+    let owner: UUID?
+    let channel: UUID
+    let name: String
+
+    init(_ channel: Channel, owner: UUID?) {
+        self.owner = owner
+        self.channel = channel.id
+        name = channel.name
+    }
+
+    func resolve(in workspace: Workspace) -> Channel? {
+        guard workspace.owner == owner else { return nil }
+        return workspace.channels.first { $0.id == channel && $0.name == name && $0.archived != true }
+    }
+}
+
+struct SpecialistRequest: Equatable {
+    let home: SpecialistHome
+    let profile: Specialist
+    let message: String
+    let account: String
+    let model: String
+}
+
+extension Channel {
+    func specialistThreads(_ id: UUID) -> [WorkerRoute] {
+        turns.reversed().compactMap { turn in
+            guard let worker = turn.workers.first(where: { $0.specialist?.id == id }) else { return nil }
+            return WorkerRoute(channel: self.id, turn: turn.id, worker: worker.id)
+        }
+    }
+
+    func requestScope(for worker: Worker) -> Channel {
+        guard worker.specialist != nil else { return self }
+        var isolated = self
+        isolated.recentMessages = false
+        isolated.savedItems = nil
+        isolated.setPreference("")
+        return isolated
+    }
+}
+
 struct WorkerRoute: Hashable {
     let channel: UUID
     let turn: UUID
@@ -767,7 +849,7 @@ struct Turn: Codable, Identifiable, Equatable {
     var ordinaryAnswer: Worker? {
         guard workers.count == 1, let worker = workers.first, worker.phase == .finished,
             !worker.answer.isEmpty, worker.instructions.count == 1, worker.passage == nil,
-            worker.reference == nil, worker.repo == nil, worker.role == nil,
+            worker.reference == nil, worker.repo == nil, worker.role == nil, worker.specialist == nil,
             worker.evidence.isEmpty, worker.readings?.isEmpty != false, worker.attempts?.isEmpty != false
         else { return nil }
         return worker
@@ -839,6 +921,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var generation = UUID()
     var title: String
     var role: String?
+    var specialist: Specialist?
     var instructions: [String]
     var reference: ResultLink?
     var additionalReferences: [ResultLink]?
@@ -888,7 +971,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var note = "Preparing request"
     var answer = ""
     var previous: [String] = []
-    var isConversationContext: Bool { phase == .finished && !answer.isEmpty }
+    var isConversationContext: Bool { specialist == nil && phase == .finished && !answer.isEmpty }
     var contextRequest: String { instructions.joined(separator: "\n") }
     var contextAnswer: String { String(answer.prefix(6000)) }
     // Older archives omitted empty runs. Keep unknown positions unassigned.
@@ -1306,7 +1389,8 @@ struct ResultSummary: Identifiable, Equatable {
             grant: local ? nil : origin.sharingGrant)
         channelName = origin.name
         date = worker.updated ?? turn.date
-        title = worker.role == nil ? turn.prompt : worker.title + " · " + turn.prompt
+        title =
+            worker.role == nil && worker.specialist == nil ? turn.prompt : worker.title + " · " + turn.prompt
         let prefix = worker.answer.prefix(6000)
         excerpt = String(prefix)
         truncated = prefix.endIndex != worker.answer.endIndex
@@ -1338,7 +1422,7 @@ extension Workspace {
         String]]
     {
         var input = channel.context(for: worker)
-        if !channel.sharedBrief.isEmpty {
+        if worker.specialist == nil && !channel.sharedBrief.isEmpty {
             let background = try BriefItem.encodeBackground(channel.sharedBrief)
             input.insert(
                 [

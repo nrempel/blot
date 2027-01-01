@@ -7,6 +7,7 @@ struct WorkerThread: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let route: WorkerRoute
     let connect: () -> Void
+    @State private var keeping: Worker?
 
     private var draft: Binding<String> {
         Binding(
@@ -22,6 +23,17 @@ struct WorkerThread: View {
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 20) {
+                        if let profile = worker.specialist {
+                            DisclosureGroup {
+                                Text(profile.context).textSelection(.enabled)
+                                    .font(.callout).padding(.top, 6)
+                            } label: {
+                                HStack {
+                                    SpecialistInk(id: profile.id)
+                                    Text("Role for this thread").font(.subheadline.weight(.medium))
+                                }
+                            }
+                        }
                         ForEach(Array(worker.instructions.enumerated()), id: \.offset) { index, instruction in
                             Text(instruction)
                                 .textSelection(.enabled)
@@ -86,6 +98,14 @@ struct WorkerThread: View {
                             Text("Replies here won’t search the web again.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
+                        if worker.phase == .finished, worker.instructions.count > 1,
+                            worker.specialist == nil, !store.tour, !store.sourceTour, !store.identityMismatch,
+                            store.channel.archived != true
+                        {
+                            Button("Keep as specialist", systemImage: "person.crop.circle.badge.plus") {
+                                keeping = worker
+                            }.accessibilityIdentifier("keep-specialist")
+                        }
                         status(worker).padding(.bottom, 16).id("end")
                     }
                     .padding(.horizontal, 20).padding(.top, 16)
@@ -103,6 +123,12 @@ struct WorkerThread: View {
                     }
                 }
             }
+            .sheet(item: $keeping) { snapshot in
+                SpecialistEditor(
+                    home: SpecialistHome(store.channel, owner: store.state.owner), source: route,
+                    worker: snapshot)
+            }
+            .deferReminderNavigation(while: keeping != nil)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {

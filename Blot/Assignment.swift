@@ -164,8 +164,13 @@ struct Assignment: View {
     private func answer(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
-                Ink(finished: worker.phase == .finished)
-                Text(worker.role == nil ? "Blot" : worker.title).bold()
+                if let profile = worker.specialist {
+                    SpecialistInk(id: profile.id)
+                    Text(profile.name).bold()
+                } else {
+                    Ink(finished: worker.phase == .finished)
+                    Text(worker.role == nil ? "Blot" : worker.title).bold()
+                }
             }.font(.subheadline).accessibilityAddTraits(.isHeader)
             ResultText(worker: worker, text: worker.answer)
             if !worker.coverage.isEmpty {

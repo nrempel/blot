@@ -2165,7 +2165,8 @@ final class Store: ObservableObject {
                 route: route, original: current, retry: false,
                 excerpts: current.references.compactMap { state.reviewed($0, in: channel.id) },
                 message: channel.reply(to: current.id),
-                account: label, owner: state.owner, model: model, snapshot: channel, planned: planned)
+                account: label, owner: state.owner, model: model,
+                snapshot: channel.requestScope(for: planned), planned: planned)
         } else {
             dispatchRevision(current.id)
         }
@@ -2185,7 +2186,7 @@ final class Store: ObservableObject {
         pendingReview = ReplyReview(
             route: route, original: worker, retry: true, excerpts: excerpts,
             message: worker.contextRequest, account: label, owner: state.owner,
-            model: model, snapshot: channel, planned: planned)
+            model: model, snapshot: channel.requestScope(for: planned), planned: planned)
     }
 
     func dismissReview() { pendingReview = nil }
@@ -2421,6 +2422,93 @@ final class Store: ObservableObject {
         dispatch(assignment.workers, in: next, draftScope: scope)
     }
 
+    /// Saving and editing a specialist never starts work. Only the explicit
+    /// fields from the editor survive, never the source thread or its grants.
+    func editSpecialist(
+        in home: SpecialistHome, replacing previous: Specialist?, with value: Specialist?,
+        source: WorkerRoute? = nil, generation: UUID? = nil
+    ) throws {
+        guard !locked, !tour, !sourceTour, !identityMismatch, !away,
+            let original = home.resolve(in: state),
+            let index = state.channels.firstIndex(where: { $0.id == home.channel })
+        else { throw Problem("Reopen the original channel to make this change.") }
+        var list = original.specialists ?? []
+        var next = state
+        if let previous {
+            guard let position = list.firstIndex(of: previous), value == nil || value?.id == previous.id
+            else {
+                throw Problem("This specialist changed. Open it again.")
+            }
+            list.remove(at: position)
+            if value == nil { next.channels[index].specialistDrafts?[previous.id] = nil }
+        } else {
+            guard value != nil, state.selected == home.channel, let source,
+                let worker = source.resolve(in: original), worker.phase == .finished,
+                worker.generation == generation, worker.instructions.count > 1, worker.specialist == nil
+            else { throw Problem("Reopen the finished thread to keep this specialist.") }
+        }
+        if let value {
+            guard value.valid,
+                !list.contains(where: {
+                    $0.id == value.id || $0.name.localizedCaseInsensitiveCompare(value.name) == .orderedSame
+                })
+            else { throw Problem("Choose a unique name in this channel and check the role and preferences.") }
+            list.append(value)
+        }
+        next.channels[index].specialists = list.isEmpty ? nil : list
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save this change.")
+        }
+        state = next
+    }
+
+    func writeSpecialistDraft(_ text: String, profile: Specialist, in home: SpecialistHome) {
+        guard !locked, !tour, !sourceTour, !identityMismatch,
+            home.resolve(in: state)?.specialists?.contains(profile) == true,
+            let index = state.channels.firstIndex(where: { $0.id == home.channel })
+        else { return }
+        var drafts = state.channels[index].specialistDrafts ?? [:]
+        drafts[profile.id] = text.isEmpty ? nil : text
+        state.channels[index].specialistDrafts = drafts.isEmpty ? nil : drafts
+        scheduleSave()
+    }
+
+    func specialistRequest(_ profile: Specialist, in home: SpecialistHome) -> SpecialistRequest? {
+        guard !locked, !tour, !sourceTour, canRequest, !readingFile, fileSelection == nil,
+            pendingReview == nil, draftReview == nil, direction == nil, let label,
+            let original = home.resolve(in: state), original.specialists?.contains(profile) == true,
+            let draft = original.specialistDrafts?[profile.id],
+            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return SpecialistRequest(home: home, profile: profile, message: draft, account: label, model: model)
+    }
+
+    func startSpecialist(_ request: SpecialistRequest) throws -> WorkerRoute {
+        let profile = request.profile
+        let home = request.home
+        guard specialistRequest(profile, in: home) == request,
+            let index = state.channels.firstIndex(where: { $0.id == home.channel })
+        else {
+            throw Problem("The message, account or specialist changed. Review the request again.")
+        }
+        var worker = Worker(title: profile.name, specialist: profile, instructions: [request.message])
+        worker.requestModel = model
+        let turn = Turn(prompt: request.message, omitFromContext: true, workers: [worker])
+        var next = state
+        next.channels[index].specialistDrafts?[profile.id] = nil
+        next.channels[index].turns.append(turn)
+        next.open(home.channel)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save this assignment. Nothing was sent.")
+        }
+        reading = nil
+        state = next
+        run(worker, in: next.channels[index], review: nil)
+        return WorkerRoute(channel: home.channel, turn: turn.id, worker: worker.id)
+    }
+
     private func dispatch(
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil
     ) {
@@ -2457,7 +2545,7 @@ final class Store: ObservableObject {
         let selectedModel = model
         // Keep late output in local revision history. Only the text available
         // when the sheet opened may be included in the reviewed request.
-        let scope = review?.snapshot ?? next
+        let scope = (review?.snapshot ?? next).requestScope(for: worker)
         let requestWorker = review?.planned ?? worker
         jobs[worker.id] = Task {
             @MainActor func change(_ edit: (inout Worker) -> Void) {

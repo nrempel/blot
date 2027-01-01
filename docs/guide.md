@@ -10,6 +10,14 @@ Open **… → Channel brief**. Enable **Use in replies** for the role and any d
 
 Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
 
+### Keep a specialist
+
+After a worker has finished a follow-up, open its thread and choose **Keep as specialist**. Give it a name and describe its role in your own words. You can copy individual instructions into working preferences and edit them before saving. The fields start empty. Saving stays local.
+
+Open **Saved workers** in the sidebar. Pick a name under its channel to revisit an assignment or draft a new one. Each specialist has a separate draft. **Review and send** confirms the destination, account and model. A new assignment starts with the saved profile and message. To continue a particular conversation, open it under **Assignments** and reply there.
+
+Editing the profile affects future assignments. Existing threads keep their original instructions. Archiving a channel hides its specialists until you restore it. Removing a specialist deletes its unsent draft and keeps earlier conversations. Saving a specialist never schedules work.
+
 ### Reuse a brief
 
 Open **… → Channel brief → Reuse a brief**. Choose up to twelve responsibilities, decisions, procedures or notes. Name a new channel and tap **Create channel**. Review each copied entry and enable **Use in replies** for the ones you want Blot to use. A new channel starts with an empty conversation. Changing the copy leaves the original alone.

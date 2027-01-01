@@ -1972,3 +1972,104 @@ extension WorkerChecks {
         assert(saved.channel.draft == "Parked")
     }
 }
+
+extension WorkerChecks {
+    static func checkSpecialists() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.model = "Fixture"
+        store.accountStatus = .enabled("Fixture")
+        let home = SpecialistHome(store.channel, owner: store.state.owner)
+        let worker = Worker(
+            title: "Original", instructions: ["Private question", "Start with risks"],
+            phase: .finished, answer: "Unrelated answer")
+        let source = Turn(prompt: "Private question", workers: [worker])
+        store.channel.turns = [source]
+        store.channel.savedItems = [BriefItem(kind: .fact, text: "Private background", shared: true)]
+        store.channel.preference = "Other preference"
+        store.channel.draft = "Unsent general draft"
+        store.channel.passage = try Passage(name: "File", bytes: Data("Private file".utf8))
+        let route = WorkerRoute(channel: home.channel, turn: source.id, worker: worker.id)
+        let profile = Specialist(
+            name: "Mira", role: "Find hidden assumptions", preferences: "Start with risks")
+        rejects {
+            try store.editSpecialist(
+                in: home, replacing: nil, with: profile, source: route, generation: UUID())
+        }
+        try store.editSpecialist(
+            in: home, replacing: nil, with: profile, source: route, generation: worker.generation)
+        rejects {
+            try store.editSpecialist(
+                in: home, replacing: nil, with: Specialist(name: "mira", role: "Duplicate"), source: route,
+                generation: worker.generation)
+        }
+        var duplicate = store.state
+        duplicate.channels[0].specialists = [profile, profile]
+        rejects { try duplicate.restore() }
+        var orphaned = store.state
+        orphaned.channels[0].specialistDrafts = [UUID(): "Unknown recipient"]
+        rejects { try orphaned.restore() }
+        assert(!Specialist(name: "  ", role: "x").valid && !Specialist(name: "Name", role: "").valid)
+        assert(Responses.calls.isEmpty && store.channel.turns.count == 1)
+        assert(store.createChannel(named: "Elsewhere"))
+        store.channel.draft = "Keep here"
+        let other = store.channel.id
+        store.writeSpecialistDraft("Assess this", profile: profile, in: home)
+        let stale = store.specialistRequest(profile, in: home)!
+        store.model = "Different"
+        rejects { _ = try store.startSpecialist(stale) }
+        store.model = "Fixture"
+        store.writeSpecialistDraft("Assess again", profile: profile, in: home)
+        rejects { _ = try store.startSpecialist(stale) }
+        store.state.owner = UUID()
+        assert(store.specialistRequest(profile, in: home) == nil)
+        store.state.owner = nil
+        assert(store.save())
+        let restored = Store(localFolder: root)
+        restored.model = "Fixture"
+        restored.accountStatus = .enabled("Fixture")
+        let request = restored.specialistRequest(profile, in: home)!
+        let assigned = try restored.startSpecialist(request)
+        rejects { _ = try restored.startSpecialist(request) }
+        try await Responses.waitFor { Responses.calls[request.message] != nil }
+        let pending = Responses.calls[request.message]!
+        assert(pending.preference.isEmpty)
+        assert(
+            pending.input == [
+                ["role": "user", "content": profile.context], ["role": "user", "content": "Assess again"],
+            ])
+        assert(restored.channel.draft == "Unsent general draft" && restored.channel.passage != nil)
+        assert(restored.state.channels.first { $0.id == other }?.draft == "Keep here")
+        assert(restored.channel.specialistThreads(profile.id) == [assigned])
+        let changed = Specialist(id: profile.id, name: "Ada", role: "New instructions")
+        try restored.editSpecialist(in: home, replacing: profile, with: changed)
+        Responses.finish(request.message, "A risk")
+        try await Responses.waitFor { assigned.resolve(in: restored.channel)?.phase == .finished }
+        let previous = assigned.resolve(in: restored.channel)!
+        assert(previous.title == "Mira" && previous.specialist == profile)
+        assert(!restored.channel.recentExchanges().contains(previous))
+        restored.channel.setReply("Explain", for: previous.id)
+        restored.submitReply(assigned, generation: previous.generation)
+        try await Responses.waitFor { Responses.calls["Explain"] != nil }
+        let reply = Responses.calls["Explain"]!
+        assert(
+            reply.input.compactMap { $0["content"] } == [
+                profile.context, "Assess again", "A risk", "Explain",
+            ])
+        assert(reply.preference.isEmpty)
+        Responses.finish("Explain", "Explanation")
+        try await Responses.waitFor { assigned.resolve(in: restored.channel)?.phase == .finished }
+        restored.writeSpecialistDraft("New draft", profile: changed, in: home)
+        let removed = restored.specialistRequest(changed, in: home)!
+        try restored.editSpecialist(in: home, replacing: changed, with: nil)
+        rejects { _ = try restored.startSpecialist(removed) }
+        let saved = Store(localFolder: root)
+        assert(saved.channel.specialists == nil && saved.channel.specialistDrafts?[profile.id] == nil)
+        assert(assigned.resolve(in: saved.channel)?.answer == "Explanation")
+        assert(saved.channel.draft == "Unsent general draft")
+        print(
+            "Saved specialists isolate assignments, preserve drafts and retain thread history across edits and removal"
+        )
+    }
+}

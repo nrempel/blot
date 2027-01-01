@@ -114,6 +114,12 @@ After work stops, expand the result and choose **Remind me to revisit**. Choose 
 
 On a completed request, a scheduled reminder offers an editable copy of your instructions and corrections. If you have multiple results, choose one thread. **Use as draft** leaves earlier answers, files and source selections behind. The new request follows current channel context settings, so earlier messages may still appear in **Review before sending**. No previous permission carries forward. A draft already in progress stays intact.
 
+## Saved workers
+
+Each specialist belongs to one channel. Only the name, role and preferences you save carry forward. Check any instructions you copy into preferences for private details. A new assignment sends those fields as user input with your message to OpenAI under the selected plan. It excludes channel history, writing preferences, the shared brief and the general draft and its attachments. The profile grants no permissions. Normal tool checks still apply.
+
+Each assignment retains the profile it started with, even after edits or removal. Replies and retries use that copy and the thread’s own context. Specialist answers stay out of automatic recent context. You can explicitly select an answer to share elsewhere.
+
 ## Recent context
 
 **+ → Review before sending** lets you withhold recent messages, individual enabled brief entries or the writing preference from a new question. Changes affect this send only, including its second worker if selected. They leave the standing settings alone. Follow-up replies, retries and later questions use the channel settings again. The message and answer are still saved in the channel and can become part of recent history. Check attachments and messages for copies of omitted text.

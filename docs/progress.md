@@ -1050,3 +1050,11 @@ The final portable suite also muted the channel during the notification settings
 A repeating follow-up can request an alert on each new due date. The preference starts off. Completion saves the completed entry and successor together, then uses the successor’s own ID to request one generic local notification. Denied permission keeps the saved date. Switching workspace during authorization or scheduling invalidates the in-flight attempt. No series of future alerts is queued.
 
 Portable tests passed for completion from a different channel, stale completion, save before scheduling, denial, opt-out, relaunch and cleanup during account retirement. Strict Swift lint, parsing and project checks passed. [Portable alert CI](https://github.com/nrempel/blot/actions/runs/53081356250) passed for 60fcafb. Verify [actual follow-up delivery](device-checks.md#repeating-follow-ups) on iPhone and include the new repeat toggle in the next combined accessibility review.
+
+## Keep a specialist within a channel
+
+[Native CI](https://github.com/nrempel/blot/actions/runs/53081355487) passed for 60fcafb and [portable CI](https://github.com/nrempel/blot/actions/runs/53081793670) passed for the follow-up alert changes in 1419c9e.
+
+A finished worker with a follow-up can now become a [saved specialist](guide.md#keep-a-specialist). Its profile starts blank and grants no access. Each assignment freezes the explicit instructions and uses the existing ChatGPT request path. New assignments exclude automatic history, brief, channel preferences and attachments. A specialist has its own local draft and a stable ink mark. Its threads stay available after profile removal.
+
+The local suite passed with controlled inference, including inspected input, stale reviews, duplicate sends, changing accounts and models, edits while streaming, reply isolation, draft restoration, invalid archives and removal. Strict formatting, parsing and project checks passed. Live plan access remains unverified. Include the editor, sidebar, ink marks, review and original instructions in the next combined [device and accessibility review](device-checks.md#keep-a-specialist).
