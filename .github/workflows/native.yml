@@ -64,6 +64,7 @@ jobs:
           assert info["NSCalendarsFullAccessUsageDescription"]
           assert info["NSRemindersFullAccessUsageDescription"]
           assert info["NSCameraUsageDescription"]
+          assert info["NSMicrophoneUsageDescription"]
           PY
       - name: Exercise PDFKit and portable checks on macOS
         run: scripts/test.sh

@@ -11,6 +11,31 @@ final class BlotUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+        @MainActor func testSyntheticVoiceConversation() {
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "--tour", "--voice-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            ]
+            app.launch()
+            app.buttons["voice-mode"].tap()
+            XCTAssertTrue(app.staticTexts["Synthetic voice test"].waitForExistence(timeout: 5))
+            app.buttons["Start voice"].tap()
+            let status = app.staticTexts["voice-status"]
+            XCTAssertEqual(status.label, "Listening")
+            app.buttons["Send sample utterance"].tap()
+            XCTAssertTrue(app.buttons["Interrupt"].waitForExistence(timeout: 5))
+            XCTAssertEqual(status.label, "Speaking")
+            let speaking = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            speaking.name = "Synthetic voice conversation — speaking"
+            speaking.lifetime = .keepAlways
+            add(speaking)
+            app.buttons["Interrupt"].tap()
+            XCTAssertEqual(status.label, "Listening")
+            app.buttons["Done"].tap()
+            XCTAssertTrue(
+                app.staticTexts["Test transcript: What should I review today?"].waitForExistence(timeout: 5))
+        }
+
         @MainActor func testSyntheticStreamRecovery() {
             continueAfterFailure = false
             for (prompt, reason) in [

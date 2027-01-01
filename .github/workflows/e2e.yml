@@ -1,0 +1,23 @@
+name: Fake Responses E2E
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run fake-server Simulator tests
+        run: scripts/e2e.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() }}
+        with:
+          name: fake-responses-e2e-${{ github.sha }}
+          path: .build/e2e-screenshots/*.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
