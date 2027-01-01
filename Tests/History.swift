@@ -675,3 +675,42 @@ extension HistoryChecks {
             "Opt-in return checks, quiet success, daily cap, missed period, isolation and revocation passed")
     }
 }
+
+extension HistoryChecks {
+    static func reviewDates() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        func day(_ month: Int, _ day: Int, _ hour: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2027, month: month, day: day, hour: hour))!
+        }
+        let now = day(3, 15, 13)
+        func dates(_ text: String) -> PublicHistory.ReviewDates? {
+            PublicHistory.suggestedDates(text, now: now, calendar: calendar)
+        }
+        let yesterday = dates("What changed yesterday?")!
+        let source = try yesterday.history("example/project", now: now, calendar: calendar)
+        assert(source.since == day(3, 14) && source.until == day(3, 15).addingTimeInterval(-1))
+        assert(source.window.duration == 23 * 3600 - 1)
+        let fall = PublicHistory.ReviewDates(start: day(11, 7), through: day(11, 7))
+        let longer = try fall.history("example/project", now: day(11, 8), calendar: calendar)
+        assert(longer.window.duration == 25 * 3600 - 1)
+        let current = try dates("since yesterday")!.history("example/project", now: now, calendar: calendar)
+        assert(current.until == now && current.since == day(3, 14))
+        assert(dates("Since last Friday? https://github.com/example/friday")?.start == day(3, 12))
+        assert(dates("since Monday")?.start == day(3, 8))
+        assert(dates("last Friday")?.through == day(3, 12))
+        assert(dates("changes since 2027-02-28")?.start == day(2, 28))
+        assert(dates("commits on 2027-02-28.")?.through == day(2, 28))
+        assert(dates("Today!")?.start == day(3, 15))
+        for text in [
+            "since 2027-02-29", "since 2028-01-01", "https://github.com/example/yesterday",
+            "since Friday or yesterday", "since Friday at noon", "since tomorrow", "before yesterday",
+        ] {
+            assert(dates(text) == nil)
+        }
+        rejects { _ = try fall.history("example/project", now: now, calendar: calendar) }
+        let backwards = PublicHistory.ReviewDates(start: now, through: day(3, 13))
+        rejects { _ = try backwards.history("example/project", now: now, calendar: calendar) }
+        print("Bounded public review dates, local weekdays, invalid dates and 23/25 hour days passed")
+    }
+}

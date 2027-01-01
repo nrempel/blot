@@ -488,19 +488,70 @@ struct PublicHistory {
         return results
     }
 
-    static func suggestedStart(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Date {
-        let words = text.lowercased().split(whereSeparator: { !$0.isLetter })
-        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        if let since = words.lastIndex(of: "since"), words.indices.contains(since + 1),
-            let weekday = days.firstIndex(of: String(words[since + 1]))
+    struct ReviewDates: Equatable {
+        var start: Date
+        var through: Date
+
+        /// Resolve calendar days on approval. Midnight-to-midnight is not always 24 hours.
+        func history(_ repo: String, now: Date = .now, calendar: Calendar = .current) throws -> PublicHistory
         {
-            var distance = (calendar.component(.weekday, from: now) - 1 - weekday + 7) % 7
-            if distance == 0 { distance = 7 }
-            if let day = calendar.date(byAdding: .day, value: -distance, to: now) {
-                return calendar.startOfDay(for: day)
-            }
+            let since = calendar.startOfDay(for: start)
+            let last = calendar.startOfDay(for: through)
+            guard since <= last, last <= now, let end = calendar.dateInterval(of: .day, for: last)?.end
+            else { throw Problem("Choose an end date on or after the start and no later than today.") }
+            let until = min(now, end.addingTimeInterval(-1))
+            guard since.timeIntervalSince1970 >= 0, until.timeIntervalSince1970 < 4_102_444_800
+            else { throw Problem("Choose dates between 1970 and 2099.") }
+            return try PublicHistory(repo, since: since, until: until)
         }
-        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: -7, to: now) ?? now)
+    }
+
+    /// Only interpret a single unambiguous, whole-day expression. A URL path,
+    /// a time of day or a second date must not silently alter the selection.
+    static func suggestedDates(_ text: String, now: Date = .now, calendar: Calendar = .current)
+        -> ReviewDates?
+    {
+        let words = text.lowercased().split(whereSeparator: { $0.isWhitespace })
+            .filter { !$0.contains("://") }
+            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        let today = calendar.startOfDay(for: now)
+        let candidates = words.indices.filter {
+            days.contains(words[$0]) || ["today", "yesterday"].contains(words[$0])
+                || words[$0].wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) != nil
+        }
+        guard candidates.count == 1, let i = candidates.first, i == words.count - 1 else { return nil }
+        let word = words[i]
+        guard words.allSatisfy({ !["before", "until", "between", "through", "after", "from"].contains($0) })
+        else { return nil }
+        let since = i > 0 && words[i - 1] == "since"
+        let last = i > 0 && words[i - 1] == "last"
+        let sinceLast = last && i > 1 && words[i - 2] == "since"
+        let start: Date
+        if word == "today" {
+            start = today
+        } else if word == "yesterday" {
+            guard let date = calendar.date(byAdding: .day, value: -1, to: today) else { return nil }
+            start = calendar.startOfDay(for: date)
+        } else if let weekday = days.firstIndex(of: word) {
+            guard since || last else { return nil }
+            let distance = (calendar.component(.weekday, from: now) - 1 - weekday + 7) % 7
+            guard let date = calendar.date(byAdding: .day, value: distance == 0 ? -7 : -distance, to: today)
+            else { return nil }
+            start = calendar.startOfDay(for: date)
+        } else {
+            guard since || (i > 0 && words[i - 1] == "on") else { return nil }
+            let fields = word.split(separator: "-").compactMap { Int($0) }
+            var iso = Calendar(identifier: .gregorian)
+            iso.timeZone = calendar.timeZone
+            guard fields.count == 3, (1970...2099).contains(fields[0]),
+                let date = iso.date(from: DateComponents(year: fields[0], month: fields[1], day: fields[2])),
+                iso.component(.month, from: date) == fields[1], iso.component(.day, from: date) == fields[2],
+                date <= now
+            else { return nil }
+            start = iso.startOfDay(for: date)
+        }
+        return ReviewDates(start: start, through: since || sinceLast ? today : start)
     }
 
     var range: String {

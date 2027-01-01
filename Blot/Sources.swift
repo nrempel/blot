@@ -40,7 +40,9 @@ struct SourceReview: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var repo: String
-    @State private var since: Date
+    @State private var dates: PublicHistory.ReviewDates
+    private let suggestions: [String]
+    @State private var defaultDates = false
     @State private var continuingFrom: Channel.ReviewContinuation?
     private var lastCheck: Channel.ReviewContinuation? {
         store.channel.nextReview(for: repo, now: .now)
@@ -86,9 +88,12 @@ struct SourceReview: View {
             continuing == nil && channel.selection == nil && channel.repositoryCheck?.active == false
             ? channel.repositoryCheck : nil
         savedCheck = pending
+        let links = PublicHistory.suggestedRepos(in: channel.draft)
+        suggestions =
+            pending == nil && channel.selection == nil && continuing == nil && links.count > 1 ? links : []
         if let pending, !pending.active {
             _repo = State(initialValue: pending.repo)
-            _since = State(initialValue: pending.window.start)
+            _dates = State(initialValue: .init(start: pending.window.start, through: pending.window.end))
             _selection = State(initialValue: Set(pending.rows?.map(\.id) ?? []))
             if let rows = pending.rows {
                 _preview = State(
@@ -104,10 +109,17 @@ struct SourceReview: View {
         }
         let project = continuing.flatMap { $0 == channel.repo && channel.selection == nil ? $0 : nil }
         _continuingFrom = State(initialValue: project.flatMap { channel.nextReview(for: $0, now: .now) })
-        _repo = State(
-            initialValue: project ?? channel.selection?.repo ?? channel.suggestedRepo ?? channel.repo ?? "")
-        _since = State(
-            initialValue: channel.selection?.window?.start ?? PublicHistory.suggestedStart(channel.draft))
+        let proposed = links.count > 1 ? nil : channel.suggestedRepo ?? channel.repo
+        _repo = State(initialValue: project ?? channel.selection?.repo ?? proposed ?? "")
+        let now = Date()
+        if let window = channel.selection?.window {
+            _dates = State(initialValue: .init(start: window.start, through: window.end))
+        } else {
+            let fallback = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
+            let suggested = PublicHistory.suggestedDates(channel.draft, now: now)
+            _defaultDates = State(initialValue: suggested == nil && !channel.draft.isEmpty)
+            _dates = State(initialValue: suggested ?? .init(start: fallback, through: now))
+        }
         _selection = State(initialValue: Set(channel.selection?.items.map(\.id) ?? []))
         if let saved = channel.selection {
             _preview = State(
@@ -138,6 +150,13 @@ struct SourceReview: View {
                     recovery(savedCheck)
                 } else {
                     Section {
+                        if !suggestions.isEmpty {
+                            Menu("Choose a repository from your draft", systemImage: "link") {
+                                ForEach(suggestions, id: \.self) { option in
+                                    Button(option) { repo = option }
+                                }
+                            }
+                        }
                         TextField("GitHub link or owner/project", text: $repo)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .focused($editing)
@@ -165,14 +184,17 @@ struct SourceReview: View {
                         }
                         if continuingFrom == nil || continuingFrom != lastCheck {
                             DatePicker(
-                                "Since", selection: $since, in: ...Date.now, displayedComponents: .date)
+                                "From", selection: $dates.start, in: ...Date.now, displayedComponents: .date)
+                            DatePicker(
+                                "Through", selection: $dates.through, in: ...Date.now,
+                                displayedComponents: .date)
                         }
                     } header: {
                         Text(store.sourceTour ? "Fictional tour · Public repository" : "Public repository")
                     } footer: {
                         Text(
                             (continuingFrom == nil || continuingFrom != lastCheck
-                                ? "From midnight in " + TimeZone.current.identifier + " until now."
+                                ? dateExplanation
                                 : "Time shown in " + TimeZone.current.identifier
                                     + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
                                 + " GitHub receives the repository name and dates. No account is used."
@@ -201,8 +223,7 @@ struct SourceReview: View {
                                         }
                                         request = try continuingFrom.history(input)
                                     } else {
-                                        request = try PublicHistory(
-                                            input, since: Calendar.current.startOfDay(for: since))
+                                        request = try dates.history(input)
                                     }
                                 } catch { problem = error.localizedDescription }
                             }.disabled(repo.isEmpty).accessibilityIdentifier("preview-commits")
@@ -224,9 +245,7 @@ struct SourceReview: View {
                                 do {
                                     let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
                                     let links = PublicHistory.suggestedRepos(in: text)
-                                    let source = try PublicHistory(
-                                        links.count == 1 ? links[0] : text,
-                                        since: Calendar.current.startOfDay(for: since))
+                                    let source = try dates.history(links.count == 1 ? links[0] : text)
                                     try store.checkRepository(source, in: channelID, saving: question)
                                     dismiss()
                                 } catch { problem = error.localizedDescription }
@@ -330,7 +349,10 @@ struct SourceReview: View {
                 preview?.rows[index].pulls = pulls
                 lookup = nil
             }
-            .onChange(of: since) { _, _ in check = nil }
+            .onChange(of: dates) { _, _ in
+                defaultDates = false
+                check = nil
+            }
             .onChange(of: repo) { _, _ in
                 continuingFrom = nil
                 check = nil
@@ -343,6 +365,17 @@ struct SourceReview: View {
                 }
             }
         }
+    }
+
+    private var dateExplanation: String {
+        let zone = TimeZone.current.identifier
+        if defaultDates {
+            return "Check the default dates. The range starts at midnight in " + zone + "."
+        }
+        if Calendar.current.isDateInToday(dates.through) {
+            return "From midnight in " + zone + " until now."
+        }
+        return "Includes both dates in " + zone + "."
     }
 
     private var restoresQuestion: Bool {

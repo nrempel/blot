@@ -980,6 +980,19 @@ struct Conversation: View {
                         }.accessibilityLabel("Discard public check")
                     }
                 }.font(.subheadline).padding(.horizontal, 8)
+            } else if !store.tour, channel.target == nil, channel.parallelReview != true,
+                channel.draft.contains("://"), PublicHistory.suggestedRepos(in: channel.draft).count > 1,
+                declined[channel.id] != "multiple"
+            {
+                HStack {
+                    Button("Choose a public repository", systemImage: "point.3.connected.trianglepath.dotted")
+                    {
+                        focused = false
+                        reviewSource = true
+                    }
+                    Spacer()
+                    Button("Later") { declined[channel.id] = "multiple" }
+                }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
                     Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {

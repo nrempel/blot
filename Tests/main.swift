@@ -242,12 +242,13 @@ assert(
 var calendar = Calendar(identifier: .gregorian)
 calendar.timeZone = TimeZone(identifier: "America/Vancouver")!
 let iso = ISO8601DateFormatter()
-let boundary = PublicHistory.suggestedStart(
+let boundary = PublicHistory.suggestedDates(
     gitLink, now: iso.date(from: "2026-12-31T00:01:00Z")!, calendar: calendar)
 // Time zone databases can differ on Vancouver’s winter offset. The
 // picker promises midnight on the previous local Friday.
 let friday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 0))!
-assert(boundary == friday)
+assert(boundary?.start == friday)
+try HistoryChecks.reviewDates()
 let ignored = Evidence(id: "hidden", title: "Excluded", url: URL(string: "https://github.com")!)
 var review = Channel(name: "Studio", draft: gitLink)
 assert(review.suggestedRepo == "example/project")

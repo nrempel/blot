@@ -86,7 +86,9 @@ Tap **Remove** to discard the attachment and keep the message.
 
 **Reuse a file.** Tap the channel title and choose **Channel files**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
 
-**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. With a plain question in the composer, choose **Save question and check**. Your text moves to Saved drafts. Keep Blot open during the read.
+**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. If you paste several links, choose one repository. Review **From** and **Through** in your local time zone. Blot suggests dates for phrases at the end of a question such as “since Friday”, “yesterday”, “since yesterday” and “on 2027-01-15”. A weekday after “since” means the preceding occurrence, even on that same weekday. Today ends at the time of the read. If no dates are recognized, the default starts seven calendar days ago.
+
+Preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. With a plain question in the composer, choose **Save question and check**. Your text moves to Saved drafts. Keep Blot open during the read.
 
 Return to the original channel and open the result. Choose the titles to include. **Attach to** lets you restore the saved question or keep writing in your current draft. Restoring the question sets newer text aside. If your new draft has attachments, finish it or remove them first. Discarding a check leaves its question in Saved drafts. Nothing sends to OpenAI until you send the message.
 
