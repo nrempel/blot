@@ -126,6 +126,7 @@ struct InvestigationMetadata: Codable, Equatable {
     var modelAttempted = false
     var modelRetryDenied = false
     var answerEvidence: [Evidence]?
+    var answerCoverage: String?
 
     var failedPart: InvestigationRecovery? {
         failedPart(allowModel: true)

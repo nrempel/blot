@@ -257,7 +257,8 @@ struct AnswerReview: View {
                 if let source = worker.sourceSummary {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(source).font(.subheadline.weight(.medium))
-                        Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
+                        Text(answer.sourceCoverage(fallback: worker.coverage))
+                            .font(.footnote).foregroundStyle(.secondary)
                         CitationWarning(
                             review: worker.citations(
                                 in: (included + [answer.text]).joined(separator: "\n"),

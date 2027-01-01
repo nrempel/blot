@@ -2727,6 +2727,7 @@ final class Store: ObservableObject {
         worker.updated = .now
         if part != .modelSynthesis && !worker.answer.isEmpty && info.answerEvidence == nil {
             worker.investigation?.answerEvidence = worker.evidence
+            worker.investigation?.answerCoverage = worker.coverage
         }
         var next = state
         next.channels[index].turns[turn].workers[position] = worker
@@ -2765,7 +2766,8 @@ final class Store: ObservableObject {
                             offset: $0.previous.count, generation: UUID(), updated: $0.updated,
                             phase: .stopped, requestModel: $0.requestModel,
                             responseStarted: $0.responseStarted,
-                            citationEvidence: $0.investigationCitationEvidence)
+                            citationEvidence: $0.investigationCitationEvidence,
+                            citationCoverage: $0.investigationCitationCoverage)
                         $0.revisions = ($0.revisions ?? []) + [stamp]
                         $0.answerPositions =
                             ($0.answerPositions ?? $0.legacyPositions)
@@ -2773,6 +2775,7 @@ final class Store: ObservableObject {
                         $0.previous.append($0.answer)
                         $0.answer = ""
                         $0.investigation?.answerEvidence = nil
+                        $0.investigation?.answerCoverage = nil
                     }
                     $0.instructions.append(text)
                     $0.note =
@@ -2903,6 +2906,7 @@ final class Store: ObservableObject {
                                             if !hasDelivered {
                                                 $0.answer = ""
                                                 $0.investigation?.answerEvidence = nil
+                                                $0.investigation?.answerCoverage = nil
                                             }
                                             $0.answer += text
                                         })
@@ -2924,6 +2928,7 @@ final class Store: ObservableObject {
                     }
                     info.modelPending = false
                     info.answerEvidence = nil
+                    info.answerCoverage = nil
                 }
                 let finalInfo = info
                 try record {

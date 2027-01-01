@@ -20,6 +20,7 @@ struct RevisionStamp: Codable, Equatable {
     // Only an explicit continuation links this output to the next instruction.
     var continued: Bool?
     var citationEvidence: [Evidence]?
+    var citationCoverage: String?
 }
 
 struct SavedAnswer: Identifiable {
@@ -34,6 +35,7 @@ struct SavedAnswer: Identifiable {
     let instruction: String?
     let instructionIndex: Int
     var citationEvidence: [Evidence]? = nil
+    var citationCoverage: String? = nil
 
     var label: String {
         switch phase {
@@ -42,6 +44,10 @@ struct SavedAnswer: Identifiable {
         case nil: return "Status unknown"
         default: return "Incomplete"
         }
+    }
+
+    func sourceCoverage(fallback: String) -> String {
+        citationCoverage ?? (citationEvidence == nil ? fallback : "Original source coverage wasn’t saved.")
     }
 
     /// Only the visible output and explicitly selected citations. Never append the
@@ -65,6 +71,7 @@ struct SavedAnswer: Identifiable {
         }
         if !evidence.isEmpty {
             lines.append("\nSources")
+            let coverage = sourceCoverage(fallback: coverage)
             if !coverage.isEmpty { lines.append(coverage) }
             for item in evidence {
                 lines.append(item.title)
@@ -190,13 +197,14 @@ extension Worker {
         var answers = [(index: Int, order: Int, answer: SavedAnswer)]()
         func add(
             _ key: SavedAnswer.Key, _ index: Int, _ updated: Date?, _ phase: Phase?, _ text: String,
-            citationEvidence: [Evidence]?
+            citationEvidence: [Evidence]?, citationCoverage: String? = nil
         ) {
             guard !text.isEmpty else { return }
             let answer = SavedAnswer(
                 id: key, date: updated, phase: phase, text: text,
                 instruction: instructions.indices.contains(index) ? instructions[index] : nil,
-                instructionIndex: index, citationEvidence: citationEvidence)
+                instructionIndex: index, citationEvidence: citationEvidence,
+                citationCoverage: citationCoverage)
             answers.append((index, answers.count, answer))
         }
         for attempt in attempts ?? [] {
@@ -209,12 +217,14 @@ extension Worker {
             let key = stamp.map { SavedAnswer.Key.generation($0.generation) } ?? .legacy(id, offset)
             add(
                 key, positions.indices.contains(offset) ? positions[offset] : -1, stamp?.updated,
-                stamp?.phase, previous[offset], citationEvidence: archivedCitationEvidence(stamp))
+                stamp?.phase, previous[offset], citationEvidence: archivedCitationEvidence(stamp),
+                citationCoverage: stamp?.citationCoverage)
         }
         if phase != .running {
             add(
                 .generation(generation), instructions.count - 1, updated, phase, answer,
-                citationEvidence: investigationCitationEvidence)
+                citationEvidence: investigationCitationEvidence,
+                citationCoverage: investigationCitationCoverage)
         }
         return answers.sorted { ($0.index, $0.order) > ($1.index, $1.order) }.map(\.answer)
     }

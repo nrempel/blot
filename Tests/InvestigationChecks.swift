@@ -334,6 +334,8 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             assert(recovered.investigation?.failedPart == .modelSynthesis && recovered.phase == .partial)
             assert(model.inputs.count == 1 && recovered.answer == partial.answer)
             assert(recovered.citations(in: recovered.answer).unmatched.contains("commit 70000014"))
+            let saved = recovered.savedAnswers[0]
+            assert(saved.citationCoverage == partial.coverage && saved.citationCoverage != recovered.coverage)
             await github.recover()
             try await store.retryInvestigation(recovered, at: route, source: source, synthesis: model.stream)
                 .value
@@ -638,8 +640,21 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             assert(finished.archivedCitationEvidence(stamp) == archived.citationEvidence)
             assert(finished.archivedCitationEvidence(nil) == [])
             assert(finished.citations(in: finished.answer).destinations == [finished.evidence[20].url])
-            let export = archived.export(including: archived.citationEvidence!)
+            let missingPage = "The second commit page is missing."
+            assert(archived.citationCoverage == running.coverage)
+            assert(finished.savedAnswers.first?.citationCoverage == finished.coverage)
+            assert(!finished.coverage.contains(missingPage))
+            let export = archived.export(including: archived.citationEvidence!, coverage: finished.coverage)
+            assert(export.contains(missingPage))
+            assert(export.contains(finished.evidence[0].url.absoluteString))
             assert(!export.contains(finished.evidence[20].url.absoluteString))
+            assert(!archived.export(coverage: finished.coverage).contains(missingPage))
+            var legacy = archived
+            legacy.citationCoverage = nil
+            let legacyExport = legacy.export(
+                including: archived.citationEvidence!, coverage: finished.coverage)
+            assert(legacyExport.contains("Original source coverage wasn’t saved."))
+            assert(!legacyExport.contains(finished.coverage))
         }
     }
 

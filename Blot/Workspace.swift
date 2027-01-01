@@ -513,7 +513,8 @@ struct Channel: Codable, Identifiable {
                 phase: revised.phase, requestModel: revised.requestModel,
                 reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
                 responseStarted: revised.responseStarted, continued: continuing ? true : nil,
-                citationEvidence: revised.investigationCitationEvidence)
+                citationEvidence: revised.investigationCitationEvidence,
+                citationCoverage: revised.investigationCitationCoverage)
             revised.revisions = (revised.revisions ?? []) + [stamp]
         } else if revised.requestModel != nil || revised.responseStarted != nil {
             // There are no words to archive, but the replaced request may
@@ -530,6 +531,7 @@ struct Channel: Codable, Identifiable {
         revised.pendingTool = nil
         if revised.investigation != nil {
             revised.investigation?.answerEvidence = nil
+            revised.investigation?.answerCoverage = nil
             revised.investigation?.modelPending = true
             revised.investigation?.modelAttempted = true
             revised.investigation?.modelRetryDenied = false
@@ -2264,6 +2266,11 @@ extension Worker {
     var investigationCitationEvidence: [Evidence]? {
         guard let investigation else { return nil }
         return investigation.answerEvidence ?? evidence
+    }
+
+    var investigationCitationCoverage: String? {
+        guard let investigation else { return nil }
+        return investigation.answerEvidence == nil ? coverage : investigation.answerCoverage
     }
 
     func archivedCitationEvidence(_ stamp: RevisionStamp?) -> [Evidence]? {
