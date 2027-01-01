@@ -2030,3 +2030,21 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
+
+## Persistence reliability and large-workspace performance
+
+Hardened local archive recovery in `Blot/Storage.swift` and optimized large-workspace launch, channel switching, scrolling and typing latency across `Blot/Storage.swift`, `Blot/Workspace.swift`, `Blot/Store.swift`, `Blot/Blot.swift` and `Blot/Channels.swift`.
+
+- **Corruption recovery & backups:** `Archive.loadRecovering` recovers intact channels when a page file or `workspace.json` is truncated or contains invalid JSON, falling back to `workspace.json.backup`, rebuilding channels from surviving `.pages/*.json` files, or salvaging complete channel objects from truncated legacy single-file archives. Corrupt files are copied to timestamped `.corrupt` backups without overwriting earlier backups.
+- **Schema migration, atomic writes & low disk space:** Legacy v0/v1 archives omitting newer optional or default fields (including `Turn` and `Worker` defaults) migrate cleanly, while unsupported future format versions are rejected without overwriting. Index and page writes use `.atomic` and `.completeFileProtection`, clean up newly staged pages on failure, and keep the last committed index and pages intact under simulated `CocoaError.fileWriteOutOfSpace`.
+- **Large-workspace performance:** Added per-channel index summaries, lazy channel hydration on launch (hydrating selected and active/unread channels eagerly and others on `Store.open` or sidebar search), cached `Channel.preview` and `Store` selected-index lookup, a direct `$store.draft` binding, an `Equatable` transcript view (`TranscriptTurns`), and a fast prefix check before recurring-reminder parsing on each keystroke.
+- **Local macOS benchmark (`./scripts/benchmark.sh --channels 200 --turns 2500`, 1,000,000 messages):**
+  - Cold launch (`Store.init`): 9,950.36 ms → 61.42 ms (~162x faster)
+  - Cold launch (`Archive.load`, eager): 10,773.56 ms → 4,019.56 ms (~2.7x faster)
+  - Sidebar + 200 previews: avg 416.05 ms → 1.93 ms (~215x faster)
+  - Channel switch (`Store.open`): avg 61.46 ms → 23.72 ms (~2.6x faster)
+  - Scroll anchor update: avg 0.31 ms → 0.05 ms (~6.2x faster)
+  - Composer keystroke: avg 4.18 ms → 1.10 ms (~3.8x faster)
+  - Draft autosave checkpoint: avg 62.36 ms → 11.27 ms (~5.5x faster)
+- **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
+- **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.

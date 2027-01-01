@@ -439,6 +439,8 @@ final class Store: ObservableObject {
     #endif
     private var catalogTask: Task<Void, Never>?
     private var locked = false
+    private(set) var recoveryReport: Archive.RecoveryReport?
+    private var selectedIndex = 0
     #if DEBUG || targetEnvironment(simulator) || !os(iOS)
         private var browserSession = UUID()
         @Published private var statusOnlyConnections = Set<UUID>()
@@ -468,18 +470,90 @@ final class Store: ObservableObject {
         folder = account.slot.folder(in: folder)
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
-        do { state = try disk.load(allowNew: !recovering) } catch {
+        do {
+            let loaded = try disk.loadRecovering(allowNew: !recovering, lazyThreshold: 64)
+            state = loaded.workspace
+            recoveryReport = loaded.recovery
+            if let report = loaded.recovery, report.droppedPages > 0 || report.salvagedLegacy {
+                issue = "Recovered your workspace after a storage error. A backup of the bad file was kept."
+            }
+        } catch {
             state = Workspace()
             locked = true
         }
     }
 
+    private func resolvedSelectedIndex() -> Int {
+        if selectedIndex < state.channels.count && state.channels[selectedIndex].id == state.selected {
+            return selectedIndex
+        }
+        if let found = state.channels.firstIndex(where: { $0.id == state.selected }) {
+            selectedIndex = found
+            return found
+        }
+        selectedIndex = 0
+        return 0
+    }
+
     var channel: Channel {
-        get { state.channels.first { $0.id == state.selected } ?? state.channels[0] }
+        get { state.channels[resolvedSelectedIndex()] }
         set {
-            guard let i = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
-            state.channels[i] = newValue
+            let i = resolvedSelectedIndex()
+            if state.channels[i].id == newValue.id {
+                state.channels[i] = newValue
+                scheduleSave()
+                return
+            }
+            guard let found = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
+            state.channels[found] = newValue
             scheduleSave()
+        }
+    }
+
+    var draft: String {
+        get { state.channels[resolvedSelectedIndex()].draft }
+        set {
+            let i = resolvedSelectedIndex()
+            guard state.channels[i].draft != newValue else { return }
+            state.channels[i].draft = newValue
+            scheduleSave()
+        }
+    }
+
+    func setAnchor(_ id: UUID) {
+        let i = resolvedSelectedIndex()
+        guard state.channels[i].anchor != id else { return }
+        state.channels[i].anchor = id
+        scheduleSave()
+    }
+
+    func ensureChannelLoaded(_ id: UUID) {
+        guard let archive, archive.hasUnloadedChannels,
+            let index = state.channels.firstIndex(where: { $0.id == id }),
+            state.channels[index].turns.isEmpty,
+            let (turns, report) = archive.loadTurns(for: id)
+        else { return }
+        state.channels[index].turns = turns
+        state.channels[index].cachedPreview = nil
+        if let report {
+            recoveryReport = report
+            issue = "Recovered this channel after a storage error. A backup of the bad file was kept."
+        }
+    }
+
+    func ensureAllChannelsLoaded() {
+        guard let archive, archive.hasUnloadedChannels else { return }
+        let (hydrated, report) = archive.loadAllUnloaded()
+        guard !hydrated.isEmpty else { return }
+        for i in state.channels.indices {
+            if let turns = hydrated[state.channels[i].id] {
+                state.channels[i].turns = turns
+                state.channels[i].cachedPreview = nil
+            }
+        }
+        if let report {
+            recoveryReport = report
+            issue = "Recovered your workspace after a storage error. A backup of the bad file was kept."
         }
     }
 
@@ -642,7 +716,8 @@ final class Store: ObservableObject {
 
     func revisit(_ id: UUID, choice: Revisit.Choice? = nil) -> Revisit? {
         guard !tour, !sourceTour, !locked, !identityMismatch,
-            let turn = channel.turns.first(where: { $0.id == id }),
+            let turn = (channel.turns.last?.id == id ? channel.turns.last : nil)
+                ?? channel.turns.first(where: { $0.id == id }),
             !turn.workers.contains(where: { $0.phase == .running }), turn.needsDecision == nil
         else { return nil }
         let review = Revisit(
@@ -683,7 +758,7 @@ final class Store: ObservableObject {
     }
 
     var recurringRevisit: RecurringRevisit? {
-        guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
+        guard canChangeDraft, RecurringRevisit.mightMatch(channel.draft),
             channel.archived != true, channel.target == nil, channel.reference == nil,
             channel.additionalReferences?.isEmpty != false, channel.passage == nil,
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
@@ -1578,7 +1653,9 @@ final class Store: ObservableObject {
 
     func open(_ id: UUID) {
         prepareToOpen(id)
+        ensureChannelLoaded(id)
         state.open(id)
+        _ = resolvedSelectedIndex()
         save()
     }
 
@@ -1596,6 +1673,8 @@ final class Store: ObservableObject {
         }
         prepareToOpen(destination.id)
         state = next
+        ensureChannelLoaded(destination.id)
+        _ = resolvedSelectedIndex()
         return true
     }
 

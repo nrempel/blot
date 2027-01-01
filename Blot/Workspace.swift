@@ -30,23 +30,54 @@ struct Workspace: Codable {
         guard version == 1, channels.contains(where: { $0.id == selected }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let workerIDs = channels.flatMap { $0.workers.map(\.id) }
-        let turnIDs = channels.flatMap { $0.turns.map(\.id) }
-        let items = channels.flatMap(\.brief)
-        let destinations = turnIDs + items.map(\.id) + items.compactMap(\.reminderRevision)
-        guard Set(destinations).count == destinations.count, Set(workerIDs).count == workerIDs.count,
-            Set(channels.map(\.id)).count == channels.count,
-            channels.allSatisfy({ channel in
-                let workers = channel.workers
-                let profiles = channel.specialists ?? []
-                let ids = Set(profiles.map(\.id))
-                return profiles.allSatisfy(\.valid) && profiles.count == ids.count
-                    && (channel.specialistDrafts ?? [:]).keys.allSatisfy(ids.contains)
-                    && channel.validBrief && channel.validReferences && channel.validSavedDrafts
-                    && workers.allSatisfy { !$0.instructions.isEmpty && $0.validReferences }
-                    && (channel.target == nil || channel.recipient != nil)
-            })
-        else { throw CocoaError(.fileReadCorruptFile) }
+        var seenChannels = Set<UUID>()
+        seenChannels.reserveCapacity(channels.count)
+        var seenWorkers = Set<UUID>()
+        var seenDestinations = Set<UUID>()
+        for channel in channels {
+            guard seenChannels.insert(channel.id).inserted else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let profiles = channel.specialists ?? []
+            var profileIDs = Set<UUID>()
+            profileIDs.reserveCapacity(profiles.count)
+            for profile in profiles {
+                guard profile.valid, profileIDs.insert(profile.id).inserted else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
+            if let drafts = channel.specialistDrafts {
+                guard drafts.keys.allSatisfy(profileIDs.contains) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
+            guard channel.validBrief && channel.validReferences && channel.validSavedDrafts else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            for item in channel.brief {
+                guard seenDestinations.insert(item.id).inserted else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                if let revision = item.reminderRevision {
+                    guard seenDestinations.insert(revision).inserted else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                }
+            }
+            var foundTarget = channel.target == nil
+            for turn in channel.turns {
+                guard seenDestinations.insert(turn.id).inserted else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                for worker in turn.workers {
+                    guard seenWorkers.insert(worker.id).inserted,
+                        !worker.instructions.isEmpty && worker.validReferences
+                    else { throw CocoaError(.fileReadCorruptFile) }
+                    if !foundTarget && worker.id == channel.target { foundTarget = true }
+                }
+            }
+            guard foundTarget else { throw CocoaError(.fileReadCorruptFile) }
+        }
         for i in channels.indices {
             channels[i].pauseRunning()
         }
@@ -206,7 +237,7 @@ struct Channel: Codable, Identifiable {
     mutating func address(_ recipient: UUID?) {
         guard target != recipient else { return }
         if let recipient {
-            guard workers.contains(where: { $0.id == recipient }), passage == nil,
+            guard turns.contains(where: { $0.workers.contains { $0.id == recipient } }), passage == nil,
                 !includeSource, reference == nil, parallelReview != true
             else { return }
         }
@@ -218,6 +249,7 @@ struct Channel: Codable, Identifiable {
     }
 
     var turns: [Turn] = []
+    var cachedPreview: String?
     var repo: String?
     var selection: SourceSelection?
     var repositoryCheck: RepositoryCheck?
@@ -374,21 +406,48 @@ struct Channel: Codable, Identifiable {
         }
     }
 
-    var recipient: Worker? { workers.first { $0.id == target } }
-    var blocked: Worker? { workers.first { $0.phase == .blocked } }
-    var runningCount: Int { workers.filter { $0.phase == .running }.count }
+    var recipient: Worker? {
+        guard let target else { return nil }
+        for turn in turns {
+            for worker in turn.workers where worker.id == target { return worker }
+        }
+        return nil
+    }
+    var blocked: Worker? {
+        for turn in turns {
+            for worker in turn.workers where worker.phase == .blocked { return worker }
+        }
+        return nil
+    }
+    var runningCount: Int {
+        var count = 0
+        for turn in turns {
+            for worker in turn.workers where worker.phase == .running { count += 1 }
+        }
+        return count
+    }
     var preview: String {
         if let blocked { return blocked.note }
         if let repositoryCheck { return repositoryCheck.summary }
         if unread, let result = changes.first, !result.summary.isEmpty { return result.summary }
         if !draft.isEmpty { return "Draft · " + draft }
         if let passage { return "Draft · " + passage.name }
-        if let pending = parkedDrafts, let worker = workers.first(where: { pending[$0.id] != nil }) {
-            return "Draft reply · " + worker.title
+        if let pending = parkedDrafts {
+            for turn in turns {
+                if let worker = turn.workers.first(where: { pending[$0.id] != nil }) {
+                    return "Draft reply · " + worker.title
+                }
+            }
         }
-        if runningCount > 0 { return "Working · " + (workers.first { $0.phase == .running }?.title ?? name) }
-        guard let last = turns.last else { return "Start a conversation" }
-        return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
+        for turn in turns {
+            if let running = turn.workers.first(where: { $0.phase == .running }) {
+                return "Working · " + running.title
+            }
+        }
+        if let last = turns.last {
+            return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
+        }
+        return cachedPreview ?? "Start a conversation"
     }
 
     mutating func pauseRunning(except allowed: Set<UUID> = []) {
@@ -3373,6 +3432,13 @@ struct RecurringRevisit: Identifiable, Equatable {
     let minute: Int
     let timeZone: TimeZone?
     var id: UUID { sample.id }
+
+    static func mightMatch(_ draft: String) -> Bool {
+        guard !draft.isEmpty, draft.utf8.count <= 120 else { return false }
+        let phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return phrase.hasPrefix("do this ") || phrase.hasPrefix("remind me to do this ")
+            || phrase.hasPrefix("run this ")
+    }
 
     init?(sample: Revisit, draft: String) {
         guard draft.utf8.count <= 120, sample.turn.workers.count == 1,

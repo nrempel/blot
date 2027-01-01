@@ -114,6 +114,11 @@ struct Channels: View {
             .navigationTitle("Channels").searchable(
                 text: $query, prompt: needs ? "Find a task or status" : "Find a channel or answer"
             )
+            .onChange(of: query) { _, value in
+                if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    store.ensureAllChannelsLoaded()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
