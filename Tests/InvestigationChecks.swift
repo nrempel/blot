@@ -313,23 +313,35 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await store.investigate(question, source: source, synthesis: model.stream).value
             let route = route(store.channel)
             let partial = route.resolve(in: store.channel)!
-            let correction = "Only include the checkout changes."
-            store.channel.setReply(correction, for: route.worker)
-            store.submitReply(route, generation: partial.generation)
-            store.confirmReview(store.pendingReview!.id)
             let wire = StreamTest.wire!
-            for _ in 0..<200 where wire.calls.isEmpty {
-                try await Task.sleep(for: .milliseconds(10))
+            @MainActor func reply(_ correction: String, generation: UUID) async throws
+                -> AsyncStream<String>.Continuation
+            {
+                store.channel.setReply(correction, for: route.worker)
+                store.submitReply(route, generation: generation)
+                store.confirmReview(store.pendingReview!.id)
+                for _ in 0..<200 where wire.calls.isEmpty {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                return wire.calls.removeValue(forKey: wire.calls.keys.first!)!
             }
-            let pipe = wire.calls.removeValue(forKey: wire.calls.keys.first!)!
+            let first = try await reply("Only include the checkout changes.", generation: partial.generation)
+            let correction = "Keep it to one sentence."
+            let active = route.resolve(in: store.channel)!
+            let pipe = try await reply(correction, generation: active.generation)
+            first.finish()
             pipe.yield(#"data: {"type":"response.output_text.delta","delta":"Checkout changed."}"#)
-            pipe.yield(#"data: {"type":"response.completed","response":{"status":"completed","output":[]}}"#)
+            pipe.yield(
+                #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checkout changed."}]}]}}"#
+            )
             pipe.finish()
             for _ in 0..<200 where route.resolve(in: store.channel)?.phase == .running {
                 try await Task.sleep(for: .milliseconds(10))
             }
             let revised = route.resolve(in: store.channel)!
-            assert(revised.phase == .partial && revised.answer == "Checkout changed.")
+            assert(
+                revised.phase == .partial && revised.answer == "Checkout changed.",
+                "\(revised.phase): \(revised.note)")
             assert(revised.instructions.last == correction && revised.previous.last == partial.answer)
             assert(store.investigationRecovery(revised) == .commitPage2)
             await github.recover()

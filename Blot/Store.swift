@@ -424,6 +424,7 @@ final class Store: ObservableObject {
     private(set) var returnPass: Task<Void, Never>?
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
+    private var investigationGenerations = Set<UUID>()
     @Published private(set) var responseWindow: ResponseWindow?
     @Published private(set) var windowAlert: UUID?
     private var endWindow: (@MainActor () -> Void)?
@@ -2761,6 +2762,7 @@ final class Store: ObservableObject {
         let owner = state.owner
         let identity = accountStatus.identity
         failures[worker.id] = nil
+        investigationGenerations.insert(worker.generation)
         let task = Task {
             @MainActor func current() throws -> Worker {
                 try Task.checkCancellation()
@@ -2806,7 +2808,8 @@ final class Store: ObservableObject {
             var received = ""
             var instructions = [String]()
             var modelPhase = false
-            defer { if !Task.isCancelled { jobs[worker.id] = nil } }
+            defer { investigationGenerations.remove(worker.generation) }
+            let saved: Bool
             do {
                 guard let metadata = try current().investigation else { throw Problem.invalid }
                 let investigation = ReadOnlyInvestigation(source: source)
@@ -2855,16 +2858,16 @@ final class Store: ObservableObject {
                                 { text in
                                     guard (try? current().instructions) == instructions else { return }
                                     received += text
-                                    if state.update(
-                                        worker.id, generation: worker.generation, reading: reading,
-                                        reviewingUpdates: reviewingUpdates,
+                                    if self.state.update(
+                                        worker.id, generation: worker.generation, reading: self.reading,
+                                        reviewingUpdates: self.reviewingUpdates,
                                         {
                                             $0.note = "Writing"
                                             $0.answer = received
                                             $0.investigation?.answerEvidence = nil
                                         })
                                     {
-                                        scheduleSave()
+                                        self.scheduleSave()
                                     }
                                 })
                         } catch is InvestigationCorrection {
@@ -2889,7 +2892,7 @@ final class Store: ObservableObject {
                         : (rows.isEmpty
                             ? "No commits returned in the reviewed window" : "Read-only GitHub review")
                 }
-                await checkAlert(after: worker, saved: true)
+                saved = true
             } catch {
                 guard (try? current()) != nil else { return }
                 let problem = (error as? Problem) ?? (error as? URLError).map(Problem.transport)
@@ -2901,27 +2904,28 @@ final class Store: ObservableObject {
                 }
                 // Account handling may clear the label. The route and generation
                 // still protect this local record from a stale completion.
-                if state.update(
-                    worker.id, generation: worker.generation, reading: reading,
-                    reviewingUpdates: reviewingUpdates,
-                    {
-                        if modelPhase {
-                            $0.investigation?.modelRetryDenied = problem?.retryDenied == true
-                            if $0.answer.isEmpty, $0.instructions == instructions { $0.answer = received }
-                        }
-                        if let info = $0.investigation { $0.coverage = info.coverage(for: $0.evidence) }
-                        $0.limitedCoverage = true
-                        $0.phase = $0.evidence.isEmpty && $0.answer.isEmpty ? .blocked : .partial
-                        $0.note =
-                            modelPhase
-                            ? (problem?.message ?? "ChatGPT didn’t finish the answer.")
-                            : "GitHub couldn’t complete the commit check."
-                    })
-                {
-                    let saved = save()
-                    await checkAlert(after: worker, saved: saved)
-                }
+                guard
+                    state.update(
+                        worker.id, generation: worker.generation, reading: reading,
+                        reviewingUpdates: reviewingUpdates,
+                        {
+                            if modelPhase {
+                                $0.investigation?.modelRetryDenied = problem?.retryDenied == true
+                                if $0.answer.isEmpty, $0.instructions == instructions { $0.answer = received }
+                            }
+                            if let info = $0.investigation { $0.coverage = info.coverage(for: $0.evidence) }
+                            $0.limitedCoverage = true
+                            $0.phase = $0.evidence.isEmpty && $0.answer.isEmpty ? .blocked : .partial
+                            $0.note =
+                                modelPhase
+                                ? (problem?.message ?? "ChatGPT didn’t finish the answer.")
+                                : "GitHub couldn’t complete the commit check."
+                        })
+                else { return }
+                saved = save()
             }
+            jobs[worker.id] = nil
+            await checkAlert(after: worker, saved: saved)
         }
         jobs[worker.id] = task
         return task
@@ -3718,7 +3722,7 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
-        if current.investigation != nil, current.phase == .running {
+        if current.phase == .running, investigationGenerations.contains(current.generation) {
             steerInvestigation(current, at: route)
             return
         }
@@ -4354,7 +4358,7 @@ final class Store: ObservableObject {
                     }
                 }
                 let inference = Inference(
-                    account: grant, allowTools: worker.investigation == nil, allowSecondTool: allowSecondTool,
+                    account: grant, allowSecondTool: allowSecondTool, allowTools: worker.investigation == nil,
                     beforeOpen: { [weak self] in
                         guard let self else { throw CancellationError() }
                         try Task.checkCancellation()
@@ -4450,9 +4454,12 @@ final class Store: ObservableObject {
                             $0.coverage = info.coverage(for: $0.evidence)
                             $0.limitedCoverage =
                                 ReadOnlyInvestigation.report(for: $0, metadata: info).isPartial
+                            $0.phase = $0.limitedCoverage == true ? .partial : .finished
+                        } else {
+                            $0.phase =
+                                (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
+                                ? .partial : .finished
                         }
-                        $0.phase =
-                            ($0.limitedCoverage ?? $0.coverage.contains("Partial")) ? .partial : .finished
                         $0.note = self.away ? selectedModel + " · Finished while away" : selectedModel
                     }
                 }
