@@ -47,6 +47,7 @@ final class Archive: @unchecked Sendable {
                 }
                 return Workspace()
             }
+            guard Untrusted.withinDepth(data) else { throw CocoaError(.fileReadCorruptFile) }
             let decoder = JSONDecoder()
             var state: Workspace
             var loaded: [UUID: Page] = [:]
@@ -61,7 +62,11 @@ final class Archive: @unchecked Sendable {
                     guard state.channels[i].turns.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
                     references[channel] = index.pages[i]
                     for id in index.pages[i] {
-                        let page = try decoder.decode(Page.self, from: Data(contentsOf: url(id)))
+                        let pageData = try Data(contentsOf: url(id))
+                        guard Untrusted.withinDepth(pageData) else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        let page = try decoder.decode(Page.self, from: pageData)
                         guard page.channel == channel, page.offset == state.channels[i].turns.count,
                             !page.turns.isEmpty, loaded[id] == nil
                         else { throw CocoaError(.fileReadCorruptFile) }
