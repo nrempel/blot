@@ -591,18 +591,16 @@ struct Conversation: View {
             .onChange(of: intents.openNeedsYou, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
-                focused = false
+                dismissChannelPresentations()
                 channelsNeeds = true
                 channels = true
             }
             .onChange(of: intents.openedChannel, initial: true) { _, opened in
                 guard opened else { return }
                 intents.openedChannel = false
-                attentionTarget = nil
-                pageDestination = nil
+                dismissChannelPresentations()
                 channels = false
                 path = []
-                focused = false
             }
             .sheet(
                 isPresented: $details,
@@ -684,6 +682,57 @@ struct Conversation: View {
             } message: {
                 Text(store.issue ?? "")
             }
+    }
+
+    private func dismissChannelPresentations() {
+        focused = false
+        historyRequest = nil
+        enableAfterDetails = false
+        details = false
+        attentionTarget = nil
+        pageDestination = nil
+        returnChoice = nil
+        returnReview = nil
+        homeReview = nil
+        reminderItem = nil
+        brief = false
+        docsDestination = nil
+        capture = nil
+        roleReview = nil
+        planReview = nil
+        answerCapture = nil
+        formatReview = nil
+        weeklyReview = nil
+        recurringReview = nil
+        reminderRequest = nil
+        showingDrafts = false
+        movingDraft = nil
+        reviewingShare = nil
+        freshRepo = nil
+        sourceAlert = nil
+        revisit = nil
+        reviewSource = false
+        showDocumentation = false
+        pageReview = nil
+        photo = nil
+        document = nil
+        preview = false
+        selectionID = nil
+        importing = false
+        store.cancelFileSelection()
+        choosingResult = false
+        searchConsent = nil
+        timing = nil
+        questionReview = nil
+        addingToCheck = nil
+        selectedDirection = nil
+        selectedBrowser = nil
+        browserControls = nil
+        picker = nil
+        store.cancelDirection()
+        store.dismissReview()
+        store.dismissDraftReview()
+        consent = false
     }
 
     private func signIn() {

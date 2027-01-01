@@ -870,6 +870,7 @@ struct Details: View {
     @State private var signOut = false
     @State private var erasureChannel: UUID?
     @State private var clear = false
+    @State private var confirmationChannel: UUID?
     @State private var rename = false
     @State private var newName = ""
     @State private var archive = false
@@ -879,6 +880,7 @@ struct Details: View {
     @ViewBuilder private var channelSettings: some View {
         if !home {
             Button("Rename channel") {
+                confirmationChannel = store.channel.id
                 newName = store.channel.name
                 rename = true
             }
@@ -889,7 +891,10 @@ struct Details: View {
                 }
             } else {
                 Toggle("Pin channel", isOn: $store.channel.pinned)
-                Button("Archive channel") { archive = true }
+                Button("Archive channel") {
+                    confirmationChannel = store.channel.id
+                    archive = true
+                }
             }
         }
     }
@@ -1131,6 +1136,7 @@ struct Details: View {
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {
+                guard confirmationChannel == store.channel.id else { return }
                 store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
                 store.save()
             }.disabled(!store.state.availableName(newName, excluding: store.channel.id))
@@ -1141,6 +1147,7 @@ struct Details: View {
             isPresented: $archive, titleVisibility: .visible
         ) {
             Button("Archive") {
+                guard confirmationChannel == store.channel.id else { return }
                 if let check = store.channel.repositoryCheck, check.active {
                     store.endRepositoryCheck(check.id)
                 }
