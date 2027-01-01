@@ -275,8 +275,26 @@ enum OAuthChecks {
             plan = try await OAuthConnections(vault: MemoryVault(), send: world.send).plan(
                 for: AuthWorld.endpoint)
             check(plan.issuer.token.absoluteString == "https://login.example.com/tenant/token")
-            check(plan.scopes == ["notes.read", "notes.write", "offline_access"])
+            // With no scope in the challenge a write scope is never picked over a read one.
+            check(plan.scopes == ["notes.read", "offline_access"] && plan.unconfirmed.isEmpty)
         }
+        // Only write or unreadable names: they are requested, and flagged for explicit acceptance.
+        world = AuthWorld()
+        world.header = "Bearer"
+        world.protected["scopes_supported"] = ["notes.write", "default"]
+        plan = try await OAuthConnections(vault: MemoryVault(), send: world.send).plan(
+            for: AuthWorld.endpoint)
+        check(plan.scopes == ["notes.write", "default", "offline_access"])
+        check(plan.unconfirmed == ["notes.write", "default"])
+        check(OAuthScope.fallback(["read", "write"]) == ["read"])
+        check(
+            OAuthScope.fallback(["org:read", "project:write", "dashboard:read"]) == [
+                "org:read", "dashboard:read",
+            ])
+        for name in ["read_write", "notes.readwrite", "thread", "already", "read:admin", "spreadsheets"] {
+            check(!OAuthScope.readOnly(name), name)
+        }
+        for name in ["READ", "files.read.all"] { check(OAuthScope.readOnly(name) == (name == "READ"), name) }
         check(
             OAuthIssuer.locations(URL(string: "https://login.example.com")!).map(\.path) == [
                 "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration",

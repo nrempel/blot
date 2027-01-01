@@ -227,6 +227,37 @@ struct OAuthIssuer: Codable, Equatable {
     }
 }
 
+/// Sorts a server’s scope names by what the name alone shows. Names are
+/// the server’s claim, so this only ever narrows a request.
+enum OAuthScope {
+    private static let identity: Set = ["openid", "profile", "email", "offline_access"]
+    private static let reading: Set = ["read", "readonly", "ro", "view", "viewer", "reader"]
+    private static let changing: Set = [
+        "write", "readwrite", "rw", "admin", "manage", "create", "update", "delete", "edit", "modify", "send",
+        "all", "full",
+    ]
+
+    private static func words(_ scope: String) -> Set<String> {
+        Set(scope.lowercased().split { !$0.isLetter }.map(String.init))
+    }
+
+    /// Sign-in plumbing that grants no access to the server’s data.
+    static func neutral(_ scope: String) -> Bool { identity.contains(scope) }
+
+    /// The name says reading and nothing in it says changing.
+    static func readOnly(_ scope: String) -> Bool {
+        let words = words(scope)
+        return !words.isDisjoint(with: reading) && words.isDisjoint(with: changing)
+    }
+
+    /// What to ask for when the 401 named no scope: the read-only ones
+    /// when any can be told apart, otherwise everything the resource lists.
+    static func fallback(_ supported: [String]) -> [String] {
+        let reads = supported.filter(readOnly)
+        return reads.isEmpty ? supported : reads
+    }
+}
+
 /// What the person reviews before any browser opens.
 struct OAuthPlan: Equatable {
     enum Registration: Equatable { case document, dynamic }
@@ -241,6 +272,9 @@ struct OAuthPlan: Equatable {
     var server: String { endpoint.host ?? "" }
     /// Where the browser opens, which can differ from the issuer’s own host.
     var signIn: String { issuer.authorization.host ?? "" }
+    /// Requested scopes whose names don’t show they are read-only. The
+    /// person must accept these by name before the browser opens.
+    var unconfirmed: [String] { scopes.filter { !OAuthScope.neutral($0) && !OAuthScope.readOnly($0) } }
 }
 
 /// One authorization request. Lives in memory only and is used once.
@@ -408,10 +442,11 @@ actor OAuthConnections {
         } else {
             throw OAuthFailure.needsRegistration
         }
-        // Least privilege: the challenge, else what the resource lists.
+        // Least privilege: the challenge, else the read-only scopes the
+        // resource lists. Write scopes are never picked when reads exist.
         var scopes =
             challenge.scopes.isEmpty
-            ? OAuthText.scopes(described["scopes_supported"]) ?? [] : challenge.scopes
+            ? OAuthScope.fallback(OAuthText.scopes(described["scopes_supported"]) ?? []) : challenge.scopes
         if metadata.offline, !scopes.isEmpty, !scopes.contains("offline_access") {
             scopes.append("offline_access")
         }

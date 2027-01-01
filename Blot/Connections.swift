@@ -134,6 +134,7 @@ struct ConnectionSetup: View {
     @State private var busy = false
     @State private var problem: String?
     @State private var work: Task<Void, Never>?
+    @State private var accepted = false
 
     private var endpoint: URL? {
         if let reconnecting { return reconnecting.endpoint }
@@ -204,11 +205,26 @@ struct ConnectionSetup: View {
             if plan.scopes.isEmpty {
                 Text("The server named none. Its sign-in page decides.").foregroundStyle(.secondary)
             }
-            ForEach(plan.scopes, id: \.self) { Text($0).font(.body.monospaced()) }
+            ForEach(plan.scopes.filter { !plan.unconfirmed.contains($0) }, id: \.self) {
+                Text($0).font(.body.monospaced())
+            }
         } header: {
             Text("Permissions Blot will ask for")
         } footer: {
             Text("Only what the server said this connection needs. The names are the server’s own.")
+        }
+        if !plan.unconfirmed.isEmpty {
+            Section {
+                ForEach(plan.unconfirmed, id: \.self) { Text($0).font(.body.monospaced()) }
+                Toggle("Allow these permissions", isOn: $accepted)
+                    .accessibilityIdentifier("connection-accept-scopes")
+            } header: {
+                Text("May allow changes")
+            } footer: {
+                Text(
+                    "This server offers no permission Blot can tell is read-only, so signing in grants these. They may let an app change or delete things in your account. Blot still hides every tool that isn’t read-only, but the permission itself is broader than Blot needs."
+                )
+            }.accessibilityIdentifier("connection-write-scopes")
         }
         Section {
             Text(
@@ -225,7 +241,8 @@ struct ConnectionSetup: View {
                         : "")
                     + " Tools that can change anything stay hidden."
             )
-            Button("Continue in browser") { signIn(plan) }.disabled(busy)
+            Button("Continue in browser") { signIn(plan) }
+                .disabled(busy || (!plan.unconfirmed.isEmpty && !accepted))
                 .accessibilityIdentifier("connection-continue")
         }
     }
@@ -235,6 +252,7 @@ struct ConnectionSetup: View {
         busy = true
         problem = nil
         Task {
+            accepted = false
             do { plan = try await OAuthConnections.device.plan(for: endpoint) } catch {
                 problem = error.localizedDescription
             }
@@ -243,7 +261,7 @@ struct ConnectionSetup: View {
     }
 
     private func signIn(_ plan: OAuthPlan) {
-        guard !busy else { return }
+        guard !busy, plan.unconfirmed.isEmpty || accepted else { return }
         busy = true
         problem = nil
         work = Task {
