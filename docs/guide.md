@@ -10,6 +10,8 @@ You can also start writing in **General**. If the thought grows into an ongoing 
 
 Open **… → Channel brief**. Enable **Use in replies** for the role and any decisions you want included with future requests. Leave private notes switched off. These choices apply only to this channel.
 
+Search the brief by wording or entry type, including completed follow-ups. Tap the hand in the toolbar to open **Brief sharing**. Review what goes into ordinary replies and which follow-ups would be included again if reopened. Tap one entry to edit it, or choose **Turn off for all entries**. Your notes and alerts stay in place. Copies in drafts, past messages and specialist instructions remain separate.
+
 Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
 
 ### Keep a specialist

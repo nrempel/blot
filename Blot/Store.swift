@@ -743,6 +743,23 @@ final class Store: ObservableObject {
         save()
     }
 
+    func stopSharingBrief(_ review: BriefSharingReview) -> Bool {
+        guard !review.entries.isEmpty, state.selected == review.channelID,
+            review == BriefSharingReview(channel, owner: state.owner),
+            let index = state.channels.firstIndex(where: { $0.id == review.channelID })
+        else { return false }
+        var next = state
+        var items = channel.brief
+        for i in items.indices { items[i].shared = false }
+        next.channels[index].savedItems = items
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
+    }
+
     func reviseBrief(
         in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil,
         answer: AnswerCapture? = nil, now: Date = .now

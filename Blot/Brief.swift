@@ -351,6 +351,17 @@ extension Channel {
         FollowUpWindow(self, at: now).first
     }
 
+    func searchBrief(_ phrase: String) -> [BriefItem] {
+        let term = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return brief }
+        return brief.filter { item in
+            [
+                item.description, item.kind.rawValue, item.done ? "Completed" : "",
+                item.shared && !item.done ? "In replies" : "",
+            ].contains { $0.localizedStandardContains(term) }
+        }
+    }
+
     var sharedBrief: [BriefItem] { brief.filter { $0.shared && !$0.done } }
 
     var draftRole: BriefItem? {
@@ -890,5 +901,18 @@ extension AnswerCapture {
             text: "Section titles for similar reports, in order\n" + labels,
             source: route.turn, answerCopy: true)
         return item.valid ? item : nil
+    }
+}
+
+/// A completed entry may still have sharing enabled if reopened.
+struct BriefSharingReview: Equatable {
+    let channelID: UUID
+    let owner: UUID?
+    let entries: [BriefItem]
+
+    init(_ channel: Channel, owner: UUID?) {
+        channelID = channel.id
+        self.owner = owner
+        entries = channel.brief.filter(\.shared)
     }
 }

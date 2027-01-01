@@ -1,6 +1,7 @@
 import Foundation
 
 @MainActor func checkBrief() throws {
+    try checkBriefSharing()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = Store(localFolder: folder)
@@ -892,4 +893,45 @@ import Foundation
     } catch is Problem {}
     assert(stale == [current.reminderID])
     print("Next-date alerts follow exact saved successors across channels and survive denial without replay")
+}
+
+@MainActor private func checkBriefSharing() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    let role = BriefItem(kind: .remit, text: "Watch the café", shared: true)
+    let old = BriefItem(kind: .commitment, text: "Call", shared: true, due: .now, done: true)
+    let next = BriefItem(
+        kind: .commitment, text: "Review", shared: true, due: Date().addingTimeInterval(5000))
+    let privateNote = BriefItem(kind: .fact, text: "Local only")
+    store.channel.savedItems = [role, old, next]
+    let review = BriefSharingReview(store.channel, owner: nil)
+    assert(review.entries == [role, old, next])
+    assert(store.channel.searchBrief(" CAFE ") == [role])
+    assert(store.channel.searchBrief("Completed") == [old])
+    assert(store.channel.searchBrief("in replies") == [role, next])
+    assert(!store.stopSharingBrief(BriefSharingReview(store.channel, owner: UUID())))
+    var other = Channel(name: "Other")
+    assert(other.keep(BriefItem(kind: .fact, text: "Unchanged", shared: true)))
+    store.state.channels.append(other)
+    store.state.selected = other.id
+    assert(!store.stopSharingBrief(review))
+    store.state.selected = id
+    store.channel.savedItems?[0].text = "Edited"
+    assert(!store.stopSharingBrief(review) && store.channel.sharedBrief.count == 2)
+    let updated = BriefSharingReview(store.channel, owner: nil)
+    store.channel.savedItems?.append(privateNote)
+    store.channel.draft = "Keep me"
+    var expected = store.channel.brief
+    for i in expected.indices { expected[i].shared = false }
+    assert(store.stopSharingBrief(updated))
+    assert(!store.stopSharingBrief(updated))
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.brief == expected && restored.channel.draft == "Keep me")
+    assert(restored.channel.upcoming.first?.reminderID == next.reminderID)
+    assert(restored.state.channels.last?.sharedBrief == other.sharedBrief)
+    let worker = Worker(title: "Check", instructions: ["Status?"])
+    let input = try restored.state.input(for: worker, in: restored.channel)
+    assert(input.count == 1)
 }

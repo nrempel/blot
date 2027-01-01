@@ -270,6 +270,8 @@ struct ChannelBrief: View {
     @State private var checking: BriefItem?
     @State private var busy = false
     @State private var failed = false
+    @State private var query = ""
+    @State private var pendingReview: BriefSharingReview?
     private var channel: Channel { store.channel }
 
     var body: some View {
@@ -278,62 +280,21 @@ struct ChannelBrief: View {
                 let window = FollowUpWindow(channel, at: timeline.date)
                 ScrollViewReader { reader in
                     List {
-                        let focus = channel.brief.filter { $0.kind == .remit }
-                        Section {
-                            if focus.isEmpty {
-                                Button("What should Blot look after?", systemImage: "plus") {
-                                    editing = BriefItem(kind: .remit, text: "")
+                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            overview(window)
+                        } else {
+                            let results = channel.searchBrief(query)
+                            if results.isEmpty {
+                                ContentUnavailableView.search(text: query)
+                            }
+                            ForEach(results) { item in
+                                VStack(alignment: .leading) {
+                                    if item.done {
+                                        Text("Completed").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if item.due != nil && !item.done { followUp(item) } else { entry(item) }
                                 }
                             }
-                            ForEach(focus) { item in entry(item) }
-                        }
-                        if window.all.count > 1 {
-                            NavigationLink {
-                                PlanFollowUps(channelID: channel.id) { dismiss() }
-                            } label: {
-                                Label("Plan together", systemImage: "list.number")
-                            }
-                        }
-                        ForEach(FollowUpWindow.Period.allCases) { period in
-                            let items = window[period]
-                            if !items.isEmpty {
-                                Section(period.rawValue) {
-                                    ForEach(items) { item in followUp(item) }
-                                }
-                            }
-                        }
-                        let notes = channel.brief.filter {
-                            $0.kind == .decision || $0.kind == .procedure || $0.kind == .fact
-                        }
-                        if !notes.isEmpty {
-                            Section("Worth remembering") { ForEach(notes) { item in entry(item) } }
-                        }
-                        let finished = channel.brief.filter(\.done)
-                        if !finished.isEmpty {
-                            DisclosureGroup("Completed · " + String(finished.count)) {
-                                ForEach(finished) { item in entry(item) }
-                            }
-                        }
-                        Section {
-                            if !store.tour && !store.sourceTour {
-                                NavigationLink {
-                                    ReuseBrief(channelID: channel.id, owner: store.state.owner) { dismiss() }
-                                } label: {
-                                    Label("Reuse a brief", systemImage: "doc.on.doc")
-                                }
-                                NavigationLink {
-                                    CalendarImport(channelID: channel.id)
-                                } label: {
-                                    Label("From Calendar", systemImage: "calendar")
-                                }
-                            }
-                            Button("Add to brief", systemImage: "plus") {
-                                editing = BriefItem(kind: .fact, text: "")
-                            }
-                        } footer: {
-                            Text(
-                                "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send."
-                            )
                         }
                     }
                     .buttonStyle(.borderless)
@@ -342,8 +303,16 @@ struct ChannelBrief: View {
                     }
                 }
             }
+            .searchable(text: $query, prompt: "Find in brief")
             .navigationTitle(channel.name + (store.tour ? " · Tour" : " brief"))
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        sharingReview
+                    } label: {
+                        Label("Brief sharing", systemImage: "hand.raised")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .sheet(item: $editing) { item in
@@ -379,6 +348,117 @@ struct ChannelBrief: View {
             }
             .alert("Finish your current draft first", isPresented: $busy) { Button("OK") {} }
             .alert("Couldn’t save the change", isPresented: $failed) { Button("OK") {} }
+        }
+    }
+
+    @ViewBuilder private func overview(_ window: FollowUpWindow) -> some View {
+        let focus = channel.brief.filter { $0.kind == .remit }
+        Section {
+            if focus.isEmpty {
+                Button("What should Blot look after?", systemImage: "plus") {
+                    editing = BriefItem(kind: .remit, text: "")
+                }
+            }
+            ForEach(focus) { item in entry(item) }
+        }
+        if window.all.count > 1 {
+            NavigationLink {
+                PlanFollowUps(channelID: channel.id) { dismiss() }
+            } label: {
+                Label("Plan together", systemImage: "list.number")
+            }
+        }
+        ForEach(FollowUpWindow.Period.allCases) { period in
+            let items = window[period]
+            if !items.isEmpty {
+                Section(period.rawValue) {
+                    ForEach(items) { item in followUp(item) }
+                }
+            }
+        }
+        let notes = channel.brief.filter {
+            $0.kind == .decision || $0.kind == .procedure || $0.kind == .fact
+        }
+        if !notes.isEmpty {
+            Section("Worth remembering") { ForEach(notes) { item in entry(item) } }
+        }
+        let finished = channel.brief.filter(\.done)
+        if !finished.isEmpty {
+            DisclosureGroup("Completed · " + String(finished.count)) {
+                ForEach(finished) { item in entry(item) }
+            }
+        }
+        Section {
+            if !store.tour && !store.sourceTour {
+                NavigationLink {
+                    ReuseBrief(channelID: channel.id, owner: store.state.owner) { dismiss() }
+                } label: {
+                    Label("Reuse a brief", systemImage: "doc.on.doc")
+                }
+                NavigationLink {
+                    CalendarImport(channelID: channel.id)
+                } label: {
+                    Label("From Calendar", systemImage: "calendar")
+                }
+            }
+            Button("Add to brief", systemImage: "plus") {
+                editing = BriefItem(kind: .fact, text: "")
+            }
+        } footer: {
+            Text(
+                "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send."
+            )
+        }
+
+    }
+
+    private var sharingReview: some View {
+        let review = BriefSharingReview(channel, owner: store.state.owner)
+        let dormant = review.entries.filter(\.done)
+        return List {
+            Section {
+                if channel.sharedBrief.isEmpty {
+                    Label("No brief entries included", systemImage: "lock")
+                }
+                ForEach(channel.sharedBrief) { item in entry(item) }
+            } header: {
+                Text("In replies")
+            } footer: {
+                Text(
+                    "Blot includes these entries with ordinary messages to OpenAI in this channel. Saved specialists have separate instructions."
+                )
+            }
+            if !dormant.isEmpty {
+                Section("Only if reopened") {
+                    ForEach(dormant) { item in entry(item) }
+                }
+            }
+            if !review.entries.isEmpty {
+                Section {
+                    Button("Turn off for all entries", role: .destructive) { pendingReview = review }
+                } footer: {
+                    Text(
+                        "Keeps your notes, dates and alerts. Check drafts and conversation history separately for copies."
+                    )
+                }
+            }
+        }
+        .buttonStyle(.borderless)
+        .navigationTitle("Brief sharing")
+        .confirmationDialog(
+            "Stop including this brief in replies?",
+            isPresented: Binding(
+                get: { pendingReview != nil }, set: { if !$0 { pendingReview = nil } }),
+            titleVisibility: .visible, presenting: pendingReview
+        ) { snapshot in
+            Button("Turn off for all entries", role: .destructive) {
+                failed = !store.stopSharingBrief(snapshot)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "This turns off Use in replies for the whole brief, including completed follow-ups. Messages already sent stay unchanged."
+            )
         }
     }
 
