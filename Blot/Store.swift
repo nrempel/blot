@@ -486,6 +486,11 @@ final class Store: ObservableObject {
                 tour = true
                 archive = nil
                 state = .example
+                if ProcessInfo.processInfo.arguments.contains("--plan-limit-tour") {
+                    // Synthetic pause for visual checks. No account or request exists.
+                    state.planPause = .limit
+                    accountStatus = .enabled("Tour")
+                }
                 return
             }
         #endif
@@ -1813,8 +1818,8 @@ final class Store: ObservableObject {
             try await Inference(account: $0).catalog()
         }
     ) {
-        guard suspended, !state.waitingToResume, renewalDeadline == nil, !loading, !identityMismatch,
-            label != nil
+        guard suspended, !tour, !state.waitingToResume, renewalDeadline == nil, !loading,
+            !identityMismatch, label != nil
         else { return }
         if state.requestPause == .access || state.requestPause == .ineligible {
             loadCatalog(checkingAccess: true, loadModels: loadModels)
@@ -3513,7 +3518,7 @@ final class Store: ObservableObject {
 
     var canRequest: Bool {
         !away
-            && (tour
+            && ((tour && !suspended)
                 || (!suspended && renewalDeadline == nil && !identityMismatch && !loading && !model.isEmpty
                     && label != nil))
     }

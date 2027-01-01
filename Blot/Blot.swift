@@ -682,9 +682,14 @@ struct Conversation: View {
             }
             .onChange(of: canWelcome, initial: true) { _, ready in
                 if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
+                #if DEBUG
+                    if store.tour && ProcessInfo.processInfo.arguments.contains("--plan-welcome-tour") {
+                        welcomingPlan = true
+                    }
+                #endif
             }
             .alert("You’re using your ChatGPT plan", isPresented: $welcomingPlan) {
-                Button("Got it") { planWelcome.acknowledge() }
+                Button("Got it") { if !store.tour { planWelcome.acknowledge() } }
             } message: {
                 Text(
                     "Eligible requests in Blot use your ChatGPT plan. Choose Manage usage in the conversation menu to review your limits in ChatGPT settings."
@@ -1970,7 +1975,19 @@ struct PlanNotice: View {
     var body: some View {
         VStack(spacing: 6) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if reason == .limit {
+                // The code alone says neither which limit applies nor when it resets.
+                Text(
+                    "This may be your ChatGPT plan’s limit or a limit set for Blot. On Plus, the five-hour limit is shared with every app using your plan. Your draft is saved."
+                )
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                // The banner sits above the composer. Keep it from covering the conversation.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .accessibilityIdentifier("plan-limit-detail")
+            }
             if let retryAfter, retryAfter > Date.now {
                 TimelineView(.explicit([Date.now, retryAfter])) { context in
                     if context.date < retryAfter {
@@ -2011,7 +2028,7 @@ struct PlanNotice: View {
         return switch reason {
         case .access: "Check your ChatGPT account"
         case .ineligible: "This workspace isn’t eligible for ChatGPT plan use"
-        case .limit: "ChatGPT plan limit reached"
+        case .limit: "Usage limit reached"
         case .unavailable: "ChatGPT plan availability unknown"
         }
     }
@@ -2026,7 +2043,9 @@ struct PlanNotice: View {
             Button("Check access…", action: resume)
         } else {
             if !testServer {
-                Link("Manage usage", destination: PlanPause.usage).buttonStyle(.borderedProminent)
+                Link(destination: PlanPause.usage) {
+                    Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
+                }.buttonStyle(.borderedProminent)
             }
             Button("Resume requests…", action: resume)
         }
