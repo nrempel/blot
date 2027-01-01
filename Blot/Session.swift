@@ -623,6 +623,7 @@ struct SignInPresentation {
         case textDelta = "text-delta"
         case answerComplete = "answer-complete"
         case clockRoundTrip = "clock-round-trip"
+        case twoToolRoundTrip = "two-tool-round-trip"
         case pairResponding = "pair-responding"
         case pairRestored = "pair-restored"
         case steeringRestored = "steering-restored"

@@ -1070,11 +1070,14 @@ struct DeviceCall {
     }
     private let action: Action
 
-    init?(output: [[String: Any]], round: Int) throws {
+    init?(output: [[String: Any]], round: Int, allowSecond: Bool = false) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
-        let invalid = Problem("Unsupported tool request. Nothing was executed.")
-        guard round == 0, calls.count == 1, let call = calls.first,
+        let invalid = Problem(
+            round == 0
+                ? "Unsupported tool request. Nothing was executed."
+                : "Blot stopped before running another device check.")
+        guard round == 0 || (round == 1 && allowSecond), calls.count == 1, let call = calls.first,
             call["namespace"] as? String == "blot",
             let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
             let args = call["arguments"] as? String, args.utf8.count <= 2048,

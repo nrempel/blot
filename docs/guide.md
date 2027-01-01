@@ -131,6 +131,8 @@ For a longer check, try “Use the calculator to add 12.50 and 7.50, work out 8.
 
 A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.
 
+For a question that needs two checks, try “Read the UTC clock, then use the calculator to work out how many minutes remain until 18:00 UTC tomorrow.” Open **Review before sending** and turn on **Allow a second device check**. This lets each worker call the clock or calculator up to twice in sequence. Each result goes back to ChatGPT, so this can use up to three requests per worker or six with an independent review. The model may use fewer. Expand the assignment to see each result in order. The switch applies only to this send. Replies and retries go back to one check per worker.
+
 If the connection drops, open the thread. **Device result kept on this iPhone** means the tool ran locally and Blot held its result. The initial request may still count toward usage. **Follow-up delivery unconfirmed** means Blot saved the device result but hasn’t seen a response to it. **Follow-up started** shows when your iPhone first saw OpenAI responding to that result. Only **Follow-up response received** confirms completion. Retrying starts a fresh attempt and may run a tool again.
 
 ## Find an answer across channels

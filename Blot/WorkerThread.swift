@@ -57,6 +57,9 @@ struct WorkerThread: View {
                                         if let reading = attempt.reading {
                                             ToolReceipt(reading: reading, waiting: false)
                                         }
+                                        if let reading = attempt.secondReading {
+                                            ToolReceipt(reading: reading, waiting: false)
+                                        }
                                         if !attempt.answer.isEmpty {
                                             Text(attempt.answer).textSelection(.enabled)
                                         }
@@ -69,12 +72,7 @@ struct WorkerThread: View {
                                     .font(.subheadline)
                                 }
                             }
-                            if let reading = worker.readings?.first(where: { $0.instruction == index }) {
-                                ToolReceipt(
-                                    reading: reading,
-                                    waiting: worker.phase == .running
-                                        && index == worker.instructions.count - 1)
-                            }
+                            ToolHistory(worker: worker, instruction: index)
                             if let previous = worker.answer(beforeRevisionAt: index) {
                                 let stamp = worker.stamp(beforeRevisionAt: index)
                                 let title =
@@ -738,6 +736,21 @@ struct ReplyReviewSheet: View {
     }
 }
 
+struct ToolHistory: View {
+    let worker: Worker
+    let instruction: Int
+
+    var body: some View {
+        let records = (worker.readings ?? []).filter { $0.instruction == instruction }
+        ForEach(records.indices, id: \.self) { index in
+            ToolReceipt(
+                reading: records[index],
+                waiting: worker.phase == .running && instruction == worker.instructions.count - 1
+                    && index == records.count - 1)
+        }
+    }
+}
+
 struct ToolReceipt: View {
     let reading: ToolReading
     let waiting: Bool
@@ -855,6 +868,18 @@ struct DraftReviewSheet: View {
                 }
                 ContextChoicesSection(channel: channel, history: review.history, choices: $choices)
                 attachments
+                Section {
+                    Toggle("Allow a second device check", isOn: $choices.allowSecondTool)
+                        .accessibilityIdentifier("allow-second-tool")
+                } footer: {
+                    Text(
+                        choices.allowSecondTool
+                            ? (channel.parallelReview == true
+                                ? "Each worker can use the clock or calculator twice. Up to six requests on your ChatGPT plan for this send."
+                                : "Blot can use the clock or calculator twice. Up to three requests on your ChatGPT plan for this send.")
+                            : "Each worker can use the clock or calculator once. Returning the result uses another request on your plan."
+                    )
+                }
                 Section {
                     LabeledContent("ChatGPT", value: review.account)
                     LabeledContent("Model", value: review.model)

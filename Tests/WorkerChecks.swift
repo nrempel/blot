@@ -2848,7 +2848,115 @@ extension WorkerChecks {
         )
     }
 
+    private static func checkTwoTools() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clock =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"clock-id"}]}}"#
+        let calc =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"calculate","arguments":"{\"operation\":\"sum\",\"values\":[\"3\",\"4\"]}","call_id":"calc-id"}]}}"#
+        let done =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checked."}]}]}}"#
+        for mode in ["pair", "duplicate", "third", "withdraw", "ordinary", "retry"] {
+            let folder = root.appendingPathComponent(mode)
+            let store = Store(localFolder: folder)
+            store.accountStatus = .enabled("Test")
+            store.model = "Current"
+            let wire = StreamWire()
+            try await StreamTest.$wire.withValue(wire) {
+                store.channel.draft = "Check"
+                store.channel.parallelReview = mode == "pair"
+                store.channel.setPreference("Be brief")
+                store.reviewDraft()
+                let id = store.draftReview!.id
+                let choices = RequestChoices(allowSecondTool: true)
+                if mode == "ordinary" {
+                    store.dismissDraftReview()
+                    store.confirmDraft(id, choices: choices)
+                    store.submit()
+                } else {
+                    store.confirmDraft(id, choices: choices)
+                }
+                try await Responses.waitFor { wire.calls["Check"] != nil }
+                wire.calls["Check"]!.yield(clock)
+                try await Responses.waitFor { wire.calls["result-clock-id"] != nil }
+                let second =
+                    try JSONSerialization.jsonObject(with: wire.bodies["result-clock-id"]!) as! [String: Any]
+                assert((second["tools"] as! [Any]).isEmpty == (mode == "ordinary"))
+                if mode == "withdraw" { store.channel.setPreference("") }
+                let step =
+                    mode == "duplicate" ? calc.replacingOccurrences(of: "calc-id", with: "clock-id") : calc
+                wire.calls["result-clock-id"]!.yield(step)
+                if ["ordinary", "withdraw", "duplicate"].contains(mode) {
+                    try await Responses.waitFor { store.channel.runningCount == 0 }
+                    let blocked = store.channel.workers[0]
+                    assert(blocked.phase == .blocked && blocked.readings?.count == 1 && wire.calls.count == 2)
+                    assert(blocked.currentReading?.followUpWithheld != true)
+                    return
+                }
+                try await Responses.waitFor { wire.calls["result-calc-id"] != nil }
+                let final =
+                    try JSONSerialization.jsonObject(with: wire.bodies["result-calc-id"]!) as! [String: Any]
+                let input = final["input"] as! [[String: Any]]
+                assert((final["tools"] as! [Any]).isEmpty && final["parallel_tool_calls"] == nil)
+                assert(
+                    input.compactMap { $0["call_id"] as? String } == [
+                        "clock-id", "clock-id", "calc-id", "calc-id",
+                    ])
+                assert(input.last?["output"] as? String == "3 + 4 = 7")
+                let restored = Store(localFolder: folder)
+                let paused = restored.channel.workers[0]
+                assert(paused.phase == .paused && paused.readings?.count == 2)
+                assert(
+                    paused.readings?.first?.responseCompleted == true
+                        && paused.currentReading?.responseCompleted == false)
+                let archived = String(decoding: try JSONEncoder().encode(restored.state), as: UTF8.self)
+                assert(!archived.contains("clock-id") && !archived.contains("calc-id"))
+                if mode == "pair" {
+                    wire.calls["Check-review"]!.yield(done)
+                    wire.calls["result-calc-id"]!.yield(done)
+                    try await Responses.waitFor { store.channel.runningCount == 0 }
+                    let saved = Store(localFolder: folder).channel.workers
+                    assert(saved.allSatisfy { $0.phase == .finished && $0.answer == "Checked." })
+                    assert(
+                        saved[0].readings?.allSatisfy { $0.responseCompleted } == true
+                            && saved[1].readings == nil)
+                } else if mode == "third" {
+                    wire.calls["result-calc-id"]!.yield(
+                        clock.replacingOccurrences(of: "clock-id", with: "extra"))
+                    try await Responses.waitFor { store.channel.runningCount == 0 }
+                    assert(store.channel.workers[0].phase == .blocked && wire.calls.count == 3)
+                } else {
+                    wire.calls["result-calc-id"]!.finish()
+                    try await Responses.waitFor { store.channel.runningCount == 0 }
+                    let blocked = store.channel.workers[0]
+                    store.reviewRetry(blocked, in: store.channel.turns[0].id)
+                    let review = store.pendingReview!
+                    wire.calls.removeAll()
+                    store.confirmReview(review.id, choices: choices, answerVersion: review.answerVersion)
+                    try await Responses.waitFor { wire.calls["Check"] != nil }
+                    let old = store.channel.workers[0].attempts!.last!
+                    assert(
+                        old.reading == blocked.readings?.first && old.secondReading == blocked.currentReading)
+                    wire.calls["Check"]!.yield(clock)
+                    try await Responses.waitFor { wire.calls["result-clock-id"] != nil }
+                    let retry =
+                        try JSONSerialization.jsonObject(with: wire.bodies["result-clock-id"]!)
+                        as! [String: Any]
+                    assert((retry["tools"] as! [Any]).isEmpty)
+                    wire.calls["result-clock-id"]!.yield(done)
+                    try await Responses.waitFor { store.channel.runningCount == 0 }
+                    assert(store.channel.workers[0].readings?.count == 1)
+                }
+            }
+        }
+        print(
+            "Two sequential device checks preserved worker isolation, exact call order, context withdrawal, capped retries and receipts"
+        )
+    }
+
     static func checkCalculation() async throws {
+        try await checkTwoTools()
         try await checkWorksheet()
         func calculate(_ operation: String, _ values: [String]) throws -> Calculation {
             try Calculation(arguments: ["operation": operation, "values": values])

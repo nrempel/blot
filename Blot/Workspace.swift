@@ -560,6 +560,7 @@ struct Channel: Codable, Identifiable {
             id: worker.generation, instruction: instruction,
             phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
             reading: worker.readings?.first { $0.instruction == instruction },
+            secondReading: worker.readings?.filter { $0.instruction == instruction }.dropFirst().first,
             responseStarted: worker.responseStarted, requestModel: worker.requestModel)
         worker.pendingTool = nil
         worker.requestModel = nil
@@ -1134,6 +1135,7 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     let answer: String
     let updated: Date?
     let reading: ToolReading?
+    var secondReading: ToolReading?
     var responseStarted: Date?
     var requestModel: String?
 }
@@ -1196,7 +1198,9 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     mutating func withholdChangedContext() {
-        if currentReading != nil, let index = readings?.indices.last {
+        if currentReading?.followUpStarted != nil {
+            note = "Channel context changed. Blot stopped before the next device check."
+        } else if currentReading != nil, let index = readings?.indices.last {
             readings?[index].followUpWithheld = true
             note = "Channel context changed. The device result stayed on this iPhone."
         } else if responseStarted != nil {
@@ -1210,6 +1214,9 @@ struct Worker: Codable, Identifiable, Equatable {
     var deliveryNotice: String {
         if requestWithheld == true { return "Blot didn’t send this request to OpenAI." }
         if currentReading?.followUpWithheld == true {
+            if readings?.filter({ $0.instruction == instructions.count - 1 }).count == 2 {
+                return "Earlier requests may count toward usage. Blot didn’t send the second device result."
+            }
             return "The first request may count toward usage. Blot didn’t send the device result."
         }
         if let reading = currentReading, !reading.responseCompleted {
@@ -1249,6 +1256,8 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     mutating func recordTool(_ date: Date, calculation: Calculation? = nil) {
+        // Another validated tool request arrived in a completed follow-up.
+        if currentReading?.followUpStarted != nil { completeToolResponse() }
         var records = readings ?? []
         records.append(ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation))
         readings = records

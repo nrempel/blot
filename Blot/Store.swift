@@ -15,6 +15,7 @@ struct RequestChoices {
     var includeComparisonAnswer = false
     var omitSearchAnswer = false
     var useAnswerEnding = false
+    var allowSecondTool = false
 }
 
 extension RequestChoices {
@@ -3221,7 +3222,8 @@ final class Store: ObservableObject {
         guard canChangeDraft, !away, state.owner == owner, channel.archived != true,
             let index = state.channels.firstIndex(where: { $0.id == route.channel }),
             route.resolve(in: channel) == worker, worker.phase == .blocked,
-            let tool = worker.pendingTool, worker.currentReading == nil,
+            let tool = worker.pendingTool,
+            worker.currentReading == nil || worker.currentReading?.followUpStarted != nil,
             channel.reply(to: worker.id).isEmpty,
             let turn = channel.turns.firstIndex(where: { $0.id == route.turn }),
             let position = channel.turns[turn].workers.firstIndex(of: worker)
@@ -3751,7 +3753,9 @@ final class Store: ObservableObject {
         #if os(iOS)
             if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
         #endif
-        dispatch(assignment.workers, in: next, draftScope: scope)
+        dispatch(
+            assignment.workers, in: next, draftScope: scope,
+            allowSecondTool: review != nil && choices.allowSecondTool)
     }
 
     func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
@@ -3882,7 +3886,8 @@ final class Store: ObservableObject {
     }
 
     private func dispatch(
-        _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil
+        _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil,
+        allowSecondTool: Bool = false
     ) {
         let before = channel
         var committed = next
@@ -3912,10 +3917,13 @@ final class Store: ObservableObject {
             }
         #endif
         cancelAttemptOptions(for: Set(workers.map(\.id)))
-        for worker in workers { run(worker, in: draftScope ?? next, review: review) }
+        for worker in workers {
+            run(worker, in: draftScope ?? next, review: review, allowSecondTool: allowSecondTool)
+        }
     }
 
-    private func run(_ worker: Worker, in next: Channel, review: ReplyReview?) {
+    private func run(_ worker: Worker, in next: Channel, review: ReplyReview?, allowSecondTool: Bool = false)
+    {
         jobs[worker.id]?.cancel()
         failures[worker.id] = nil
         #if DEBUG
@@ -3972,7 +3980,7 @@ final class Store: ObservableObject {
                     }
                 }
                 let inference = Inference(
-                    account: grant,
+                    account: grant, allowSecondTool: allowSecondTool,
                     beforeOpen: { [weak self] in
                         guard let self else { throw CancellationError() }
                         try Task.checkCancellation()

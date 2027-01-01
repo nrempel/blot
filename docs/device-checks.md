@@ -43,7 +43,8 @@ Keep the terminal open and do the sign-in steps yourself. First enter a fictiona
 | `models-loaded` | Blot loaded a usable model list. This can also happen on a subsequent launch with a saved session. |
 | `text-delta` | At least one streamed text fragment arrived. |
 | `answer-complete` | A response reached the completion event with text. |
-| `clock-round-trip` | The model requested the local UTC clock and the follow-up request returned a completed answer. |
+| `clock-round-trip` | The model requested the local UTC clock and the request sequence returned a completed answer. |
+| `two-tool-round-trip` | One worker received text through completion after two successive device calls and two follow-up requests. |
 | `pair-responding` | In the same assignment, both workers had received a response start while both were still running in Blot. |
 | `pair-restored` | The saved assignment matched the in-memory assignment with two finished, nonempty answers and both start receipts. |
 | `steering-restored` | Both workers had started responding and were still running when one received a correction. The revised attempt and unchanged sibling both finished with text and the saved assignment matched in memory and on disk. |
@@ -55,6 +56,8 @@ Keep the terminal open and do the sign-in steps yourself. First enter a fictiona
 | `revocation-confirmed` | The revocation request succeeded and Blot cleared the pending credential. |
 
 To check the clock, optionally send “Use the device clock tool to tell me the UTC date and time.” This can consume two requests on your plan. A model may answer without the tool. Check for the clock receipt in the thread and the round-trip milestone. To observe restoration, quit Blot, stop observation and run the same command again. Renewal only happens when due. Never change the system clock or edit Keychain to force a refresh.
+
+For an optional two-check test, use one worker and a fresh observation. Ask it to read the UTC clock, then use the calculator to compute how many minutes remain until 18:00 UTC tomorrow. Open **Review before sending**, enable **Allow a second device check**, cancel and reopen. Verify it starts off again. Enable it and send only if you accept up to three plan requests. Check for **two-tool-round-trip**. Verify both receipts, their order, the actual time and arithmetic and the final text. Confirm the receipts survive relaunch and remain legible with VoiceOver and large text. If the model skips a tool, leave this check unverified.
 
 To check concurrent replies, use a fresh observation and one fictional request with **Add independent review**. Both requests can consume plan usage. Watch for **pair-responding**, switch channels, and return to check **pair-restored**. A fast first reply may finish before the second starts. In that case only restoration is verified. The markers describe the app’s observations, not server execution timing. They are independent and contain no identifiers, so use a single pair per observation. Inspect both answers.
 

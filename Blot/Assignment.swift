@@ -303,11 +303,7 @@ struct Assignment: View {
                                     channel: store.channel.id, turn: turn.id, worker: worker.id),
                                 expanded: true)
                         }
-                        if let reading = worker.readings?.last,
-                            reading.instruction == worker.instructions.count - 1
-                        {
-                            ToolReceipt(reading: reading, waiting: worker.phase == .running)
-                        }
+                        ToolHistory(worker: worker, instruction: worker.instructions.count - 1)
                         ForEach(worker.evidence) { item in
                             if store.tour {
                                 Button(item.title, systemImage: "doc.text") { example = true }
