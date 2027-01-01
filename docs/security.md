@@ -70,7 +70,8 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Links and entry points
 
-- Blot registers no URL scheme, universal link or document type. The entry points are the sign-in callback, the share extension and the Files picker.
+- Blot registers no URL scheme, universal link or document type. The entry points are the sign-in callback, the share extension, the Files picker and Shortcuts.
+- A shortcut can open a channel, place text in its composer or return counts from **Needs you**. It cannot send, and it waits until the phone is unlocked and history is readable. Channel names appear in a protected local Spotlight index.
 - The sign-in callback listens on `127.0.0.1` only, accepts one exact `GET` with a matching `state`, and rejects duplicates, fragments and unexpected parameters.
 - The share extension accepts one HTTPS link without credentials or up to 32 KB of text, saves it for review and never fetches it.
 - Files are read with a size bound from the open handle. Snapshots must name an allowlisted source address.
@@ -87,6 +88,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 ## Residual risks
 
 - **Injected text can still mislead an answer.** Labels and stripping reduce this. They cannot prevent a model from repeating false claims from a source. Blot limits the consequence to a wrong answer the person reads.
+- **A shortcut can prefill a draft.** An automation someone else wrote can put text in a composer. The person still reads and sends it.
 - **Visible homoglyphs and misleading wording** in titles are not altered. Blot removes only characters a review cannot show.
 - **A citation can carry text in its path or query.** Opening one contacts that site with whatever the address contains. The host is shown before the tap.
 - **Keychain items outlive the app.** iOS keeps them after deletion, so reinstalling restores the previous sign-in. Sign out before deleting the app or handing over a phone. Clearing on first launch is not implemented because a launch before first unlock cannot distinguish a new install, and a wrong guess would destroy valid credentials.
