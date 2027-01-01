@@ -1279,6 +1279,17 @@ struct Conversation: View {
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44).accessibilityIdentifier(
                     "keep-draft")
             }
+            if !focused, channel.target == nil, channel.muteResults != true,
+                let watch = channel.docsWatch, watch.owner == store.state.owner,
+                store.docsChecks[watch.id] == nil, let notice = watch.notice
+            {
+                NavigationLink {
+                    DocsWatchDetails(id: watch.id)
+                } label: {
+                    Label(notice, systemImage: "doc.text.magnifyingglass")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
+            }
             if !focused, channel.passage == nil, channel.target == nil, let page = store.pageReview,
                 let host = page.file.source?.link?.host
             {

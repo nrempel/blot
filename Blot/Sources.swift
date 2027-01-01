@@ -1188,6 +1188,7 @@ struct DocumentationPicker: View {
     @State private var matches = [Int]()
     @State private var filtering: UUID?
     @State private var position = 0
+    @State private var watching = false
     @State private var kept = Set<Int>()
     @State private var reviewing = false
     @State private var selectionIssue: String?
@@ -1250,6 +1251,29 @@ struct DocumentationPicker: View {
                     if let selectionIssue {
                         Text(selectionIssue).font(.subheadline).foregroundStyle(.secondary)
                     }
+                }
+                if kept.isEmpty && store.channel.docsWatch == nil && store.channel.archived != true {
+                    let selection = review.excerpts[index]
+                    Button("Watch this text…", systemImage: "eye") { watching = true }
+                        .disabled(!current)
+                        .confirmationDialog(
+                            "Check this text when you return to " + store.channel.name + "?",
+                            isPresented: $watching, titleVisibility: .visible
+                        ) {
+                            Button("Start checking") {
+                                do {
+                                    try store.changeDocsWatch(
+                                        .start(selection), channel: channel, owner: owner, expected: nil)
+                                    dismiss()
+                                } catch { issue = error.localizedDescription }
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text(
+                                (selection.documentation?.address ?? "")
+                                    + "\n\nBlot saves the displayed text and checks the same excerpt number at most once a day when you open this channel. OpenAI Docs receives the page address. No draft, plan usage or background requests."
+                            )
+                        }
                 }
                 AttachmentContent(file: review.excerpts[index])
             }
@@ -1443,5 +1467,111 @@ struct DocumentationPicker: View {
                 }
             }
         }
+    }
+}
+
+struct DocsWatchDetails: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let id: UUID
+    @State private var problem: String?
+    @State private var stopping = false
+    @State private var accepting = false
+
+    var body: some View {
+        List {
+            if let watch = store.channel.docsWatch, watch.id == id {
+                Section {
+                    Text(verbatim: watch.baseline.name).font(.headline)
+                    if let link = watch.baseline.documentation?.link {
+                        Link(link.absoluteString, destination: link)
+                    }
+                    if store.state.owner != watch.owner {
+                        Text("Paused after an account change. Stop this check and choose the excerpt again.")
+                    } else if store.docsChecks[id] != nil {
+                        ProgressView("Checking OpenAI Docs…")
+                    } else {
+                        Text(
+                            watch.notice
+                                ?? (watch.outcome == .matched ? "Text matches" : "Saved for comparison"))
+                    }
+                    LabeledContent(
+                        watch.outcome == .saved ? "Saved" : "Last attempt", value: watch.attempted.formatted()
+                    )
+                    if watch.pending == nil && watch.owner == store.state.owner {
+                        LabeledContent("Next visit after", value: watch.next.formatted())
+                    }
+                } footer: {
+                    Text(
+                        "When you return to this channel, Blot requests the public page from OpenAI Docs at most once a day. No plan usage. Your draft stays here."
+                    )
+                }
+                if let incoming = watch.pending, watch.owner == store.state.owner {
+                    differences(watch, incoming)
+                } else {
+                    Section("Watching") { AttachmentContent(file: watch.baseline) }
+                }
+                Section {
+                    Button("Stop checking", role: .destructive) { stopping = true }
+                        .confirmationDialog(
+                            "Stop and remove these saved check copies?", isPresented: $stopping,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Stop checking", role: .destructive) { apply(.stop, watch) }
+                        } message: {
+                            Text("Drafts and conversation history stay in this channel.")
+                        }
+                }
+            }
+        }
+        .navigationTitle("OpenAI Docs").navigationBarTitleDisplayMode(.inline)
+        .alert("Docs check", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } }))
+        {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    @ViewBuilder private func differences(_ watch: DocsWatch, _ incoming: Passage) -> some View {
+        Section {
+            if let change = PageComparison.Change(watch.baseline.text, incoming.text) {
+                Text("Before").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(verbatim: change.before).textSelection(.enabled)
+                Text("Now").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(verbatim: change.after).textSelection(.enabled)
+            } else {
+                Text("The text matches, but the page coverage changed.")
+            }
+            DisclosureGroup("Saved copy") { AttachmentContent(file: watch.baseline) }
+            DisclosureGroup("Latest copy") { AttachmentContent(file: incoming) }
+        } header: {
+            Text("First difference")
+        } footer: {
+            Text("Edits earlier on the page can shift numbered excerpts. Checks pause while you review.")
+        }
+        Section {
+            Button("Attach latest to draft", systemImage: "paperclip") { apply(.attach, watch) }
+                .disabled(!store.channel.acceptsShare || watch.owner != store.state.owner)
+            Button("Use latest for future checks") { accepting = true }
+                .confirmationDialog(
+                    "Replace the saved copy and resume checking?", isPresented: $accepting,
+                    titleVisibility: .visible
+                ) {
+                    Button("Replace saved copy") { apply(.accept, watch) }
+                }
+        } footer: {
+            Text(
+                "Attaching adds the latest text and source to your draft. Only sending your message shares them with ChatGPT."
+            )
+        }
+    }
+
+    private func apply(_ action: Store.DocsAction, _ watch: DocsWatch) {
+        do {
+            try store.changeDocsWatch(
+                action, channel: watch.channel, owner: store.state.owner, expected: watch)
+            dismiss()
+        } catch { problem = error.localizedDescription }
     }
 }

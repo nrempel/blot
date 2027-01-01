@@ -12,6 +12,7 @@ enum DocsChecks {
         guard let first = hits.first else { throw Problem("No public documentation returned.") }
         let review = try await docs.fetch(first)
         let file = review.excerpts[0]
+        try await checkWatch(file, live: true)
         if review.excerpts.count > 1 {
             let last = review.excerpts.last!
             let hits = await review.filtered(String(last.text.prefix(50)))
@@ -90,6 +91,11 @@ enum DocsChecks {
         rejects { _ = try parts.attachment([-1, 2]) }
         rejects { _ = try parts.attachment([0, 3]) }
         let single = try Documentation.Review(title: "Guide", url: url, text: "All here")
+        try await checkWatch(single.excerpts[0])
+        assert(DocsWatch(pair, channel: UUID(), owner: nil, now: .now) == nil)
+        let tail = DocsWatch(parts.excerpts[2], channel: UUID(), owner: nil, now: .now)!
+        let missing = try tail.compare(single)
+        assert(missing == .missing)
         assert(single.excerpts.count == 1 && single.excerpts[0].documentation?.scope == "Page text")
         rejects { _ = try Documentation.Review(title: "Guide", url: url, text: "   ") }
         rejects { _ = try Documentation.Review(title: "Guide", url: url, text: "x\0y") }
@@ -219,5 +225,77 @@ enum DocsChecks {
             }
         }
         print("Public Docs MCP, tool pagination, bounded review, session and identity rejection passed")
+    }
+}
+
+extension DocsChecks {
+    @MainActor static func checkWatch(_ baseline: Passage, live: Bool = false) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let id = store.channel.id
+        let now = Date()
+        store.channel.draft = "Private question"
+        try store.changeDocsWatch(.start(baseline), channel: id, owner: nil, expected: nil, now: now)
+        let saved = Store(localFolder: root).channel.docsWatch!
+        assert(saved.baseline == baseline && saved.next == now.addingTimeInterval(86400))
+        assert(store.checkDocsOnReturn(now: now) == nil)
+        if live {
+            let task = store.checkDocsOnReturn(now: saved.next)!
+            await task.value
+            let check = Store(localFolder: root).channel.docsWatch!
+            guard check.outcome == .matched || check.pending != nil else { throw Problem.invalid }
+            print(
+                "Live public Docs watch reread the original page and recorded",
+                check.outcome == .matched ? "matching text" : "a difference")
+            return
+        }
+        let url = baseline.documentation!.link!
+        let same = try Documentation.Review(title: baseline.name, url: url, text: baseline.text)
+        let changed = try Documentation.Review(title: baseline.name, url: url, text: "New text")
+        let wrong = try Documentation.Review(
+            title: "Other", url: url.appendingPathComponent("other"), text: "New text")
+        rejects { _ = try saved.compare(wrong) }
+        let first = store.checkDocsOnReturn(now: saved.next) { _ in same }!
+        assert(store.checkDocsOnReturn(now: saved.next) == nil)
+        await first.value
+        let matched = store.channel.docsWatch!
+        assert(matched.outcome == .matched && matched.notice == nil)
+        await store.checkDocsOnReturn(now: matched.next) { _ in throw Problem.invalid }!.value
+        let failed = store.channel.docsWatch!
+        assert(failed.outcome == .failed && failed.baseline == baseline)
+        assert(store.checkDocsOnReturn(now: failed.attempted) == nil)
+        let checking = store.checkDocsOnReturn(now: failed.next) { file in
+            assert(file == baseline)
+            return changed
+        }!
+        assert(store.createChannel(named: "Other"))
+        store.channel.draft = "Other draft"
+        await checking.value
+        assert(store.channel.docsWatch == nil && store.channel.draft == "Other draft")
+        let reopened = Store(localFolder: root)
+        reopened.open(id)
+        let review = reopened.channel.docsWatch!
+        assert(review.pending == changed.excerpts[0] && review.baseline == baseline)
+        assert(reopened.channel.passage == nil && reopened.channel.turns.isEmpty)
+        assert(reopened.checkDocsOnReturn(now: review.next) == nil)
+        rejects { try reopened.changeDocsWatch(.stop, channel: id, owner: nil, expected: saved) }
+        rejects { try reopened.changeDocsWatch(.attach, channel: id, owner: UUID(), expected: review) }
+        try reopened.changeDocsWatch(.attach, channel: id, owner: nil, expected: review)
+        assert(reopened.channel.draft == "Private question" && reopened.channel.passage == review.pending)
+        rejects { try reopened.changeDocsWatch(.attach, channel: id, owner: nil, expected: review) }
+        try reopened.changeDocsWatch(.accept, channel: id, owner: nil, expected: review)
+        let accepted = reopened.channel.docsWatch!
+        assert(accepted.baseline == review.pending && accepted.pending == nil)
+        let cancelled = reopened.checkDocsOnReturn(now: accepted.next) { _ in
+            try reopened.changeDocsWatch(.stop, channel: id, owner: nil, expected: reopened.channel.docsWatch)
+            return same
+        }!
+        await cancelled.value
+        let final = Store(localFolder: root)
+        assert(final.channel.docsWatch == nil && final.channel.passage == review.pending)
+        assert(final.channel.turns.isEmpty && final.channel.draft == "Private question")
+        print(
+            "Daily Docs watch preserved consent, failures, changed text, other drafts and stop during fetch")
     }
 }

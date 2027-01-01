@@ -1956,6 +1956,8 @@ final class Store: ObservableObject {
         draftReview = nil
         failures.removeAll()
         resultAlerts.removeAll()
+        for task in docsChecks.values { task.cancel() }
+        docsChecks.removeAll()
         returnPass?.cancel()
         returnPass = nil
         for task in repositoryJobs.values { task.cancel() }
@@ -2061,6 +2063,9 @@ final class Store: ObservableObject {
                 Task { await BrowserTickets.shared.forget(job) }
             }
         #endif
+        if let watch = original.docsWatch, !next.channels.contains(where: { $0.docsWatch?.id == watch.id }) {
+            docsChecks.removeValue(forKey: watch.id)?.cancel()
+        }
         if let check = original.repositoryCheck,
             !next.channels.contains(where: { $0.repositoryCheck?.id == check.id })
         {
@@ -2291,13 +2296,107 @@ final class Store: ObservableObject {
         }
     }
 
+    @Published private(set) var docsChecks = [UUID: Task<Void, Never>]()
+
+    enum DocsAction {
+        case start(Passage)
+        case accept, attach, stop
+    }
+
+    func changeDocsWatch(
+        _ action: DocsAction, channel id: UUID, owner: UUID?,
+        expected: DocsWatch?, now: Date = .now
+    ) throws {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away,
+            state.owner == owner, state.selected == id, channel.docsWatch == expected,
+            let index = state.channels.firstIndex(where: { $0.id == id && $0.archived != true })
+        else { throw Problem("Reopen this check in its original channel.") }
+        var next = state
+        switch action {
+        case .start(let file):
+            guard expected == nil, let watch = DocsWatch(file, channel: id, owner: owner, now: now)
+            else { throw Problem("Choose one public excerpt to check.") }
+            next.channels[index].docsWatch = watch
+        case .stop:
+            guard expected != nil else { throw Problem.invalid }
+            next.channels[index].docsWatch = nil
+        case .accept, .attach:
+            guard let expected, expected.owner == owner, expected.channel == id,
+                let incoming = expected.pending
+            else { throw Problem.invalid }
+            if case .attach = action {
+                guard canChangeDraft, channel.acceptsShare else {
+                    throw Problem("Finish the current reply or attachment first.")
+                }
+                next.channels[index].passage = incoming
+            } else {
+                next.channels[index].docsWatch?.baseline = incoming
+                next.channels[index].docsWatch?.outcome = .saved
+            }
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the check. Nothing changed.")
+        }
+        state = next
+        if case .stop = action, let expected { docsChecks.removeValue(forKey: expected.id)?.cancel() }
+    }
+
+    @discardableResult func checkDocsOnReturn(
+        now: Date = .now,
+        fetch: @escaping (Passage) async throws -> Documentation.Review = {
+            try await Documentation().refresh($0)
+        }
+    ) -> Task<Void, Never>? {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away,
+            var watch = channel.docsWatch, watch.channel == channel.id, channel.archived != true,
+            watch.owner == state.owner, watch.baseline.documentation?.link != nil,
+            watch.pending == nil, watch.next <= now, docsChecks[watch.id] == nil,
+            let index = state.channels.firstIndex(where: { $0.id == watch.channel })
+        else { return nil }
+        // Reserve the attempt before contacting Docs. A killed process must
+        // never report a match or silently retry when the app reopens.
+        watch.attempted = now
+        watch.outcome = .failed
+        var next = state
+        next.channels[index].docsWatch = watch
+        guard checkpointState(next) else {
+            scheduleSave()
+            return nil
+        }
+        state = next
+        let attempt = watch
+        let task = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.docsChecks[attempt.id] = nil } }
+            guard !Task.isCancelled,
+                let review = try? await fetch(attempt.baseline),
+                let result = try? attempt.compare(review), !Task.isCancelled,
+                let self, !self.away, !self.locked, !self.identityMismatch,
+                self.state.owner == attempt.owner,
+                let position = self.state.channels.firstIndex(where: {
+                    $0.id == attempt.channel && $0.archived != true && $0.docsWatch == attempt
+                })
+            else { return }
+            var committed = self.state
+            committed.channels[position].docsWatch?.outcome = result
+            guard self.checkpointState(committed) else {
+                self.scheduleSave()
+                return
+            }
+            self.state = committed
+        }
+        docsChecks[attempt.id] = task
+        return task
+    }
+
     /// Ordinary navigation can only check the channel just opened. On a
-    /// foreground return, serialize the additional, explicitly approved reads.
+    /// foreground return, serialize additional approved GitHub reads.
     func checkOnReturn(
         now: Date = .now, includingOtherChannels: Bool = false,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) {
         guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away else { return }
+        checkDocsOnReturn(now: now)
         let others =
             includingOtherChannels && returnPass == nil
             ? state.channels.filter { $0.id != state.selected && $0.onReturn?.onAppReturn == true }

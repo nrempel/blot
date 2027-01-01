@@ -271,3 +271,64 @@ struct DocumentationSource: Codable, Equatable {
     }
     var link: URL? { Documentation.link(address) }
 }
+
+/// A channel grants one daily read of a public page. Compare only the
+/// numbered excerpt the person saw. A shift in pagination can change it.
+struct DocsWatch: Codable, Equatable, Identifiable {
+    let id: UUID
+    let channel: UUID
+    let owner: UUID?
+    var baseline: Passage
+    var attempted: Date
+    var outcome: Outcome
+
+    enum Outcome: Codable, Equatable {
+        case saved, matched, failed, missing
+        case changed(Passage)
+    }
+
+    init?(_ file: Passage, channel: UUID, owner: UUID?, now: Date) {
+        guard let source = file.documentation, source.link != nil, source.numbers == nil,
+            !source.partial || (source.number ?? 0) > 0
+        else { return nil }
+        self.id = UUID()
+        self.channel = channel
+        self.owner = owner
+        baseline = file
+        attempted = now
+        outcome = .saved
+    }
+
+    var next: Date { attempted.addingTimeInterval(86400) }
+    var pending: Passage? {
+        if case .changed(let file) = outcome { return file }
+        return nil
+    }
+    var notice: String? {
+        switch outcome {
+        case .saved, .matched: return nil
+        case .failed: return "Couldn’t check OpenAI Docs"
+        case .missing: return "OpenAI Docs excerpt unavailable"
+        case .changed: return "OpenAI Docs text changed"
+        }
+    }
+
+    func compare(_ review: Documentation.Review) throws -> Outcome {
+        guard let source = baseline.documentation, let link = source.link,
+            review.excerpts.first?.documentation?.link == link
+        else { throw Problem.invalid }
+        let number = source.number ?? 1
+        guard number > 0, number <= review.excerpts.count else { return .missing }
+        let incoming = review.excerpts[number - 1]
+        return incoming.text == baseline.text && incoming.documentation?.partial == source.partial
+            ? .matched : .changed(incoming)
+    }
+}
+
+extension Documentation {
+    func refresh(_ file: Passage) async throws -> Review {
+        guard let url = file.documentation?.link else { throw Problem.invalid }
+        let text = try await call("fetch_openai_doc", arguments: ["url": url.absoluteString])
+        return try Review(title: file.name, url: url, text: text)
+    }
+}

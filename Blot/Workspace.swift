@@ -222,6 +222,7 @@ struct Channel: Codable, Identifiable {
     var selection: SourceSelection?
     var repositoryCheck: RepositoryCheck?
     var commitChecks: [CommitCheck]?
+    var docsWatch: DocsWatch?
     var onReturn: ReturnCheck?
     var includeSource: Bool { selection != nil }
     struct ReviewContinuation: Equatable {

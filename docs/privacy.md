@@ -52,6 +52,8 @@ Requests set `store: false`. This is a protocol setting, not a guarantee of zero
 
 ## OpenAI Docs
 
+**Watch this text…** gives the current channel permission to fetch one public documentation page when you return, at most once every 24 hours. The Docs server receives the page URL and client protocol information. The filter phrase, excerpt number, saved copy, account credentials and draft stay on the phone. Blot retains the selected excerpt, check time and outcome, plus the new excerpt when different. A difference pauses further reads until review. Muting hides the conversation prompt and leaves the permission in place. Stop the check, archive the channel or clear it to remove the permission and check copies. Drafts or messages containing separately attached material have their own lifetime.
+
 **+ → OpenAI Docs** starts with a blank search. Only tapping **Search** sends the terms to the public documentation server. Tapping a result asks the server for that page. Both actions include protocol and client information. Keep sensitive details out of searches. The server receives no ChatGPT token, drafts, channel history or attachments. Opening a link in the browser visits the site separately.
 
 **Attach** saves the page title, URL, read time, excerpt and truncation status in the current draft. You can remove it before sending. Sending includes the excerpt, URL and coverage with your message. The text is treated as untrusted evidence. No documentation read uses a model request.

@@ -958,6 +958,15 @@ struct Details: View {
     }
 
     @ViewBuilder private var history: some View {
+        if let watch = store.channel.docsWatch {
+            Section {
+                NavigationLink {
+                    DocsWatchDetails(id: watch.id)
+                } label: {
+                    Label("OpenAI Docs check", systemImage: "eye")
+                }
+            }
+        }
         if let saved = store.channel.comparisonPage {
             Section {
                 NavigationLink("Saved page for comparison") {
@@ -1136,6 +1145,15 @@ struct Details: View {
                     store.endRepositoryCheck(check.id)
                 }
                 if let check = store.channel.repositoryCheck { ReminderDelegate.clearCheck(check.id) }
+                if let watch = store.channel.docsWatch {
+                    do {
+                        try store.changeDocsWatch(
+                            .stop, channel: watch.channel, owner: store.state.owner, expected: watch)
+                    } catch {
+                        store.issue = error.localizedDescription
+                        return
+                    }
+                }
                 store.channel.onReturn = nil
                 store.channel.archived = true
                 store.channel.pinned = false
