@@ -3554,7 +3554,9 @@ final class Store: ObservableObject {
         if tour { return nil }
         if label == nil || identityMismatch || locked { return .signedOut }
         if suspended || renewalDeadline != nil { return .planPaused }
-        if model.isEmpty || loading { return .unavailable("Choose an available ChatGPT model first.") }
+        if availableModel(in: channel) == nil || loading {
+            return .unavailable("Choose an available ChatGPT model first.")
+        }
         return nil
     }
 

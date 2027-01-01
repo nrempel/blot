@@ -573,6 +573,7 @@ extension Inference {
         assert(reopened.canRequest && reopened.channel.selectedModel == "a")
         reopened.open(home)
         assert(reopened.needsModelChoice)
+        assert(reopened.voicePause == .unavailable("Choose an available ChatGPT model first."))
         let separate = Store(localFolder: folder, account: Account(slot: AccountSlot(id: UUID())))
         await separate.account.confirm()
         await separate.loadAccount { _ in [a, b] }
@@ -580,6 +581,7 @@ extension Inference {
         assert(separate.model == "a" && separate.channel.selectedModel == nil)
         reopened.chooseModel(nil)
         assert(reopened.canRequest && !reopened.needsModelChoice && reopened.channel.turns.isEmpty)
+        assert(reopened.voicePause == nil)
         let restored = Store(localFolder: folder)
         assert(restored.channel.selectedModel == nil)
         restored.open(other)
