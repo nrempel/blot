@@ -16,7 +16,8 @@ assert info["UIBackgroundModes"] == ["fetch"]
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
-assert len(camera) == 1 and "name = Debug;" in camera[0] and "Blot/Info.plist" in camera[0]
+assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
+assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
 share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
