@@ -68,6 +68,10 @@ xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot \
 
 Run the native tests affected by your change from Xcode's Test navigator.
 
+## Adding files
+
+`Blot/`, `Share/` and `BlotUITests/` are Xcode buildable folders, so adding or removing a `.swift` file in those folders needs no `Blot.xcodeproj/project.pbxproj` edit. If a new file in `Blot/` has no Apple UI or Keychain dependencies and should compile in the portable suite, add its path in sorted order to [scripts/portable-files.txt](scripts/portable-files.txt). Register new portable test suites as one line in the sorted block near the bottom of [Tests/main.swift](Tests/main.swift).
+
 ## Format Swift code
 
 Blot uses [swift-format](https://github.com/swiftlang/swift-format) with the repository's [.swift-format](.swift-format) configuration. Lint strictly before opening a pull request:
