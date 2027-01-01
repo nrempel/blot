@@ -1309,7 +1309,18 @@ struct ComputerRunner: Sendable {
                         $0.session == nil ? "Stopped on this iPhone." : "Stopped. Confirming with OpenAI."
                 })
         else { return nil }
-        guard let session = task.session, task.remote != .deleted else {
+        var known = task.session
+        if known == nil, task.creation == .sent, let found = try? await api.find(request: task.request),
+            found.count == 1
+        {
+            // The create response was lost but OpenAI lists exactly one session for it.
+            known = found[0]
+            _ = await update(id) {
+                $0.session = found[0]
+                $0.creation = .confirmed
+            }
+        }
+        guard let session = known, task.remote != .deleted else {
             return await update(id) {
                 if $0.creation == .sent {
                     $0.note =
