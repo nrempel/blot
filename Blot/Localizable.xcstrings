@@ -1,0 +1,4751 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+
+    },
+    "%@\n\n%@ This message stays out of ChatGPT." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@\n\n%2$@ This message stays out of ChatGPT."
+          }
+        }
+      }
+    },
+    "%@\n\nBlot saves this excerpt in %@ and checks it at most once a day. Checking when you open Blot includes visits to other channels. Only the page address goes to OpenAI Docs. No plan usage or background requests." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@\n\nBlot saves this excerpt in %2$@ and checks it at most once a day. Checking when you open Blot includes visits to other channels. Only the page address goes to OpenAI Docs. No plan usage or background requests."
+          }
+        }
+      }
+    },
+    "%@\n\nThis clears the notice. Nothing will be sent or fetched." : {
+
+    },
+    "%@\n\nYour current draft will move to Saved Drafts. This clears the notice. Nothing will be sent or fetched." : {
+
+    },
+    "%@\nCheck Calendar first to avoid a duplicate. This only updates the brief." : {
+
+    },
+    "%@\nEligible from %@. GitHub receives the repository and dates on return or when iOS allows background work. Alerts and pauses stay the same." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@\nEligible from %2$@. GitHub receives the repository and dates on return or when iOS allows background work. Alerts and pauses stay the same."
+          }
+        }
+      }
+    },
+    "%@\nEligible from %@. GitHub receives the repository and dates when you return to Blot. Alerts and pauses stay the same." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@\nEligible from %2$@. GitHub receives the repository and dates when you return to Blot. Alerts and pauses stay the same."
+          }
+        }
+      }
+    },
+    "%@\nEligible from %@. GitHub receives the repository and dates when you visit this channel. Alerts and pauses stay the same." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@\nEligible from %2$@. GitHub receives the repository and dates when you visit this channel. Alerts and pauses stay the same."
+          }
+        }
+      }
+    },
+    "%@ GitHub receives the repository name and dates. No account is used." : {
+
+    },
+    "%@ Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed." : {
+
+    },
+    "%@ This starts one new attempt for this task. Other tasks and drafts stay unchanged." : {
+
+    },
+    "%@ brief" : {
+
+    },
+    "%@ from %@ · Included in the first request" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ from %2$@ · Included in the first request"
+          }
+        }
+      }
+    },
+    "%@ in %@\n%@ · %@\n\nOpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in %2$@\n%3$@ · %4$@\n\nOpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan."
+          }
+        }
+      }
+    },
+    "%@ match" : {
+
+    },
+    "%@ unavailable" : {
+
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %@\n\nBlot will add the next follow-up for %@. Blot will request an alert for that date." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\n\nBlot will add the next follow-up for %3$@. Blot will request an alert for that date."
+          }
+        }
+      }
+    },
+    "%@ · %@\n\nBlot will add the next follow-up for %@. Its alert won’t repeat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\n\nBlot will add the next follow-up for %3$@. Its alert won’t repeat."
+          }
+        }
+      }
+    },
+    "%@ · %@\n\nThis moves it to Completed in the brief and removes its Blot alert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\n\nThis moves it to Completed in the brief and removes its Blot alert."
+          }
+        }
+      }
+    },
+    "%@ · %@\n%@ → %@\n\nBlot checked only the items listed here. Moving clears the current reminder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\n%3$@ → %4$@\n\nBlot checked only the items listed here. Moving clears the current reminder."
+          }
+        }
+      }
+    },
+    "%@ · %@\n%@ → %@\n\nThe repeat schedule stays the same. Next due %@ if completed before then.\n\nBlot checked only the items listed here. Moving clears the current reminder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\n%3$@ → %4$@\n\nThe repeat schedule stays the same. Next due %5$@ if completed before then.\n\nBlot checked only the items listed here. Moving clears the current reminder."
+          }
+        }
+      }
+    },
+    "%@ · %@\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are."
+          }
+        }
+      }
+    },
+    "%@ · %@\nSave all titles and links on this iPhone. The next check can skip this period. Only your selection goes into the draft. Nothing sends now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\nSave all titles and links on this iPhone. The next check can skip this period. Only your selection goes into the draft. Nothing sends now."
+          }
+        }
+      }
+    },
+    "%@ · %@\nSave all titles and links on this iPhone. The next check can skip this period. Only your selection goes into the draft. Nothing sends now. Your current text moves to Saved drafts." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@\nSave all titles and links on this iPhone. The next check can skip this period. Only your selection goes into the draft. Nothing sends now. Your current text moves to Saved drafts."
+          }
+        }
+      }
+    },
+    "%@ · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "%@ · %lld commits" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %#@commits@"
+          },
+          "substitutions" : {
+            "commits" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg commit"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg commits"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@ · %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$lld of %3$lld"
+          }
+        }
+      }
+    },
+    "%@ · Account %lld\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Account %2$lld\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
+          }
+        }
+      }
+    },
+    "%@ · Account %lld\nHistory stays on this iPhone. Your current account and its tasks stay open." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Account %2$lld\nHistory stays on this iPhone. Your current account and its tasks stay open."
+          }
+        }
+      }
+    },
+    "%@ · Archived" : {
+
+    },
+    "%@ · Archived · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Archived · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · Next %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Next %2$@"
+          }
+        }
+      }
+    },
+    "%@ · Tour" : {
+
+    },
+    "%@ – %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ – %2$@"
+          }
+        }
+      }
+    },
+    "%lld earlier answers" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld earlier answer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld earlier answers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items overlap now" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item overlaps now"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items overlap now"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items overlap · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@items@ · %2$@"
+          },
+          "substitutions" : {
+            "items" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg item overlaps"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg items overlap"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "%lld requests" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld request"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld requests"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld selected" : {
+
+    },
+    "%lld sources cited in the latest answer" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld source cited in the latest answer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sources cited in the latest answer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld. %2$@"
+          }
+        }
+      }
+    },
+    "1, 3–5" : {
+
+    },
+    "A channel already uses this name." : {
+
+    },
+    "A selected exchange changed. Review the list again before saving." : {
+
+    },
+    "A · %@" : {
+
+    },
+    "A · Saved copy" : {
+
+    },
+    "Accepted" : {
+
+    },
+    "Access expires before this read. Use the job ID on your computer or pair again after the host closes." : {
+
+    },
+    "Access lasts up to ten minutes or until you close Blot. You’ll review any new page before the computer reads it." : {
+
+    },
+    "Account %lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Account %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Add ChatGPT account" : {
+
+    },
+    "Add follow-up" : {
+
+    },
+    "Add independent review" : {
+
+    },
+    "Add to brief" : {
+
+    },
+    "Add to working preferences for editing" : {
+
+    },
+    "After %@, use the job ID on your computer to stop the read." : {
+
+    },
+    "After authorization, this iPhone will pause current tasks and open a separate workspace. New requests use the selected ChatGPT plan. Nothing in this workspace will be sent to that account." : {
+
+    },
+    "After completion" : {
+
+    },
+    "Alert for any new commit" : {
+
+    },
+    "Alert for matching titles" : {
+
+    },
+    "Alert me if it finishes while I’m away" : {
+
+    },
+    "Alert me in other channels" : {
+
+    },
+    "Alert me to changes" : {
+
+    },
+    "Alert me when due" : {
+
+    },
+    "Alert on future dates" : {
+
+    },
+    "Alert set for %@" : {
+
+    },
+    "Allow a check every 24 hours." : {
+
+    },
+    "Allow a second device check" : {
+
+    },
+    "Allow automatic reads again at the next eligible opportunity. The daily limit still applies." : {
+
+    },
+    "Allow extra time for this response?" : {
+
+    },
+    "Allow once" : {
+
+    },
+    "Allow result selection" : {
+
+    },
+    "Allow this iPhone to read public commits while you’re away. iOS chooses when, while unlocked. Checks use data and share the same daily limit. No ChatGPT usage." : {
+
+    },
+    "Also alert for failed or partial checks" : {
+
+    },
+    "Also when another channel is open" : {
+
+    },
+    "Another follow-up at this time" : {
+
+    },
+    "Answer %lld unavailable" : {
+
+    },
+    "Answer %lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Answer %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Answer + independent review · 2 requests" : {
+
+    },
+    "Answer details and actions" : {
+
+    },
+    "Answer from %@" : {
+
+    },
+    "Answer text included" : {
+
+    },
+    "Answer unavailable" : {
+
+    },
+    "Answers" : {
+
+    },
+    "Any new commit" : {
+
+    },
+    "Apple requires Full Access to read events. This also grants write permission. Import only reads your selection." : {
+
+    },
+    "Archive" : {
+
+    },
+    "Archive channel" : {
+
+    },
+    "Archive this channel? Return checks turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue." : {
+
+    },
+    "Article title or link" : {
+
+    },
+    "Ask about changes" : {
+
+    },
+    "Assignments" : {
+
+    },
+    "At" : {
+
+    },
+    "At least one copy was cut short. Only the captured title and text are compared." : {
+
+    },
+    "At most once every 24 hours" : {
+
+    },
+    "At the next opportunity" : {
+
+    },
+    "Attach" : {
+
+    },
+    "Attach answer %lld" : {
+
+    },
+    "Attach excerpt" : {
+
+    },
+    "Attach format example" : {
+
+    },
+    "Attach from Files" : {
+
+    },
+    "Attach latest to draft" : {
+
+    },
+    "Attach to" : {
+
+    },
+    "Attach to %@. When you send, OpenAI receives this text only. The photo stays out of the conversation." : {
+
+    },
+    "Attach to a draft" : {
+
+    },
+    "Attach to draft" : {
+
+    },
+    "Attach to saved question" : {
+
+    },
+    "Attached to %@" : {
+
+    },
+    "Attached to %@ · Tour" : {
+
+    },
+    "Attaching adds the latest text and source to your draft. Only sending your message shares them with ChatGPT." : {
+
+    },
+    "Attaching changes the channel’s public source from %@ to %@. Return checks for the previous source will turn off." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attaching changes the channel’s public source from %1$@ to %2$@. Return checks for the previous source will turn off."
+          }
+        }
+      }
+    },
+    "Attaching includes only this period. Earlier commits stay in Saved checks." : {
+
+    },
+    "Attaching saves this text and its source in %@. Sending your draft shares them with ChatGPT." : {
+
+    },
+    "Attaching this excerpt keeps the source details and removes the rest of the page from this review." : {
+
+    },
+    "Attachment preview" : {
+
+    },
+    "Attachments" : {
+
+    },
+    "Automatic reads pause until %@. Your next check includes the missed dates." : {
+
+    },
+    "Available when you review changes. Nothing sends automatically." : {
+
+    },
+    "B · %@" : {
+
+    },
+    "B · Latest copy" : {
+
+    },
+    "Back to page" : {
+
+    },
+    "Back to results" : {
+
+    },
+    "Back to this channel’s brief" : {
+
+    },
+    "Background App Refresh is unavailable. Check Settings and Low Power Mode." : {
+
+    },
+    "Before" : {
+
+    },
+    "Beginning" : {
+
+    },
+    "Beginning · Later text omitted" : {
+
+    },
+    "Blank line" : {
+
+    },
+    "Blot" : {
+
+    },
+    "Blot alerts you only when you’re away from this channel. Incomplete checks stay in Needs you." : {
+
+    },
+    "Blot can use the clock or calculator twice. Up to three requests on your ChatGPT plan for this send." : {
+
+    },
+    "Blot checked only the items in this planner. These times are suggestions. Calendar stays unchanged." : {
+
+    },
+    "Blot checks overdue items and the next 24 hours in active, unmuted channels." : {
+
+    },
+    "Blot checks this public page when you open the app, even in another channel. Once a day at most. No plan usage." : {
+
+    },
+    "Blot checks this public page when you open this channel. Once a day at most. No plan usage." : {
+
+    },
+    "Blot checks when you return or when iOS allows background work." : {
+
+    },
+    "Blot checks when you return to the app." : {
+
+    },
+    "Blot checks when you visit this channel." : {
+
+    },
+    "Blot copies titles and times. End times help spot overlaps and are included only if you choose these events in Plan my day. Calendar changes won’t update these copies." : {
+
+    },
+    "Blot couldn’t read your conversations. Unlock this iPhone and try again. Your saved files won’t be replaced." : {
+
+    },
+    "Blot highlights this a day ahead. Changing the date or completing this removes its alert." : {
+
+    },
+    "Blot includes these entries with ordinary messages to OpenAI in this channel. Saved specialists have separate instructions." : {
+
+    },
+    "Blot includes this writing preference in future messages to OpenAI in this channel. It grants no access or permission to act." : {
+
+    },
+    "Blot links this version so you can reuse its instructions when changes arrive." : {
+
+    },
+    "Blot saved the move but couldn’t confirm the new reminder. Check Reminders in the original channel." : {
+
+    },
+    "Blot will include this role in ordinary requests to OpenAI here. Saving grants no access and starts no work." : {
+
+    },
+    "Both copies stay here. You can edit the question before sending to OpenAI." : {
+
+    },
+    "Both replies" : {
+
+    },
+    "Both replies share this time. Turning it off applies to both." : {
+
+    },
+    "Both workers receive the same message, attachments and enabled context. The independent review uses a second request on your plan." : {
+
+    },
+    "Brief sharing" : {
+
+    },
+    "Brief unchanged" : {
+
+    },
+    "Bring me a question, a loose end or the beginning of a plan." : {
+
+    },
+    "Bring related messages" : {
+
+    },
+    "Browser" : {
+
+    },
+    "Browser image · Stays out of your message" : {
+
+    },
+    "Browser job ended or changed" : {
+
+    },
+    "Browser on computer · Check status" : {
+
+    },
+    "Browser on your computer" : {
+
+    },
+    "Browser paused" : {
+
+    },
+    "Calculated on this iPhone" : {
+
+    },
+    "Calendar changed. Choose your events again." : {
+
+    },
+    "Calendar copy" : {
+
+    },
+    "Calendar copy · No sync" : {
+
+    },
+    "Calendar couldn’t be opened. Check access in Settings." : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel model check" : {
+
+    },
+    "Cancel result alert" : {
+
+    },
+    "Catch Up" : {
+
+    },
+    "Catch up on these answers" : {
+
+    },
+    "Change %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Change %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Change or remove reminder" : {
+
+    },
+    "Change or stop checks under the channel title. To edit the time now, cancel and change your message." : {
+
+    },
+    "Change selection" : {
+
+    },
+    "Change source or dates" : {
+
+    },
+    "Changing the start removes the copied end time. Calendar stays unchanged." : {
+
+    },
+    "Channel" : {
+
+    },
+    "Channel brief" : {
+
+    },
+    "Channel changed" : {
+
+    },
+    "Channel details" : {
+
+    },
+    "Channel details and connections" : {
+
+    },
+    "Channel files" : {
+
+    },
+    "Channel name" : {
+
+    },
+    "Channels" : {
+
+    },
+    "ChatGPT" : {
+
+    },
+    "ChatGPT accounts" : {
+
+    },
+    "ChatGPT model check" : {
+
+    },
+    "Check %lld commits" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Check %lld commit"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Check %lld commits"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Check Calendar access and choose events again." : {
+
+    },
+    "Check Calendar access and try again." : {
+
+    },
+    "Check ChatGPT access?" : {
+
+    },
+    "Check Work and results for other dates or versions without a completion time." : {
+
+    },
+    "Check access" : {
+
+    },
+    "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message." : {
+
+    },
+    "Check access to the answer and available storage. Your draft is unchanged." : {
+
+    },
+    "Check access…" : {
+
+    },
+    "Check browser on computer" : {
+
+    },
+    "Check dates and choose fresh sources before sending. Nothing has run." : {
+
+    },
+    "Check details" : {
+
+    },
+    "Check ended or changed" : {
+
+    },
+    "Check every entry before copying. Files can be changed by other people." : {
+
+    },
+    "Check frequency" : {
+
+    },
+    "Check in channel" : {
+
+    },
+    "Check in the background" : {
+
+    },
+    "Check interrupted" : {
+
+    },
+    "Check linked pull requests" : {
+
+    },
+    "Check names and numbers. Delete anything private." : {
+
+    },
+    "Check next %lld…" : {
+
+    },
+    "Check now" : {
+
+    },
+    "Check public changes?" : {
+
+    },
+    "Check public commits once?" : {
+
+    },
+    "Check public commits weekly?" : {
+
+    },
+    "Check public commits when you open this channel or return to Blot here. At most once every 24 hours. Blot must be open." : {
+
+    },
+    "Check schedule" : {
+
+    },
+    "Check since" : {
+
+    },
+    "Check status" : {
+
+    },
+    "Check that the channel is active and finish the current draft first." : {
+
+    },
+    "Check the computer name and job ID against your terminal. Connecting sends the one-time code to this computer." : {
+
+    },
+    "Check the default dates. The range starts at midnight in %@." : {
+
+    },
+    "Check the follow-ups and your drafts, then choose again." : {
+
+    },
+    "Check the latest browser status. Nothing was stopped." : {
+
+    },
+    "Check the original draft and available storage. Nothing moved." : {
+
+    },
+    "Check the original entry and available storage. Up to 12 entries can be used in replies." : {
+
+    },
+    "Check the original request and available storage. Your draft is unchanged." : {
+
+    },
+    "Check the remaining commits?" : {
+
+    },
+    "Check the remaining dates?" : {
+
+    },
+    "Check the same dates" : {
+
+    },
+    "Check the selected text below. A difference in page or excerpt boundaries can look like an edit." : {
+
+    },
+    "Check the suggested times against your calendar. Blot only checked items in Plan my day. Saving won’t set alerts, edit Calendar or send a message." : {
+
+    },
+    "Check the wording and dates before sending. You can edit the instructions in your draft." : {
+
+    },
+    "Check these commits?" : {
+
+    },
+    "Check when I return" : {
+
+    },
+    "Check your account and available storage. Your text is still here." : {
+
+    },
+    "Check your draft and the latest answers before comparing." : {
+
+    },
+    "Check your selection" : {
+
+    },
+    "Checking %@" : {
+
+    },
+    "Checking ChatGPT models…" : {
+
+    },
+    "Checking OpenAI Docs…" : {
+
+    },
+    "Checking accounts…" : {
+
+    },
+    "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review." : {
+
+    },
+    "Checking controls…" : {
+
+    },
+    "Checking for updates…" : {
+
+    },
+    "Checking this channel…" : {
+
+    },
+    "Checking this iPhone…" : {
+
+    },
+    "Checks available models without sending your message." : {
+
+    },
+    "Checks stay at least 24 hours apart. Pauses and alerts stay the same. GitHub receives the public repository and dates. Nothing goes to ChatGPT." : {
+
+    },
+    "Choose 2 to 8 passages" : {
+
+    },
+    "Choose Excerpt to attach only the text near your selected screen." : {
+
+    },
+    "Choose Original instructions to reuse the request and corrections from when you set up this check." : {
+
+    },
+    "Choose a Blot brief or reuse entries below. Follow-ups, Calendar copies and quoted answers stay behind." : {
+
+    },
+    "Choose a browser screen" : {
+
+    },
+    "Choose a future minute in the brief." : {
+
+    },
+    "Choose a future minute or turn off the alert." : {
+
+    },
+    "Choose a future minute." : {
+
+    },
+    "Choose a name you haven’t used yet." : {
+
+    },
+    "Choose a page or a range like 1, 3–5." : {
+
+    },
+    "Choose a passage to edit before saving." : {
+
+    },
+    "Choose a photo" : {
+
+    },
+    "Choose a photo up to 20 MB." : {
+
+    },
+    "Choose a public repository" : {
+
+    },
+    "Choose a repository from your draft" : {
+
+    },
+    "Choose a screen" : {
+
+    },
+    "Choose account" : {
+
+    },
+    "Choose another account" : {
+
+    },
+    "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated." : {
+
+    },
+    "Choose another calendar" : {
+
+    },
+    "Choose another model" : {
+
+    },
+    "Choose another photo" : {
+
+    },
+    "Choose any excerpts to send again with your correction. Leave them off to retry without attachments. Earlier messages may still quote them." : {
+
+    },
+    "Choose article" : {
+
+    },
+    "Choose at least two. Blot copies their text and dates into your draft, even when Use in replies is off. Review before sending." : {
+
+    },
+    "Choose calendar" : {
+
+    },
+    "Choose from your instructions" : {
+
+    },
+    "Choose one HTTPS link or up to 32 KB of plain text." : {
+
+    },
+    "Choose one article. Blot will ask before sending the address to your computer. Redirects can’t be followed." : {
+
+    },
+    "Choose one calendar" : {
+
+    },
+    "Choose one calendar to preview timed events over the next seven days. Nothing goes to OpenAI here." : {
+
+    },
+    "Choose one responsibility to replace" : {
+
+    },
+    "Choose passages" : {
+
+    },
+    "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history." : {
+
+    },
+    "Choose the photo again in the original channel." : {
+
+    },
+    "Choose up to %lld" : {
+
+    },
+    "Choose up to 12 entries. Copies are independent and private until you turn on Use in replies." : {
+
+    },
+    "Choose up to eight follow-ups. Calendar items start with Time only." : {
+
+    },
+    "Choose up to eight. You can copy a selected title even when Use in replies is off." : {
+
+    },
+    "Choose up to four excerpts to review together." : {
+
+    },
+    "Choose upcoming events to prepare for in %@." : {
+
+    },
+    "Choose which deadlines to move" : {
+
+    },
+    "Cited · %@" : {
+
+    },
+    "Cited · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cited · %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Clear changed selections" : {
+
+    },
+    "Clear channel" : {
+
+    },
+    "Clear reply" : {
+
+    },
+    "Clear selection and return to results" : {
+
+    },
+    "Clear this reply to prepare the device result here." : {
+
+    },
+    "Close" : {
+
+    },
+    "Close request" : {
+
+    },
+    "Code expires" : {
+
+    },
+    "Collapsed" : {
+
+    },
+    "Combine in thread" : {
+
+    },
+    "Combined reply" : {
+
+    },
+    "Coming up · %@" : {
+
+    },
+    "Commit %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Commit %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Compare answers" : {
+
+    },
+    "Compare texts" : {
+
+    },
+    "Compare with" : {
+
+    },
+    "Compare with another file" : {
+
+    },
+    "Compared the captured title and text on this iPhone. Images and live content are excluded." : {
+
+    },
+    "Comparing answers…" : {
+
+    },
+    "Complete" : {
+
+    },
+    "Complete and repeat" : {
+
+    },
+    "Complete follow-up?" : {
+
+    },
+    "Complete this to add the next future date. Alerts and Calendar events don’t carry over. Blot won’t run a task." : {
+
+    },
+    "Completed" : {
+
+    },
+    "Completed · %lld" : {
+
+    },
+    "Complete…" : {
+
+    },
+    "Completion unconfirmed" : {
+
+    },
+    "Computer name ending in .ts.net" : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connect private browser" : {
+
+    },
+    "Connecting…" : {
+
+    },
+    "Connections and context" : {
+
+    },
+    "Connections · Public GitHub" : {
+
+    },
+    "Contacting your computer…" : {
+
+    },
+    "Continue" : {
+
+    },
+    "Continue from" : {
+
+    },
+    "Continue from here" : {
+
+    },
+    "Continue in channel" : {
+
+    },
+    "Continue with ChatGPT" : {
+
+    },
+    "Continue with ChatGPT in your conversation first. You can then add another account here." : {
+
+    },
+    "Continue without an example" : {
+
+    },
+    "Conversation context" : {
+
+    },
+    "Copied brief" : {
+
+    },
+    "Copied brief · Check the text before using it in replies." : {
+
+    },
+    "Copied to this iPhone" : {
+
+    },
+    "Copy answer" : {
+
+    },
+    "Copy to %@" : {
+
+    },
+    "Copy to %@?" : {
+
+    },
+    "Copy to draft" : {
+
+    },
+    "Copy to draft in %@" : {
+
+    },
+    "Couldn’t attach example" : {
+
+    },
+    "Couldn’t attach this file" : {
+
+    },
+    "Couldn’t attach this page. Check your draft." : {
+
+    },
+    "Couldn’t check commits" : {
+
+    },
+    "Couldn’t create this channel" : {
+
+    },
+    "Couldn’t make that change" : {
+
+    },
+    "Couldn’t move this draft" : {
+
+    },
+    "Couldn’t open the file." : {
+
+    },
+    "Couldn’t open the local sign-in callback." : {
+
+    },
+    "Couldn’t open this PDF. Choose it again in Files." : {
+
+    },
+    "Couldn’t prepare this draft" : {
+
+    },
+    "Couldn’t read photo" : {
+
+    },
+    "Couldn’t read that brief." : {
+
+    },
+    "Couldn’t refresh %@. Showing the previous lookup." : {
+
+    },
+    "Couldn’t save the change" : {
+
+    },
+    "Couldn’t save the file." : {
+
+    },
+    "Couldn’t save the workspace before sign-in. Check available storage." : {
+
+    },
+    "Couldn’t save this file" : {
+
+    },
+    "Couldn’t save this selection. Open Blot and try again." : {
+
+    },
+    "Couldn’t schedule this reminder. Check notification settings." : {
+
+    },
+    "Couldn’t update drafts" : {
+
+    },
+    "Couldn’t update the brief" : {
+
+    },
+    "Couldn’t update the draft" : {
+
+    },
+    "Couldn’t update the selection" : {
+
+    },
+    "Create" : {
+
+    },
+    "Create channel" : {
+
+    },
+    "Current account" : {
+
+    },
+    "Current draft" : {
+
+    },
+    "Current follow-ups" : {
+
+    },
+    "Current preference" : {
+
+    },
+    "Current role" : {
+
+    },
+    "Currently scheduled" : {
+
+    },
+    "Daily" : {
+
+    },
+    "Date unavailable." : {
+
+    },
+    "Day" : {
+
+    },
+    "Decisions and follow-ups stay in Needs you. New updates stay unread." : {
+
+    },
+    "Default branch" : {
+
+    },
+    "Default branch · Alert matches first" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete channel" : {
+
+    },
+    "Delete draft" : {
+
+    },
+    "Delete request" : {
+
+    },
+    "Delete saved draft?" : {
+
+    },
+    "Delete this request?" : {
+
+    },
+    "Describe the role in your own words. What matters, what should Blot watch for, and when should it ask you?" : {
+
+    },
+    "Deselect due follow-ups" : {
+
+    },
+    "Device result kept on this iPhone" : {
+
+    },
+    "Did you find the event in Calendar?" : {
+
+    },
+    "Discard" : {
+
+    },
+    "Discard page" : {
+
+    },
+    "Discard public check" : {
+
+    },
+    "Discard saved page" : {
+
+    },
+    "Discard share" : {
+
+    },
+    "Discard this copy? The original stays in Files or on the host." : {
+
+    },
+    "Discard this share?" : {
+
+    },
+    "Disconnect GitHub" : {
+
+    },
+    "Dismiss browser notice" : {
+
+    },
+    "Dismiss check" : {
+
+    },
+    "Dismiss keyboard" : {
+
+    },
+    "Dismiss suggestion" : {
+
+    },
+    "Dismiss summary" : {
+
+    },
+    "Docs check" : {
+
+    },
+    "Done" : {
+
+    },
+    "Down" : {
+
+    },
+    "Draft" : {
+
+    },
+    "Draft a question for review" : {
+
+    },
+    "Draft a question or a plan. Signing in won’t send it." : {
+
+    },
+    "Draft from %@" : {
+
+    },
+    "Draft in %@" : {
+
+    },
+    "Draft in use" : {
+
+    },
+    "Draft reply · %@" : {
+
+    },
+    "Draft unchanged" : {
+
+    },
+    "Draft waiting in this thread" : {
+
+    },
+    "Drafts and conversation history stay in this channel." : {
+
+    },
+    "Due" : {
+
+    },
+    "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work." : {
+
+    },
+    "Each time you complete this, Blot asks iOS for one alert at the next due time. This leaves the current alert unchanged. No task runs." : {
+
+    },
+    "Each worker can use the clock or calculator once. Returning the result uses another request on your plan." : {
+
+    },
+    "Each worker can use the clock or calculator twice. Up to six requests on your ChatGPT plan for this send." : {
+
+    },
+    "Earlier answer" : {
+
+    },
+    "Earlier answers" : {
+
+    },
+    "Earlier answers without a matching instruction" : {
+
+    },
+    "Earlier attempt · %@" : {
+
+    },
+    "Edit" : {
+
+    },
+    "Edit as a new request?" : {
+
+    },
+    "Edit copy" : {
+
+    },
+    "Edit source or dates" : {
+
+    },
+    "Edit specialist" : {
+
+    },
+    "Editing or forgetting this entry won’t change events in Calendar." : {
+
+    },
+    "Edits earlier on the page can shift numbered excerpts. Checks pause while you review." : {
+
+    },
+    "Eight-digit code" : {
+
+    },
+    "Eligible again" : {
+
+    },
+    "Eligible from" : {
+
+    },
+    "Eligible requests in Blot use your ChatGPT plan. Choose Manage usage in the conversation menu to review your limits in ChatGPT settings." : {
+
+    },
+    "Empty" : {
+
+    },
+    "Enable ChatGPT plan" : {
+
+    },
+    "End" : {
+
+    },
+    "Ending · Earlier text omitted" : {
+
+    },
+    "Ends" : {
+
+    },
+    "English Wikipedia" : {
+
+    },
+    "Enlarge saved browser image" : {
+
+    },
+    "Enter manually" : {
+
+    },
+    "Enter up to 80 characters on one line or clear the field." : {
+
+    },
+    "Every" : {
+
+    },
+    "Excerpt" : {
+
+    },
+    "Exclude %@" : {
+
+    },
+    "Exclude from recent context" : {
+
+    },
+    "Excluded" : {
+
+    },
+    "Excluded from replies" : {
+
+    },
+    "Excludes commits marked Reviewed before" : {
+
+    },
+    "Excluding an exchange keeps its transcript and explicit sharing options. Later answers may quote it." : {
+
+    },
+    "Expanded" : {
+
+    },
+    "Extra time isn’t available. Keep Blot open to receive this answer." : {
+
+    },
+    "FICTIONAL TOUR" : {
+
+    },
+    "Fictional evidence" : {
+
+    },
+    "Fictional tour" : {
+
+    },
+    "Fictional tour · Public repository" : {
+
+    },
+    "File or request" : {
+
+    },
+    "File unavailable" : {
+
+    },
+    "Fill gap through" : {
+
+    },
+    "Fill in this address for review. Nothing is sent." : {
+
+    },
+    "Filter excerpts on this iPhone" : {
+
+    },
+    "Filtering on this iPhone…" : {
+
+    },
+    "Find a channel or answer" : {
+
+    },
+    "Find a file, page or request" : {
+
+    },
+    "Find a finished answer" : {
+
+    },
+    "Find a format from %@" : {
+
+    },
+    "Find a passage" : {
+
+    },
+    "Find a task or status" : {
+
+    },
+    "Find in both copies" : {
+
+    },
+    "Find in brief" : {
+
+    },
+    "Find it under + → Saved drafts in this channel." : {
+
+    },
+    "Finding answers…" : {
+
+    },
+    "Finding work…" : {
+
+    },
+    "Finish another answer in this channel to compare them." : {
+
+    },
+    "Finish the current draft or remove its attachments to reopen this question. You can also choose Current draft above." : {
+
+    },
+    "Finish the current reply or independent review to check again." : {
+
+    },
+    "Finish the current reply or remove its attachment first." : {
+
+    },
+    "Finish the current reply or remove its attachment to add this page." : {
+
+    },
+    "Finish the current review before the next check." : {
+
+    },
+    "Finish the draft in %@ first." : {
+
+    },
+    "Finish your current draft first" : {
+
+    },
+    "Finish your current draft first." : {
+
+    },
+    "Finish your reply or remove attachments and review options before opening a draft." : {
+
+    },
+    "Finish your reply or remove the current attachment to reuse this file." : {
+
+    },
+    "Finished answers appear here. To include another channel, open its title and turn on Allow result selection." : {
+
+    },
+    "Finished while you were away" : {
+
+    },
+    "Finished · Move draft to thread" : {
+
+    },
+    "First difference" : {
+
+    },
+    "First difference only · Long answers" : {
+
+    },
+    "First eligible" : {
+
+    },
+    "First screen only · Image stays out of your message" : {
+
+    },
+    "First text difference" : {
+
+    },
+    "Follow up on %@" : {
+
+    },
+    "Follow-up" : {
+
+    },
+    "Follow-up actions for %@ in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Follow-up actions for %1$@ in %2$@"
+          }
+        }
+      }
+    },
+    "Follow-up delivery unconfirmed" : {
+
+    },
+    "Follow-up instructions" : {
+
+    },
+    "Follow-up response received" : {
+
+    },
+    "Follow-up saved without an alert" : {
+
+    },
+    "Follow-up started %@" : {
+
+    },
+    "Follow-up unchanged" : {
+
+    },
+    "Follow-ups" : {
+
+    },
+    "Follow-ups changed · Review draft" : {
+
+    },
+    "For %@" : {
+
+    },
+    "For %lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "For one day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "For %lld days"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "For a new question now, Blot can include the exchanges selected below. This list changes as tasks finish. Replies use the window before their original request." : {
+
+    },
+    "For your review only. Add any requirements you want to keep to your question." : {
+
+    },
+    "Forget" : {
+
+    },
+    "Forget preference" : {
+
+    },
+    "Forget saved access" : {
+
+    },
+    "Forget saved copy" : {
+
+    },
+    "Forget this entry and remove its alerts? Messages and previously shared data remain." : {
+
+    },
+    "Forget this entry, remove its alerts and exclude the selected exchanges from recent context? Messages stay in the channel." : {
+
+    },
+    "Format example" : {
+
+    },
+    "Frequency" : {
+
+    },
+    "Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable." : {
+
+    },
+    "From" : {
+
+    },
+    "From %@" : {
+
+    },
+    "From Calendar" : {
+
+    },
+    "From an answer" : {
+
+    },
+    "From an answer · Check the wording and any dates before saving." : {
+
+    },
+    "From channels with result selection enabled. Muted and archived channels stay out." : {
+
+    },
+    "From midnight in %@ until now." : {
+
+    },
+    "From this draft" : {
+
+    },
+    "General comparison" : {
+
+    },
+    "Get one private alert at the first blocker or partial answer, or wait for all tasks to end. Alerts work while you’re in another channel. Leaving Blot cancels this alert." : {
+
+    },
+    "GitHub" : {
+
+    },
+    "GitHub link or owner/project" : {
+
+    },
+    "GitHub receives %@ and %@. Changes between reads can leave gaps. Coverage stays partial. Nothing goes to ChatGPT." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GitHub receives %1$@ and %2$@. Changes between reads can leave gaps. Coverage stays partial. Nothing goes to ChatGPT."
+          }
+        }
+      }
+    },
+    "GitHub receives %@ and the full IDs for %@. Blot keeps completed lookups and your drafts. Nothing goes to OpenAI." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GitHub receives %1$@ and the full IDs for %2$@. Blot keeps completed lookups and your drafts. Nothing goes to OpenAI."
+          }
+        }
+      }
+    },
+    "GitHub receives %@ and the full IDs for %@. Blot stops at the first failed lookup. Nothing goes to OpenAI." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GitHub receives %1$@ and the full IDs for %2$@. Blot stops at the first failed lookup. Nothing goes to OpenAI."
+          }
+        }
+      }
+    },
+    "GitHub receives each full commit ID. Sending shares up to 10 linked pull request numbers, titles and statuses per commit with OpenAI. Remove a lookup to leave it out." : {
+
+    },
+    "GitHub receives the public repository name and dates. Blot reads up to 40 default branch commits. Quiet results go to Saved checks. You review changes in this channel. Nothing goes to ChatGPT automatically." : {
+
+    },
+    "GitHub receives the repository and these dates. A new preview replaces your selection and linked pull requests here." : {
+
+    },
+    "GitHub receives the repository name and dates. Read up to 40 public commits from %@ to %@. Your schedule and any pause stay the same." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GitHub receives the repository name and dates. Read up to 40 public commits from %1$@ to %2$@. Your schedule and any pause stay the same."
+          }
+        }
+      }
+    },
+    "GitHub receives this public repository and dates for up to 40 default branch commits per check. Blot shows new commits and incomplete checks here. Unchanged results go quietly to Saved checks." : {
+
+    },
+    "GitHub returned no commits for this period on the default branch." : {
+
+    },
+    "Give Blot a role" : {
+
+    },
+    "Got it" : {
+
+    },
+    "Hand back this screen" : {
+
+    },
+    "Hand back to review the page. If the saved screen matches, you can attach just the nearby text. Nothing is sent yet." : {
+
+    },
+    "Handback unconfirmed · Check browser" : {
+
+    },
+    "Handback unconfirmed. Check status to see whether the browser is still paused." : {
+
+    },
+    "History unavailable" : {
+
+    },
+    "How should they work?" : {
+
+    },
+    "I checked and it’s missing" : {
+
+    },
+    "I found it" : {
+
+    },
+    "If enabled, OpenAI receives the excerpt when you send. It may contain private details. Blot skips this request in recent context while the example is attached." : {
+
+    },
+    "If no new titles match, keep the commits in Saved checks and continue checking. Partial checks and unclear titles still need review." : {
+
+    },
+    "If the saved title and text match, keep the result here and skip “Needs you”. Images aren’t compared." : {
+
+    },
+    "If you attach commits, your next message in %@ will send OpenAI the repository, time range and selected dates, titles and short IDs." : {
+
+    },
+    "If you attach commits, your next message in %@ will send OpenAI the repository, time range and selected dates, titles and short IDs. It also flags which selected commits appeared in earlier complete reviews." : {
+
+    },
+    "Imported, unverified excerpt. The text was cut short. Scripts and linked resources were excluded." : {
+
+    },
+    "Imported, unverified snapshot. Scripts and linked resources were excluded." : {
+
+    },
+    "In brief" : {
+
+    },
+    "In replies" : {
+
+    },
+    "Include" : {
+
+    },
+    "Include article excerpt" : {
+
+    },
+    "Include both saved texts" : {
+
+    },
+    "Include earlier parts" : {
+
+    },
+    "Include newer text" : {
+
+    },
+    "Include original attachment" : {
+
+    },
+    "Include previous response" : {
+
+    },
+    "Include recent messages" : {
+
+    },
+    "Include selected passage" : {
+
+    },
+    "Include source link" : {
+
+    },
+    "Include source links and titles" : {
+
+    },
+    "Include this time" : {
+
+    },
+    "Included" : {
+
+    },
+    "Includes both dates in %@." : {
+
+    },
+    "Includes checks that couldn’t verify your title filter." : {
+
+    },
+    "Incoming" : {
+
+    },
+    "Incoming copy · %@" : {
+
+    },
+    "Instructions" : {
+
+    },
+    "Interrupted by your correction" : {
+
+    },
+    "Jump to latest" : {
+
+    },
+    "Just this reply" : {
+
+    },
+    "Just this time" : {
+
+    },
+    "Keep Blot installed to preserve the files. Restart your iPhone and try again." : {
+
+    },
+    "Keep as" : {
+
+    },
+    "Keep as specialist" : {
+
+    },
+    "Keep as writing preference" : {
+
+    },
+    "Keep chatting while Blot checks. For a complete list, Blot also asks GitHub about pull requests for the first five commits. Review before sharing." : {
+
+    },
+    "Keep excerpt %lld" : {
+
+    },
+    "Keep for comparison" : {
+
+    },
+    "Keep in brief" : {
+
+    },
+    "Keep in brief · %@" : {
+
+    },
+    "Keep matching reads quiet" : {
+
+    },
+    "Keep my wording" : {
+
+    },
+    "Keep page" : {
+
+    },
+    "Keep partial work" : {
+
+    },
+    "Keep separate" : {
+
+    },
+    "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped." : {
+
+    },
+    "Keep the computer awake and the host open. Check back after the scheduled time." : {
+
+    },
+    "Keep the dates on this iPhone. The next review will still cover this period." : {
+
+    },
+    "Keep these commits and load up to 20 more?" : {
+
+    },
+    "Keep these commits in Saved checks. GitHub receives the repository and remaining dates, including one second of overlap. Nothing goes to ChatGPT." : {
+
+    },
+    "Keep this draft" : {
+
+    },
+    "Keep this draft separately in the same channel. Your new question stays unsent." : {
+
+    },
+    "Keep this outline" : {
+
+    },
+    "Keep this page in this channel?" : {
+
+    },
+    "Keep this style in %@" : {
+
+    },
+    "Keep this text as an independent draft. Future changes to these follow-ups won’t flag it again." : {
+
+    },
+    "Keep your computer awake. The read continues after pairing closes. If you can’t reconnect, use this job ID on your computer." : {
+
+    },
+    "Keep your computer awake. This one read continues after Blot and the pairing terminal close. Stop it with the job ID on your computer. Reads over a minute late are skipped." : {
+
+    },
+    "Keeps decisions in Needs you." : {
+
+    },
+    "Keeps saved questions and any commits already received. Future checks stay as scheduled." : {
+
+    },
+    "Keeps updates unread and follow-ups scheduled." : {
+
+    },
+    "Keeps your choices in this channel without attaching or sending" : {
+
+    },
+    "Keeps your notes, dates and alerts. Check drafts and conversation history separately for copies." : {
+
+    },
+    "Last answer" : {
+
+    },
+    "Last attempt" : {
+
+    },
+    "Last attempt in background" : {
+
+    },
+    "Last confirmed" : {
+
+    },
+    "Last result · %@" : {
+
+    },
+    "Last seen running" : {
+
+    },
+    "Later" : {
+
+    },
+    "Latest copy" : {
+
+    },
+    "Latest reply to %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Latest reply to %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Leave behind %@" : {
+
+    },
+    "Leave blank for any new commit. Matching happens on this iPhone. Notifications hide the details." : {
+
+    },
+    "Leave the pairing terminal open or choose “keep” if offered there. With background access, use your computer to stop the read." : {
+
+    },
+    "Leaves the title and source out of the copy." : {
+
+    },
+    "Leaves your draft here." : {
+
+    },
+    "Load next page" : {
+
+    },
+    "Load next page of commits" : {
+
+    },
+    "Make Blot jump" : {
+
+    },
+    "Make Blot wink" : {
+
+    },
+    "Make a follow-up" : {
+
+    },
+    "Make follow-up" : {
+
+    },
+    "Make this the channel role" : {
+
+    },
+    "Manage usage" : {
+
+    },
+    "Mark all %lld commits as reviewed?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Mark all %lld commit as reviewed?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Mark all %lld commits as reviewed?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Mark all reviewed and attach %lld" : {
+
+    },
+    "Mark all reviewed and attach selection" : {
+
+    },
+    "Mark as reviewed" : {
+
+    },
+    "Mark reviewed and continue" : {
+
+    },
+    "Mark these updates as read" : {
+
+    },
+    "Mark this period as reviewed?" : {
+
+    },
+    "Matches loaded commit and pull request titles only" : {
+
+    },
+    "Matches your alert" : {
+
+    },
+    "Matching title and text will stay out of Needs you." : {
+
+    },
+    "Message %@" : {
+
+    },
+    "Message Blot" : {
+
+    },
+    "Message changed" : {
+
+    },
+    "Message to %@" : {
+
+    },
+    "Messages in this request" : {
+
+    },
+    "Minimize summary" : {
+
+    },
+    "Model" : {
+
+    },
+    "Model · %@" : {
+
+    },
+    "More text arrived. After refreshing, choose again whether to include it." : {
+
+    },
+    "More text arrived. It stays out of this reply unless you include it." : {
+
+    },
+    "Move %@" : {
+
+    },
+    "Move (%lld)" : {
+
+    },
+    "Move and alert me" : {
+
+    },
+    "Move this follow-up?" : {
+
+    },
+    "Move this occurrence only?" : {
+
+    },
+    "Move this one to %@…" : {
+
+    },
+    "Move to %@…" : {
+
+    },
+    "Move to Saved Drafts" : {
+
+    },
+    "Move to new channel" : {
+
+    },
+    "Move without alert" : {
+
+    },
+    "Move without alerts · %lld" : {
+
+    },
+    "Moved %lld follow-ups" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Moved one follow-up"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Moved %lld follow-ups"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Moved to %@" : {
+
+    },
+    "Moves the selected questions and answers from %@ in their original order. Drafts, connections and the channel brief stay behind. Sharing starts off. Nothing is sent." : {
+
+    },
+    "Moving clears existing alerts for the selected items. Move items individually to set new alerts." : {
+
+    },
+    "Moving with you" : {
+
+    },
+    "Mute result updates" : {
+
+    },
+    "Muted and archived channels stay out. Selecting a title lets you copy it even when Use in replies is off." : {
+
+    },
+    "Name" : {
+
+    },
+    "Nearby page text" : {
+
+    },
+    "Never" : {
+
+    },
+    "New alert unconfirmed" : {
+
+    },
+    "New answers stay out of your question unless you review them." : {
+
+    },
+    "New assignment" : {
+
+    },
+    "New channel" : {
+
+    },
+    "New channel from draft" : {
+
+    },
+    "New channel name" : {
+
+    },
+    "New draft" : {
+
+    },
+    "New draft in %@" : {
+
+    },
+    "New role" : {
+
+    },
+    "Next excerpt" : {
+
+    },
+    "Next opportunity" : {
+
+    },
+    "Next reminder" : {
+
+    },
+    "Next reviewed period starts" : {
+
+    },
+    "Next visit after" : {
+
+    },
+    "No brief entries included" : {
+
+    },
+    "No calendars available." : {
+
+    },
+    "No finished answers" : {
+
+    },
+    "No finished answers in the last six requests." : {
+
+    },
+    "No follow-ups due" : {
+
+    },
+    "No loaded title mentions “%@”. Check the list for other wording." : {
+
+    },
+    "No matches" : {
+
+    },
+    "No matches. Your selection is unchanged." : {
+
+    },
+    "No matching excerpts. Try a shorter phrase." : {
+
+    },
+    "No matching pages. Try another search." : {
+
+    },
+    "No matching references in the latest answer." : {
+
+    },
+    "No matching tasks or results." : {
+
+    },
+    "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited." : {
+
+    },
+    "No more answers" : {
+
+    },
+    "No new result badges, summaries or alerts. Unmuting leaves change alerts off. Decisions and scheduled reminders still appear." : {
+
+    },
+    "No new web search" : {
+
+    },
+    "No other finished answers" : {
+
+    },
+    "No saved drafts" : {
+
+    },
+    "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out." : {
+
+    },
+    "No suitable voice is available. Check your voice settings in Accessibility." : {
+
+    },
+    "No upcoming reminders" : {
+
+    },
+    "No upcoming timed events to import." : {
+
+    },
+    "None of the selected follow-ups are still open." : {
+
+    },
+    "Not selected" : {
+
+    },
+    "Nothing changed" : {
+
+    },
+    "Nothing is overdue or due in the next 24 hours in %@." : {
+
+    },
+    "Nothing is sent until you tap Send in the conversation." : {
+
+    },
+    "Nothing moved" : {
+
+    },
+    "Nothing saved" : {
+
+    },
+    "Nothing waiting for review" : {
+
+    },
+    "Nothing will send automatically." : {
+
+    },
+    "Notifications are off for Blot in Settings." : {
+
+    },
+    "Now" : {
+
+    },
+    "OK" : {
+
+    },
+    "On send, this text goes to OpenAI with your message in %@." : {
+
+    },
+    "On this iPhone" : {
+
+    },
+    "On this iPhone, the notification says “Open Blot to revisit a request.”" : {
+
+    },
+    "On your next visit" : {
+
+    },
+    "One alert on this iPhone. The notification says “Open Blot to revisit a request.” Blot saves the follow-up even if notifications are off." : {
+
+    },
+    "One private alert for a result or a problem. Returning cancels it." : {
+
+    },
+    "Only a reminder. Open Blot to review the result or ask again. Nothing runs automatically." : {
+
+    },
+    "Only answer text is compared on this iPhone. Files and sources stay separate." : {
+
+    },
+    "Only answers from this channel. Preparing a draft keeps your updates unread." : {
+
+    },
+    "Only channels with Allow result selection appear here. Muted and archived channels stay out." : {
+
+    },
+    "Only completed exchanges without attachments, linked work or pending replies appear here." : {
+
+    },
+    "Only follow-ups in %@. Other channels aren’t checked for conflicts. Calendar items start with Time only." : {
+
+    },
+    "Only if needed" : {
+
+    },
+    "Only if reopened" : {
+
+    },
+    "Only selected excerpts are attached again. Earlier messages may still quote them. The original answer numbers stay the same." : {
+
+    },
+    "Only the address is attached. Blot hasn’t opened the page." : {
+
+    },
+    "Only the ending goes with this request. Everything you received stays in the thread." : {
+
+    },
+    "Only the excerpt shown here is included." : {
+
+    },
+    "Only the first 6,000 characters are included." : {
+
+    },
+    "Only the messages shown below go to ChatGPT. Your channel history, brief and writing preferences stay out." : {
+
+    },
+    "Only the titles and the first text difference, if any, are included." : {
+
+    },
+    "Only this copy goes into the draft. Sending shares it with OpenAI alongside the usual context in %@. The original follow-ups and alerts stay as they are." : {
+
+    },
+    "Only this excerpt and address will be attached. Review both before sending." : {
+
+    },
+    "Only this text moves. Conversations, connections and preferences stay here. Nothing is sent." : {
+
+    },
+    "Only used to compare copies of this address in this channel." : {
+
+    },
+    "Open Blot on this iPhone before sharing." : {
+
+    },
+    "Open Blot to review your previous share first." : {
+
+    },
+    "Open Blot to revisit a request." : {
+
+    },
+    "Open Settings" : {
+
+    },
+    "Open an item in its channel. These items stay out of the summary." : {
+
+    },
+    "Open as draft" : {
+
+    },
+    "Open brief" : {
+
+    },
+    "Open browser controls" : {
+
+    },
+    "Open commit %@" : {
+
+    },
+    "Open draft" : {
+
+    },
+    "Open from Files" : {
+
+    },
+    "Open full answer" : {
+
+    },
+    "Open in the original channel" : {
+
+    },
+    "Open original request" : {
+
+    },
+    "Open source page" : {
+
+    },
+    "Open the channel brief and try again." : {
+
+    },
+    "Open the original channel to check progress" : {
+
+    },
+    "Open the original thread" : {
+
+    },
+    "Open this thread" : {
+
+    },
+    "Open this thread." : {
+
+    },
+    "Open thread" : {
+
+    },
+    "Open worker thread" : {
+
+    },
+    "OpenAI Docs" : {
+
+    },
+    "OpenAI Docs check" : {
+
+    },
+    "OpenAI Docs receives the search terms and the page you choose. No account or channel history is shared. Use public information only." : {
+
+    },
+    "OpenAI Docs · %@. The rest of this page is omitted." : {
+
+    },
+    "OpenAI Docs · Page text" : {
+
+    },
+    "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n%@ · %@\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n%1$@ · %2$@\n\n%3$@"
+          }
+        }
+      }
+    },
+    "OpenAI receives the current follow-up with messages here. This includes future occurrences until you switch off Use in replies or stop repeating and complete it." : {
+
+    },
+    "OpenAI receives the reviewed messages, context and saved material. This starts a new request on your plan." : {
+
+    },
+    "OpenAI receives the reviewed messages, context and selected material. The interrupted output stays on this iPhone." : {
+
+    },
+    "OpenAI receives this copy when you send your draft." : {
+
+    },
+    "OpenAI receives this role with each request in the new channel until you turn it off or forget it." : {
+
+    },
+    "OpenAI receives this role with messages you send here. It grants no access and schedules no work." : {
+
+    },
+    "OpenAI receives this with requests in this channel until you turn it off, complete it or forget it. Up to 12 active items." : {
+
+    },
+    "OpenAI receives your message, attachments and enabled context. Cancel to edit the draft or remove attachments." : {
+
+    },
+    "Opening Calendar…" : {
+
+    },
+    "Opening PDF…" : {
+
+    },
+    "Opening brief…" : {
+
+    },
+    "Opening controls won’t stop the browser. Check access there before requesting a stop." : {
+
+    },
+    "Opening this channel or bringing Blot to the foreground anywhere in this workspace can start a public check. Results stay here. At most once every 24 hours." : {
+
+    },
+    "Opens the finished answer with your draft unsent." : {
+
+    },
+    "Opens this follow-up in the channel brief." : {
+
+    },
+    "Opens this task in its thread." : {
+
+    },
+    "Options" : {
+
+    },
+    "Original instructions" : {
+
+    },
+    "Original request" : {
+
+    },
+    "Other answers in %@" : {
+
+    },
+    "Other channels can find finished answers here. Sidebar search and Catch Up include them unless muted or archived. Nothing is sent until you select an answer and send a message. Turning this off blocks old selections. Prior responses remain." : {
+
+    },
+    "Other options" : {
+
+    },
+    "Overdue · %@" : {
+
+    },
+    "Overlapping times" : {
+
+    },
+    "PDF preview" : {
+
+    },
+    "Page" : {
+
+    },
+    "Page fetched" : {
+
+    },
+    "Page review" : {
+
+    },
+    "Page text" : {
+
+    },
+    "Pages to attach" : {
+
+    },
+    "Pages · %lld total" : {
+
+    },
+    "Pairing ended. Use the job ID on your computer to stop this read." : {
+
+    },
+    "Part to use" : {
+
+    },
+    "Part to use for Answer %lld" : {
+
+    },
+    "Partial answer" : {
+
+    },
+    "Partial coverage. Other changes may exist." : {
+
+    },
+    "Passage %lld" : {
+
+    },
+    "Pause checks" : {
+
+    },
+    "Pause until %@?" : {
+
+    },
+    "Paused after an account change. Stop this check and choose the excerpt again." : {
+
+    },
+    "Paused until" : {
+
+    },
+    "Pick up to four answers. Review the draft before sending to OpenAI." : {
+
+    },
+    "Pin channel" : {
+
+    },
+    "Plan here" : {
+
+    },
+    "Plan my day" : {
+
+    },
+    "Plan these follow-ups" : {
+
+    },
+    "Plan together" : {
+
+    },
+    "Plays this answer using iPhone speech" : {
+
+    },
+    "Prepare" : {
+
+    },
+    "Prepare draft" : {
+
+    },
+    "Prepare draft · %lld" : {
+
+    },
+    "Prepare in %@" : {
+
+    },
+    "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send." : {
+
+    },
+    "Prepared as a draft · No automatic follow-up" : {
+
+    },
+    "Preview both drafts without sending." : {
+
+    },
+    "Preview commits" : {
+
+    },
+    "Preview earlier half" : {
+
+    },
+    "Previous excerpt" : {
+
+    },
+    "Previous response" : {
+
+    },
+    "Private" : {
+
+    },
+    "Private browser" : {
+
+    },
+    "Private in %@" : {
+
+    },
+    "Private role · Off for replies" : {
+
+    },
+    "Public GitHub" : {
+
+    },
+    "Public default branch commits only. Partial and failed checks leave the next review open." : {
+
+    },
+    "Public page" : {
+
+    },
+    "Public repository" : {
+
+    },
+    "Pull requests checked for %lld of %lld commits. Each lookup includes up to ten pull requests." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pull requests checked for %1$lld of %#@commits@. Each lookup includes up to ten pull requests."
+          },
+          "substitutions" : {
+            "commits" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg commit"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg commits"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Question" : {
+
+    },
+    "Question for Blot" : {
+
+    },
+    "Question in %@" : {
+
+    },
+    "Read a page on your computer" : {
+
+    },
+    "Read aloud" : {
+
+    },
+    "Read device clock" : {
+
+    },
+    "Read due · Awaiting confirmation" : {
+
+    },
+    "Read later" : {
+
+    },
+    "Read once" : {
+
+    },
+    "Read partial answer" : {
+
+    },
+    "Read saved copy" : {
+
+    },
+    "Read this page from OpenAI Docs" : {
+
+    },
+    "Read up to 40 commit titles on the default branch. Previewing stays on this iPhone. Choose what to include before sending." : {
+
+    },
+    "Read-only access" : {
+
+    },
+    "Read-only until" : {
+
+    },
+    "Reading earlier commits…" : {
+
+    },
+    "Reading file…" : {
+
+    },
+    "Reading on your computer…" : {
+
+    },
+    "Reading pages…" : {
+
+    },
+    "Reading progress" : {
+
+    },
+    "Reading public commits…" : {
+
+    },
+    "Reading selection…" : {
+
+    },
+    "Reading text…" : {
+
+    },
+    "Ready for review" : {
+
+    },
+    "Recent context" : {
+
+    },
+    "Recent messages" : {
+
+    },
+    "Recent messages stay out. Review the question and enabled channel context before sending." : {
+
+    },
+    "Recognized text" : {
+
+    },
+    "Reconnect after closing" : {
+
+    },
+    "Reconnect and check status" : {
+
+    },
+    "Reconnect private browser" : {
+
+    },
+    "Reconnect the browser on your computer · %@" : {
+
+    },
+    "Reconnect with screen controls enabled on your computer to scroll or hand back." : {
+
+    },
+    "Reconnecting to your computer…" : {
+
+    },
+    "Reconnecting…" : {
+
+    },
+    "Reference · Version %lld" : {
+
+    },
+    "Reload ChatGPT models" : {
+
+    },
+    "Remind me" : {
+
+    },
+    "Remind me about this version" : {
+
+    },
+    "Remind me to revisit" : {
+
+    },
+    "Reminders" : {
+
+    },
+    "Reminders only open a request or follow-up when you tap. Nothing runs automatically." : {
+
+    },
+    "Remove" : {
+
+    },
+    "Remove %@ and their unsent draft from %@. Existing assignments keep their original instructions and results." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove %1$@ and their unsent draft from %2$@. Existing assignments keep their original instructions and results."
+          }
+        }
+      }
+    },
+    "Remove answer" : {
+
+    },
+    "Remove answer %lld" : {
+
+    },
+    "Remove attachment" : {
+
+    },
+    "Remove changed selections" : {
+
+    },
+    "Remove commits" : {
+
+    },
+    "Remove excerpt %lld" : {
+
+    },
+    "Remove lookup" : {
+
+    },
+    "Remove reminder" : {
+
+    },
+    "Remove specialist" : {
+
+    },
+    "Remove specialist?" : {
+
+    },
+    "Remove the second worker" : {
+
+    },
+    "Remove this comparison copy from your iPhone?" : {
+
+    },
+    "Remove unavailable selections" : {
+
+    },
+    "Rename channel" : {
+
+    },
+    "Reopen both sources" : {
+
+    },
+    "Reopen saved question?" : {
+
+    },
+    "Reopen saved question…" : {
+
+    },
+    "Reopen the brief in its original channel." : {
+
+    },
+    "Reopen work and results to check the latest version." : {
+
+    },
+    "Reopening Blot in any channel checks this job. Read-only access stays in Keychain until %@." : {
+
+    },
+    "Repeat" : {
+
+    },
+    "Replace" : {
+
+    },
+    "Replace draft with this text" : {
+
+    },
+    "Replace link" : {
+
+    },
+    "Replace saved copy" : {
+
+    },
+    "Replace saved page" : {
+
+    },
+    "Replace the link in your draft with the selected text and its source. Your question stays in place." : {
+
+    },
+    "Replace the saved copy and resume checking?" : {
+
+    },
+    "Replies stay in this thread. Blot won’t search again or add channel context." : {
+
+    },
+    "Reply" : {
+
+    },
+    "Reply in %@" : {
+
+    },
+    "Reply to %@" : {
+
+    },
+    "Reply to a task" : {
+
+    },
+    "Reply to running task…" : {
+
+    },
+    "Request details" : {
+
+    },
+    "Request for this version" : {
+
+    },
+    "Requested model · %@" : {
+
+    },
+    "Resolve %@ without sending another request" : {
+
+    },
+    "Response started %@" : {
+
+    },
+    "Restore this channel to check again." : {
+
+    },
+    "Restore to recent" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Resume automatic checks?" : {
+
+    },
+    "Resume checks" : {
+
+    },
+    "Resume draft" : {
+
+    },
+    "Resume draft for %@" : {
+
+    },
+    "Resume plan requests?" : {
+
+    },
+    "Resume pull request checks" : {
+
+    },
+    "Resume requests…" : {
+
+    },
+    "Resume this job on your computer" : {
+
+    },
+    "Retry in %@" : {
+
+    },
+    "Return checks" : {
+
+    },
+    "Return to planner" : {
+
+    },
+    "Return to the conversation to review your draft." : {
+
+    },
+    "Return to your original message without selecting anything or sending." : {
+
+    },
+    "Reuse a brief" : {
+
+    },
+    "Reuse instructions" : {
+
+    },
+    "Review %@" : {
+
+    },
+    "Review (%lld)" : {
+
+    },
+    "Review a new draft using your instructions through this version." : {
+
+    },
+    "Review a new request for %@" : {
+
+    },
+    "Review a new time for %@" : {
+
+    },
+    "Review all" : {
+
+    },
+    "Review all due follow-ups" : {
+
+    },
+    "Review and edit before saving." : {
+
+    },
+    "Review and export" : {
+
+    },
+    "Review and revise" : {
+
+    },
+    "Review and send" : {
+
+    },
+    "Review answer" : {
+
+    },
+    "Review answer · Tour" : {
+
+    },
+    "Review anything you copy. Only these fields carry over to new assignments in %@. Nothing is sent now. No access or schedule is added." : {
+
+    },
+    "Review as new question" : {
+
+    },
+    "Review before sending" : {
+
+    },
+    "Review both copies below. Captures may be incomplete." : {
+
+    },
+    "Review both drafts" : {
+
+    },
+    "Review both excerpts and prepare a question without sending." : {
+
+    },
+    "Review changed follow-ups before sending." : {
+
+    },
+    "Review changes in %@" : {
+
+    },
+    "Review channel role" : {
+
+    },
+    "Review commits" : {
+
+    },
+    "Review correction" : {
+
+    },
+    "Review correction…" : {
+
+    },
+    "Review draft" : {
+
+    },
+    "Review drafts" : {
+
+    },
+    "Review example" : {
+
+    },
+    "Review excerpt" : {
+
+    },
+    "Review excerpts" : {
+
+    },
+    "Review follow-ups" : {
+
+    },
+    "Review follow-ups · %lld" : {
+
+    },
+    "Review fresh commits" : {
+
+    },
+    "Review in Calendar" : {
+
+    },
+    "Review messages" : {
+
+    },
+    "Review missed period" : {
+
+    },
+    "Review newer text" : {
+
+    },
+    "Review page" : {
+
+    },
+    "Review page · %@" : {
+
+    },
+    "Review partial answer" : {
+
+    },
+    "Review plan access. Your draft stays unsent." : {
+
+    },
+    "Review recent context" : {
+
+    },
+    "Review related messages" : {
+
+    },
+    "Review retry" : {
+
+    },
+    "Review saved page" : {
+
+    },
+    "Review saved page in %@" : {
+
+    },
+    "Review selection · %lld" : {
+
+    },
+    "Review sources" : {
+
+    },
+    "Review suggested times on this iPhone." : {
+
+    },
+    "Review text" : {
+
+    },
+    "Review the dates for %@ before contacting GitHub. You choose what to send to ChatGPT." : {
+
+    },
+    "Review the device request from %@" : {
+
+    },
+    "Review the draft and current channel context before sending." : {
+
+    },
+    "Review the excerpt for private details. The address omits everything after ? or #." : {
+
+    },
+    "Review the partial answer before starting a new request." : {
+
+    },
+    "Review the result before sending. A reply starts a new request on your plan." : {
+
+    },
+    "Review the section titles before saving to this channel’s brief" : {
+
+    },
+    "Review the title, time and destination before adding an event." : {
+
+    },
+    "Review unavailable" : {
+
+    },
+    "Review unavailable answers" : {
+
+    },
+    "Review updates and upcoming follow-ups." : {
+
+    },
+    "Review weekly check" : {
+
+    },
+    "Review which tasks will stop" : {
+
+    },
+    "Review with new answers" : {
+
+    },
+    "Review, add or remove answers" : {
+
+    },
+    "Reviewed before" : {
+
+    },
+    "Revise" : {
+
+    },
+    "Revising starts a new answer. Both requests may count toward usage. Moving a draft opens the finished answer without sending." : {
+
+    },
+    "Revisit request" : {
+
+    },
+    "Role for this thread" : {
+
+    },
+    "Role used in replies" : {
+
+    },
+    "Role · Optional" : {
+
+    },
+    "Rounded result" : {
+
+    },
+    "Runs on this iPhone and prepares an editable reply. Nothing sends." : {
+
+    },
+    "Save" : {
+
+    },
+    "Save & Attach" : {
+
+    },
+    "Save and check remaining dates" : {
+
+    },
+    "Save check · %@" : {
+
+    },
+    "Save current draft first" : {
+
+    },
+    "Save draft and open" : {
+
+    },
+    "Save draft and prepare" : {
+
+    },
+    "Save draft and prepare in %@" : {
+
+    },
+    "Save draft and review fresh commits" : {
+
+    },
+    "Save draft and use these instructions" : {
+
+    },
+    "Save for later" : {
+
+    },
+    "Save my request" : {
+
+    },
+    "Save nonmatching checks quietly" : {
+
+    },
+    "Save on this iPhone for the last workspace you opened. Open Blot within seven days to choose a channel. Nothing is sent or fetched." : {
+
+    },
+    "Save question and check" : {
+
+    },
+    "Save question with this read" : {
+
+    },
+    "Save selection to Files" : {
+
+    },
+    "Save the complete list for %@.\nReplace the partial result with up to 40 commits from %@ for %@. Your drafts stay here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Save the complete list for %1$@.\nReplace the partial result with up to 40 commits from %2$@ for %3$@. Your drafts stay here."
+          }
+        }
+      }
+    },
+    "Save the dates in this channel without sending to ChatGPT. The next review will include any missed period." : {
+
+    },
+    "Save the full list in Saved checks. Your draft will show partial coverage." : {
+
+    },
+    "Save the text, source and any image on this iPhone. Blot compares the next copy of this address here. Nothing is attached or sent." : {
+
+    },
+    "Save to Blot" : {
+
+    },
+    "Save to Files" : {
+
+    },
+    "Save to brief · %lld" : {
+
+    },
+    "Save your place without sending to ChatGPT. You can turn on return checks from the channel title." : {
+
+    },
+    "Saved" : {
+
+    },
+    "Saved %@" : {
+
+    },
+    "Saved answer" : {
+
+    },
+    "Saved attachment" : {
+
+    },
+    "Saved browser image" : {
+
+    },
+    "Saved checks" : {
+
+    },
+    "Saved copy" : {
+
+    },
+    "Saved copy · %@" : {
+
+    },
+    "Saved copy. Check the dates before sending. Changes to the originals won’t appear here." : {
+
+    },
+    "Saved drafts" : {
+
+    },
+    "Saved drafts available" : {
+
+    },
+    "Saved drafts · %lld" : {
+
+    },
+    "Saved for later" : {
+
+    },
+    "Saved for review. Not attached." : {
+
+    },
+    "Saved image" : {
+
+    },
+    "Saved in %@" : {
+
+    },
+    "Saved in %@. Attach to include the source and page text when you send your message to OpenAI." : {
+
+    },
+    "Saved page" : {
+
+    },
+    "Saved page for comparison" : {
+
+    },
+    "Saved question" : {
+
+    },
+    "Saved questions" : {
+
+    },
+    "Saved snapshot. Blot won’t contact GitHub again." : {
+
+    },
+    "Saved workers" : {
+
+    },
+    "Saving or forgetting the entry excludes each selected request and all its answers from recent context. The messages stay here. Direct replies can still use them." : {
+
+    },
+    "Scan invitation" : {
+
+    },
+    "Scheduled for" : {
+
+    },
+    "Scheduled for %@" : {
+
+    },
+    "Scheduled read paused" : {
+
+    },
+    "Scheduled read paused · Check computer" : {
+
+    },
+    "Scheduled reads · %lld" : {
+
+    },
+    "Scheduled · %@" : {
+
+    },
+    "Screen expired · Check status" : {
+
+    },
+    "Scroll the saved page for up to four minutes. Hand it back to keep one image on this iPhone. Links and forms stay off." : {
+
+    },
+    "Search" : {
+
+    },
+    "Search answers and requests" : {
+
+    },
+    "Search page text on this iPhone. The attachment includes your phrase, both titles and a passage around each selected match." : {
+
+    },
+    "Search public documentation" : {
+
+    },
+    "Search requests and versions" : {
+
+    },
+    "Search the web?" : {
+
+    },
+    "Search the web…" : {
+
+    },
+    "Searches commit titles and any loaded pull request titles on this iPhone. Check the list for changes with different wording." : {
+
+    },
+    "Select all (%lld)" : {
+
+    },
+    "Select by title" : {
+
+    },
+    "Select due follow-ups" : {
+
+    },
+    "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy." : {
+
+    },
+    "Select one" : {
+
+    },
+    "Select only alert matches (%lld)" : {
+
+    },
+    "Select only matches (%lld of %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Select only matches (%1$lld of %2$lld)"
+          }
+        }
+      }
+    },
+    "Select only new commits (%lld)" : {
+
+    },
+    "Select only “%@” matches (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Select only “%1$@” matches (%2$lld)"
+          }
+        }
+      }
+    },
+    "Select several" : {
+
+    },
+    "Selected" : {
+
+    },
+    "Selected · Version %lld" : {
+
+    },
+    "Selection %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Selection %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Send" : {
+
+    },
+    "Send as new question" : {
+
+    },
+    "Send both requests" : {
+
+    },
+    "Send to %@" : {
+
+    },
+    "Send to Blot" : {
+
+    },
+    "Send to ChatGPT?" : {
+
+    },
+    "Sending shares the saved text and source details again. Images stay on this iPhone." : {
+
+    },
+    "Sending shares this copy, your message and anything you add with OpenAI. Blot leaves out the channel’s brief, writing preference and recent messages. This conversation stays out of future replies by default." : {
+
+    },
+    "Sending shares your question, both excerpts and enabled channel context with OpenAI." : {
+
+    },
+    "Sending starts a new response. The completed answer stays in the thread." : {
+
+    },
+    "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference, brief entries enabled for replies and any selected evidence. Signing in won’t send your draft." : {
+
+    },
+    "Session renewal is on hold. Nothing will send automatically." : {
+
+    },
+    "Set alert" : {
+
+    },
+    "Set an alert on a follow-up in the channel brief or expand a completed request to revisit it later." : {
+
+    },
+    "Set aside the current draft" : {
+
+    },
+    "Set current draft aside and open" : {
+
+    },
+    "Set draft aside" : {
+
+    },
+    "Set reminder" : {
+
+    },
+    "Share transcript" : {
+
+    },
+    "Shorten the text to 32 KB." : {
+
+    },
+    "Shorten your question to 4 KB or less." : {
+
+    },
+    "Show all %lld" : {
+
+    },
+    "Show archive" : {
+
+    },
+    "Show details for %@" : {
+
+    },
+    "Show fewer" : {
+
+    },
+    "Show in conversation" : {
+
+    },
+    "Show pending tasks and results for review" : {
+
+    },
+    "Showing the latest 30 matches. Try a longer phrase." : {
+
+    },
+    "Showing up to 60 recent matches from this channel and channels you’ve allowed." : {
+
+    },
+    "Sign in again" : {
+
+    },
+    "Sign out" : {
+
+    },
+    "Sign out of Account %lld" : {
+
+    },
+    "Sign out of this saved account?" : {
+
+    },
+    "Sign-in timed out. Your draft is saved." : {
+
+    },
+    "Sign-out pending" : {
+
+    },
+    "Signed in · Plan usage off" : {
+
+    },
+    "Since last complete review" : {
+
+    },
+    "Since you left" : {
+
+    },
+    "Skip check" : {
+
+    },
+    "Space out follow-ups" : {
+
+    },
+    "Space out follow-ups…" : {
+
+    },
+    "Specialist" : {
+
+    },
+    "Specialist unavailable" : {
+
+    },
+    "Start unconfirmed" : {
+
+    },
+    "Start weekly checks" : {
+
+    },
+    "Starts a fresh thread in %@. The channel draft, history, files and brief stay out of this request." : {
+
+    },
+    "Status unavailable · Check browser" : {
+
+    },
+    "Status unavailable · Checking again %@" : {
+
+    },
+    "Step %lld of %lld, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Step %1$lld of %2$lld, %3$@"
+          }
+        }
+      }
+    },
+    "Still unable to open history" : {
+
+    },
+    "Stop" : {
+
+    },
+    "Stop %@" : {
+
+    },
+    "Stop all local work and sign out? Local history remains." : {
+
+    },
+    "Stop all on this request" : {
+
+    },
+    "Stop and remove these saved check copies?" : {
+
+    },
+    "Stop automatic checks?" : {
+
+    },
+    "Stop browser" : {
+
+    },
+    "Stop check" : {
+
+    },
+    "Stop checking" : {
+
+    },
+    "Stop checks" : {
+
+    },
+    "Stop from your computer" : {
+
+    },
+    "Stop including this brief in replies?" : {
+
+    },
+    "Stop one task" : {
+
+    },
+    "Stop pull request checks" : {
+
+    },
+    "Stop remaining tasks" : {
+
+    },
+    "Stop unconfirmed · Check browser" : {
+
+    },
+    "Stop unconfirmed. The browser may still be running." : {
+
+    },
+    "Stop work on this request?" : {
+
+    },
+    "Stops receiving that answer on this iPhone. Usage may still count." : {
+
+    },
+    "Switch after sign-in?" : {
+
+    },
+    "Switch to daily checks?" : {
+
+    },
+    "Switch to reminder" : {
+
+    },
+    "Tap the job’s QR code" : {
+
+    },
+    "Task ended or changed" : {
+
+    },
+    "Task unavailable" : {
+
+    },
+    "Text for %@" : {
+
+    },
+    "Text from photo" : {
+
+    },
+    "Text near your chosen screen may extend beyond the image. The image stays out of your message. The excerpt is unverified." : {
+
+    },
+    "Text only. Check tables and reading order against the original PDF." : {
+
+    },
+    "Text only. Photo recognition can misread numbers and layout." : {
+
+    },
+    "Text that arrived after review" : {
+
+    },
+    "Text that arrived after your last review stays in the thread, outside this request." : {
+
+    },
+    "Text to attach" : {
+
+    },
+    "Text to include" : {
+
+    },
+    "Text to save or share" : {
+
+    },
+    "The JSON file contains the selected text and entry types in plain text, including private entries you choose. Pick a private location." : {
+
+    },
+    "The answer text matches" : {
+
+    },
+    "The attachment stays out. Either answer may still quote it." : {
+
+    },
+    "The calendar changed. Choose it again." : {
+
+    },
+    "The computer stopped waiting for this page. Before the scheduled time, restore the original job on your computer. Then check status here." : {
+
+    },
+    "The destination changed. Choose this PDF again in the original channel." : {
+
+    },
+    "The draft changed. Choose the photo again." : {
+
+    },
+    "The draft changed. Choose this PDF again." : {
+
+    },
+    "The incoming copy has the same or an earlier timestamp." : {
+
+    },
+    "The original question stays in Saved drafts." : {
+
+    },
+    "The page text will stay out of your draft." : {
+
+    },
+    "The partial answer goes with this request and stays in the thread." : {
+
+    },
+    "The pause ended. Check status before continuing." : {
+
+    },
+    "The previous review changed. Check the dates again." : {
+
+    },
+    "The reminder keeps these instructions even if you revise the answer later. Open it to choose fresh sources. Nothing runs automatically." : {
+
+    },
+    "The response may quote sources that are no longer shared. Only include it if needed." : {
+
+    },
+    "The saved question changed. Open the page again to review it." : {
+
+    },
+    "The saved texts match" : {
+
+    },
+    "The source was revised, removed or made private. Choose a new answer." : {
+
+    },
+    "The task or a draft changed. Go back to check both drafts." : {
+
+    },
+    "The text matches, but the page coverage changed." : {
+
+    },
+    "The time stays in this zone when you travel. A late check keeps the next week on schedule." : {
+
+    },
+    "There’s already a draft in %@. Finish it first to prepare a summary." : {
+
+    },
+    "These choices apply to this send only. Channel settings stay the same. Earlier messages can contain copies of brief entries." : {
+
+    },
+    "These drafts stay on this iPhone. Opening a draft moves it back to the composer. Nothing sends automatically." : {
+
+    },
+    "This answer continued after an interruption. Check for gaps or repetition in the preview before sharing." : {
+
+    },
+    "This channel has unfinished work in the composer. Your draft is safe." : {
+
+    },
+    "This channel is muted" : {
+
+    },
+    "This check changed. Open the channel to review current changes." : {
+
+    },
+    "This check changed. Review the latest result in the channel." : {
+
+    },
+    "This checks commits only. No ChatGPT request, background access or notifications. Existing reminders stay separate." : {
+
+    },
+    "This copy includes private times. Blot skips automatic channel context for this task. Check dates and anything you add before sending." : {
+
+    },
+    "This copy is from the original request. The source may have changed." : {
+
+    },
+    "This entry stays on this iPhone. Earlier messages have separate history settings." : {
+
+    },
+    "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections." : {
+
+    },
+    "This frees the composer. Only the page address goes to your computer. The question stays in Saved Drafts until you open it." : {
+
+    },
+    "This iPhone can keep receiving the current response briefly on your ChatGPT plan. Other tasks pause. No new requests or tools will start. iOS can stop it at any time. Returning to Blot ends this permission." : {
+
+    },
+    "This item changed. Reopen the reminder." : {
+
+    },
+    "This item changed. The reminder was removed." : {
+
+    },
+    "This list reflects your choices. New text is never added automatically." : {
+
+    },
+    "This occurrence only · Next %@" : {
+
+    },
+    "This part stayed out of your reply and its retries." : {
+
+    },
+    "This replaces the saved copy of %@ from %@. Nothing is attached or sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This replaces the saved copy of %1$@ from %2$@. Nothing is attached or sent."
+          }
+        }
+      }
+    },
+    "This reply and its independent review have started. This iPhone can briefly receive one or both on your ChatGPT plan. Other work pauses. No new requests or tools will start. Permission ends when you return or iOS stops it." : {
+
+    },
+    "This role stays in the channel brief on this iPhone. Turn on Use in replies to apply it to requests." : {
+
+    },
+    "This role stays on your iPhone. Turn on Use in replies to have Blot follow it in this channel." : {
+
+    },
+    "This role stays on your iPhone. Turn on Use in replies to include it in messages to Blot." : {
+
+    },
+    "This selection changed. Choose your events again." : {
+
+    },
+    "This source has changed." : {
+
+    },
+    "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved brief entries, preferences and data already sent to services remain." : {
+
+    },
+    "This task finished while you reviewed" : {
+
+    },
+    "This thread" : {
+
+    },
+    "This turns off Use in replies for the whole brief, including completed follow-ups. Messages already sent stay unchanged." : {
+
+    },
+    "This unfinished answer stays on your iPhone. You can cancel and keep it without retrying." : {
+
+    },
+    "This version is unavailable. Check the original request or remove the reminder." : {
+
+    },
+    "This version leaves out completed or removed follow-ups." : {
+
+    },
+    "Through" : {
+
+    },
+    "Time" : {
+
+    },
+    "Time left" : {
+
+    },
+    "Time only" : {
+
+    },
+    "Time only for %@" : {
+
+    },
+    "Time shown in %@. Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again. GitHub receives the repository name and dates. No account is used." : {
+
+    },
+    "Time zone" : {
+
+    },
+    "Timed events · Next 7 days" : {
+
+    },
+    "Title" : {
+
+    },
+    "Title and text match · %@" : {
+
+    },
+    "Title contains (optional)" : {
+
+    },
+    "Title contains “%@”" : {
+
+    },
+    "To %@" : {
+
+    },
+    "To browse events, allow Full Access for Blot in Settings under Privacy & Security → Calendars." : {
+
+    },
+    "To receive reminders, allow notifications for Blot in Settings." : {
+
+    },
+    "To use this text as a role, shorten the draft to 600 characters or fewer." : {
+
+    },
+    "Top matches" : {
+
+    },
+    "Tour preview. Reminders are off." : {
+
+    },
+    "Track for %@?" : {
+
+    },
+    "Try ChatGPT again after %@" : {
+
+    },
+    "Try a clearer photo up to 20 MB." : {
+
+    },
+    "Try again" : {
+
+    },
+    "Try again after %@" : {
+
+    },
+    "Try to finish if I leave" : {
+
+    },
+    "Turn off change alerts" : {
+
+    },
+    "Turn off extra time" : {
+
+    },
+    "Turn off for all entries" : {
+
+    },
+    "Turn off return and background checks. Saved results stay in this channel." : {
+
+    },
+    "Turn on Use in replies for Blot to take this role when you send a message. Otherwise this is a private note." : {
+
+    },
+    "Turn on to leave this whole request out of recent context." : {
+
+    },
+    "Turns off change alerts. Decisions and scheduled reminders still appear." : {
+
+    },
+    "Two saved texts. Recent conversation stays out. Your enabled brief and writing preferences still apply." : {
+
+    },
+    "Undo" : {
+
+    },
+    "Unread" : {
+
+    },
+    "Unverified copies. Only the text below is included. Images stay on this device." : {
+
+    },
+    "Up" : {
+
+    },
+    "Up to 6,000 characters for this request. Choose End to continue from the last lines. The full answer stays in this thread." : {
+
+    },
+    "Up to six earlier requests and their completed answers can go to OpenAI. Turning this off keeps your history on this iPhone. Direct replies still use their thread, and writing preferences, enabled brief entries and attachments still apply." : {
+
+    },
+    "Update question" : {
+
+    },
+    "Update question for %@" : {
+
+    },
+    "Update reminder" : {
+
+    },
+    "Update saved question" : {
+
+    },
+    "Update saved question for %@" : {
+
+    },
+    "Updates are muted in this channel." : {
+
+    },
+    "Updating a question changes only the text saved on this iPhone. The source and evidence stay the same. Keep separate to return to the composer without sending." : {
+
+    },
+    "Updating a question only changes its text on this iPhone. The check and running tasks continue unchanged." : {
+
+    },
+    "Updating reminder…" : {
+
+    },
+    "Updating replaces the existing reminder for this request." : {
+
+    },
+    "Use + while writing to set a draft aside." : {
+
+    },
+    "Use 1 to 600 characters." : {
+
+    },
+    "Use 600 characters or fewer. Current length is %lld." : {
+
+    },
+    "Use a format" : {
+
+    },
+    "Use a plain article title or a direct English Wikipedia link without a query or section." : {
+
+    },
+    "Use as draft" : {
+
+    },
+    "Use chat" : {
+
+    },
+    "Use chat instead" : {
+
+    },
+    "Use current findings" : {
+
+    },
+    "Use daily checks" : {
+
+    },
+    "Use draft as channel role" : {
+
+    },
+    "Use in replies" : {
+
+    },
+    "Use latest for future checks" : {
+
+    },
+    "Use my current time zone" : {
+
+    },
+    "Use only the name and code shown on your own computer. The code goes to that address over HTTPS. Your conversation stays here." : {
+
+    },
+    "Use pasted changes instead" : {
+
+    },
+    "Use the job ID on your computer to stop this browser." : {
+
+    },
+    "Use the selected text and source in your draft. Nothing is sent." : {
+
+    },
+    "Use this format" : {
+
+    },
+    "Use this job ID on the paired computer." : {
+
+    },
+    "Use up to 1,200 characters." : {
+
+    },
+    "Use up to 40 characters for the name and 600 for the role." : {
+
+    },
+    "Use up to 600 characters." : {
+
+    },
+    "Use weekly checks" : {
+
+    },
+    "Use your ChatGPT plan?" : {
+
+    },
+    "Used in replies" : {
+
+    },
+    "Uses that computer’s resources. No ChatGPT plan usage." : {
+
+    },
+    "Using ChatGPT plan" : {
+
+    },
+    "Version" : {
+
+    },
+    "Version %lld" : {
+
+    },
+    "Version %lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Version %lld · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %1$lld · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "View original correction" : {
+
+    },
+    "View recent exchanges" : {
+
+    },
+    "Waiting for a complete review." : {
+
+    },
+    "Waiting for you" : {
+
+    },
+    "Watch this text…" : {
+
+    },
+    "Watching" : {
+
+    },
+    "Weekly" : {
+
+    },
+    "Weekly changes" : {
+
+    },
+    "Weigh both answers" : {
+
+    },
+    "Weigh both answers…" : {
+
+    },
+    "What changed" : {
+
+    },
+    "What matters?" : {
+
+    },
+    "What should Blot do? (optional)" : {
+
+    },
+    "What should Blot look after?" : {
+
+    },
+    "What should this specialist do?" : {
+
+    },
+    "What’s on your *mind?*" : {
+
+    },
+    "When I open Blot" : {
+
+    },
+    "When I open this channel" : {
+
+    },
+    "When all finish" : {
+
+    },
+    "When should Blot alert you?" : {
+
+    },
+    "When should Blot check for changes?" : {
+
+    },
+    "When you reopen Blot" : {
+
+    },
+    "When you send in %@, OpenAI receives the selected answer text. This selection only includes the excerpt above." : {
+
+    },
+    "When you send, OpenAI receives the selected text and page numbers." : {
+
+    },
+    "When you send, OpenAI receives this text as an example. Check for private details. Blot leaves the rest of this request out of recent context." : {
+
+    },
+    "Where Blot stopped" : {
+
+    },
+    "Where should this go?" : {
+
+    },
+    "Which answer?" : {
+
+    },
+    "Which instructions?" : {
+
+    },
+    "Which replies can keep going?" : {
+
+    },
+    "Which task?" : {
+
+    },
+    "While open, Blot will check again on %@." : {
+
+    },
+    "While you’re away from this channel, a failed or partial check can alert you even without a title match. Notifications hide the details." : {
+
+    },
+    "Word or phrase" : {
+
+    },
+    "Work and results" : {
+
+    },
+    "Worker instructions" : {
+
+    },
+    "Working preferences" : {
+
+    },
+    "Working · %lld" : {
+
+    },
+    "Worth remembering" : {
+
+    },
+    "Writing preference" : {
+
+    },
+    "Writing preference for this channel" : {
+
+    },
+    "You" : {
+
+    },
+    "You can edit the draft in the new channel before sending." : {
+
+    },
+    "You can edit this draft in Blot before sending." : {
+
+    },
+    "You can edit your question in the channel before sending." : {
+
+    },
+    "You can revoke access in Settings. Delete saved copies separately in the brief." : {
+
+    },
+    "Your channel message goes below the existing reply. You can edit both in the thread before sending." : {
+
+    },
+    "Your computer fetches this page once. An isolated browser reads the saved HTML without scripts or sign-in. Your draft stays here. Review the result before sharing it with ChatGPT." : {
+
+    },
+    "Your current draft will move to Saved Drafts." : {
+
+    },
+    "Your current draft will move to Saved drafts in this channel." : {
+
+    },
+    "Your current text will move to Saved drafts. Nothing sends automatically." : {
+
+    },
+    "Your draft" : {
+
+    },
+    "Your draft is unchanged. Check the latest follow-ups and try again." : {
+
+    },
+    "Your draft stays on this iPhone. Check your ChatGPT account and model in the conversation before sending." : {
+
+    },
+    "Your iPhone checks when you visit this channel after the scheduled time. A missed week catches up on your next visit." : {
+
+    },
+    "Your next message includes the selected excerpts in this order. Remove unavailable answers before sending." : {
+
+    },
+    "Your question" : {
+
+    },
+    "Your question moves to Saved drafts on this iPhone. Keep chatting while Blot checks. For a complete list, Blot also asks GitHub about pull requests for the first five commits. Review before sharing." : {
+
+    },
+    "Your saved model isn’t listed for this account." : {
+
+    },
+    "You’ll get a reminder every day, even if nothing changed." : {
+
+    },
+    "You’ll get a reminder every week, even if nothing changed." : {
+
+    },
+    "You’re caught up in %@. Earlier answers are in Work and results." : {
+
+    },
+    "You’re caught up." : {
+
+    },
+    "You’re using your ChatGPT plan" : {
+
+    },
+    "iOS may pause this response when time runs out." : {
+
+    },
+    "now" : {
+
+    },
+    "your next visit" : {
+
+    },
+    "“%@”\n%@\nThis iPhone will stop receiving these answers. Partial text stays here. Requests may still count toward usage." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@”\n%2$@\nThis iPhone will stop receiving these answers. Partial text stays here. Requests may still count toward usage."
+          }
+        }
+      }
+    },
+    "≈ marks a rounded result" : {
+
+    }
+  },
+  "version" : "1.0"
+}

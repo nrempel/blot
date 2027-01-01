@@ -193,7 +193,7 @@ struct PhotoText {
                             Section {
                                 AttachmentContent(file: preview)
                             } header: {
-                                Text("Text for " + store.channel.name)
+                                Text("Text for \(store.channel.name)")
                             }
                         } else if !range.isEmpty {
                             ProgressView(count == 0 ? "Opening PDF…" : "Reading pages…")
@@ -215,7 +215,7 @@ struct PhotoText {
                                 if await store.attachFile(choice.id, read: { preview }) {
                                     dismiss()
                                 } else {
-                                    issue = "The draft changed. Choose this PDF again."
+                                    issue = String(localized: "The draft changed. Choose this PDF again.")
                                     self.preview = nil
                                 }
                             }
@@ -235,7 +235,7 @@ struct PhotoText {
                     } catch {
                         issue =
                             (error as? Problem)?.message
-                            ?? "Couldn’t open this PDF. Choose it again in Files."
+                            ?? String(localized: "Couldn’t open this PDF. Choose it again in Files.")
                     }
                 }
                 .task(id: range + "/\(count)") {
@@ -266,7 +266,8 @@ struct PhotoText {
         static var transferRepresentation: some TransferRepresentation {
             FileRepresentation(importedContentType: .image) { received in
                 let bytes = try Passage.readBytes(
-                    received.file, limit: 20 * 1024 * 1024, tooLarge: "Choose a photo up to 20 MB.")
+                    received.file, limit: 20 * 1024 * 1024,
+                    tooLarge: String(localized: "Choose a photo up to 20 MB."))
                 return SelectedPhoto(bytes: bytes)
             }
         }
@@ -320,13 +321,15 @@ struct PhotoText {
                             TextEditor(text: $text)
                                 .autocorrectionDisabled()
                                 .accessibilityLabel("Recognized text")
-                            Text(
-                                text.utf8.count > Passage.limit
-                                    ? "Shorten the text to 32 KB."
-                                    : "Attach to " + store.channel.name
-                                        + ". When you send, OpenAI receives this text only. The photo stays out of the conversation."
-                            )
-                            .font(.footnote).foregroundStyle(.secondary)
+                            if text.utf8.count > Passage.limit {
+                                Text("Shorten the text to 32 KB.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                Text(
+                                    "Attach to \(store.channel.name). When you send, OpenAI receives this text only. The photo stays out of the conversation."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }.padding()
                     } else {
                         Button("Choose a photo") { picking = true }
@@ -349,7 +352,8 @@ struct PhotoText {
                                     dismiss()
                                 } else {
                                     dismiss()
-                                    store.issue = "The draft changed. Choose the photo again."
+                                    store.issue = String(
+                                        localized: "The draft changed. Choose the photo again.")
                                 }
                             }
                         }.disabled(
@@ -365,12 +369,14 @@ struct PhotoText {
                     defer { if !Task.isCancelled { reading = false } }
                     do {
                         guard let input = try await photo.loadTransferable(type: SelectedPhoto.self)
-                        else { throw Problem("Choose a photo up to 20 MB.") }
+                        else { throw Problem(String(localized: "Choose a photo up to 20 MB.")) }
                         let result = try await PhotoText.recognize(input.bytes)
                         if current && !Task.isCancelled { text = result }
                     } catch {
                         if !Task.isCancelled {
-                            issue = (error as? Problem)?.message ?? "Try a clearer photo up to 20 MB."
+                            issue =
+                                (error as? Problem)?.message
+                                ?? String(localized: "Try a clearer photo up to 20 MB.")
                         }
                     }
                 }

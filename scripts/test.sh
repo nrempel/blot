@@ -27,6 +27,7 @@ swiftc -whole-module-optimization -Onone \
     Tests/*.swift -o .build/check
 .build/check "$@"
 python3 Tests/Project.py
+python3 Tests/LocalizationChecks.py
 python3 Tests/DeviceChecks.py
 python3 Tests/Delegation.py
 python3 Host/test_jobs.py

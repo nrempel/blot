@@ -153,14 +153,22 @@ struct Channels: View {
     }
 
     private func completionMessage(for row: AttentionItem) -> String {
-        let heading = "\(row.channel) · \(row.title)\n\n"
         guard let item = row.followUp, let date = item.nextOccurrence(now: .now)?.due else {
-            return heading + "This moves it to Completed in the brief and removes its Blot alert."
+            return String(
+                localized:
+                    "\(row.channel) · \(row.title)\n\nThis moves it to Completed in the brief and removes its Blot alert."
+            )
         }
-        let notice =
-            item.alertOnRepeat == true
-            ? "Blot will request an alert for that date." : "Its alert won’t repeat."
-        return heading + "Blot will add the next follow-up for \(date.formatted()). \(notice)"
+        if item.alertOnRepeat == true {
+            return String(
+                localized:
+                    "\(row.channel) · \(row.title)\n\nBlot will add the next follow-up for \(date.formatted()). Blot will request an alert for that date."
+            )
+        }
+        return String(
+            localized:
+                "\(row.channel) · \(row.title)\n\nBlot will add the next follow-up for \(date.formatted()). Its alert won’t repeat."
+        )
     }
 
     private func readRows(_ reads: [ActiveRead]) -> some View {
@@ -177,7 +185,7 @@ struct Channels: View {
                         Text(verbatim: read.status).font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
                 .multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
@@ -193,7 +201,7 @@ struct Channels: View {
             DisclosureGroup {
                 readRows(scheduled)
             } label: {
-                Label("Scheduled reads · " + String(scheduled.count), systemImage: "clock")
+                Label("Scheduled reads · \(scheduled.count)", systemImage: "clock")
             }.accessibilityIdentifier("scheduled-reads")
         }
     }
@@ -218,7 +226,7 @@ struct Channels: View {
                                     Text(task.status).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(
                                     .secondary)
                             }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -233,7 +241,7 @@ struct Channels: View {
         } label: {
             HStack(spacing: 10) {
                 WorkingInk()
-                Text("Working · " + String(count))
+                Text("Working · \(count)")
             }
         }
     }
@@ -298,7 +306,9 @@ struct Channels: View {
                     Menu {
                         let saving = store.draftToSave(in: item.id.channelID)
                         Button(
-                            (saving == nil ? "Prepare in " : "Save draft and prepare in ") + item.channel,
+                            saving == nil
+                                ? String(localized: "Prepare in \(item.channel)")
+                                : String(localized: "Save draft and prepare in \(item.channel)"),
                             systemImage: "text.badge.plus"
                         ) {
                             apply(.prepare, to: item, saving: saving)
@@ -308,7 +318,7 @@ struct Channels: View {
                         Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Follow-up actions for " + item.title + " in " + item.channel)
+                    .accessibilityLabel("Follow-up actions for \(item.title) in \(item.channel)")
                     .accessibilityIdentifier("follow-up-actions-" + item.channel)
                 }
             }
@@ -320,7 +330,8 @@ struct Channels: View {
             try store.actOnFollowUp(row, action: action, saving: saving)
             if action == .prepare { dismiss() }
         } catch {
-            actionError = (error as? Problem)?.message ?? "Open the channel brief and try again."
+            actionError =
+                (error as? Problem)?.message ?? String(localized: "Open the channel brief and try again.")
         }
     }
 
@@ -332,11 +343,8 @@ struct Channels: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     ChannelSeal(id: item.id.channelID, name: item.channel, size: 26)
-                    Text(
-                        item.channel + (item.archived ? " · Archived" : "")
-                            + (item.kind == .ready ? "" : " · " + item.kind.label)
-                    )
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(attentionHeader(for: item))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 let foreground = item.displayText
                 Text(foreground.primary).font(.body.weight(.medium))
@@ -435,12 +443,21 @@ struct Channels: View {
                                 Image(systemName: "globe").frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }.buttonStyle(.borderless)
-                                .accessibilityLabel("Review saved page in " + channel.name)
+                                .accessibilityLabel("Review saved page in \(channel.name)")
                                 .accessibilityIdentifier("saved-page-" + channel.name)
                         }
                     }
                 }
             }
+        }
+    }
+
+    private func attentionHeader(for item: AttentionItem) -> String {
+        switch (item.archived, item.kind == .ready) {
+        case (false, true): return item.channel
+        case (true, true): return String(localized: "\(item.channel) · Archived")
+        case (false, false): return String(localized: "\(item.channel) · \(item.kind.label)")
+        case (true, false): return String(localized: "\(item.channel) · Archived · \(item.kind.label)")
         }
     }
 }
@@ -805,7 +822,7 @@ private struct ReturnCheckSettings: View {
                                     if let end = Calendar.current.date(
                                         byAdding: .day, value: days, to: Date.now)
                                     {
-                                        Button(days == 1 ? "For one day" : "For " + String(days) + " days") {
+                                        Button("For \(days) days") {
                                             PublicRefresh.apply(
                                                 CheckTiming(
                                                     channel: channel, permission: permission,
@@ -1258,13 +1275,12 @@ struct AccountPicker: View {
             } message: { profile in
                 if profile.requiresSignIn {
                     Text(
-                        profile.label + " · Account " + String(profile.number)
-                            + "\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
+                        "\(profile.label) · Account \(profile.number)\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
                     )
                 } else {
                     Text(
-                        profile.label + " · Account " + String(profile.number)
-                            + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+                        "\(profile.label) · Account \(profile.number)\nHistory stays on this iPhone. Your current account and its tasks stay open."
+                    )
                 }
             }
             .alert(
@@ -1290,13 +1306,13 @@ struct AccountPicker: View {
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(profile.label).font(.headline)
-                    Text(
-                        "Account \(profile.number) · "
-                            + (profile.cleanupPending
-                                ? "Sign-out pending"
-                                : (profile.requiresSignIn ? "Sign in again" : profile.status.summary))
-                    )
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    let status =
+                        profile.cleanupPending
+                        ? String(localized: "Sign-out pending")
+                        : (profile.requiresSignIn
+                            ? String(localized: "Sign in again") : profile.status.summary)
+                    Text("Account \(profile.number) · \(status)")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }.multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -1359,7 +1375,8 @@ struct AccountPicker: View {
         guard !login.busy, !loading else { return }
         problem = nil
         guard store.save() else {
-            problem = "Couldn’t save the workspace before sign-in. Check available storage."
+            problem = String(
+                localized: "Couldn’t save the workspace before sign-in. Check available storage.")
             return
         }
         let candidate = Account(slot: slot)
@@ -1416,7 +1433,7 @@ struct ReturnSummary: View {
                         }
                     }
                     .buttonStyle(.glass).controlSize(.large)
-                    .accessibilityLabel("Show details for " + overview.counts)
+                    .accessibilityLabel("Show details for \(overview.counts)")
                     .accessibilityValue(overview.priority ?? "")
                     .accessibilityIdentifier("expand-updates")
                     .padding(.horizontal, 12).padding(.vertical, 4)
@@ -1474,23 +1491,32 @@ struct ReturnSummary: View {
 
     private func dueTitle(_ due: Date) -> String {
         if window.count > 1 { return window.heading }
-        return (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
+        let relative = due.formatted(.relative(presentation: .named))
+        return due < now
+            ? String(localized: "Overdue · \(relative)")
+            : String(localized: "Coming up · \(relative)")
     }
 
     private func headline(_ first: ChannelChange, overview: ReturnOverview) -> some View {
         let detail = first.summary.isEmpty ? first.prompt : first.summary
         if let followUp {
             let dueFirst = window.leads(over: first)
-            let prefix = overview.priority.map { $0 + " · " } ?? ""
+            let body = dueFirst ? followUp.text : detail
+            let line =
+                overview.priority.map { String(localized: "\($0) · \(body)") } ?? body
             return row(
                 icon: dueFirst ? "clock" : "exclamationmark.circle", title: overview.counts,
-                detail: prefix + (dueFirst ? followUp.text : detail), menu: true)
+                detail: line, menu: true)
         }
         let count = ChannelChange.grouped(changes).count
-        let title = count > 1 ? "\(count) requests" : changes.count > 1 ? overview.counts : "Since you left"
+        let title =
+            count > 1
+            ? String(localized: "\(count) requests")
+            : changes.count > 1 ? overview.counts : String(localized: "Since you left")
         return row(
             icon: first.needsAttention ? "exclamationmark.circle" : "text.bubble",
-            title: first.needsAttention ? first.phase.rawValue + " · " + title : title,
+            title: first.needsAttention
+                ? String(localized: "\(first.phase.rawValue) · \(title)") : title,
             detail: detail, menu: changes.count > 1)
     }
 
@@ -1502,7 +1528,7 @@ struct ReturnSummary: View {
                 Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-            Image(systemName: menu ? "list.bullet" : "chevron.right")
+            Image(systemName: menu ? "list.bullet" : "chevron.forward")
                 .font(.caption.bold()).foregroundStyle(.secondary).accessibilityHidden(true)
         }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
     }
@@ -1617,7 +1643,7 @@ struct ReturnReviewSheet: View {
                             }
                             if !typeSize.isAccessibilitySize {
                                 Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                                Image(systemName: "chevron.forward").font(.caption.weight(.medium))
                                     .foregroundStyle(.tertiary).accessibilityHidden(true)
                             }
                         }.padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1807,7 +1833,7 @@ struct ChannelFromDraft: View {
                 Section {
                     Text(draft.text).textSelection(.enabled)
                 } header: {
-                    Text("Draft from " + store.channel.name)
+                    Text("Draft from \(store.channel.name)")
                 } footer: {
                     Text(
                         "Only this text moves. Conversations, connections and preferences stay here. Nothing is sent."
@@ -1890,12 +1916,17 @@ struct HomeReview: View {
             .count
         if count == 0 {
             empty(
-                "No follow-ups due",
+                String(localized: "No follow-ups due"),
                 detail: request.channelOnly
                     ? (store.channel.muteResults == true
-                        ? "Updates are muted in this channel."
-                        : "Nothing is overdue or due in the next 24 hours in " + store.channel.name + ".")
-                    : "Blot checks overdue items and the next 24 hours in active, unmuted channels.",
+                        ? String(localized: "Updates are muted in this channel.")
+                        : String(
+                            localized:
+                                "Nothing is overdue or due in the next 24 hours in \(store.channel.name)."
+                        ))
+                    : String(
+                        localized:
+                            "Blot checks overdue items and the next 24 hours in active, unmuted channels."),
                 canAdd: store.channel.muteResults != true)
         } else {
             PlanDay(
@@ -1929,13 +1960,18 @@ struct HomeReview: View {
                             local.map { store.state.localCatchUp($0).count } ?? store.state.catchUpCount
                         if count == 0 && actions.isEmpty {
                             empty(
-                                "Nothing waiting for review",
+                                String(localized: "Nothing waiting for review"),
                                 detail: request.channelOnly
                                     ? (store.channel.muteResults == true
-                                        ? "Updates are muted in this channel."
-                                        : "You’re caught up in " + store.channel.name
-                                            + ". Earlier answers are in Work and results.")
-                                    : "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
+                                        ? String(localized: "Updates are muted in this channel.")
+                                        : String(
+                                            localized:
+                                                "You’re caught up in \(store.channel.name). Earlier answers are in Work and results."
+                                        ))
+                                    : String(
+                                        localized:
+                                            "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
+                                    )
                             )
                         } else {
                             CatchUpReview(request: request, local: local, actions: actions) { target in
@@ -1983,7 +2019,7 @@ private struct CatchUpReview: View {
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: item.channel + " · " + item.kind.label)
+                    Text("\(item.channel) · \(item.kind.label)")
                         .font(.subheadline.weight(.semibold))
                     Text(verbatim: item.displayText.primary).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -2005,7 +2041,11 @@ private struct CatchUpReview: View {
                         shortcut(item)
                     }
                     if actions.count > 3 {
-                        Button(expanded ? "Show fewer" : "Show all " + String(actions.count)) {
+                        Button(
+                            expanded
+                                ? String(localized: "Show fewer")
+                                : String(localized: "Show all \(actions.count)")
+                        ) {
                             expanded.toggle()
                         }
                     }
@@ -2041,8 +2081,7 @@ private struct CatchUpReview: View {
                     let saving = request == nil ? store.draftToSave(in: home.id) : nil
                     if request == nil && !home.emptyComposer && saving == nil {
                         Text(
-                            "There’s already a draft in " + home.name
-                                + ". Finish it first to prepare a summary."
+                            "There’s already a draft in \(home.name). Finish it first to prepare a summary."
                         )
                         .font(.subheadline)
                     } else {
@@ -2055,11 +2094,15 @@ private struct CatchUpReview: View {
                                 finish(nil)
                             } catch { problem = error.localizedDescription }
                         } label: {
-                            Text((saving == nil ? "Draft in " : "Save draft and prepare in ") + home.name)
-                                .font(
-                                    .headline
-                                )
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                            Text(
+                                saving == nil
+                                    ? String(localized: "Draft in \(home.name)")
+                                    : String(localized: "Save draft and prepare in \(home.name)")
+                            )
+                            .font(
+                                .headline
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.glassProminent)
                             .disabled(chosen.isEmpty || stale)
                     }
@@ -2116,9 +2159,9 @@ private struct CatchUpReview: View {
 
 extension DayPlan.Conflict {
     fileprivate func title(at now: Date) -> String {
-        if date <= now { return "\(entries.count) items overlap now" }
-        return "\(entries.count) items overlap · "
-            + date.formatted(.dateTime.weekday().hour().minute().timeZone())
+        if date <= now { return String(localized: "\(entries.count) items overlap now") }
+        let formatted = date.formatted(.dateTime.weekday().hour().minute().timeZone())
+        return String(localized: "\(entries.count) items overlap · \(formatted)")
     }
 }
 
@@ -2151,11 +2194,11 @@ private struct ScheduleReviewSheet: View {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(verbatim: move.entry.name).font(.subheadline.weight(.semibold))
                                     Text(verbatim: move.entry.item.text)
-                                    Text("From " + formatted(move.entry.date)).foregroundStyle(.secondary)
-                                    Text("To " + formatted(move.date)).fontWeight(.medium)
+                                    Text("From \(formatted(move.entry.date))").foregroundStyle(.secondary)
+                                    Text("To \(formatted(move.date))").fontWeight(.medium)
                                     if let next = move.nextOccurrence {
                                         Label(
-                                            "This occurrence only · Next " + formatted(next),
+                                            "This occurrence only · Next \(formatted(next))",
                                             systemImage: "repeat"
                                         )
                                         .font(.footnote).foregroundStyle(.secondary)
@@ -2186,7 +2229,7 @@ private struct ScheduleReviewSheet: View {
                             dismiss()
                         } catch { issue = error.localizedDescription }
                     } label: {
-                        Text("Move without alerts · " + String(selected.count)).frame(maxWidth: .infinity)
+                        Text("Move without alerts · \(selected.count)").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
                     .disabled(selected.isEmpty)
@@ -2245,31 +2288,40 @@ private struct PlanDay: View {
             let moves = DayPlan.moves(among: available, owner: store.state.owner, at: clock.date, only: scope)
             List {
                 if let review {
-                    Section("Question in " + review.name) {
+                    Section("Question in \(review.name)") {
                         Text(review.prompt)
                     }
                     Section {
                         AttachmentContent(file: review.file).privacySensitive()
                     } header: {
-                        Text("Copy to " + review.name)
+                        Text("Copy to \(review.name)")
                     } footer: {
-                        Text(
-                            review.file.timeOnlyPlan == true
-                                ? "Sending shares this copy, your message and anything you add with OpenAI. Blot leaves out the channel’s brief, writing preference and recent messages. This conversation stays out of future replies by default."
-                                : "Only this copy goes into the draft. Sending shares it with OpenAI alongside the usual context in "
-                                    + review.name + ". The original follow-ups and alerts stay as they are.")
+                        if review.file.timeOnlyPlan == true {
+                            Text(
+                                "Sending shares this copy, your message and anything you add with OpenAI. Blot leaves out the channel’s brief, writing preference and recent messages. This conversation stays out of future replies by default."
+                            )
+                        } else {
+                            Text(
+                                "Only this copy goes into the draft. Sending shares it with OpenAI alongside the usual context in \(review.name). The original follow-ups and alerts stay as they are."
+                            )
+                        }
                     }
                     Button("Change selection") { self.review = nil }
                 } else {
                     Section {
                         HStack(spacing: 14) {
                             Ink(finished: !chosen.isEmpty)
-                            Text(
-                                scope == nil
-                                    ? "Choose up to eight follow-ups. Calendar items start with Time only."
-                                    : "Only follow-ups in " + store.channel.name
-                                        + ". Other channels aren’t checked for conflicts. Calendar items start with Time only."
-                            )
+                            Group {
+                                if scope == nil {
+                                    Text(
+                                        "Choose up to eight follow-ups. Calendar items start with Time only."
+                                    )
+                                } else {
+                                    Text(
+                                        "Only follow-ups in \(store.channel.name). Other channels aren’t checked for conflicts. Calendar items start with Time only."
+                                    )
+                                }
+                            }
                             .font(.subheadline)
                         }
                         if moves.count > 1 {
@@ -2330,7 +2382,7 @@ private struct PlanDay: View {
                 if let home = store.state.channels.first(where: { scope == nil || $0.id == scope }) {
                     let saving = request == nil ? store.draftToSave(in: home.id) : nil
                     if request == nil && !home.emptyComposer && saving == nil {
-                        Text("Finish the draft in " + home.name + " first.")
+                        Text("Finish the draft in \(home.name) first.")
                             .font(.subheadline).padding()
                     } else {
                         Button {
@@ -2346,10 +2398,10 @@ private struct PlanDay: View {
                         } label: {
                             Text(
                                 review.map {
-                                    (saving == nil ? "Copy to draft in " : "Save draft and prepare in ")
-                                        + $0.name
-                                } ?? "Review selection · "
-                                    + String(chosen.count)
+                                    saving == nil
+                                        ? String(localized: "Copy to draft in \($0.name)")
+                                        : String(localized: "Save draft and prepare in \($0.name)")
+                                } ?? String(localized: "Review selection · \(chosen.count)")
                             )
                             .frame(maxWidth: .infinity)
                         }
@@ -2368,8 +2420,7 @@ private struct PlanDay: View {
             ScheduleReviewSheet(review: proposal) { ids in
                 chosen.removeAll { ids.contains($0.id) }
                 timeOnly.subtract(ids)
-                moveStatus =
-                    ids.count == 1 ? "Moved one follow-up" : "Moved " + String(ids.count) + " follow-ups"
+                moveStatus = String(localized: "Moved \(ids.count) follow-ups")
             }
         }
         .alert(
@@ -2402,14 +2453,19 @@ private struct PlanDay: View {
     }
 
     private func moveMessage(_ move: DayPlan.Move) -> String {
-        var message = move.entry.name + " · " + move.entry.item.text + "\n"
-        message += formatted(move.entry.date) + " → " + formatted(move.date)
+        let from = formatted(move.entry.date)
+        let to = formatted(move.date)
         if let next = move.nextOccurrence {
-            message +=
-                "\n\nThe repeat schedule stays the same. Next due " + formatted(next)
-                + " if completed before then."
+            let nextText = formatted(next)
+            return String(
+                localized:
+                    "\(move.entry.name) · \(move.entry.item.text)\n\(from) → \(to)\n\nThe repeat schedule stays the same. Next due \(nextText) if completed before then.\n\nBlot checked only the items listed here. Moving clears the current reminder."
+            )
         }
-        return message + "\n\nBlot checked only the items listed here. Moving clears the current reminder."
+        return String(
+            localized:
+                "\(move.entry.name) · \(move.entry.item.text)\n\(from) → \(to)\n\nBlot checked only the items listed here. Moving clears the current reminder."
+        )
     }
 
     private func commit(_ move: DayPlan.Move, alert: Bool) {
@@ -2421,10 +2477,12 @@ private struct PlanDay: View {
                 if alert {
                     let result = try await store.moveAndAlert(move)
                     alertUnconfirmed = result == .unconfirmed
-                    moveStatus = result == .scheduled ? "Alert set for " + formatted(move.date) : nil
+                    moveStatus =
+                        result == .scheduled
+                        ? String(localized: "Alert set for \(formatted(move.date))") : nil
                 } else {
                     try store.moveFollowUp(move)
-                    moveStatus = "Moved to " + formatted(move.date)
+                    moveStatus = String(localized: "Moved to \(formatted(move.date))")
                 }
                 chosen.removeAll { $0.id == move.entry.id }
                 timeOnly.remove(move.entry.id)
@@ -2490,15 +2548,16 @@ private struct PlanDay: View {
                                 moving = move
                             } label: {
                                 Label(
-                                    (move.nextOccurrence == nil ? "Move to " : "Move this one to ")
-                                        + formatted(move.date) + "…",
+                                    move.nextOccurrence == nil
+                                        ? String(localized: "Move to \(formatted(move.date))…")
+                                        : String(localized: "Move this one to \(formatted(move.date))…"),
                                     systemImage: "clock.arrow.circlepath"
                                 )
                                 .font(.subheadline).multilineTextAlignment(.leading)
                                 .frame(minHeight: 44)
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityHint(Text("Review a new time for " + entry.item.text))
+                            .accessibilityHint(Text("Review a new time for \(entry.item.text)"))
                             .privacySensitive()
                         }
                         if selected {
@@ -2515,7 +2574,7 @@ private struct PlanDay: View {
                                     })
                             )
                             .font(.subheadline)
-                            .accessibilityLabel(Text("Time only for " + entry.item.text))
+                            .accessibilityLabel(Text("Time only for \(entry.item.text)"))
                             .accessibilityHint("Leaves the title and source out of the copy.")
                             .privacySensitive()
                         }
@@ -2662,11 +2721,9 @@ private struct SavedCheckRow: View {
             )
             .font(.headline)
             Text(entry.repo)
-            Text(
-                entry.window.start.formatted() + " – " + entry.window.end.formatted()
-            )
-            .font(.subheadline).foregroundStyle(.secondary)
-            Text("Saved " + entry.date.formatted())
+            Text("\(entry.window.start.formatted()) – \(entry.window.end.formatted())")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Text("Saved \(entry.date.formatted())")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
     }

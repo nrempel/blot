@@ -50,7 +50,7 @@ struct Assignment: View {
                             .frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Latest reply to " + worker.title + ". " + latest)
+                        .accessibilityLabel("Latest reply to \(worker.title). \(latest)")
                         .accessibilityHint("Open worker thread")
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 34)
                         .padding(.top, -12)
@@ -65,12 +65,12 @@ struct Assignment: View {
                             Text(verbatim: source.excerpt).textSelection(.enabled)
                         }.font(.subheadline)
                     } else {
-                        Button(link.label(at: index) + " · " + source.channelName, systemImage: "text.quote")
+                        Button("\(link.label(at: index)) · \(source.channelName)", systemImage: "text.quote")
                         { showSource(link) }
                         .font(.subheadline)
                     }
                 } else {
-                    Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
+                    Text("Answer \(index + 1) unavailable").font(.subheadline).foregroundStyle(
                         .secondary)
                 }
             }
@@ -97,7 +97,7 @@ struct Assignment: View {
             if let date = turn.suggestedDate, date > .now, !blocked, !running, turn.omitFromContext != true {
                 HStack {
                     Button(
-                        "Track for " + date.formatted(date: .abbreviated, time: .shortened) + "?",
+                        "Track for \(date.formatted(date: .abbreviated, time: .shortened))?",
                         systemImage: "calendar.badge.plus"
                     ) {
                         keep(BriefItem(kind: .commitment, text: turn.prompt, source: turn.id, due: date))
@@ -139,8 +139,7 @@ struct Assignment: View {
             Button("Cancel", role: .cancel) {}
         } message: { scope in
             Text(
-                "“" + scope.prompt + "”\n" + scope.names.joined(separator: " · ")
-                    + "\nThis iPhone will stop receiving these answers. Partial text stays here. Requests may still count toward usage."
+                "“\(scope.prompt)”\n\(scope.names.joined(separator: " · "))\nThis iPhone will stop receiving these answers. Partial text stays here. Requests may still count toward usage."
             )
         }
         .alert(
@@ -152,8 +151,7 @@ struct Assignment: View {
             Button("Cancel", role: .cancel) {}
         } message: { worker in
             Text(
-                worker.deliveryNotice
-                    + " Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
+                "\(worker.deliveryNotice) Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
             )
         }
         .alert("Fictional evidence", isPresented: $example) {
@@ -169,11 +167,11 @@ struct Assignment: View {
                 value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
             ) {
                 Label("Open thread", systemImage: "arrow.turn.down.right")
-            }.accessibilityHint("Review the device request from " + worker.title)
+            }.accessibilityHint("Review the device request from \(worker.title)")
         } else if !expanded && !store.tour && worker.canRetry && store.canRequest {
             Button("Review retry", systemImage: "arrow.clockwise") {
                 store.reviewRetry(worker, in: turn.id)
-            }.accessibilityHint("Review a new request for " + worker.title)
+            }.accessibilityHint("Review a new request for \(worker.title)")
         }
         Button(
             store.tour
@@ -181,7 +179,7 @@ struct Assignment: View {
         ) {
             store.resolve(worker, in: turn.id)
         }
-        .accessibilityHint("Resolve " + worker.title + " without sending another request")
+        .accessibilityHint("Resolve \(worker.title) without sending another request")
     }
 
     private func answer(_ worker: Worker) -> some View {
@@ -258,7 +256,8 @@ struct Assignment: View {
                     if let current = store.answerPair(turn.id) {
                         pair = current
                     } else {
-                        store.issue = "Check your draft and the latest answers before comparing."
+                        store.issue = String(
+                            localized: "Check your draft and the latest answers before comparing.")
                     }
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
@@ -278,12 +277,13 @@ struct Assignment: View {
                                     Text(worker.title).font(.headline)
                                     Text(
                                         worker.phase == .running
-                                            ? worker.note : worker.phase.rawValue + " · " + worker.note
+                                            ? worker.note
+                                            : String(localized: "\(worker.phase.rawValue) · \(worker.note)")
                                     )
                                     .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
+                                Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(
                                     .tertiary)
                             }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(
                                 Rectangle())
@@ -293,7 +293,7 @@ struct Assignment: View {
                             ResultText(worker: worker, text: worker.answer)
                         }
                         if worker.instructions.count > 1 {
-                            let text = worker.latestCorrection ?? "Continue from here"
+                            let text = worker.latestCorrection ?? String(localized: "Continue from here")
                             Label(text, systemImage: "arrow.turn.down.right").lineLimit(3)
                         }
                         if turn.workers.count > 1, worker.instructions.count > 1, turn.omitFromContext != true
@@ -338,7 +338,8 @@ struct Assignment: View {
                             {
                                 Button(
                                     turn.workers.count == 1
-                                        ? "Make a follow-up" : "Follow up on " + worker.title,
+                                        ? String(localized: "Make a follow-up")
+                                        : String(localized: "Follow up on \(worker.title)"),
                                     systemImage: "calendar.badge.plus"
                                 ) { followUp(selection) }
                             }
@@ -349,8 +350,10 @@ struct Assignment: View {
                     Button("Move to new channel", systemImage: "rectangle.stack.badge.plus") {
                         moving = ConversationMove(store.state, startingAt: turn.id)
                         if moving == nil {
-                            store.issue =
-                                "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
+                            store.issue = String(
+                                localized:
+                                    "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
+                            )
                         }
                     }
                     .accessibilityIdentifier("move-conversation")
@@ -395,7 +398,9 @@ struct Assignment: View {
             systemImage: "arrowshape.turn.up.left"
         ) { reply(worker) }
         .accessibilityLabel(
-            (store.channel.parkedDrafts?[worker.id] == nil ? "Reply to " : "Resume draft for ") + worker.title
+            store.channel.parkedDrafts?[worker.id] == nil
+                ? String(localized: "Reply to \(worker.title)")
+                : String(localized: "Resume draft for \(worker.title)")
         )
         .accessibilityIdentifier("reply-" + worker.title)
     }
@@ -411,7 +416,7 @@ struct Assignment: View {
         }
         if worker.phase == .running {
             Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
-                .accessibilityLabel("Stop " + worker.title)
+                .accessibilityLabel("Stop \(worker.title)")
         }
     }
 
@@ -420,7 +425,7 @@ struct Assignment: View {
         if let drafts = store.channel.parkedDrafts,
             let recipient = turn.workers.first(where: { drafts[$0.id] != nil })
         {
-            return "Draft reply · " + recipient.title
+            return String(localized: "Draft reply · \(recipient.title)")
         }
         return turn.activity
     }
@@ -465,7 +470,7 @@ struct KeepPreference: View {
                 review.source == route.turn, review.previous == saved
             {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Saved in " + review.name, systemImage: "checkmark")
+                    Label("Saved in \(review.name)", systemImage: "checkmark")
                         .font(.subheadline.weight(.semibold))
                     Text(verbatim: saved).font(.subheadline)
                     Button("Undo") {
@@ -483,7 +488,9 @@ struct KeepPreference: View {
                     reviewing = review
                 } label: {
                     Label(
-                        expanded ? "Keep as writing preference" : "Keep this style in " + review.name,
+                        expanded
+                            ? String(localized: "Keep as writing preference")
+                            : String(localized: "Keep this style in \(review.name)"),
                         systemImage: "bookmark"
                     )
                     .font(.subheadline.weight(.medium))
@@ -532,7 +539,7 @@ private struct PreferenceEditor: View {
                     TextField("Writing preference", text: $proposed, axis: .vertical)
                         .lineLimit(2...10)
                 } header: {
-                    Text("For " + review.name)
+                    Text("For \(review.name)")
                 } footer: {
                     Text(
                         "Blot includes this writing preference in future messages to OpenAI in this channel. It grants no access or permission to act."
@@ -640,8 +647,8 @@ struct AttachmentContent: View {
                 Text(docs.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())
                 Text(
                     docs.partial
-                        ? "OpenAI Docs · " + docs.scope + ". The rest of this page is omitted."
-                        : "OpenAI Docs · Page text"
+                        ? String(localized: "OpenAI Docs · \(docs.scope). The rest of this page is omitted.")
+                        : String(localized: "OpenAI Docs · Page text")
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
@@ -694,15 +701,17 @@ private struct SnapshotComparisonView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(comparison.summary, systemImage: "doc.on.doc").font(.headline)
             if let previous = saved.source, let current = incoming.source {
-                Text("Saved copy · " + previous.fetched.formatted())
-                Text("Incoming copy · " + current.fetched.formatted())
+                Text("Saved copy · \(previous.fetched.formatted())")
+                Text("Incoming copy · \(current.fetched.formatted())")
                 if previous.fetched >= current.fetched {
                     Text("The incoming copy has the same or an earlier timestamp.")
                         .font(.subheadline.weight(.medium))
                 }
             }
-            if let title = comparison.title { difference(title, label: "Title") }
-            if let body = comparison.body { difference(body, label: "First text difference") }
+            if let title = comparison.title { difference(title, label: String(localized: "Title")) }
+            if let body = comparison.body {
+                difference(body, label: String(localized: "First text difference"))
+            }
             Text(
                 comparison.partial
                     ? "At least one copy was cut short. Only the captured title and text are compared."
@@ -722,9 +731,9 @@ private struct SnapshotComparisonView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline.weight(.semibold))
             Text("Saved").font(.caption).foregroundStyle(.secondary)
-            Text(verbatim: change.before.isEmpty ? "Empty" : change.before)
+            if change.before.isEmpty { Text("Empty") } else { Text(verbatim: change.before) }
             Text("Incoming").font(.caption).foregroundStyle(.secondary)
-            Text(verbatim: change.after.isEmpty ? "Empty" : change.after)
+            if change.after.isEmpty { Text("Empty") } else { Text(verbatim: change.after) }
         }.textSelection(.enabled)
     }
 }
@@ -758,10 +767,10 @@ private struct PageQuestionReview: View {
     @ViewBuilder private func occurrence(_ name: String, count: Int, number: Binding<Int>) -> some View {
         if count > 1 {
             Stepper(value: number, in: 1...count) {
-                Text(name + " · " + String(number.wrappedValue) + " of " + String(count))
+                Text("\(name) · \(number.wrappedValue) of \(count)")
             }
-            .accessibilityLabel(name + " match")
-            .accessibilityValue(String(number.wrappedValue) + " of " + String(count))
+            .accessibilityLabel("\(name) match")
+            .accessibilityValue("\(number.wrappedValue) of \(count)")
         }
     }
 
@@ -775,7 +784,7 @@ private struct PageQuestionReview: View {
         let result = Result { try PageQuestion(review: review, saved: saved, scope: scope) }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Question in " + store.channel.name).font(.headline)
+                Text("Question in \(store.channel.name)").font(.headline)
                 if original != nil {
                     Picker("Question", selection: $useOriginal) {
                         Text("Saved question").tag(true)
@@ -919,8 +928,7 @@ struct PageReviewSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(
-                        "Saved in " + store.channel.name
-                            + ". Attach to include the source and page text when you send your message to OpenAI."
+                        "Saved in \(store.channel.name). Attach to include the source and page text when you send your message to OpenAI."
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
                     textChoice
@@ -1041,8 +1049,8 @@ struct PageReviewSheet: View {
         } message: {
             if let previous = replacing?.source {
                 Text(
-                    "This replaces the saved copy of " + previous.address + " from "
-                        + previous.fetched.formatted() + ". Nothing is attached or sent.")
+                    "This replaces the saved copy of \(previous.address) from \(previous.fetched.formatted()). Nothing is attached or sent."
+                )
             } else {
                 Text(
                     "Save the text, source and any image on this iPhone. Blot compares the next copy of this address here. Nothing is attached or sent."
@@ -1275,7 +1283,7 @@ private struct DecisionDraft: View {
                         Text(verbatim: saving.text).lineLimit(3).foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text("New draft in " + pair.name)
+                    Text("New draft in \(pair.name)")
                 } footer: {
                     Text(
                         "Sending shares your question, both excerpts and enabled channel context with OpenAI."
@@ -1317,7 +1325,7 @@ private struct DecisionDraft: View {
                             Text(verbatim: answer.excerpt).textSelection(.enabled)
                         }
                     } header: {
-                        Text(verbatim: "Answer " + String(index + 1) + " · " + pair.titles[index])
+                        Text("Answer \(index + 1) · \(pair.titles[index])")
                     } footer: {
                         if answer.truncated { Text("Only the excerpt shown here is included.") }
                     }
@@ -1383,8 +1391,7 @@ private struct MoveConversation: View {
                     if let issue { Text(issue).foregroundStyle(.secondary) }
                 } footer: {
                     Text(
-                        "Moves the selected questions and answers from " + preview.name
-                            + " in their original order. Drafts, connections and the channel brief stay behind. Sharing starts off. Nothing is sent."
+                        "Moves the selected questions and answers from \(preview.name) in their original order. Drafts, connections and the channel brief stay behind. Sharing starts off. Nothing is sent."
                     )
                 }
 
@@ -1411,7 +1418,11 @@ private struct MoveConversation: View {
                                             .font(.title3).frame(width: 44, height: 44)
                                     }
                                     .buttonStyle(.borderless)
-                                    .accessibilityLabel((included ? "Leave behind " : "Move ") + turn.prompt)
+                                    .accessibilityLabel(
+                                        included
+                                            ? String(localized: "Leave behind \(turn.prompt)")
+                                            : String(localized: "Move \(turn.prompt)")
+                                    )
                                     .accessibilityAddTraits(included ? .isSelected : [])
                                     exchange(turn)
                                 }
@@ -1488,7 +1499,7 @@ struct SavedQuestionReview: View {
                                 dismiss()
                             } catch { issue = error.localizedDescription }
                         }
-                        .accessibilityLabel(Text(verbatim: "Update question for " + option.source))
+                        .accessibilityLabel("Update question for \(option.source)")
                         .disabled(!store.questionAdditions.contains(option))
                     } header: {
                         Text(verbatim: option.source).textCase(nil).privacySensitive()

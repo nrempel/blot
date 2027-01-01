@@ -11,15 +11,15 @@ struct EventTiming: View {
         let full = Date.FormatStyle.dateTime.weekday().month().day().hour().minute().timeZone()
         guard let end else { return start.formatted(full) }
         guard Calendar.current.isDate(start, inSameDayAs: end) else {
-            return start.formatted(full) + " – " + end.formatted(full)
+            return String(localized: "\(start.formatted(full)) – \(end.formatted(full))")
         }
         let clock = Date.FormatStyle.dateTime.hour().minute().timeZone()
         let zone = TimeZone.current
         if zone.secondsFromGMT(for: start) != zone.secondsFromGMT(for: end) {
-            return start.formatted(full) + " – " + end.formatted(clock)
+            return String(localized: "\(start.formatted(full)) – \(end.formatted(clock))")
         }
         let first = start.formatted(.dateTime.weekday().month().day().hour().minute())
-        return first + " – " + end.formatted(clock)
+        return String(localized: "\(first) – \(end.formatted(clock))")
     }
 
     var body: some View {
@@ -54,7 +54,10 @@ private actor CalendarReader {
     private func checkAccess() throws {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
             throw Problem(
-                "To browse events, allow Full Access for Blot in Settings under Privacy & Security → Calendars."
+                String(
+                    localized:
+                        "To browse events, allow Full Access for Blot in Settings under Privacy & Security → Calendars."
+                )
             )
         }
     }
@@ -63,11 +66,11 @@ private actor CalendarReader {
         try checkAccess()
         guard let calendar = events.calendar(withIdentifier: choice.id), CalendarChoice(calendar) == choice
         else {
-            throw Problem("The calendar changed. Choose it again.")
+            throw Problem(String(localized: "The calendar changed. Choose it again."))
         }
         let now = Date()
         guard let end = Calendar.current.date(byAdding: .day, value: 7, to: now) else {
-            throw Problem("Date unavailable.")
+            throw Problem(String(localized: "Date unavailable."))
         }
         let predicate = events.predicateForEvents(withStart: now, end: end, calendars: [calendar])
         let rows = events.events(matching: predicate).compactMap { event -> CalendarMoment? in
@@ -103,12 +106,12 @@ struct CalendarImport: View {
                 ProgressView("Opening Calendar…")
             } else if let review, let choice {
                 Section {
-                    Text(choice.account + " · " + choice.title).foregroundStyle(.secondary)
+                    Text("\(choice.account) · \(choice.title)").foregroundStyle(.secondary)
                     ForEach(review.events) { event in
                         eventDetails(event)
                     }
                 } header: {
-                    Text("Copy to " + store.channel.name + "?")
+                    Text("Copy to \(store.channel.name)?")
                 } footer: {
                     Text(
                         "Blot copies titles and times. End times help spot overlaps and are included only if you choose these events in Plan my day. Calendar changes won’t update these copies."
@@ -116,7 +119,7 @@ struct CalendarImport: View {
                 }
                 Button("Change selection") { self.review = nil }
             } else if let choice {
-                Section(choice.account + " · " + choice.title) {
+                Section("\(choice.account) · \(choice.title)") {
                     Button("Choose another calendar") {
                         self.choice = nil
                         selected = []
@@ -146,7 +149,7 @@ struct CalendarImport: View {
                 }
             } else {
                 Section {
-                    Text("Choose upcoming events to prepare for in " + store.channel.name + ".")
+                    Text("Choose upcoming events to prepare for in \(store.channel.name).")
                     Text(
                         "Apple requires Full Access to read events. This also grants write permission. Import only reads your selection."
                     )
@@ -172,15 +175,16 @@ struct CalendarImport: View {
                         guard let batch = CalendarBatch(channel: channelID, rows: rows, selected: selected)
                         else {
                             reset()
-                            issue = "This selection changed. Choose your events again."
+                            issue = String(localized: "This selection changed. Choose your events again.")
                             return
                         }
                         review = batch
                     }
                 } label: {
                     Text(
-                        (review == nil ? "Review selection" : "Save to brief") + " · "
-                            + String(selected.count)
+                        review == nil
+                            ? String(localized: "Review selection · \(selected.count)")
+                            : String(localized: "Save to brief · \(selected.count)")
                     )
                     .frame(maxWidth: .infinity)
                 }
@@ -193,7 +197,7 @@ struct CalendarImport: View {
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
             if calendars != nil || choice != nil {
                 reset()
-                issue = "Calendar changed. Choose your events again."
+                issue = String(localized: "Calendar changed. Choose your events again.")
             }
         }
         .onDisappear { reset() }
@@ -231,7 +235,8 @@ struct CalendarImport: View {
                 guard key == revision else { return }
                 reset()
                 issue =
-                    (error as? Problem)?.message ?? "Calendar couldn’t be opened. Check access in Settings."
+                    (error as? Problem)?.message
+                    ?? String(localized: "Calendar couldn’t be opened. Check access in Settings.")
             }
         }
     }
@@ -278,14 +283,15 @@ struct CalendarImport: View {
                 let refreshed = try await reader.read(choice)
                 guard revision == key, self.choice == choice else { return }
                 guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
-                    throw Problem("Check Calendar access and choose events again.")
+                    throw Problem(String(localized: "Check Calendar access and choose events again."))
                 }
                 try store.saveCalendarBatch(batch, current: refreshed)
                 dismiss()
             } catch {
                 guard revision == key else { return }
                 reset()
-                issue = (error as? Problem)?.message ?? "Check Calendar access and try again."
+                issue =
+                    (error as? Problem)?.message ?? String(localized: "Check Calendar access and try again.")
             }
         }
     }

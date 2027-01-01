@@ -46,11 +46,11 @@ struct WorkerThread: View {
                                                 .secondary)
                                         }
                                         if let model = attempt.requestModel {
-                                            Text("Requested model · " + model).font(.caption).foregroundStyle(
+                                            Text("Requested model · \(model)").font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
                                         if let started = attempt.responseStarted {
-                                            Text("Response started " + started.formatted())
+                                            Text("Response started \(started.formatted())")
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }
                                         Text(attempt.note).font(.subheadline).foregroundStyle(.secondary)
@@ -66,7 +66,7 @@ struct WorkerThread: View {
                                     }.padding(.vertical, 8)
                                 } label: {
                                     Label(
-                                        "Earlier attempt · " + attempt.phase.rawValue,
+                                        "Earlier attempt · \(attempt.phase.rawValue)",
                                         systemImage: "clock.arrow.circlepath"
                                     )
                                     .font(.subheadline)
@@ -77,9 +77,10 @@ struct WorkerThread: View {
                                 let stamp = worker.stamp(beforeRevisionAt: index)
                                 let title =
                                     stamp?.continued == true
-                                    ? "Partial answer"
+                                    ? String(localized: "Partial answer")
                                     : (stamp?.phase == .running
-                                        ? "Interrupted by your correction" : "Earlier answer")
+                                        ? String(localized: "Interrupted by your correction")
+                                        : String(localized: "Earlier answer"))
                                 answer(previous, title: title, worker: worker, stamp: stamp)
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
@@ -149,14 +150,18 @@ struct WorkerThread: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
                         Text(worker.title).font(.headline)
-                        Text(store.channel.name + (store.tour ? " · Tour" : "")).font(.caption)
+                        Text(
+                            store.tour
+                                ? String(localized: "\(store.channel.name) · Tour")
+                                : store.channel.name
+                        ).font(.caption)
                             .foregroundStyle(.secondary)
                     }.lineLimit(1).accessibilityElement(children: .combine)
                 }
                 if worker.phase == .running {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
-                            .accessibilityLabel("Stop " + worker.title)
+                            .accessibilityLabel("Stop \(worker.title)")
                     }
                 } else if !store.tour && !worker.savedAnswers.isEmpty {
                     if worker.phase == .finished {
@@ -186,10 +191,10 @@ struct WorkerThread: View {
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
             if let model = stamp?.requestModel {
-                Text("Requested model · " + model).font(.caption).foregroundStyle(.secondary)
+                Text("Requested model · \(model)").font(.caption).foregroundStyle(.secondary)
             }
             if stamp?.phase == .running, let started = stamp?.responseStarted {
-                Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
+                Text("Response started \(started.formatted())").font(.caption).foregroundStyle(.secondary)
             }
             ResultText(worker: worker, text: text)
         }
@@ -222,12 +227,11 @@ struct WorkerThread: View {
         ForEach(Array(worker.references.enumerated()), id: \.element.id) { index, link in
             if let origin = store.state.reviewed(link, in: route.channel) {
                 Text(
-                    link.label(at: index) + " from " + origin.channelName
-                        + " · Included in the first request"
+                    "\(link.label(at: index)) from \(origin.channelName) · Included in the first request"
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
             } else {
-                Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
+                Text("Answer \(index + 1) unavailable").font(.subheadline).foregroundStyle(
                     .secondary)
             }
         }
@@ -248,17 +252,17 @@ struct WorkerThread: View {
                     let time = updated.formatted(
                         date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
                         time: .shortened)
-                    Text(worker.phase.rawValue + " · " + time).bold()
+                    Text("\(worker.phase.rawValue) · \(time)").bold()
                 } else {
                     Text(worker.phase.rawValue).bold()
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
             if let model = worker.requestModel, worker.phase != .finished && worker.phase != .partial {
-                Text("Requested model · " + model).font(.caption)
+                Text("Requested model · \(model)").font(.caption)
             }
             if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
-                Text("Response started " + started.formatted()).font(.caption)
+                Text("Response started \(started.formatted())").font(.caption)
             }
             #if DEBUG || targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--verify-continuation"),
@@ -358,7 +362,7 @@ struct WorkerThread: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message " + worker.title, text: draft, axis: .vertical)
+                TextField("Message \(worker.title)", text: draft, axis: .vertical)
                     .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).padding(.vertical, 12).padding(
                         .leading, 14
                     )
@@ -366,7 +370,9 @@ struct WorkerThread: View {
                 ComposerKey(
                     available: stop || store.canRequest, enabled: enabled,
                     icon: stop ? "stop.fill" : "arrow.up",
-                    label: (stop ? "Stop " : "Send to ") + worker.title,
+                    label: stop
+                        ? String(localized: "Stop \(worker.title)")
+                        : String(localized: "Send to \(worker.title)"),
                     identifier: "thread-send", focus: $focused
                 ) {
                     store.submitReply(route, generation: worker.generation)
@@ -409,11 +415,10 @@ private struct ReviewedSources: View {
     }
 
     private func summary(_ count: Int) -> String {
-        switch count {
-        case 0: return "No matching references in the latest answer."
-        case 1: return "1 source cited in the latest answer"
-        default: return String(count) + " sources cited in the latest answer"
+        if count == 0 {
+            return String(localized: "No matching references in the latest answer.")
         }
+        return String(localized: "\(count) sources cited in the latest answer")
     }
 }
 
@@ -609,7 +614,7 @@ struct ReplyReviewSheet: View {
                                     }
                                 })
                         ) {
-                            Text(name + " · " + source.channelName)
+                            Text("\(name) · \(source.channelName)")
                             Text(source.date, format: .dateTime.year().month().day().hour().minute())
                         }
                         DisclosureGroup(source.truncated ? "Review excerpt" : "Review answer") {
@@ -617,7 +622,7 @@ struct ReplyReviewSheet: View {
                         }.font(.subheadline)
                     }.padding(.vertical, 4)
                 } else {
-                    Text(name + " unavailable").foregroundStyle(.secondary)
+                    Text("\(name) unavailable").foregroundStyle(.secondary)
                 }
             }
         } header: {
@@ -642,7 +647,11 @@ struct ReplyReviewSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section((review.retry ? "Retry in " : "Reply in ") + review.channel) {
+                Section(
+                    review.retry
+                        ? String(localized: "Retry in \(review.channel)")
+                        : String(localized: "Reply in \(review.channel)")
+                ) {
                     Text(review.original.title).font(.headline)
                     Text(review.message).textSelection(.enabled)
                     if review.original.webGeneration != nil {
@@ -655,8 +664,7 @@ struct ReplyReviewSheet: View {
                     }
                     if review.retry {
                         Text(
-                            review.original.deliveryNotice
-                                + " This starts one new attempt for this task. Other tasks and drafts stay unchanged."
+                            "\(review.original.deliveryNotice) This starts one new attempt for this task. Other tasks and drafts stay unchanged."
                         )
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -762,10 +770,10 @@ struct ToolReceipt: View {
                     Text("Calculated on this iPhone").fontWeight(.medium)
                     if let steps = calculation.steps {
                         ForEach(steps.indices, id: \.self) { index in
-                            Text(verbatim: "\(index + 1). " + steps[index])
+                            Text("\(index + 1). \(steps[index])")
                                 .monospacedDigit().foregroundStyle(.primary)
                                 .textSelection(.enabled)
-                                .accessibilityLabel("Step \(index + 1) of \(steps.count), " + steps[index])
+                                .accessibilityLabel("Step \(index + 1) of \(steps.count), \(steps[index])")
                         }
                         if calculation.rounded { Text("≈ marks a rounded result") }
                     } else {
@@ -784,7 +792,7 @@ struct ToolReceipt: View {
                 } else if reading.followUpWithheld == true {
                     Text("Device result kept on this iPhone")
                 } else if let started = reading.followUpStarted {
-                    Text("Follow-up started " + started.formatted())
+                    Text("Follow-up started \(started.formatted())")
                     if !waiting { Text("Completion unconfirmed") }
                 } else if !waiting {
                     Text("Follow-up delivery unconfirmed")
@@ -863,7 +871,7 @@ struct DraftReviewSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Message to " + channel.name) {
+                Section("Message to \(channel.name)") {
                     Text(channel.draft).textSelection(.enabled)
                 }
                 ContextChoicesSection(channel: channel, history: review.history, choices: $choices)
@@ -926,7 +934,7 @@ struct DraftReviewSheet: View {
                     }
                 }
                 ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, result in
-                    DisclosureGroup(result.link.label(at: index) + " · " + result.channelName) {
+                    DisclosureGroup("\(result.link.label(at: index)) · \(result.channelName)") {
                         Text(result.excerpt).textSelection(.enabled)
                     }
                 }
@@ -1062,8 +1070,7 @@ struct RunningTaskPicker: View {
                                 Button("Update saved question", systemImage: "text.badge.plus") {
                                     select(.savedQuestion(option))
                                 }
-                                .accessibilityLabel(
-                                    Text(verbatim: "Update saved question for " + option.source))
+                                .accessibilityLabel("Update saved question for \(option.source)")
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: option.source).font(.footnote.weight(.medium))
@@ -1337,7 +1344,10 @@ struct FollowStream: ViewModifier {
                 guard id != .invalid else { return nil }
                 return { app.endBackgroundTask(id) }
             }
-            if !allowed { store.issue = "Extra time isn’t available. Keep Blot open to receive this answer." }
+            if !allowed {
+                store.issue = String(
+                    localized: "Extra time isn’t available. Keep Blot open to receive this answer.")
+            }
         }
     }
 #endif

@@ -30,7 +30,7 @@ private struct BriefContextPicker: View {
                                 Text(verbatim: exchange.prompt).lineLimit(3)
                             }
                         }
-                        .accessibilityLabel("Exclude " + exchange.prompt)
+                        .accessibilityLabel("Exclude \(exchange.prompt)")
                         .accessibilityHint("Turn on to leave this whole request out of recent context.")
                         DisclosureGroup("Review messages") {
                             ForEach(exchange.replies) { reply in
@@ -254,7 +254,7 @@ struct BriefEditor: View {
             }
             .disabled(scheduling || alertFailure != nil)
             .interactiveDismissDisabled(scheduling)
-            .navigationTitle(store.channel.name + " brief").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("\(store.channel.name) brief").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(scheduling)
@@ -380,7 +380,11 @@ struct ChannelBrief: View {
                 }
             }
             .searchable(text: $query, prompt: "Find in brief")
-            .navigationTitle(channel.name + (store.tour ? " · Tour" : " brief"))
+            .navigationTitle(
+                store.tour
+                    ? String(localized: "\(channel.name) · Tour")
+                    : String(localized: "\(channel.name) brief")
+            )
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink {
@@ -414,8 +418,8 @@ struct ChannelBrief: View {
                 Button("Later", role: .cancel) {}
             } message: { item in
                 Text(
-                    item.description
-                        + "\nCheck Calendar first to avoid a duplicate. This only updates the brief.")
+                    "\(item.description)\nCheck Calendar first to avoid a duplicate. This only updates the brief."
+                )
             }
             .sheet(item: $alert) { item in
                 ReminderSheet(
@@ -460,7 +464,7 @@ struct ChannelBrief: View {
         }
         let finished = channel.brief.filter(\.done)
         if !finished.isEmpty {
-            DisclosureGroup("Completed · " + String(finished.count)) {
+            DisclosureGroup("Completed · \(finished.count)") {
                 ForEach(finished) { item in entry(item) }
             }
         }
@@ -610,8 +614,8 @@ struct ChannelBrief: View {
                                 EventTiming(start: date, end: end)
                             } else {
                                 Text(
-                                    date.formatted(.relative(presentation: .named)) + " · "
-                                        + date.formatted(date: .abbreviated, time: .shortened))
+                                    "\(date.formatted(.relative(presentation: .named))) · \(date.formatted(date: .abbreviated, time: .shortened))"
+                                )
                             }
                         } else {
                             Text(item.kind.rawValue)
@@ -620,7 +624,7 @@ struct ChannelBrief: View {
                         if item.shared && !item.done && !typeSize.isAccessibilitySize {
                             Label("In replies", systemImage: "bubble.left")
                         }
-                        Image(systemName: "chevron.right").font(.caption2.bold())
+                        Image(systemName: "chevron.forward").font(.caption2.bold())
                     }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     if typeSize.isAccessibilitySize && item.shared && !item.done {
                         Label("In replies", systemImage: "bubble.left")
@@ -634,8 +638,7 @@ struct ChannelBrief: View {
                 let next = repeatRule.next(after: due, now: .now)
             {
                 Label(
-                    repeatRule.frequency.rawValue + " · Next "
-                        + next.formatted(.dateTime.weekday().month().day()),
+                    "\(repeatRule.frequency.rawValue) · Next \(next.formatted(.dateTime.weekday().month().day()))",
                     systemImage: "repeat"
                 )
                 .font(.caption).foregroundStyle(.secondary)
@@ -749,8 +752,10 @@ private struct PlanFollowUps: View {
             } label: {
                 Text(
                     saving != nil
-                        ? "Save draft and prepare"
-                        : (choices.isEmpty ? "Prepare draft" : "Prepare draft · " + String(choices.count))
+                        ? String(localized: "Save draft and prepare")
+                        : (choices.isEmpty
+                            ? String(localized: "Prepare draft")
+                            : String(localized: "Prepare draft · \(choices.count)"))
                 )
                 .frame(maxWidth: .infinity)
             }
@@ -851,7 +856,7 @@ struct AnswerCaptureSheet: View {
                 .safeAreaBar(edge: .bottom) {
                     if selecting {
                         Button(action: reviewSelection) {
-                            Text("Review follow-ups · " + String(selected.count)).frame(maxWidth: .infinity)
+                            Text("Review follow-ups · \(selected.count)").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
                         .disabled(selected.count < 2).padding(.horizontal).padding(.vertical, 8)
@@ -897,7 +902,7 @@ private struct AnswerFollowUpEditor: View {
     var body: some View {
         Form {
             Section {
-                Label("Private in " + plan.channelName, systemImage: "lock")
+                Label("Private in \(plan.channelName)", systemImage: "lock")
                     .font(.subheadline.weight(.medium))
                 Text(
                     "Check the suggested times against your calendar. Blot only checked items in Plan my day. Saving won’t set alerts, edit Calendar or send a message."
@@ -905,7 +910,7 @@ private struct AnswerFollowUpEditor: View {
                 .font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach($plan.rows) { $row in
-                Section("Passage " + String(row.passage + 1)) {
+                Section("Passage \(row.passage + 1)") {
                     TextField("Follow-up", text: $row.text, axis: .vertical)
                         .lineLimit(2...8)
                     if !row.valid { Text("Use 1 to 600 characters.").font(.footnote) }
@@ -1122,7 +1127,9 @@ private struct ReuseBrief: View {
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json]) { result in
             switch result {
             case .failure(let error):
-                if (error as? CocoaError)?.code != .userCancelled { issue = "Couldn’t open the file." }
+                if (error as? CocoaError)?.code != .userCancelled {
+                    issue = String(localized: "Couldn’t open the file.")
+                }
             case .success(let url):
                 reading = Task { @MainActor in
                     defer { reading = nil }
@@ -1133,7 +1140,8 @@ private struct ReuseBrief: View {
                         imported = brief
                     } catch {
                         if !Task.isCancelled {
-                            issue = (error as? Problem)?.message ?? "Couldn’t read that brief."
+                            issue =
+                                (error as? Problem)?.message ?? String(localized: "Couldn’t read that brief.")
                         }
                     }
                 }
@@ -1143,7 +1151,7 @@ private struct ReuseBrief: View {
         { result in
             file = nil
             if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
-                issue = "Couldn’t save the file."
+                issue = String(localized: "Couldn’t save the file.")
             }
         }
         .alert(

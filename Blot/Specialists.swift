@@ -93,8 +93,8 @@ struct SpecialistEditor: View {
                     Text("Working preferences")
                 } footer: {
                     Text(
-                        "Review anything you copy. Only these fields carry over to new assignments in "
-                            + home.name + ". Nothing is sent now. No access or schedule is added.")
+                        "Review anything you copy. Only these fields carry over to new assignments in \(home.name). Nothing is sent now. No access or schedule is added."
+                    )
                 }
                 if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
             }
@@ -192,7 +192,7 @@ private struct SpecialistDetail: View {
                                     } label: {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(worker.instructions.first ?? worker.title).lineLimit(3)
-                                            Text(worker.title + " · " + worker.phase.rawValue)
+                                            Text("\(worker.title) · \(worker.phase.rawValue)")
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }.multilineTextAlignment(.leading)
                                     }
@@ -226,7 +226,7 @@ private struct SpecialistDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { snapshot in
-            Text(verbatim: removalMessage(for: snapshot))
+            Text(removalMessage(for: snapshot))
         }
         .alert(
             "Send to ChatGPT?",
@@ -243,7 +243,7 @@ private struct SpecialistDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { request in
-            Text(verbatim: confirmationMessage(for: request))
+            Text(confirmationMessage(for: request))
         }
         .alert(
             "Couldn’t make that change",
@@ -256,22 +256,27 @@ private struct SpecialistDetail: View {
     }
 
     private func removalMessage(for snapshot: Specialist) -> String {
-        "Remove \(snapshot.name) and their unsent draft from \(home.name). Existing assignments keep their original instructions and results."
+        String(
+            localized:
+                "Remove \(snapshot.name) and their unsent draft from \(home.name). Existing assignments keep their original instructions and results."
+        )
     }
 
     private func confirmationMessage(for request: SpecialistRequest) -> String {
-        """
-        \(request.profile.name) in \(request.home.name)
-        \(request.account) · \(request.model)
+        String(
+            localized: """
+                \(request.profile.name) in \(request.home.name)
+                \(request.account) · \(request.model)
 
-        OpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan.
-        """
+                OpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan.
+                """
+        )
     }
 
     private func compose(_ profile: Specialist) -> some View {
         Section {
             TextField(
-                "Message " + profile.name,
+                "Message \(profile.name)",
                 text: Binding(
                     get: { channel?.specialistDrafts?[id] ?? "" },
                     set: { store.writeSpecialistDraft($0, profile: profile, in: home) }
@@ -283,12 +288,15 @@ private struct SpecialistDetail: View {
         } header: {
             Text("New assignment")
         } footer: {
-            Text(
-                store.canRequest
-                    ? "Starts a fresh thread in " + home.name
-                        + ". The channel draft, history, files and brief stay out of this request."
-                    : "Your draft stays on this iPhone. Check your ChatGPT account and model in the conversation before sending."
-            )
+            if store.canRequest {
+                Text(
+                    "Starts a fresh thread in \(home.name). The channel draft, history, files and brief stay out of this request."
+                )
+            } else {
+                Text(
+                    "Your draft stays on this iPhone. Check your ChatGPT account and model in the conversation before sending."
+                )
+            }
         }
     }
 }

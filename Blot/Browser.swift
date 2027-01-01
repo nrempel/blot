@@ -128,7 +128,9 @@ final class Login: ObservableObject {
                             self.pendingAuthorization = (account, flow.state)
                             self.present(flow, url: try flow.authorization())
                         } catch { if self.generation == id { self.end(.failure(error)) } }
-                    case .failed: self.end(.failure(Problem("Couldn’t open the local sign-in callback.")))
+                    case .failed:
+                        self.end(
+                            .failure(Problem(String(localized: "Couldn’t open the local sign-in callback."))))
                     default: break
                     }
                 }
@@ -144,7 +146,7 @@ final class Login: ObservableObject {
             timeout = Task {
                 do { try await Task.sleep(for: .seconds(300)) } catch { return }
                 guard generation == id, presentation.awaitingCallback(id) else { return }
-                end(.failure(Problem("Sign-in timed out. Your draft is saved.")))
+                end(.failure(Problem(String(localized: "Sign-in timed out. Your draft is saved."))))
             }
         } catch { end(.failure(error)) }
     }

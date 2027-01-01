@@ -83,16 +83,17 @@ private struct SharePreview: View {
                             try inbox.save(item)
                             finish(true)
                         } catch ShareInbox.Failure.occupied {
-                            problem = "Open Blot to review your previous share first."
+                            problem = String(localized: "Open Blot to review your previous share first.")
                         } catch {
-                            problem = "Couldn’t save this selection. Open Blot and try again."
+                            problem = String(
+                                localized: "Couldn’t save this selection. Open Blot and try again.")
                         }
                     }.disabled(item?.asking(question) == nil || problem != nil)
                 }
             }
         }.task {
             guard let workspace = ShareInbox.shared?.active else {
-                problem = "Open Blot on this iPhone before sharing."
+                problem = String(localized: "Open Blot on this iPhone before sharing.")
                 return
             }
             do {
@@ -147,7 +148,7 @@ private struct SharePreview: View {
                 guard selection.valid else { throw ShareInbox.Failure.invalid }
                 original = selection
             } catch {
-                problem = "Choose one HTTPS link or up to 32 KB of plain text."
+                problem = String(localized: "Choose one HTTPS link or up to 32 KB of plain text.")
             }
         }
     }

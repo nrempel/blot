@@ -190,7 +190,7 @@ struct SourceReview: View {
                             ) {
                                 if let next = lastCheck.nextReviewedStart {
                                     Text("Review missed period")
-                                    Text(lastCheck.through.formatted() + " – " + next.formatted())
+                                    Text("\(lastCheck.through.formatted()) – \(next.formatted())")
                                 } else {
                                     Text("Since last complete review")
                                     Text(
@@ -209,13 +209,15 @@ struct SourceReview: View {
                     } header: {
                         Text(store.sourceTour ? "Fictional tour · Public repository" : "Public repository")
                     } footer: {
-                        Text(
-                            (continuingFrom == nil || continuingFrom != lastCheck
-                                ? dateExplanation
-                                : "Time shown in " + TimeZone.current.identifier
-                                    + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
-                                + " GitHub receives the repository name and dates. No account is used."
-                        )
+                        if continuingFrom == nil || continuingFrom != lastCheck {
+                            Text(
+                                "\(dateExplanation) GitHub receives the repository name and dates. No account is used."
+                            )
+                        } else {
+                            Text(
+                                "Time shown in \(TimeZone.current.identifier). Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again. GitHub receives the repository name and dates. No account is used."
+                            )
+                        }
                     }.disabled(request != nil)
                     Section {
                         if request != nil {
@@ -236,7 +238,10 @@ struct SourceReview: View {
                                         guard continuingFrom == lastCheck else {
                                             self.continuingFrom = nil
                                             throw Problem(
-                                                "The previous review changed. Check the dates again.")
+                                                String(
+                                                    localized:
+                                                        "The previous review changed. Check the dates again."
+                                                ))
                                         }
                                         request = try continuingFrom.history(input)
                                     } else {
@@ -268,11 +273,15 @@ struct SourceReview: View {
                                 } catch { problem = error.localizedDescription }
                             }.disabled(repo.isEmpty).accessibilityIdentifier("check-in-channel")
                         } footer: {
-                            Text(
-                                (question == nil
-                                    ? "" : "Your question moves to Saved drafts on this iPhone. ")
-                                    + "Keep chatting while Blot checks. For a complete list, Blot also asks GitHub about pull requests for the first five commits. Review before sharing."
-                            )
+                            if question == nil {
+                                Text(
+                                    "Keep chatting while Blot checks. For a complete list, Blot also asks GitHub about pull requests for the first five commits. Review before sharing."
+                                )
+                            } else {
+                                Text(
+                                    "Your question moves to Saved drafts on this iPhone. Keep chatting while Blot checks. For a complete list, Blot also asks GitHub about pull requests for the first five commits. Review before sharing."
+                                )
+                            }
                         }
                     }
                     if let problem {
@@ -378,9 +387,10 @@ struct SourceReview: View {
                         if result.unavailable == true, let previous = commit.pulls,
                             previous.unavailable != true
                         {
-                            lookupWarning =
-                                "Couldn’t refresh " + String(commit.id.prefix(8))
-                                + ". Showing the previous lookup."
+                            lookupWarning = String(
+                                localized:
+                                    "Couldn’t refresh \(String(commit.id.prefix(8))). Showing the previous lookup."
+                            )
                         } else {
                             preview?.rows[index].pulls = result
                         }
@@ -417,12 +427,12 @@ struct SourceReview: View {
     private var dateExplanation: String {
         let zone = TimeZone.current.identifier
         if defaultDates {
-            return "Check the default dates. The range starts at midnight in " + zone + "."
+            return String(localized: "Check the default dates. The range starts at midnight in \(zone).")
         }
         if Calendar.current.isDateInToday(dates.through) {
-            return "From midnight in " + zone + " until now."
+            return String(localized: "From midnight in \(zone) until now.")
         }
-        return "Includes both dates in " + zone + "."
+        return String(localized: "Includes both dates in \(zone).")
     }
 
     private var availableInstructions: String? {
@@ -488,8 +498,8 @@ struct SourceReview: View {
         if let previous = destination.repo, previous != repo {
             Section {
                 Text(
-                    "Attaching changes the channel’s public source from " + previous + " to " + repo
-                        + ". Return checks for the previous source will turn off.")
+                    "Attaching changes the channel’s public source from \(previous) to \(repo). Return checks for the previous source will turn off."
+                )
             }
         }
     }
@@ -521,7 +531,8 @@ struct SourceReview: View {
             }
             Button("Dismiss check", role: .destructive) {
                 guard store.channel.id == channelID, store.channel.repositoryCheck == pending else {
-                    problem = "This check changed. Review the latest result in the channel."
+                    problem = String(
+                        localized: "This check changed. Review the latest result in the channel.")
                     return
                 }
                 store.endRepositoryCheck(pending.id, discard: true)
@@ -607,8 +618,7 @@ struct SourceReview: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    repo + " · " + preview.range
-                        + "\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are."
+                    "\(repo) · \(preview.range)\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are."
                 )
             }
         } footer: {
@@ -638,12 +648,15 @@ struct SourceReview: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(
-                    verbatim: portion.repo + " · " + portion.range + "\n"
-                        + "Save all titles and links on this iPhone. The next check can skip this period. "
-                        + "Only your selection goes into the draft. Nothing sends now."
-                        + (restoresQuestion && !destination.draft.isEmpty
-                            ? " Your current text moves to Saved drafts." : ""))
+                if restoresQuestion && !destination.draft.isEmpty {
+                    Text(
+                        "\(portion.repo) · \(portion.range)\nSave all titles and links on this iPhone. The next check can skip this period. Only your selection goes into the draft. Nothing sends now. Your current text moves to Saved drafts."
+                    )
+                } else {
+                    Text(
+                        "\(portion.repo) · \(portion.range)\nSave all titles and links on this iPhone. The next check can skip this period. Only your selection goes into the draft. Nothing sends now."
+                    )
+                }
             }
         } footer: {
             Text("Save the full list in Saved checks. Your draft will show partial coverage.")
@@ -651,10 +664,12 @@ struct SourceReview: View {
     }
 
     private func continuationMessage(_ portion: SourceSelection, remaining: PublicHistory) -> String {
-        """
-        Save the complete list for \(portion.range).
-        Replace the partial result with up to 40 commits from \(remaining.repo) for \(remaining.range). Your drafts stay here.
-        """
+        String(
+            localized: """
+                Save the complete list for \(portion.range).
+                Replace the partial result with up to 40 commits from \(remaining.repo) for \(remaining.range). Your drafts stay here.
+                """
+        )
     }
 
     @ViewBuilder private var checkAction: some View {
@@ -673,7 +688,7 @@ struct SourceReview: View {
                         dismiss()
                     } catch { problem = error.localizedDescription }
                 } label: {
-                    Label("Save check · " + outcome.rawValue, systemImage: "checkmark.circle")
+                    Label("Save check · \(outcome.rawValue)", systemImage: "checkmark.circle")
                 }
                 .accessibilityIdentifier("save-local-check")
                 Text(
@@ -709,8 +724,7 @@ struct SourceReview: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    verbatim: "GitHub receives " + saved.repo + " and " + saved.range
-                        + ". Changes between reads can leave gaps. Coverage stays partial. Nothing goes to ChatGPT."
+                    "GitHub receives \(saved.repo) and \(saved.range). Changes between reads can leave gaps. Coverage stays partial. Nothing goes to ChatGPT."
                 )
             }
         }
@@ -739,8 +753,8 @@ struct SourceReview: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    verbatim: "GitHub receives " + saved.repo + " and the full IDs for " + ids
-                        + ". Blot keeps completed lookups and your drafts. Nothing goes to OpenAI.")
+                    "GitHub receives \(saved.repo) and the full IDs for \(ids). Blot keeps completed lookups and your drafts. Nothing goes to OpenAI."
+                )
             }
         }
     }
@@ -800,8 +814,7 @@ struct SourceReview: View {
                 let checked = preview.rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count
                 if !preview.rows.isEmpty {
                     Text(
-                        "Pull requests checked for " + String(checked) + " of " + String(preview.rows.count)
-                            + " commits. Each lookup includes up to ten pull requests."
+                        "Pull requests checked for \(checked) of \(preview.rows.count) commits. Each lookup includes up to ten pull requests."
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -809,12 +822,15 @@ struct SourceReview: View {
         } header: {
             if store.sourceTour { Text("Fictional tour") }
         } footer: {
-            Text(
-                "If you attach commits, your next message in " + store.channel.name
-                    + " will send OpenAI the repository, time range and selected dates, titles and short IDs."
-                    + (preview.rows.contains { $0.reviewedBefore == true && selection.contains($0.id) }
-                        ? " It also flags which selected commits appeared in earlier complete reviews." : "")
-            )
+            if preview.rows.contains(where: { $0.reviewedBefore == true && selection.contains($0.id) }) {
+                Text(
+                    "If you attach commits, your next message in \(store.channel.name) will send OpenAI the repository, time range and selected dates, titles and short IDs. It also flags which selected commits appeared in earlier complete reviews."
+                )
+            } else {
+                Text(
+                    "If you attach commits, your next message in \(store.channel.name) will send OpenAI the repository, time range and selected dates, titles and short IDs."
+                )
+            }
         }
         if preview.rows.isEmpty {
             Section { Text("GitHub returned no commits for this period on the default branch.") }
@@ -833,7 +849,7 @@ struct SourceReview: View {
                         let suggested = Evidence.matchingTitles(phrase, in: preview.rows)
                         if suggested.isEmpty {
                             Text(
-                                "No loaded title mentions “" + phrase + "”. Check the list for other wording."
+                                "No loaded title mentions “\(phrase)”. Check the list for other wording."
                             )
                             .font(.subheadline).foregroundStyle(.secondary).privacySensitive()
                         } else if suggested.count < preview.rows.count && selection != suggested {
@@ -841,9 +857,7 @@ struct SourceReview: View {
                                 selection = suggested
                                 choosingTitles = false
                             } label: {
-                                Text(
-                                    verbatim: "Select only “" + phrase + "” matches ("
-                                        + String(suggested.count) + ")")
+                                Text("Select only “\(phrase)” matches (\(suggested.count))")
                             }
                             .disabled(lookup != nil).privacySensitive()
                             .accessibilityHint("Matches loaded commit and pull request titles only")
@@ -904,7 +918,7 @@ struct SourceReview: View {
                         Link(destination: row.url) {
                             Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
                         }.buttonStyle(.borderless).accessibilityLabel(
-                            "Open commit " + String(row.id.prefix(8)))
+                            "Open commit \(String(row.id.prefix(8)))")
                     }
                 }
             }
@@ -925,7 +939,7 @@ struct SourceReview: View {
                             ProgressView().accessibilityHidden(true)
                             let prefix = String(lookup.commits[lookupIndex].id.prefix(8))
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Checking " + prefix)
+                                Text("Checking \(prefix)")
                                 if lookup.commits.count > 1 {
                                     Text("Commit \(lookupIndex + 1) of \(lookup.commits.count)")
                                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
@@ -945,7 +959,7 @@ struct SourceReview: View {
                             Divider()
                         }
                         ForEach(selected) { row in
-                            Button(String(row.id.prefix(8)) + " · " + row.title) {
+                            Button("\(String(row.id.prefix(8))) · \(row.title)") {
                                 lookupIndex = 0
                                 lookup = PullLookup(repo: repo, commit: row)
                             }
@@ -968,8 +982,8 @@ struct SourceReview: View {
                     } message: { proposal in
                         let ids = proposal.commits.map { String($0.id.prefix(8)) }.joined(separator: ", ")
                         Text(
-                            verbatim: "GitHub receives " + proposal.repo + " and the full IDs for " + ids
-                                + ". Blot stops at the first failed lookup. Nothing goes to OpenAI.")
+                            "GitHub receives \(proposal.repo) and the full IDs for \(ids). Blot stops at the first failed lookup. Nothing goes to OpenAI."
+                        )
                     }
                 }
                 if let lookupWarning {
@@ -978,7 +992,7 @@ struct SourceReview: View {
                 ForEach(selected) { row in
                     if let pulls = row.pulls {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(String(row.id.prefix(8)) + " · " + pulls.summary)
+                            Text("\(String(row.id.prefix(8))) · \(pulls.summary)")
                                 .font(.subheadline.weight(.medium))
                             PullLinks(review: pulls)
                             Button("Remove lookup") {
@@ -1050,7 +1064,10 @@ struct AnswerPortion: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .accessibilityLabel(number.map { "Part to use for Answer " + String($0) } ?? "Part to use")
+            .accessibilityLabel(
+                number.map { String(localized: "Part to use for Answer \($0)") }
+                    ?? String(localized: "Part to use")
+            )
             .frame(minHeight: 44)
         }
     }
@@ -1077,14 +1094,14 @@ struct ResultPicker: View {
                         if let result = store.state.reviewed(link, in: channelID) {
                             NavigationLink(value: link) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(link.label(at: index) + " · " + result.channelName)
+                                    Text("\(link.label(at: index)) · \(result.channelName)")
                                         .font(.subheadline.weight(.medium))
                                     Text(result.excerpt).lineLimit(2).foregroundStyle(.secondary)
                                 }
                             }
                         } else {
                             Label(
-                                "Answer " + String(index + 1) + " unavailable",
+                                "Answer \(index + 1) unavailable",
                                 systemImage: "exclamationmark.circle")
                             Spacer()
                         }
@@ -1092,12 +1109,16 @@ struct ResultPicker: View {
                             failure = !store.selectAnswer(link, in: channelID, adding: false)
                         } label: {
                             Image(systemName: "minus.circle").frame(width: 44, height: 44)
-                        }.buttonStyle(.borderless).accessibilityLabel("Remove answer " + String(index + 1))
+                        }.buttonStyle(.borderless).accessibilityLabel("Remove answer \(index + 1)")
                             .accessibilityIdentifier("remove-answer-" + String(index + 1))
                     }
                 }
             } header: {
-                Text("Attached to " + store.channel.name + (store.tour ? " · Tour" : ""))
+                if store.tour {
+                    Text("Attached to \(store.channel.name) · Tour")
+                } else {
+                    Text("Attached to \(store.channel.name)")
+                }
             } footer: {
                 Text(
                     "Your next message includes the selected excerpts in this order. Remove unavailable answers before sending."
@@ -1131,7 +1152,7 @@ struct ResultPicker: View {
                             }
                         }
                     } header: {
-                        Text("Choose up to " + String(ResultLink.limit))
+                        Text("Choose up to \(ResultLink.limit)")
                     } footer: {
                         Text("Showing up to 60 recent matches from this channel and channels you’ve allowed.")
                     }
@@ -1193,8 +1214,7 @@ struct ResultPicker: View {
                         .safeAreaInset(edge: .bottom) {
                             VStack(spacing: 12) {
                                 Text(
-                                    "When you send in " + store.channel.name
-                                        + ", OpenAI receives the selected answer text. This selection only includes the excerpt above."
+                                    "When you send in \(store.channel.name), OpenAI receives the selected answer text. This selection only includes the excerpt above."
                                 )
                                 .font(.footnote).foregroundStyle(.secondary)
                                 Button {
@@ -1206,7 +1226,8 @@ struct ResultPicker: View {
                                 } label: {
                                     Text(
                                         included
-                                            ? "Remove answer" : "Attach answer " + String(selected.count + 1)
+                                            ? String(localized: "Remove answer")
+                                            : String(localized: "Attach answer \(selected.count + 1)")
                                     ).font(.headline)
                                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                                         .foregroundStyle(Color(uiColor: .systemBackground))
@@ -1253,7 +1274,8 @@ struct PullLinks: View {
         ForEach(review.items) { pull in
             Link(destination: pull.url) {
                 Label(
-                    (cited.contains(pull.url) ? "Cited · " : "") + pull.label, systemImage: "arrow.up.right")
+                    cited.contains(pull.url) ? String(localized: "Cited · \(pull.label)") : pull.label,
+                    systemImage: "arrow.up.right")
             }.buttonStyle(.borderless)
         }
     }
@@ -1265,9 +1287,12 @@ struct CommitLinks: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Link(destination: item.url) {
+                let prefix = String(item.id.prefix(8))
                 Label(
-                    (cited.contains(item.url) ? "Cited · " : "") + String(item.id.prefix(8)) + " · "
-                        + item.title, systemImage: "arrow.up.right")
+                    cited.contains(item.url)
+                        ? String(localized: "Cited · \(prefix) · \(item.title)")
+                        : String(localized: "\(prefix) · \(item.title)"),
+                    systemImage: "arrow.up.right")
             }
             if item.reviewedBefore == true {
                 Text("Reviewed before").font(.caption).foregroundStyle(.secondary)
@@ -1338,7 +1363,7 @@ struct DocumentationPicker: View {
 
     @ViewBuilder private func excerpts(_ review: Documentation.Review) -> some View {
         if reviewing {
-            Button("Back to page", systemImage: "chevron.left") { reviewing = false }
+            Button("Back to page", systemImage: "chevron.backward") { reviewing = false }
             ForEach(kept.sorted(), id: \.self) { number in
                 Button("Remove excerpt \(number + 1)", systemImage: "minus.circle") {
                     toggle(number, in: review)
@@ -1348,7 +1373,7 @@ struct DocumentationPicker: View {
         } else {
             Button(
                 kept.isEmpty ? "Back to results" : "Clear selection and return to results",
-                systemImage: "chevron.left"
+                systemImage: "chevron.backward"
             ) { select(nil) }
             browse(review)
             if let index {
@@ -1379,9 +1404,7 @@ struct DocumentationPicker: View {
                             Button("Cancel", role: .cancel) {}
                         } message: {
                             Text(
-                                (selection.documentation?.address ?? "")
-                                    + "\n\nBlot saves this excerpt in " + store.channel.name
-                                    + " and checks it at most once a day. Checking when you open Blot includes visits to other channels. Only the page address goes to OpenAI Docs. No plan usage or background requests."
+                                "\(selection.documentation?.address ?? "")\n\nBlot saves this excerpt in \(store.channel.name) and checks it at most once a day. Checking when you open Blot includes visits to other channels. Only the page address goes to OpenAI Docs. No plan usage or background requests."
                             )
                         }
                 }
@@ -1427,7 +1450,7 @@ struct DocumentationPicker: View {
                     Button {
                         position = max(0, position - 1)
                     } label: {
-                        Label("Previous excerpt", systemImage: "chevron.left").frame(
+                        Label("Previous excerpt", systemImage: "chevron.backward").frame(
                             minWidth: 44, minHeight: 44)
                     }.disabled(position == 0)
                     Spacer()
@@ -1438,7 +1461,8 @@ struct DocumentationPicker: View {
                     Button {
                         if position + 1 < matches.count { position += 1 }
                     } label: {
-                        Label("Next excerpt", systemImage: "chevron.right").frame(minWidth: 44, minHeight: 44)
+                        Label("Next excerpt", systemImage: "chevron.forward").frame(
+                            minWidth: 44, minHeight: 44)
                     }.disabled(position + 1 >= matches.count)
                 }
                 .buttonStyle(.borderless).labelStyle(.iconOnly).controlSize(.large)
@@ -1466,8 +1490,8 @@ struct DocumentationPicker: View {
                         excerpts(review)
                     } footer: {
                         Text(
-                            "Attaching saves this text and its source in " + store.channel.name
-                                + ". Sending your draft shares them with ChatGPT.")
+                            "Attaching saves this text and its source in \(store.channel.name). Sending your draft shares them with ChatGPT."
+                        )
                     }
                 } else {
                     Section {
@@ -1535,7 +1559,7 @@ struct DocumentationPicker: View {
                                 if await store.attachFile(id, read: { file }) {
                                     dismiss()
                                 } else {
-                                    issue = "Couldn’t attach this page. Check your draft."
+                                    issue = String(localized: "Couldn’t attach this page. Check your draft.")
                                 }
                             }
                         }.disabled(!current).accessibilityIdentifier("docs-attach")

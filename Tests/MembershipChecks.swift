@@ -26,7 +26,7 @@ func checkMembership() throws {
         assert(settings["IPHONEOS_DEPLOYMENT_TARGET"] as? String == "26.0")
     }
     let share = references(root, "targets").first { $0["name"] as? String == "BlotShare" }!
-    assert(membership(share, "PBXResourcesBuildPhase") == ["Share/Article.js"])
+    assert(membership(share, "PBXResourcesBuildPhase") == ["Blot/Localizable.xcstrings", "Share/Article.js"])
     assert(
         membership(share, "PBXSourcesBuildPhase") == [
             "Blot/ShareInbox.swift", "Share/ShareViewController.swift",
@@ -42,7 +42,7 @@ func checkMembership() throws {
         guard name == "Blot" else { continue }
         assert(membership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex"])
         let resources = membership(target, "PBXResourcesBuildPhase")
-        for path in ["Blot/Assets.xcassets", "Blot/PrivacyInfo.xcprivacy"] {
+        for path in ["Blot/Assets.xcassets", "Blot/Localizable.xcstrings", "Blot/PrivacyInfo.xcprivacy"] {
             assert(resources.filter { $0 == path }.count == 1, "Missing or duplicate resource \(path)")
         }
         let config = objects[target["buildConfigurationList"] as! String]!

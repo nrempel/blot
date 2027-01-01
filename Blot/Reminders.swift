@@ -51,10 +51,10 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     static func addDueAlert(_ id: UUID, schedule: ReminderSchedule) async throws {
         let trigger = UNCalendarNotificationTrigger(dateMatching: schedule.components, repeats: false)
         guard trigger.nextTriggerDate() != nil else {
-            throw Problem("Choose a future minute in the brief.")
+            throw Problem(String(localized: "Choose a future minute in the brief."))
         }
         let content = UNMutableNotificationContent()
-        content.body = "Open Blot to revisit a request."
+        content.body = String(localized: "Open Blot to revisit a request.")
         try await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: id.uuidString, content: content, trigger: trigger))
     }
@@ -200,7 +200,7 @@ struct ReminderSheet: View {
                 Section(channel) {
                     if let pinned, let selected = pinned.selectedVersion {
                         Label(
-                            "Version \(selected.number) · " + selected.worker.title, systemImage: "bookmark"
+                            "Version \(selected.number) · \(selected.worker.title)", systemImage: "bookmark"
                         )
                         .font(.subheadline.weight(.medium))
                         Text(verbatim: pinned.text(for: selected.worker))
@@ -294,7 +294,7 @@ struct ReminderSheet: View {
                         }
                         Button("Remove reminder", role: .destructive) {
                             guard available else {
-                                issue = "This item changed. Reopen the reminder."
+                                issue = String(localized: "This item changed. Reopen the reminder.")
                                 return
                             }
                             ReminderDelegate.clear([id])
@@ -335,25 +335,25 @@ struct ReminderSheet: View {
     @MainActor private func schedule() async {
         defer { saving = false }
         guard canSchedule else {
-            issue = "This item changed. Reopen the reminder."
+            issue = String(localized: "This item changed. Reopen the reminder.")
             return
         }
         let center = UNUserNotificationCenter.current()
         do {
             guard try await center.requestAuthorization(options: [.alert]) else {
-                issue = "To receive reminders, allow notifications for Blot in Settings."
+                issue = String(localized: "To receive reminders, allow notifications for Blot in Settings.")
                 return
             }
             guard canSchedule else {
-                issue = "This item changed. Reopen the reminder."
+                issue = String(localized: "This item changed. Reopen the reminder.")
                 return
             }
             let content = UNMutableNotificationContent()
-            content.body = "Open Blot to revisit a request."
+            content.body = String(localized: "Open Blot to revisit a request.")
             if let version { content.userInfo = ["version": version] }
             let requestTrigger = trigger
             guard requestTrigger.nextTriggerDate() != nil else {
-                issue = "Choose a future minute."
+                issue = String(localized: "Choose a future minute.")
                 return
             }
             try await center.add(
@@ -364,12 +364,14 @@ struct ReminderSheet: View {
             switch store.state.reminderDestination(id) {
             case .completed, .unavailable:
                 ReminderDelegate.clear([id])
-                issue = "This item changed. The reminder was removed."
+                issue = String(localized: "This item changed. The reminder was removed.")
             case .request, .followUp:
                 if let proposal { store.finishRevisitReminder(proposal) }
                 dismiss()
             }
-        } catch { issue = "Couldn’t schedule this reminder. Check notification settings." }
+        } catch {
+            issue = String(localized: "Couldn’t schedule this reminder. Check notification settings.")
+        }
     }
 }
 
@@ -443,7 +445,7 @@ struct ChannelReminders: View {
                 Text(row.schedule.zone.identifier).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
         }.multilineTextAlignment(.leading).padding(.vertical, 12).contentShape(Rectangle())
             .accessibilityElement(children: .combine).accessibilityHint("Change or remove reminder")
     }
@@ -557,9 +559,9 @@ struct RevisitSheet: View {
                         if version == nil { Button("Open original request") { dismiss() } }
                     } header: {
                         if let version {
-                            Text("Version \(version.number) · " + review.name)
+                            Text("Version \(version.number) · \(review.name)")
                         } else {
-                            Text("Last result · " + review.name)
+                            Text("Last result · \(review.name)")
                         }
                     }
                     Section {
@@ -619,8 +621,8 @@ struct RevisitSheet: View {
                         } footer: {
                             if let repo {
                                 Text(
-                                    "Review the dates for " + repo
-                                        + " before contacting GitHub. You choose what to send to ChatGPT.")
+                                    "Review the dates for \(repo) before contacting GitHub. You choose what to send to ChatGPT."
+                                )
                             } else {
                                 Text("Review the draft and current channel context before sending.")
                             }
@@ -662,7 +664,9 @@ struct CheckAlertSettings: View {
         Section {
             if let alert = permission.alert {
                 Label(
-                    alert.phrase.isEmpty ? "Any new commit" : "Title contains “" + alert.phrase + "”",
+                    alert.phrase.isEmpty
+                        ? String(localized: "Any new commit")
+                        : String(localized: "Title contains “\(alert.phrase)”"),
                     systemImage: "bell")
                 Toggle(
                     "Also alert for failed or partial checks",

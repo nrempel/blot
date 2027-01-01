@@ -325,12 +325,12 @@ struct AnswerReview: View {
     }
 
     private func versionLabel(_ answer: SavedAnswer, number: Int) -> String {
-        let date =
-            answer.date.map { timestamp in
-                let today = Calendar.current.isDateInToday(timestamp)
-                return " · " + timestamp.formatted(date: today ? .omitted : .numeric, time: .shortened)
-            } ?? ""
-        return "Version " + String(number) + " · " + answer.label + date
+        if let timestamp = answer.date {
+            let today = Calendar.current.isDateInToday(timestamp)
+            let formatted = timestamp.formatted(date: today ? .omitted : .numeric, time: .shortened)
+            return String(localized: "Version \(number) · \(answer.label) · \(formatted)")
+        }
+        return String(localized: "Version \(number) · \(answer.label)")
     }
 }
 
@@ -454,7 +454,7 @@ struct TextComparisonReview: View {
                         .textSelection(.enabled)
                     Toggle("Include both saved texts", isOn: $full)
                 } header: {
-                    Text("Draft in " + store.channel.name)
+                    Text("Draft in \(store.channel.name)")
                 }
                 Section("Attachment preview") {
                     switch result {
@@ -506,8 +506,8 @@ struct TextComparisonReview: View {
             DisclosureGroup("A · Saved copy") { AttachmentContent(file: pair.first) }
             DisclosureGroup("B · Latest copy") { AttachmentContent(file: pair.second) }
         case .files(let a, let b):
-            DisclosureGroup("A · " + a.title) { AttachmentContent(file: a.file) }
-            DisclosureGroup("B · " + b.title) { AttachmentContent(file: b.file) }
+            DisclosureGroup("A · \(a.title)") { AttachmentContent(file: a.file) }
+            DisclosureGroup("B · \(b.title)") { AttachmentContent(file: b.file) }
         }
     }
 
@@ -597,9 +597,11 @@ private struct CompareAnswers: View {
                         ContentUnavailableView.search(text: search)
                     }
                 }
-                section("This thread", rows: visible.filter { $0.capture.route == selected.route })
                 section(
-                    "Other answers in " + store.channel.name,
+                    String(localized: "This thread"),
+                    rows: visible.filter { $0.capture.route == selected.route })
+                section(
+                    String(localized: "Other answers in \(store.channel.name)"),
                     rows: visible.filter { $0.capture.route != selected.route })
             } else {
                 ProgressView("Finding answers…")
@@ -632,13 +634,15 @@ private struct CompareAnswers: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(verbatim: row.title).font(.headline).lineLimit(2)
-                                Text(
-                                    "Version \(row.number)"
-                                        + (row.date.map {
-                                            " · " + $0.formatted(date: .abbreviated, time: .shortened)
-                                        } ?? "")
-                                )
-                                .font(.caption).foregroundStyle(.secondary)
+                                if let date = row.date {
+                                    Text(
+                                        "Version \(row.number) · \(date.formatted(date: .abbreviated, time: .shortened))"
+                                    )
+                                    .font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text("Version \(row.number)")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text(verbatim: WorkMatch.excerpt(row.capture.text, matching: search))
                                     .lineLimit(3)
                             }.padding(.vertical, 4).privacySensitive()

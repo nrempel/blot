@@ -302,7 +302,11 @@ struct Conversation: View {
                                 if channel.id != store.state.channels.first?.id {
                                     ChannelSeal(id: channel.id, name: channel.name, size: 25)
                                 }
-                                Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
+                                Text(
+                                    (store.tour || store.sourceTour)
+                                        ? String(localized: "\(channel.name) · Tour")
+                                        : channel.name
+                                ).font(
                                     .headline
                                 ).lineLimit(
                                     1)
@@ -421,8 +425,7 @@ struct Conversation: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text(
-                                    "On send, this text goes to OpenAI with your message in " + channel.name
-                                        + "."
+                                    "On send, this text goes to OpenAI with your message in \(channel.name)."
                                 )
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 Divider()
@@ -474,8 +477,8 @@ struct Conversation: View {
                 Button("Cancel", role: .cancel) {}
             } message: { consent in
                 Text(
-                    "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                        + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+                    "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n\(consent.account) · \(consent.model)\n\n\(consent.draft.text)"
+                )
             }
     }
 
@@ -989,11 +992,13 @@ struct Conversation: View {
                 .scaleEffect(focused ? 0.76 : 1, anchor: .bottomLeading)
                 .padding(.leading, -6).padding(.top, focused ? -24 : 0).padding(.bottom, focused ? 0 : 8)
             if !focused, let item = next, let due = item.due {
+                let relative = due.formatted(.relative(presentation: .named))
                 Text(
                     window.count > 1
                         ? window.heading
-                        : (due < now ? "Overdue" : "Coming up") + " · "
-                            + due.formatted(.relative(presentation: .named))
+                        : (due < now
+                            ? String(localized: "Overdue · \(relative)")
+                            : String(localized: "Coming up · \(relative)"))
                 )
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(
@@ -1184,7 +1189,7 @@ struct Conversation: View {
         Menu {
             Section {
                 if let count = channel.savedDrafts?.count, count > 0 {
-                    Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
+                    Button("Saved drafts · \(count)", systemImage: "doc.on.doc") {
                         focused = false
                         showingDrafts = true
                     }.accessibilityIdentifier("saved-drafts")
@@ -1344,7 +1349,7 @@ struct Conversation: View {
                     reviewingShare = item
                 } label: {
                     Label(
-                        "Review " + item.title.lowercased(),
+                        "Review \(item.title.lowercased())",
                         systemImage: "square.and.arrow.down"
                     )
                     .font(.subheadline.weight(.medium)).frame(minHeight: 44)
@@ -1422,7 +1427,9 @@ struct Conversation: View {
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             } else if reminder == nil, let item = channel.capture {
                 Button(
-                    item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
+                    item.kind == .commitment
+                        ? String(localized: "Make follow-up")
+                        : String(localized: "Keep in brief · \(item.kind.rawValue)"),
                     systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
                 ) {
                     focused = false
@@ -1449,7 +1456,9 @@ struct Conversation: View {
                     pageReview = page
                 } label: {
                     Label(
-                        channel.quietPageMatch ? "Title and text match · " + host : "Review page · " + host,
+                        channel.quietPageMatch
+                            ? String(localized: "Title and text match · \(host)")
+                            : String(localized: "Review page · \(host)"),
                         systemImage: channel.quietPageMatch ? "checkmark.circle" : "globe"
                     )
                     .font(.subheadline.weight(.medium)).frame(minHeight: 44)
@@ -1483,8 +1492,7 @@ struct Conversation: View {
                     formatReview = format
                 } label: {
                     Label(
-                        "Find a format from "
-                            + format.day.start.formatted(date: .abbreviated, time: .omitted),
+                        "Find a format from \(format.day.start.formatted(date: .abbreviated, time: .omitted))",
                         systemImage: "doc.text.magnifyingglass")
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     .accessibilityIdentifier("find-format")
@@ -1504,12 +1512,13 @@ struct Conversation: View {
                             Label(
                                 sources.count == 1
                                     ? (sources.first?.link.formatSample == true
-                                        ? "Format example"
-                                        : "Answer from " + (sources.first?.channelName ?? ""))
-                                    : String(sources.count) + " earlier answers", systemImage: "text.quote")
+                                        ? String(localized: "Format example")
+                                        : String(localized: "Answer from \(sources.first?.channelName ?? "")"))
+                                    : String(localized: "\(sources.count) earlier answers"),
+                                systemImage: "text.quote")
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold())
+                        Image(systemName: "chevron.forward").font(.caption.bold())
                     }.lineLimit(2).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
                     .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
@@ -1521,7 +1530,7 @@ struct Conversation: View {
                 }.font(.subheadline).accessibilityHint("Remove the second worker")
             }
             if let targetLabel = channel.recipientLabel {
-                let announcement = "Reply to " + targetLabel
+                let announcement = String(localized: "Reply to \(targetLabel)")
                 HStack {
                     Label(announcement, systemImage: "arrowshape.turn.up.left.fill")
                         .font(.subheadline.weight(.medium))
@@ -1539,7 +1548,7 @@ struct Conversation: View {
             } else if let snapshot = channel.selection {
                 HStack {
                     Button(
-                        snapshot.repo + " · " + String(snapshot.items.count) + " commits",
+                        "\(snapshot.repo) · \(snapshot.items.count) commits",
                         systemImage: "doc.text"
                     ) {
                         reviewSource = true
@@ -1589,7 +1598,7 @@ struct Conversation: View {
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
-                    Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {
+                    Button("Review changes in \(repo)", systemImage: "doc.text.magnifyingglass") {
                         focused = false
                         reviewSource = true
                     }.accessibilityIdentifier("suggested-source")
@@ -1608,7 +1617,8 @@ struct Conversation: View {
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour && channel.target == nil { contextActions }
                 TextField(
-                    channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
+                    channel.recipient.map { String(localized: "Message \($0.title)") }
+                        ?? String(localized: "Message Blot"),
                     text: $store.channel.draft, axis: .vertical
                 )
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
@@ -1721,34 +1731,38 @@ struct Conversation: View {
 
 extension WeeklyCheck {
     var summary: String {
-        let days = Calendar(identifier: .gregorian).weekdaySymbols
-        guard (1...days.count).contains(weekday) else { return "Check schedule" }
+        let days = Calendar.current.weekdaySymbols
+        guard (1...days.count).contains(weekday) else { return String(localized: "Check schedule") }
         let time = Date(timeIntervalSinceReferenceDate: Double(hour * 3600 + minute * 60))
         var style = Date.FormatStyle.dateTime.hour().minute()
         style.timeZone = .gmt
-        return days[weekday - 1] + " · " + time.formatted(style) + " · " + zone
+        return String(localized: "\(days[weekday - 1]) · \(time.formatted(style)) · \(zone)")
     }
 }
 
 extension CheckTiming {
     fileprivate var label: String {
         switch action {
-        case .frequency(let weekly): weekly == nil ? "Use daily checks" : "Use weekly checks"
-        case .once: "Check now"
-        case .pause: "Pause checks"
-        case .resume: "Resume checks"
-        case .stop: "Stop checks"
+        case .frequency(let weekly):
+            weekly == nil ? String(localized: "Use daily checks") : String(localized: "Use weekly checks")
+        case .once: String(localized: "Check now")
+        case .pause: String(localized: "Pause checks")
+        case .resume: String(localized: "Resume checks")
+        case .stop: String(localized: "Stop checks")
         }
     }
 
     fileprivate var prompt: String {
         switch action {
         case .frequency(let weekly):
-            weekly == nil ? "Switch to daily checks?" : "Check public commits weekly?"
-        case .once: "Check public commits once?"
-        case .pause(let date): "Pause until " + date.formatted(date: .long, time: .omitted) + "?"
-        case .resume: "Resume automatic checks?"
-        case .stop: "Stop automatic checks?"
+            weekly == nil
+                ? String(localized: "Switch to daily checks?")
+                : String(localized: "Check public commits weekly?")
+        case .once: String(localized: "Check public commits once?")
+        case .pause(let date):
+            String(localized: "Pause until \(date.formatted(date: .long, time: .omitted))?")
+        case .resume: String(localized: "Resume automatic checks?")
+        case .stop: String(localized: "Stop automatic checks?")
         }
     }
 
@@ -1758,35 +1772,53 @@ extension CheckTiming {
         case .frequency(let weekly):
             var updated = permission
             updated.weekly = weekly
+            let schedule = weekly?.summary ?? String(localized: "At most once every 24 hours")
             let start =
                 updated.next.map {
                     $0.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
-                } ?? "your next visit"
-            let trigger =
-                permission.background == true
-                ? "on return or when iOS allows background work"
-                : (permission.onAppReturn == true ? "when you return to Blot" : "when you visit this channel")
-            detail =
-                (weekly?.summary ?? "At most once every 24 hours") + "\nEligible from " + start + ". "
-                + "GitHub receives the repository and dates " + trigger + ". Alerts and pauses stay the same."
+                } ?? String(localized: "your next visit")
+            if permission.background == true {
+                detail = String(
+                    localized:
+                        "\(schedule)\nEligible from \(start). GitHub receives the repository and dates on return or when iOS allows background work. Alerts and pauses stay the same."
+                )
+            } else if permission.onAppReturn == true {
+                detail = String(
+                    localized:
+                        "\(schedule)\nEligible from \(start). GitHub receives the repository and dates when you return to Blot. Alerts and pauses stay the same."
+                )
+            } else {
+                detail = String(
+                    localized:
+                        "\(schedule)\nEligible from \(start). GitHub receives the repository and dates when you visit this channel. Alerts and pauses stay the same."
+                )
+            }
         case .once(let previous):
             let start = previous.through.formatted(date: .abbreviated, time: .shortened)
-            let end = previous.nextReviewedStart?.formatted(date: .abbreviated, time: .shortened) ?? "now"
-            detail =
-                "GitHub receives the repository name and dates. Read up to 40 public commits from "
-                + start + " to " + end + ". Your schedule and any pause stay the same."
+            let end =
+                previous.nextReviewedStart?.formatted(date: .abbreviated, time: .shortened)
+                ?? String(localized: "now")
+            detail = String(
+                localized:
+                    "GitHub receives the repository name and dates. Read up to 40 public commits from \(start) to \(end). Your schedule and any pause stay the same."
+            )
         case .pause(let date):
-            detail =
-                "Automatic reads pause until "
-                + date.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
-                + ". Your next check includes the missed dates."
+            let until = date.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
+            detail = String(
+                localized:
+                    "Automatic reads pause until \(until). Your next check includes the missed dates."
+            )
         case .resume:
-            detail =
-                "Allow automatic reads again at the next eligible opportunity. The daily limit still applies."
+            detail = String(
+                localized:
+                    "Allow automatic reads again at the next eligible opportunity. The daily limit still applies."
+            )
         case .stop:
-            detail = "Turn off return and background checks. Saved results stay in this channel."
+            detail = String(
+                localized: "Turn off return and background checks. Saved results stay in this channel."
+            )
         }
-        return permission.repo + "\n\n" + detail + " This message stays out of ChatGPT."
+        return String(localized: "\(permission.repo)\n\n\(detail) This message stays out of ChatGPT.")
     }
 }
 
@@ -1861,7 +1893,7 @@ struct PlanModelMenu: View {
                     .frame(minHeight: 44)
             } else {
                 let name = store.models.first { $0.slug == store.model }?.displayName ?? store.model
-                Label("Model · " + name, systemImage: "cpu")
+                Label("Model · \(name)", systemImage: "cpu")
             }
         }
         .disabled(store.loading || store.suspended)
@@ -1875,7 +1907,7 @@ struct RenewalNotice: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Try ChatGPT again after " + deadline.formatted(date: .omitted, time: .standard))
+                Text("Try ChatGPT again after \(deadline.formatted(date: .omitted, time: .standard))")
                     .font(.subheadline.weight(.medium))
                 Text("Session renewal is on hold. Nothing will send automatically.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -1903,7 +1935,7 @@ struct PlanNotice: View {
                             date: Calendar.current.isDateInToday(retryAfter) ? .omitted : .abbreviated,
                             time: .standard)
                         VStack(spacing: 4) {
-                            Label("Try again after " + time, systemImage: "clock")
+                            Label("Try again after \(time)", systemImage: "clock")
                                 .font(.subheadline)
                             Text("Nothing will send automatically.")
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -2230,8 +2262,8 @@ struct PlanNotice: View {
                     {
                         Label {
                             Text(
-                                "Scheduled for "
-                                    + date.formatted(.dateTime.month().day().hour().minute().timeZone()))
+                                "Scheduled for \(date.formatted(.dateTime.month().day().hour().minute().timeZone()))"
+                            )
                         } icon: {
                             Image(systemName: "clock")
                         }
@@ -2271,7 +2303,7 @@ struct PlanNotice: View {
                 } else if !privateConnection, let job = store.channel.snapshotJob,
                     store.channel.snapshotProgress?.preview == nil
                 {
-                    Text("Reconnect the browser on your computer · " + job.id.uuidString.lowercased())
+                    Text("Reconnect the browser on your computer · \(job.id.uuidString.lowercased())")
                         .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
@@ -2281,7 +2313,8 @@ struct PlanNotice: View {
                 guard store.channel.snapshotJob == job, job.owner == store.state.owner,
                     store.channel.snapshotProgress?.preview == nil, !busy, !store.identityMismatch
                 else {
-                    store.issue = "Check the latest browser status. Nothing was stopped."
+                    store.issue = String(
+                        localized: "Check the latest browser status. Nothing was stopped.")
                     return
                 }
                 if let grant, candidate(grant) == job {
@@ -2679,44 +2712,53 @@ struct PlanNotice: View {
         }
 
         private func browserTitle(at now: Date) -> String {
-            if busy { return "Contacting your computer…" }
-            if store.channel.snapshotJob == nil { return "Read a page on your computer" }
+            if busy { return String(localized: "Contacting your computer…") }
+            if store.channel.snapshotJob == nil { return String(localized: "Read a page on your computer") }
             if let job = store.channel.snapshotJob {
-                if store.channel.snapshotStopPending == job.id { return "Stop unconfirmed · Check browser" }
-                if store.channel.snapshotProgress?.handback != nil {
-                    return "Handback unconfirmed · Check browser"
+                if store.channel.snapshotStopPending == job.id {
+                    return String(localized: "Stop unconfirmed · Check browser")
                 }
-                if disconnected == job.id { return "Status unavailable · Check browser" }
+                if store.channel.snapshotProgress?.handback != nil {
+                    return String(localized: "Handback unconfirmed · Check browser")
+                }
+                if disconnected == job.id {
+                    return String(localized: "Status unavailable · Check browser")
+                }
                 if let retryDue, watching == job.id, pending == job {
-                    return "Status unavailable · Checking again "
-                        + retryDue.formatted(.relative(presentation: .numeric))
+                    return String(
+                        localized:
+                            "Status unavailable · Checking again \(retryDue.formatted(.relative(presentation: .numeric)))"
+                    )
                 }
                 if reconnecting && watching == job.id && pending == job {
-                    return "Reconnecting to your computer…"
+                    return String(localized: "Reconnecting to your computer…")
                 }
                 if store.channel.snapshotProgress?.step == .waiterStopped {
-                    return "Scheduled read paused · Check computer"
+                    return String(localized: "Scheduled read paused · Check computer")
                 }
                 if let recovery = store.channel.browserRecovery(owner: store.state.owner, now: now) {
                     return recovery.title
                 }
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
-                    if date <= now { return "Read due · Awaiting confirmation" }
-                    return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
+                    if date <= now { return String(localized: "Read due · Awaiting confirmation") }
+                    return String(
+                        localized: "Scheduled · \(date.formatted(date: .abbreviated, time: .shortened))")
                 }
                 if let screen = store.channel.snapshotProgress?.screen {
                     return screen.allows(.finish, now: now)
-                        ? "Choose a browser screen" : "Screen expired · Check status"
+                        ? String(localized: "Choose a browser screen")
+                        : String(localized: "Screen expired · Check status")
                 }
                 if let handoff = store.channel.browserHandoff(owner: store.state.owner, now: now) {
                     return handoff
                 }
                 if watching == job.id && pending == job {
-                    return "Reading on your computer…"
+                    return String(localized: "Reading on your computer…")
                 }
             }
             return store.channel.snapshotProgress == nil
-                ? "Check browser on computer" : "Browser on computer · Check status"
+                ? String(localized: "Check browser on computer")
+                : String(localized: "Browser on computer · Check status")
         }
 
         private func candidate(_ grant: LocalBrowserGrant) -> SnapshotJob? {
@@ -2817,10 +2859,13 @@ private struct BrowserNotice: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { review in
-            Text(
-                verbatim: review.question.text + "\n\n"
-                    + (review.saving == nil ? "" : "Your current draft will move to Saved Drafts. ")
-                    + "This clears the notice. Nothing will be sent or fetched.")
+            if review.saving == nil {
+                Text("\(review.question.text)\n\nThis clears the notice. Nothing will be sent or fetched.")
+            } else {
+                Text(
+                    "\(review.question.text)\n\nYour current draft will move to Saved Drafts. This clears the notice. Nothing will be sent or fetched."
+                )
+            }
         }
     }
 
