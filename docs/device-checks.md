@@ -357,6 +357,8 @@ Start two page reads in separate channels. Interrupt the network briefly during 
 
 Use [an independent invitation](../Host/README.md#close-the-terminal-before-a-scheduled-read). Check the time, computer, page, continuing access disclosure and button with VoiceOver and large text. Schedule for five minutes ahead, confirm the receipt, close the pairing terminal and quit Blot. Verify one public fetch after the due time. Reopen Blot and reconnect to the same ID for review. Verify no message or automatic attachment. Repeat with a second job and use the computer’s stop command before the due time. Confirm zero fetches for that ID. With a standard invitation, confirm closing the terminal with Control-C still cancels pending reads.
 
+Schedule an independent read far enough ahead to restart your private test computer. Restart before dispatch and restore Docker. Reconnect using the same job ID. Check **Scheduled read paused**, Needs You and the preserved draft, including after relaunch. Follow [computer recovery](../Host/README.md#recover-a-scheduled-read-after-restarting-the-computer). Check status again before the deadline. Confirm the warning clears and the original time remains. Verify one fetch and a single reviewable result.
+
 For two simultaneous independent reads use two `--page` arguments and separate channels. Close Blot and the listener before the chosen time. Confirm both job directories contain finished evidence before requesting status. Release both test containers, then reconnect with two `--resume` arguments. Review in reverse order and verify each page, draft and channel. Neither review should start another read.
 
 ## One scheduled browser read

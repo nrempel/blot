@@ -135,11 +135,23 @@ python3 Host/private_phone.py --independent --page https://www.iana.org/help/exa
 
 Keep the job ID. On the paired Debug iPhone, choose **Read later**, review the address and time and tap **Schedule independent read**. Wait for confirmation. A separate local process now waits for just that page and time. **Control-C closes the listener and leaves the read scheduled.** To cancel use `python3 Host/jobs.py stop JOB_ID`. Check the returned status. A request already underway may finish.
 
-Keep the computer awake, signed in and connected, with Docker running. This mode installs no service. It cannot survive a restart or a system that ends all processes on logout. A stopped waiter does not restart. Check the job after the scheduled time. A check more than a minute late marks an unclaimed read missed.
+Keep the computer awake, signed in and connected, with Docker running. This mode installs no service. Restarting the computer or logging out can end the waiting process. Recovery requires an explicit action on the computer. Check the job after the scheduled time. A check more than a minute late marks an unclaimed read missed.
 
 After launch the independent process checks the same container for up to two minutes and saves the validated result in `~/.blot-jobs/JOB_ID/evidence.json`. No phone or listener needs to be open. The process never retries the page fetch. If collection times out or Docker becomes unavailable, check the original job before removing the container. Use `python3 Host/jobs.py release JOB_ID` once the browser exits to retain its receipt and remove the container and raw HTML.
 
 After closing the terminal, open a fresh one and run `python3 Host/private_phone.py --resume JOB_ID` to collect the result. Reconnect in the original channel. A saved status key only works while the original listener stays available. This mode has no extended return window and cannot be combined with `--allow-later` or `--allow-return`. Ordinary scheduled reads still use the original terminal.
+
+### Recover a scheduled read after restarting the computer
+
+Run `python3 Host/jobs.py status JOB_ID` on the original computer. For independent reads confirmed with this version, `waiter-stopped` means the waiting process ended before the read started. Blot shows **Scheduled read paused** when you check status with a valid connection. A fresh pairing with `--resume` only checks the job.
+
+If you still want that read and its time is in the future, check the original URL and time against the channel. Replace the placeholders below with the same job ID, exact URL and integer `scheduledFor` from status.
+
+```sh
+python3 Host/jobs.py restore-wait JOB_ID 'ORIGINAL_URL' --at SCHEDULED_FOR
+```
+
+Keep the computer awake with Docker running. Check status again for `scheduled`. If a worker already holds the job, the command leaves it alone. It cannot change the destination or time, revive a stopped job, or retry a claimed read. A failed command alone cannot tell you whether another process is waiting. Check the same ID again. Use `stop` to cancel an unwanted read.
 
 ### Review two pages in separate channels
 

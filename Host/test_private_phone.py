@@ -18,7 +18,7 @@ import unittest
 from uuid import uuid4
 from unittest.mock import patch
 
-from jobs import PAGES, WIKIPEDIA, inspect, reconcile
+from jobs import PAGES, WIKIPEDIA, inspect, reconcile, restore_waiter, start_waiter
 from live_client import CHECK, client
 from loopback import ScheduledReturns, session, sessions
 from private_phone import device, pairing_text, render_qr, tls, watch
@@ -27,20 +27,27 @@ HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
 
 
-def serve(connection, root, jobs, codes, independent):
+def serve(connection, root, jobs, codes, independent, interrupt):
     """No parent Python objects, grants or open sockets survive this launch."""
-    with connection:
+    children = {}
+    def track(folder, record):
+        children[record["id"]] = start_waiter(folder, record)
+
+    with connection, patch("jobs.start_waiter", side_effect=track):
         private = HOST, "127.0.0.1", tls(root / "test.crt", root / "test.key"), *codes
         with sessions(root, jobs, private=private, independent=independent):
             connection.send("ready")
             connection.recv()
+        if interrupt in children:
+            children[interrupt].kill()
+            children[interrupt].wait(timeout=5)
 
 
 @contextmanager
-def host_process(root, jobs, codes, *, independent=False):
+def host_process(root, jobs, codes, *, independent=False, interrupt=None):
     context = multiprocessing.get_context("spawn")
     parent, child = context.Pipe()
-    process = context.Process(target=serve, args=(child, root, jobs, codes, independent))
+    process = context.Process(target=serve, args=(child, root, jobs, codes, independent, interrupt))
     with parent:
         process.start()
         child.close()
@@ -247,6 +254,31 @@ class Pairing(unittest.TestCase):
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
+    def test_independent_disconnect(self):
+        children = []
+        def capture(folder, record):
+            children.append(start_waiter(folder, record))
+
+        with patch("jobs.start_waiter", side_effect=capture), sessions(
+                self.root, [(self.job, PAGES[0])], private=self.private, independent=True):
+            grant = self.request()[1]
+            auth = "Bearer " + grant["secret"]
+            read = "Bearer " + grant["readSecret"]
+            due = int(time.time()) + 120
+            path = self.path + "/at/" + str(due) + "/independent"
+            status, receipt = self.request(path, "PUT", PAGES[0], Authorization=auth)
+            self.assertEqual(status, 202)
+            children[0].kill()
+            children[0].wait(timeout=5)
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=read),
+                             (200, dict(receipt, status="waiter-stopped")))
+            self.assertNotEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 202)
+            self.assertEqual(len(children), 1)
+        child = restore_waiter(self.root, self.job, PAGES[0], due)
+        self.assertEqual(reconcile(self.root, self.job), receipt)
+        self.assertEqual(reconcile(self.root, self.job, "stop")["status"], "interrupted")
+        self.assertEqual(child.wait(timeout=6), 0)
+
     def test_independent_stop(self):
         with sessions(self.root, [(self.job, PAGES[0])], private=self.private, independent=True):
             grant = self.request()[1]
@@ -275,7 +307,7 @@ class Pairing(unittest.TestCase):
         codes = ["01234567", "87654321"]
         released = set()
         try:
-            with host_process(self.root, jobs, codes, independent=True):
+            with host_process(self.root, jobs, codes, independent=True, interrupt=self.job):
                 due = int(time.time()) + 10
                 for index, (key, page) in enumerate(jobs):
                     grant = self.request(body=codes[index])[1]
@@ -288,6 +320,11 @@ class Pairing(unittest.TestCase):
             self.assertLess(time.time(), due)
             for key, _ in jobs:
                 self.assertFalse((self.root / key / "claimed.json").exists())
+            # One worker died before dispatch. Restore its exact reservation while
+            # the sibling keeps waiting without a listener.
+            restore_waiter(self.root, self.job, PAGES[0], due)
+            with self.assertRaises(ValueError):
+                restore_waiter(self.root, jobs[1][0], PAGES[1], due)
             # No phone or listener checks status. Both waiters must commit results.
             for _ in range(155):
                 if all((self.root / key / "evidence.json").exists() for key, _ in jobs):

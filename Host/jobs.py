@@ -128,12 +128,30 @@ def schedule(root, identifier, url, due, *, independent=False):
     if independent:
         try:
             start_waiter(root, record)
+            # Only a confirmed independent schedule is eligible for recovery.
+            persist(folder / "confirmed.json", record)
         except (OSError, ValueError, subprocess.SubprocessError):
             # A launch failure never authorizes a second attempt. Let the
             # normal job lock arbitrate if the child has already claimed it.
             scheduled(root, identifier, "stop")
             raise
     return record
+
+
+def restore_waiter(root, identifier, url, due):
+    """Explicit local recovery of an acknowledged, still-future reservation."""
+    folder = root / str(UUID(identifier))
+    expected = {"id": folder.name, "url": url, "scheduledFor": due,
+                "status": "scheduled", "independent": True}
+    confirmed = folder / "confirmed.json"
+    if (type(due) is not int or not time.time() < due <= time.time() + 86400
+            or not supported(url) or not confirmed.is_file()
+            or json.loads(confirmed.read_text()) != expected
+            or scheduled(root, identifier) != expected):
+        raise ValueError("No matching pending independent read")
+    # The child takes the lifetime lock and rechecks the schedule before
+    # acknowledging. A failed restore must never cancel another waiter.
+    return start_waiter(root, expected)
 
 
 def start_waiter(root, record):
@@ -154,6 +172,7 @@ def start_waiter(root, record):
             child.stdin.write(json.dumps(record).encode())
         if not select.select([child.stdout], [], [], 5)[0] or child.stdout.readline(16) != b"ready\n":
             raise ValueError("Scheduled worker did not confirm readiness")
+    return child
 
 
 def wait_for_read():
@@ -161,8 +180,17 @@ def wait_for_read():
     root = Path.cwd()
     approved = json.loads(sys.stdin.buffer.read(1024))
     identifier = str(UUID(approved["id"]))
+    # The OS releases this lock even if the computer restarts. Never remove
+    # the lock file. Replacing its inode would let a second process enter.
+    with (root / identifier / "waiter.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run_waiter(root, identifier, approved)
+
+
+def run_waiter(root, identifier, approved):
     if (approved.get("independent") is not True or approved["status"] != "scheduled"
-            or type(approved["scheduledFor"]) is not int or approved["scheduledFor"] > time.time() + 86400
+            or type(approved["scheduledFor"]) is not int
+            or not time.time() < approved["scheduledFor"] <= time.time() + 86400
             or scheduled(root, identifier) != approved):
         raise ValueError("Check the original reservation")
     print("ready", flush=True)
@@ -336,7 +364,19 @@ def reconcile(root, identifier, action="status"):
     folder = root / str(UUID(identifier))
     pending = scheduled(root, identifier, action)
     if pending is not None:
-        return pending
+        if (pending["status"] == "scheduled" and pending.get("independent") is True
+                and (folder / "confirmed.json").exists()):
+            with (folder / "waiter.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return pending
+                # A worker could have completed between the first check and
+                # the lock probe. Only report a still-unclaimed reservation.
+                if scheduled(root, identifier) == pending:
+                    return {**pending, "status": "waiter-stopped"}
+        else:
+            return pending
     artifact = folder / "evidence.json"
     if artifact.exists():
         return json.loads(artifact.read_text())
@@ -378,15 +418,26 @@ def reconcile(root, identifier, action="status"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["submit", "status", "stop", "release", "cancel-missing"])
+    parser.add_argument("action", choices=["submit", "status", "stop", "release", "cancel-missing", "restore-wait"])
     parser.add_argument("identifier", type=UUID)
     parser.add_argument("url", nargs="?", type=page_arg)
+    parser.add_argument("--at", type=int, help="Original scheduledFor timestamp for restore-wait")
     args = parser.parse_args()
+    if args.action != "restore-wait" and args.at is not None:
+        parser.error("--at only applies to restore-wait")
     os.umask(0o077)
     root = Path.home() / ".blot-jobs"
     root.mkdir(mode=0o700, exist_ok=True)
     identifier = str(args.identifier)
-    if args.action == "cancel-missing":
+    if args.action == "restore-wait":
+        if not args.url or args.at is None:
+            parser.error("Supply the original page and --at scheduledFor from status")
+        try:
+            restore_waiter(root, identifier, args.url, args.at)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            parser.error("Could not restore. A waiter may already be active. Check status with the same ID.")
+        print("Waiting for the original read. Keep the computer awake and Docker running.")
+    elif args.action == "cancel-missing":
         if not args.url:
             parser.error("Name the exact public page shown with the missing job ID")
         cancel_missing(root, identifier, args.url)

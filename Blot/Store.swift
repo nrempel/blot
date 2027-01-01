@@ -948,9 +948,10 @@ final class Store: ObservableObject {
             if let screen = previous?.screen { return .inspecting(screen) }
             if previous?.step == .running { return .running }
             step = .accepted
-        case .scheduled:
+        case .scheduled, .waiterStopped:
             if previous?.step == .running { return .running }
-            step = .scheduled
+            if status == 202 && previous?.step == .waiterStopped { return .waiterStopped }
+            step = outcome == .scheduled ? .scheduled : .waiterStopped
         case .inspecting(let screen):
             guard previous?.handback == handback, previous?.step != .handedBack else { return .running }
             if let latest = priorScreen {

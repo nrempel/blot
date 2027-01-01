@@ -2307,6 +2307,8 @@ extension Channel {
         let title: String
         if stopping {
             title = "Browser stop unconfirmed"
+        } else if snapshotProgress?.step == .waiterStopped {
+            title = "Scheduled read needs attention"
         } else if snapshotProgress?.handback != nil {
             title = "Browser handback unconfirmed"
         } else {
@@ -2370,7 +2372,7 @@ struct BrowserScreen: Codable, Equatable {
 /// until the user chooses to attach or discard it.
 struct SnapshotProgress: Codable, Equatable {
     enum Step: Codable, Equatable {
-        case accepted, scheduled, running
+        case accepted, scheduled, waiterStopped, running
         case inspecting(BrowserScreen)
         case handingBack(UUID, BrowserScreen)
         case handedBack
@@ -2412,7 +2414,7 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
     var scheduledDate: Date? { scheduledFor.map { Date(timeIntervalSince1970: Double($0)) } }
 
     enum Outcome: Equatable {
-        case accepted, scheduled, running, interrupted, unavailable, missed
+        case accepted, scheduled, waiterStopped, running, interrupted, unavailable, missed
         case inspecting(BrowserScreen)
         case ready(Passage)
     }
@@ -2439,6 +2441,11 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
         else { throw Problem("The host returned a different or unreadable job.") }
         switch (status, receipt.status) {
         case (202, "accepted") where scheduledFor == nil: return .accepted
+        case (200, "waiter-stopped"):
+            guard independent == true, receipt.independent == true, let scheduledFor,
+                receipt.scheduledFor == scheduledFor
+            else { throw Problem.invalid }
+            return .waiterStopped
         case (202, "scheduled"), (200, "scheduled"), (200, "missed"):
             guard let scheduledFor, receipt.scheduledFor == scheduledFor,
                 (receipt.independent == true) == (independent == true)

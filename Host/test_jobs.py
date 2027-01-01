@@ -61,6 +61,55 @@ class Jobs(unittest.TestCase):
         self.assertFalse((self.folder / "evidence.json").exists())
         fetch.assert_called_once()
 
+    def test_restore_waiter(self):
+        due = int(jobs.time.time()) + 120
+        children = []
+        def capture(root, record):
+            children.append(start(root, record))
+
+        start = jobs.start_waiter
+        with patch("jobs.start_waiter", side_effect=capture):
+            plan = jobs.schedule(self.root, self.key, self.page, due, independent=True)
+        child = children[0]
+        try:
+            with self.assertRaises(ValueError):
+                jobs.restore_waiter(self.root, self.key, self.page, due)
+            self.assertIsNone(child.poll())
+            self.assertEqual(jobs.reconcile(self.root, self.key), plan)
+        finally:
+            child.kill()
+            child.wait(timeout=5)
+        self.assertEqual(jobs.reconcile(self.root, self.key)["status"], "waiter-stopped")
+        with patch("jobs.start_waiter") as launch:
+            for url, when in [(jobs.PAGES[1], due), (self.page, due + 1)]:
+                with self.assertRaises(ValueError):
+                    jobs.restore_waiter(self.root, self.key, url, when)
+            with patch("jobs.time.time", return_value=due):
+                with self.assertRaises(ValueError):
+                    jobs.restore_waiter(self.root, self.key, self.page, due)
+            launch.assert_not_called()
+        child = jobs.restore_waiter(self.root, self.key, self.page, due)
+        self.assertEqual(jobs.reconcile(self.root, self.key), plan)
+        self.assertEqual(jobs.reconcile(self.root, self.key, "stop")["status"], "interrupted")
+        self.assertEqual(child.wait(timeout=6), 0)
+        with self.assertRaises(ValueError):
+            jobs.restore_waiter(self.root, self.key, self.page, due)
+        self.assertFalse((self.folder / "claimed.json").exists())
+
+    @patch("jobs.start_waiter")
+    def test_restore_refuses_unapproved_or_claimed(self, start):
+        due = int(jobs.time.time()) + 120
+        jobs.schedule(self.root, self.key, self.page, due)
+        with self.assertRaises(ValueError):
+            jobs.restore_waiter(self.root, self.key, self.page, due)
+        start.assert_not_called()
+        key = str(uuid4())
+        plan = jobs.schedule(self.root, key, self.page, due, independent=True)
+        jobs.persist(self.root / key / "claimed.json", plan)
+        with self.assertRaises(ValueError):
+            jobs.restore_waiter(self.root, key, self.page, due)
+        start.assert_called_once()
+
     @patch("jobs.start_waiter", side_effect=OSError("Worker unavailable"))
     @patch("jobs.launch")
     def test_independent_start_failure(self, launch, start):

@@ -1916,6 +1916,14 @@ struct PlanNotice: View {
                             ProgressView("Contacting your computer…")
                         } else if store.channel.snapshotJob == job {
                             if let progress = store.channel.snapshotProgress {
+                                if progress.step == .waiterStopped, let date = job.scheduledDate {
+                                    Label("Scheduled read paused", systemImage: "pause.circle")
+                                    Text(date, format: .dateTime.month().day().hour().minute().timeZone())
+                                    Text(
+                                        "The computer stopped waiting for this page. Before the scheduled time, restore the original job on your computer. Then check status here."
+                                    )
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                }
                                 if progress.step == .scheduled, let date = job.scheduledDate {
                                     LabeledContent("Scheduled for") {
                                         Text(
@@ -1935,7 +1943,8 @@ struct PlanNotice: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                                 }
                                 LabeledContent(
-                                    progress.step == .scheduled || progress.screen != nil
+                                    progress.step == .scheduled || progress.step == .waiterStopped
+                                        || progress.screen != nil
                                         || progress.handback != nil
                                         ? "Last confirmed"
                                         : (progress.step == .running || progress.step == .handedBack
@@ -2022,6 +2031,9 @@ struct PlanNotice: View {
                 if reconnecting && watching == job.id && pending == job {
                     return "Reconnecting to your computer…"
                 }
+                if store.channel.snapshotProgress?.step == .waiterStopped {
+                    return "Scheduled read paused · Check computer"
+                }
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
                     return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
                 }
@@ -2088,7 +2100,7 @@ struct PlanNotice: View {
                     case .interrupted: failure = "The browser stopped. Your draft is saved."
                     case .unavailable: failure = "The computer couldn’t read this page."
                     case .missed: failure = "The computer missed this read."
-                    case .accepted, .running, .scheduled, .inspecting: break
+                    case .accepted, .running, .scheduled, .waiterStopped, .inspecting: break
                     }
                 } catch {
                     if store.state.channels.contains(where: { $0.snapshotJob == job }) {

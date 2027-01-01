@@ -151,6 +151,29 @@ import Foundation
     let confirmed = try detached.outcome(independentReceipt, status: 202)
     assert(confirmed == .scheduled)
     rejects { _ = try later.outcome(independentReceipt, status: 202) }
+    let stoppedWait = try JSONSerialization.data(withJSONObject: [
+        "id": detached.id.uuidString, "url": detached.address, "status": "waiter-stopped",
+        "scheduledFor": due, "independent": true,
+    ])
+    rejects { _ = try later.outcome(stoppedWait, status: 200) }
+    rejects { _ = try detached.outcome(stoppedWait, status: 202) }
+    let pausedFolder = root.appendingPathComponent("paused-independent")
+    let paused = Store(localFolder: pausedFolder)
+    let reservation = SnapshotJob(
+        id: detached.id, address: article, channel: paused.channel.id,
+        owner: paused.state.owner, computer: host, scheduledFor: due, independent: true)
+    paused.channel.draft = "Stay here"
+    try paused.reserveSnapshot(reservation)
+    try paused.recordSnapshot(reservation, response: stoppedWait, status: 200)
+    try paused.recordSnapshot(reservation, response: independentReceipt, status: 202)
+    let restoredWait = Store(localFolder: pausedFolder)
+    assert(restoredWait.channel.snapshotProgress?.step == .waiterStopped)
+    assert(restoredWait.channel.browserRecovery(owner: restoredWait.state.owner, now: now)?.kind == .blocked)
+    assert(restoredWait.channel.snapshotJob == reservation && restoredWait.channel.draft == "Stay here")
+    rejects { try restoredWait.reserveSnapshot(reservation) }
+    try restoredWait.recordSnapshot(reservation, response: independentReceipt, status: 200)
+    assert(restoredWait.channel.snapshotProgress?.step == .scheduled)
+    assert(restoredWait.channel.browserRecovery(owner: restoredWait.state.owner, now: now) == nil)
     detached.scheduledFor = nil
     rejects { _ = try independentGrant.request(.start, job: detached) }
     do {
