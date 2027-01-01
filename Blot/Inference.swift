@@ -423,8 +423,7 @@ struct WebAnswer: Codable, Equatable {
                     let end = citation.endIndex
                     guard citation.type == "url_citation", start >= offset, start < end, end <= scalars.count,
                         count < 64, citation.url.utf8.count <= 4096,
-                        let url = URL(string: citation.url), url.scheme == "https",
-                        let host = url.host, !host.isEmpty, url.user == nil, url.password == nil
+                        let url = URL(string: citation.url), let host = Untrusted.publicHost(url)
                     else { throw missing }
                     result.append(
                         Part(text: String(String.UnicodeScalarView(scalars[offset..<start])), link: nil))

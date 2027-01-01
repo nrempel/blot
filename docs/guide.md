@@ -46,6 +46,16 @@ When a reminder opens a finished request, you can save the current draft and use
 
 Set aside works with text addressed to Blot. A reply to a worker already has its own draft. Finish or remove attachments, selected results and independent review options before switching drafts.
 
+## Open Blot from Shortcuts or Search
+
+Find **Ask Blot in Channel**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
+
+- **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Saved drafts**. If an attachment or review is in progress, finish it or remove it before trying again.
+- **Open Channel** selects a non-archived channel in the current workspace.
+- **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
+
+You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
+
 ## Send and steer
 
 Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from **… → Model**. Blot remembers that choice for this workspace on this iPhone. If the model disappears from your account, choose a replacement before sending. Your draft stays put. Switching models leaves active requests on their original model.

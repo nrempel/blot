@@ -1,5 +1,11 @@
 # What leaves the phone
 
+## Shortcuts and iPhone Search
+
+Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
+
+Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot.
+
 ## Optional simulator web search
 
 The [private simulator check](device-checks.md) sends the approved question to OpenAI without channel history, the brief, preferences or attachments. OpenAI may send derived queries to search providers. Use public questions only. Opening a source visits that site. The question and cited result stay in local history and are excluded from automatic channel context. An explicit reply can share the result with OpenAI. Copying or sharing the plain answer includes source URLs.

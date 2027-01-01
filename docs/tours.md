@@ -31,6 +31,8 @@ Use the matching run ID in the last two commands. Inspect all thirteen screensho
 
 Use Xcode 26+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simctl list devices available`. Run `python3 scripts/tour.py --local UDID`. Images and the test result stay under the ignored .tours directory.
 
+To preview the shortcut destinations with fictional data, launch Blot with `--tour --intent-draft-tour` for the Travel composer, or `--tour --review-updates --intent-needs-tour` for the filtered Channels sheet. These launch arguments exercise the route and presentation without invoking Siri or indexing demo channels.
+
 ## Maintainer setup
 
 1. In Xcode select the correct team and verify the proposed com.nrempel.blot bundle identifier is available. Configure the [first Xcode Cloud workflow](https://developer.apple.com/documentation/xcode/configuring-your-first-xcode-cloud-workflow), grant GitHub access to this repository and associate the app record. Use a manual workflow named Blot Tour with the shared Blot scheme, a Test action, one iPhone simulator, Debug, no retries and no distribution. Confirm the initial run returns a test result bundle.

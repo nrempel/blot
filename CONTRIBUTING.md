@@ -57,6 +57,7 @@ Optional live flags read public endpoints without credentials:
 | `--live-resume` | Finishing an interrupted public check after reloading. |
 | `--live-question` | A dated question against this public repository, including local review after relaunch. |
 | `--live-docs` | A search of OpenAI's public documentation MCP server, a page read and a recheck at a controlled return time. |
+| `--live-connector` | One anonymous search through the [general read-only MCP client](docs/providers.md#connector-client-and-directory), which the app does not use yet. |
 
 On a Mac, also build the app and UI tests the way CI does:
 
