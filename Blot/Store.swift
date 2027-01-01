@@ -423,6 +423,7 @@ final class Store: ObservableObject {
     }
 
     private(set) var returnPass: Task<Void, Never>?
+    private var publicHistoryRetryAt: Date?
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     @Published private(set) var responseWindow: ResponseWindow?
@@ -2380,7 +2381,7 @@ final class Store: ObservableObject {
 
     func nextPublicRefresh(at now: Date = .now) -> Date? {
         guard let candidate = refreshCandidate(at: now) else { return nil }
-        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now)
+        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now, publicHistoryRetryAt ?? now)
     }
 
     func cancelPublicRefresh() {
@@ -2396,7 +2397,8 @@ final class Store: ObservableObject {
         now: Date = .now, available: @MainActor () -> Bool,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) async {
-        guard !Task.isCancelled, available(), let candidate = refreshCandidate(at: now),
+        guard !Task.isCancelled, available(), publicHistoryRetryAt.map({ $0 <= now }) ?? true,
+            let candidate = refreshCandidate(at: now),
             let permission = candidate.onReturn, permission.next.map({ $0 <= now }) ?? true
         else { return }
         let owner: UUID?
@@ -2568,13 +2570,9 @@ final class Store: ObservableObject {
             : []
         var halt = false
         let checked: PublicHistory.Read = { request in
-            guard !halt else { throw Problem("GitHub limited access. Try later or paste changes.") }
             do {
                 let (data, response) = try await read(request)
-                if let http = response as? HTTPURLResponse,
-                    [403, 429].contains(http.statusCode)
-                        || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
-                {
+                if let http = response as? HTTPURLResponse, PublicHistory.RateLimit(http) != nil {
                     halt = true
                 }
                 return (data, response)
@@ -2603,7 +2601,8 @@ final class Store: ObservableObject {
     )
         -> Task<Void, Never>?
     {
-        guard let permission = origin.onReturn, permission.owner == state.owner,
+        guard publicHistoryRetryAt.map({ $0 <= now }) ?? true,
+            let permission = origin.onReturn, permission.owner == state.owner,
             permission.repo == origin.repo, permission.next.map({ $0 <= now }) ?? true,
             let previous = origin.nextReview(for: permission.repo, now: now, watching: permission.alert),
             let source = try? previous.history(permission.repo, now: now),
@@ -2810,6 +2809,13 @@ final class Store: ObservableObject {
         let id = check.id
         repositoryJobs[id] = Task {
             defer { repositoryJobs[id] = nil }
+            let checked: PublicHistory.Read = { [self] request in
+                let (data, response) = try await read(request)
+                if let http = response as? HTTPURLResponse, let reset = PublicHistory.RateLimit(http)?.reset {
+                    publicHistoryRetryAt = max(publicHistoryRetryAt ?? .distantPast, reset)
+                }
+                return (data, response)
+            }
             @MainActor func update() -> Bool {
                 guard !Task.isCancelled, !locked, !away || background, !identityMismatch,
                     owner == state.owner,
@@ -2870,8 +2876,9 @@ final class Store: ObservableObject {
                     })
                 else { return }
                 let checkLinks = resumeLinks || (automatic == nil && replacing == nil && command == nil)
+                var limit: PublicHistory.RateLimit?
                 if !resumeLinks {
-                    let result = try await source.readPages(after: check.rows ?? [], using: read) { rows in
+                    let result = try await source.readPages(after: check.rows ?? [], using: checked) { rows in
                         guard automatic == nil else { return true }
                         check.rows = rows
                         check.incomplete = true
@@ -2881,6 +2888,8 @@ final class Store: ObservableObject {
                     check.rows = result.rows
                     check.incomplete = result.incomplete
                     check.missingSecondPage = automatic == nil && result.missingSecondPage ? true : nil
+                    limit = result.rateLimit
+                    if result.incomplete { check.message = limit?.message }
                     if (!checkLinks && !resumePage) || comparePrior {
                         guard let origin = state.channels.first(where: { $0.id == destination }) else {
                             return
@@ -2891,16 +2900,24 @@ final class Store: ObservableObject {
                 }
                 // A partial commit read can be caused by rate limiting. Stop there.
                 if checkLinks, !check.incomplete, let rows = check.rows {
-                    for (index, commit) in rows.prefix(5).enumerated() {
-                        guard commit.pulls == nil || commit.pulls?.unavailable == true else { continue }
+                    let batch = PullLookup(repo: source.repo, selected: Array(rows.prefix(5)))
+                    for commit in batch.commits {
+                        if let limit {
+                            check.message = limit.message
+                            break
+                        }
+                        guard let index = rows.firstIndex(of: commit) else { continue }
                         check.stage = .linking
                         guard update() else { return }
                         do {
-                            let pulls = try await source.pulls(for: commit, using: read)
-                            check.rows?[index].pulls = pulls
+                            let result = try await source.linkedPulls(
+                                for: commit, cache: .shared, using: checked)
+                            check.rows?[index].pulls = result.review
+                            limit = result.rateLimit
                         } catch {
                             try Task.checkCancellation()
                             check.rows?[index].pulls = PullReview(items: [], limited: true, unavailable: true)
+                            check.message = (error as? PublicHistory.RateLimit)?.message
                             break
                         }
                     }

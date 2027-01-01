@@ -1563,12 +1563,17 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
     var incomplete = false
     var message: String?
     var active: Bool { stage == .reading || stage == .linking }
-    var partial: Bool { incomplete || rows?.contains(where: { $0.pulls?.limited == true }) == true }
+    var partial: Bool {
+        incomplete || (stage == .ready && message != nil)
+            || rows?.contains(where: { $0.pulls?.limited == true }) == true
+    }
     // Only a manual investigation can resume its original five lookups.
     // A successful, capped page is still a result. Never refetch it here.
     var unfinishedPulls: [Evidence] {
         guard permission == nil, !incomplete, let rows,
-            stage == .paused || (stage == .ready && rows.prefix(5).contains { $0.pulls?.unavailable == true })
+            stage == .paused
+                || (stage == .ready
+                    && (message != nil || rows.prefix(5).contains { $0.pulls?.unavailable == true }))
         else { return [] }
         return rows.prefix(5).filter { $0.pulls == nil || $0.pulls?.unavailable == true }
     }
