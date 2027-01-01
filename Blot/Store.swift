@@ -4633,7 +4633,9 @@ final class Store: ObservableObject {
                 result.open(studio.id)
                 return result
             }
-            if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }
+            #if canImport(SwiftUI)
+                if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }
+            #endif
             if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
                 var plan = Workspace()
                 plan.channels[0].draft = "Where do these plans overlap?"
