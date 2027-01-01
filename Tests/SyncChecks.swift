@@ -186,6 +186,47 @@ import Foundation
             assert(items.filter { $0.text == "Water the plants" && !$0.done }.count == 1)
         }
 
+        // Completing a reopened repeat again keeps the earlier successor.
+        do {
+            let at = a.state.channels.firstIndex { $0.id == home }!
+            var again = a.state.channels[at].brief.first { $0.id == weekly.id }!
+            again.recurrence = FollowUpRecurrence(.weekly, starting: due)
+            var successor: BriefItem?
+            assert(a.state.channels[at].recordBrief(again, now: start, successor: &successor))
+            assert(a.state.channels[at].brief.filter { $0.text == "Water the plants" }.count == 3)
+        }
+
+        // B, offline, renames a channel that A has since set to leave earlier messages out.
+        let quiet = Channel(name: "Quiet")
+        a.state.channels.append(quiet)
+        await settle(a, b)
+        a.state.channels[a.state.channels.firstIndex { $0.id == quiet.id }!].recentMessages = false
+        a.clock.addTimeInterval(1)
+        await a.sync()
+        b.clock.addTimeInterval(50)
+        b.state.channels[onB(quiet.id)].name = "Quiet room"
+        await settle(a, b)
+        for device in [a, b] {
+            let channel = device.state.channels.first { $0.id == quiet.id }!
+            assert(channel.name == "Quiet room" && channel.recentMessages == false)
+        }
+
+        // B misses a move, then receives the removal of the moved conversation.
+        let late = a.ask("Pack list", in: a.state.channels.firstIndex { $0.id == quiet.id }!)
+        await settle(a, b)
+        let from = a.state.channels.firstIndex { $0.id == quiet.id }!
+        var annex = Channel(name: "Annex")
+        annex.turns = [a.state.channels[from].turns.removeFirst()]
+        a.state.channels.append(annex)
+        a.clock.addTimeInterval(1)
+        await a.sync()
+        a.state.channels[a.state.channels.count - 1].removeRequest(annex.turns[0].id)
+        a.clock.addTimeInterval(1)
+        await a.sync()
+        assert(b.state.channels[onB(quiet.id)].turns.map(\.workers[0].id) == [late.id])
+        await settle(a, b)
+        assert(b.state.channels[onB(quiet.id)].turns.isEmpty && b.state.channels[onB(annex.id)].turns.isEmpty)
+
         // Turning sync back on does not let old history outrank edits made elsewhere meanwhile.
         try await b.session.disable(eraseStored: false)
         let ai = a.state.channels.firstIndex { $0.id == home }!

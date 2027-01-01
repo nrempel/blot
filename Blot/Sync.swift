@@ -808,6 +808,12 @@ struct SyncJournal: Codable {
                     }
                     for (name, entry) in entries
                     where entry.channel == record.id && entry.kind != .channel && !entry.deleted {
+                        // Moved to a surviving channel in this same batch. It is not part of the removal.
+                        if let moved = arriving[name], !moved.deleted, moved.channel != record.id,
+                            !gone(moved.channel)
+                        {
+                            continue
+                        }
                         entries[name]?.deleted = true
                         entries[name]?.dirty = entry.base != nil
                     }
@@ -821,12 +827,21 @@ struct SyncJournal: Codable {
                     unreadable(record)
                     continue
                 }
-                guard accept(record) else { continue }
+                // Edited on both sides. Leaving earlier messages out of requests is never undone by the merge.
+                let contested = entries[record.name]?.dirty == true
+                guard accept(record) else {
+                    if contested, fields.recentMessages == false, let i = index(record.id) {
+                        state.channels[i].recentMessages = false
+                        outcome.changed = true
+                    }
+                    continue
+                }
                 if let i = index(record.id) {
+                    let optedOut = contested && state.channels[i].recentMessages == false
                     state.channels[i].name = fields.name
                     state.channels[i].pinned = fields.pinned
                     state.channels[i].archived = fields.archived ? true : nil
-                    state.channels[i].recentMessages = fields.recentMessages
+                    state.channels[i].recentMessages = optedOut ? false : fields.recentMessages
                 } else {
                     var channel = Channel(id: record.id, name: fields.name, pinned: fields.pinned)
                     channel.archived = fields.archived ? true : nil
@@ -838,10 +853,18 @@ struct SyncJournal: Codable {
             case .turn:
                 guard let c = index(record.channel) else { continue }
                 if record.deleted {
+                    // A device that missed a move still holds the conversation in its old channel.
+                    let holder =
+                        location(record.id, in: c) != nil
+                        ? c : state.channels.indices.first { location(record.id, in: $0) != nil }
+                    if let holder, holder != c, busy(state.channels[holder]) {
+                        hold(record)
+                        continue
+                    }
                     guard accept(record) else { continue }
-                    if location(record.id, in: c) != nil {
+                    if let holder {
                         outcome.removedReminders.append(record.id)
-                        state.channels[c].removeRequest(record.id)
+                        state.channels[holder].removeRequest(record.id)
                     }
                     finish(record)
                     continue
@@ -861,10 +884,13 @@ struct SyncJournal: Codable {
                     existing = origin.flatMap { from in
                         location(record.id, in: from).map { state.channels[from].turns[$0] }
                     }
-                    // Wait while the old channel is working or its composer addresses this conversation.
+                    // Wait while the old channel is working or holds an unsent reply to this conversation.
                     if let origin, let moving = existing,
                         busy(state.channels[origin])
-                            || moving.workers.contains(where: { $0.id == state.channels[origin].target })
+                            || moving.workers.contains(where: {
+                                $0.id == state.channels[origin].target
+                                    || state.channels[origin].parkedDrafts?[$0.id] != nil
+                            })
                     {
                         hold(record)
                         continue
