@@ -31,7 +31,11 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
         let entry = Sent(
             method: request.httpMethod ?? "GET", path: request.url?.path ?? "",
             query: request.url?.query ?? "",
-            body: body, headers: request.allHTTPHeaderFields ?? [:])
+            body: body,
+            // Linux Foundation rewrites header name case.
+            headers: Dictionary(
+                (request.allHTTPHeaderFields ?? [:]).map { ($0.key.lowercased(), $0.value) },
+                uniquingKeysWith: { first, _ in first }))
         lock.withLock { log.append(entry) }
         return entry
     }
@@ -314,8 +318,8 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(
         check.method == "GET" && check.path == "/v1/agents/sessions" && check.query == "limit=1",
         "cheap check")
-    demand(check.headers["OpenAI-Beta"] == "agents=v1", "beta header")
-    demand(check.headers["Authorization"] == "Bearer " + testKey, "bearer key")
+    demand(check.headers["openai-beta"] == "agents=v1", "beta header")
+    demand(check.headers["authorization"] == "Bearer " + testKey, "bearer key")
 
     // Unknown outcome: saved as sent, never sent twice, found by metadata.
     var creates = 0
