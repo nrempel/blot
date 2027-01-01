@@ -33,6 +33,7 @@ import Foundation
 
 @MainActor enum GitHubChecks {
     static let clientID = "Iv23liExampleOnly"
+    static let next = ["Link": "<https://api.github.com/x?page=2>; rel=\"next\""]
 
     static func commits(_ ids: Range<Int>) -> [[String: Any]] {
         ids.map {
@@ -230,9 +231,14 @@ import Foundation
                 "\(request.url!) \(request.httpMethod ?? "nil")")
             let token = request.value(forHTTPHeaderField: "Authorization")
             return token == "Bearer " + tokenA
-                ? (200, commits(0..<2), [:]) : (404, ["message": "Not Found"], [:])
+                ? (200, commits(0..<2), ["ETag": "\"private\""]) : (404, ["message": "Not Found"], [:])
         }
+        // An account's commits never enter the public response cache, so a repeat read
+        // sends no validator and nothing private stays on disk after disconnect.
+        let first = try await github.read(history, lease: github.lease(for: studio)!)
+        _ = try? await github.pulls(history, for: first.rows[0], lease: github.lease(for: studio)!)
         let rows = try await github.read(history, lease: github.lease(for: studio)!)
+        assert(stub.requests.allSatisfy { $0.value(forHTTPHeaderField: "If-None-Match") == nil })
         assert(rows.rows.count == 2 && !rows.incomplete)
         assert(
             rows.rows[0].url.absoluteString == "https://github.com/studio/app/commit/"
@@ -309,7 +315,7 @@ import Foundation
         await expect(.rateLimited(nil)) { _ = try await github.read(history, lease: lease) }
         stub.handle = { request -> (Int, Any, [String: String]) in
             request.url!.query!.contains("page=1")
-                ? (200, commits(0..<20), [:]) : (429, [String: String](), ["Retry-After": "30"])
+                ? (200, commits(0..<20), next) : (429, [String: String](), ["Retry-After": "30"])
         }
         let limited = try await github.read(history, lease: lease)
         assert(limited.rows.count == 20 && limited.incomplete)
@@ -417,7 +423,7 @@ import Foundation
         // Access that expires on the second page keeps the first page as partial evidence.
         plain.handle = { request -> (Int, Any, [String: String]) in
             request.url!.query!.contains("page=1")
-                ? (200, commits(0..<20), [:]) : (401, [String: String](), [:])
+                ? (200, commits(0..<20), next) : (401, [String: String](), [:])
         }
         let kept = try await other.read(history, lease: other.lease(for: channel)!)
         assert(kept.rows.count == 20 && kept.incomplete && kept.missingSecondPage)

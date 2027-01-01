@@ -6,6 +6,7 @@ Blot/Documentation.swift
 Blot/GitHubConnection.swift
 Blot/Identity.swift
 Blot/Inference.swift
+Blot/Ink/InkCore.swift
 Blot/IntentRouting.swift
 Blot/Protocol.swift
 Blot/Results.swift

@@ -936,13 +936,13 @@ extension GitHubConnections {
     /// The same capped, source-linked commit read as public GitHub. Rows that
     /// arrive after disconnect or reauthorization are discarded, not shown.
     func read(_ source: PublicHistory, lease: Lease) async throws -> PublicHistory.Result {
-        let result = try await source.read(using: reader(lease))
+        let result = try await source.read(cache: .none, using: reader(lease))
         guard isBound(lease) else { throw GitHubFailure.disconnected }
         return result
     }
 
     func pulls(_ source: PublicHistory, for commit: Evidence, lease: Lease) async throws -> PullReview {
-        let result = try await source.pulls(for: commit, using: reader(lease))
+        let result = try await source.pulls(for: commit, cache: .none, using: reader(lease))
         guard isBound(lease) else { throw GitHubFailure.disconnected }
         return result
     }

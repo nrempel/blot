@@ -79,6 +79,10 @@ Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug c
 
 Since the hosted build, local checks cover the request loop, opt-in cross-channel selection, source-linked preferences, concurrent store cancellation, and stale Stop commands. Preference text is sent as user context. A stale Stop no longer cancels the replacement task. No further runner was dispatched for these changes. Recheck them on the next substantial native milestone. First unresolved release gate remains the real-device test in [device checks](device-checks.md).
 
+## D2 ink gallery
+
+The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
@@ -1987,6 +1991,12 @@ Save the first page of a manual channel check before fetching page two. On inter
 
 Local scripts/test.sh, strict lint, Swift parsing, project and diff checks passed. Controlled tests covered interruption, timeout, a changed draft, stale and duplicate approvals, overlap and reopening. The live `--live-page` check recovered 40 public commits from nrempel/blot with one request per page across a local workspace reload. Test real suspension, large text and VoiceOver on the recovery action in the next combined Apple review. No hosted Apple run.
 
+## Spend fewer requests on public GitHub history
+
+Revalidate repeated commit and linked pull request reads with ETags and reuse the minimized previews from a bounded, protected on-device cache on a 304. Stop paging once the date window is covered and check each linked commit SHA at most once per batch. Preserve partial results and show GitHub’s next available check time when supplied. Public reads stay anonymous.
+
+Portable stubs cover cache revalidation, date-window pagination, duplicate lookups, both forms of rate limiting and a saved partial investigation. Native presentation and iOS file protection still need an Apple device check.
+
 ## Batched local simulator review of portable-only features
 
 Reviewed in the local iPhone 17e Simulator (iOS 26.5) with Xcode's unsigned build, signed out, using `--tour` and an isolated fictional workspace behind the UI-test launch state. No hosted tour, account, credential or model request. Each screen was checked at default size in light mode and at the largest accessibility size in dark mode, and its VoiceOver labels were read from the accessibility tree.
@@ -2077,6 +2087,8 @@ Second review round, four fixes. Background App Refresh skips channels bound to 
 Third review round, two fixes. A recognized “check now” in a bound channel now shows the bound-channel explanation with **Change source or dates** and **Dismiss check** instead of falling through to a ChatGPT message. Account records saved without a workspace before sign-in are claimed by the workspace whose channel chose them, deleted from Keychain when no channel ever chose them, and otherwise listed in settings for removal. Local scripts/test.sh passed with a portable check for each. Not built with Xcode: the new alert in `Blot/Blot.swift` has not been seen on a simulator.
 
 Fourth review round, three fixes, then a merge of main after the buildable-folder conversion. **Change source or dates** on a refused “check now” now opens the commit review continuing from the refused check's reviewed boundary instead of the seven-day default. Records without a workspace that no channel in the opening workspace chose are deleted from Keychain rather than listed, so one workspace never sees or removes another's login; the settings rows for them are gone. Claiming a record brings only that workspace's channel choices, and choosing None ends an unclaimed earlier choice. Local scripts/test.sh passed with a portable check for each. Not built with Xcode.
+
+After main added the public ETag cache, reads made with a connected account use a cache that keeps nothing, with a portable check that no validator is sent and nothing is stored. The GitHub sources were formatted with swift-format for the new lint step.
 
 ## Prepare for TestFlight and App Store review
 

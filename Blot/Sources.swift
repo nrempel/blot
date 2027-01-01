@@ -114,6 +114,7 @@ struct SourceReview: View {
             let focused = alert.flatMap { channel.alertSelection(for: $0, owner: owner) }
             _selection = State(initialValue: pending.reviewSelection(focused: focused))
             if let rows = pending.reviewRows {
+                _problem = State(initialValue: pending.message)
                 _preview = State(
                     initialValue: Preview(
                         rows: rows, range: pending.range, window: pending.window,
@@ -366,6 +367,7 @@ struct SourceReview: View {
                     preview = Preview(
                         rows: rows, range: current.range, window: current.window,
                         incomplete: result.incomplete)
+                    problem = result.incomplete ? result.rateLimit?.message : nil
                 } catch {
                     guard !Task.isCancelled, request?.until == current.until else { return }
                     if let continuingFrom {
@@ -384,7 +386,9 @@ struct SourceReview: View {
                 let lease = github.lease(for: channelID)
                 guard lease != nil || !github.blocksAnonymous(channelID) else { return }
                 await current.run(
-                    using: lease.map { github.reader($0) } ?? { try await NoRedirect.session.data(for: $0) },
+                    // An account's commits are never written to the public cache.
+                    cache: lease == nil ? .shared : .none,
+                    using: lease.map { github.reader($0) } ?? store.publicGitHubTransport(),
                     current: { commit in
                         lookup?.id == current.id && store.channel.id == channelID
                             && store.state.owner == destination.owner && !store.identityMismatch
@@ -402,7 +406,7 @@ struct SourceReview: View {
                         } else {
                             preview?.rows[index].pulls = result
                         }
-                    })
+                    }, limited: { lookupWarning = $0 })
             }
             .onChange(of: dates) { _, _ in
                 defaultDates = false
@@ -1091,7 +1095,7 @@ struct SourceReview: View {
         }
         // Never read anonymously while this channel's binding is unknown.
         guard !github.blocksAnonymous(channelID) else { throw GitHubFailure.unreadable }
-        return try await source.read()
+        return try await source.read(using: store.publicGitHubTransport())
     }
 
     private func attach(_ preview: Preview) {
