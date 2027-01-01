@@ -1128,6 +1128,7 @@ struct Details: View {
             history
             contextSettings
             connections
+            if !store.tour { MicrosoftConnection() }
             localStorage
         }
         .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)

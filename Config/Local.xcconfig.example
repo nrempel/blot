@@ -8,3 +8,7 @@ BLOT_BUNDLE_ID = com.example.blot
 // Uncomment for Xcode Personal Team installs. This removes the App Group
 // entitlement from both targets and disables the Share extension's handoff.
 // BLOT_FREE_TEAM = YES
+
+// Optional. Microsoft 365 / Outlook read-only connector. Paste the Application
+// (client) ID of your own Entra app registration (see README). Not a secret.
+// BLOT_MS_CLIENT_ID = 00000000-0000-0000-0000-000000000000

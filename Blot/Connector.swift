@@ -7,7 +7,7 @@ import Foundation
 /// One reviewed external service. Entries are code, changed only by a
 /// reviewed pull request. Listing a tool here never enables it.
 struct ConnectorEntry: Equatable, Identifiable {
-    enum Purpose: String, Codable { case documentation }
+    enum Purpose: String, Codable { case documentation, calendar, mail }
     enum Access: Equatable {
         case anonymous
         /// OAuth for a public client with PKCE. Blot bundles no client
@@ -32,11 +32,13 @@ struct ConnectorEntry: Equatable, Identifiable {
     /// Date of the last live read through this client. Nil hides the entry.
     let verified: String?
     let limitations: String
+    /// Source links on this service carry the item in the query string.
+    let linkQueries: Bool
 
     init?(
         id: String, name: String, endpoint: String, account: String, access: Access,
         purposes: Set<Purpose>, reads: [Read], sources: Set<String>, verified: String?,
-        limitations: String
+        limitations: String, linkQueries: Bool = false
     ) {
         guard (1...24).contains(id.count), id.allSatisfy({ $0.isASCII && ($0.isLowercase || $0.isNumber) }),
             let url = URL(string: endpoint), url.absoluteString == endpoint, Self.safe(url),
@@ -53,15 +55,17 @@ struct ConnectorEntry: Equatable, Identifiable {
         self.sources = sources
         self.verified = verified
         self.limitations = limitations
+        self.linkQueries = linkQueries
     }
 
     /// A public HTTPS name without credentials, port, query or fragment.
-    static func safe(_ url: URL) -> Bool {
+    static func safe(_ url: URL, query: Bool = false) -> Bool {
         guard url.absoluteString.utf8.count <= 2048, url.scheme == "https", let host = url.host,
             host == host.lowercased(), host.contains("."), !host.hasSuffix(".local"), !host.hasSuffix("."),
             host.contains(where: \.isLetter),
             host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) }),
-            url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil
+            url.user == nil, url.password == nil, url.port == nil, query || url.query == nil,
+            url.fragment == nil
         else { return false }
         return true
     }
@@ -618,7 +622,7 @@ final class Connector {
                 pieces.append(text)
             case "resource_link":
                 guard let address = block["uri"] as? String, let url = URL(string: address),
-                    url.absoluteString == address, ConnectorEntry.safe(url),
+                    url.absoluteString == address, ConnectorEntry.safe(url, query: entry.linkQueries),
                     entry.sources.contains(url.host ?? ""), links.count < 20
                 else {
                     partial = true

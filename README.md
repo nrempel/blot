@@ -131,6 +131,17 @@ You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer**
 
 In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
 
+### Optional: Microsoft 365 / Outlook
+
+Blot can read your Outlook calendar and mail, read-only, straight from your iPhone. The repository ships no Microsoft app registration, so a fresh build shows **Not configured in this build** under **Connections · Microsoft 365**. To enable it, register your own public client. It is free, needs no client secret and takes a few minutes:
+
+1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) and open **App registrations → New registration**. Any name works. For **Supported account types** choose **Accounts in any organizational directory and personal Microsoft accounts**.
+2. Under **Authentication → Add a platform → iOS / macOS**, enter the `BLOT_BUNDLE_ID` from your `Config/Local.xcconfig`. Entra creates the redirect `msauth.<bundle ID>://auth`, which is the one Blot uses. Create no client secret; Blot is a [public client](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) and signs in with PKCE.
+3. Under **API permissions**, add the Microsoft Graph **delegated** permissions `Calendars.Read`, `Mail.Read`, `User.Read` and `offline_access`. Add nothing that writes.
+4. Copy the **Application (client) ID** into `Config/Local.xcconfig` as `BLOT_MS_CLIENT_ID = <your ID>` and rebuild. The ID is not a secret, but it is yours, so it stays out of Git.
+
+In Blot, open a channel’s settings and choose **Connect Microsoft account…**, or ask about your Outlook mail or calendar and accept the inline offer. Some work or school tenants require an administrator to approve the app first. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone; Microsoft gives public clients no way to revoke a token, so also remove the app under [My Apps](https://myapps.microsoft.com) (work or school) or [account consent](https://account.live.com/consent/Manage) (personal) to end access there. See [provider notes](docs/providers.md#microsoft-365-calendar-and-mail).
+
 To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
 
 ## Contribute

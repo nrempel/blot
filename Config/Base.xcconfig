@@ -8,4 +8,9 @@ BLOT_ENTITLEMENTS = $(BLOT_ENTITLEMENTS_$(BLOT_FREE_TEAM))
 BLOT_FREE_TEAM_FLAGS_YES = BLOT_FREE_TEAM
 BLOT_FREE_TEAM_FLAGS = $(BLOT_FREE_TEAM_FLAGS_$(BLOT_FREE_TEAM))
 
+// Application (client) ID of a Microsoft Entra public-client app registration.
+// Empty here on purpose: Microsoft 365 shows "Not configured in this build".
+// Set your own in Local.xcconfig. It is not a secret, and no client secret exists.
+BLOT_MS_CLIENT_ID =
+
 #include? "Local.xcconfig"
