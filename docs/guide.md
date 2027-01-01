@@ -119,6 +119,10 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
 
+**Repeat a follow-up.** In the brief, edit a follow-up and choose **Repeat → Daily**, **Weekly** or **Monthly**. Check the time zone and preview. When you complete it, Blot keeps that entry under **Completed** and adds the first future date. Completing a late item skips dates already past. A monthly follow-up on January 31 falls on the last day of February and returns to March 31. Choose **Never** to end repetition.
+
+Repeating keeps the same **Use in replies** setting. Alerts and Calendar events are separate. Set an alert on the new item if needed. Imported Calendar events keep their original date and can’t repeat in Blot.
+
 If you edit, reschedule, complete or delete a follow-up after using **Prepare** or **Plan together** in its channel, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
 
 ## Bring a selection into a channel

@@ -19,6 +19,7 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var calendarReceipt: CalendarReceipt?
     var answerCopy: Bool?
     var copiedBrief: Bool?
+    var recurrence: FollowUpRecurrence?
     // Original alerts used the entry ID. Rotate only the notification target
     // when the original deadline is replaced or the item becomes active again.
     private(set) var reminderRevision: UUID?
@@ -35,6 +36,9 @@ struct BriefItem: Identifiable, Codable, Equatable {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 600
             && (answerCopy != true || (calendarCopy != true && kind != .remit))
             && (kind == .commitment) == (due != nil) && (kind == .commitment || !done)
+            && (recurrence == nil
+                || (kind == .commitment && calendarCopy != true && !done
+                    && recurrence?.zone != nil))
     }
 
     var description: String {
@@ -60,6 +64,74 @@ struct BriefItem: Identifiable, Codable, Equatable {
         return "Help me prepare for this follow-up. What needs my attention, and what can we do now?\n"
             + description
             + " (" + TimeZone.current.identifier + ")"
+    }
+}
+
+/// Advance from the original wall time so a short month or a daylight
+/// saving transition does not permanently shift subsequent due dates.
+struct FollowUpRecurrence: Codable, Equatable {
+    enum Frequency: String, CaseIterable, Codable {
+        case daily = "Daily"
+        case weekly = "Weekly"
+        case monthly = "Monthly"
+    }
+
+    let frequency: Frequency
+    let anchor: Date
+    let zoneID: String
+    var zone: TimeZone? { TimeZone(identifier: zoneID) }
+
+    init(_ frequency: Frequency, starting date: Date, in zone: TimeZone = .current) {
+        self.frequency = frequency
+        anchor = date
+        zoneID = zone.identifier
+    }
+
+    func next(after due: Date, now: Date) -> Date? {
+        guard let zone, due >= anchor else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let cutoff = max(due, now)
+        let unit: Calendar.Component = frequency == .monthly ? .month : .day
+        let step = frequency == .weekly ? 7 : 1
+        guard let distance = calendar.dateComponents([unit], from: anchor, to: cutoff).value(for: unit),
+            (0...4_000_000).contains(distance)
+        else { return nil }
+        let start = max(1, distance / step)
+        for index in start...(start + 2) {
+            if let candidate = calendar.date(byAdding: unit, value: index * step, to: anchor),
+                candidate > cutoff
+            {
+                return candidate
+            }
+        }
+        return nil
+    }
+}
+
+extension BriefItem {
+    func nextOccurrence(now: Date) -> BriefItem? {
+        guard let recurrence, let due, calendarCopy != true, kind == .commitment,
+            let next = recurrence.next(after: due, now: now)
+        else { return nil }
+        return BriefItem(
+            kind: .commitment, text: text, source: source, shared: shared, due: next,
+            answerCopy: answerCopy, recurrence: recurrence)
+    }
+}
+
+extension Channel {
+    /// Publish the completed entry and its successor in the same checkpoint.
+    /// The new item gets its own identity, with no Calendar receipt or alert.
+    mutating func recordBrief(_ value: BriefItem, now: Date) -> Bool {
+        guard value.done, value.recurrence != nil else { return keep(value) }
+        guard let following = value.nextOccurrence(now: now) else { return false }
+        var completed = value
+        completed.recurrence = nil
+        var updated = self
+        guard updated.keep(completed), updated.keep(following) else { return false }
+        self = updated
+        return true
     }
 }
 

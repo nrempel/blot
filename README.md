@@ -36,7 +36,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 - **Get a second opinion.** Add an independent review to run two requests side by side. Reply to one worker without losing your draft for the channel.
 - **Bring the evidence.** Check public GitHub changes while you keep chatting, choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
-- **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a private follow-up, or set a reminder to revisit the request.
+- **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a follow-up. For a repeating responsibility, completing it adds the next date. [Set aside a draft](docs/guide.md#keep-several-drafts-in-a-channel) when something else needs attention.
 
 <details>
 <summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>

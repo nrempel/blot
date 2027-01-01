@@ -10,6 +10,7 @@ struct BriefEditor: View {
     let answer: AnswerCapture?
     @State private var item: BriefItem
     @State private var date: Date
+    @State private var frequency: FollowUpRecurrence.Frequency?
     @State private var failed = false
     @State private var forgetting = false
 
@@ -22,9 +23,46 @@ struct BriefEditor: View {
         self.draft = draft
         self.answer = answer
         _item = State(initialValue: item)
+        _frequency = State(initialValue: item.recurrence?.frequency)
         let dates = item.answerCopy == true ? [] : BriefItem.dates(in: item.text)
         let detected = dates.count == 1 ? dates.first : nil
         _date = State(initialValue: item.due ?? detected ?? Date.now.addingTimeInterval(86400))
+    }
+
+    private var recurrence: FollowUpRecurrence? {
+        guard item.kind == .commitment, item.calendarCopy != true, let frequency else { return nil }
+        if date == original?.due, let existing = original?.recurrence, frequency == existing.frequency {
+            return existing
+        }
+        return FollowUpRecurrence(frequency, starting: date)
+    }
+
+    @ViewBuilder private var repeatSettings: some View {
+        if item.kind == .commitment, item.calendarCopy != true, original?.done != true {
+            Section {
+                Picker("Repeat", selection: $frequency) {
+                    Text("Never").tag(nil as FollowUpRecurrence.Frequency?)
+                    ForEach(FollowUpRecurrence.Frequency.allCases, id: \.self) { choice in
+                        Text(choice.rawValue).tag(Optional(choice))
+                    }
+                }
+                if let recurrence, let zone = recurrence.zone,
+                    let next = recurrence.next(after: date, now: .now)
+                {
+                    LabeledContent("After completion") {
+                        Text(
+                            next.formatted(
+                                Date.FormatStyle(timeZone: zone).month().day().hour().minute().timeZone()))
+                    }
+                }
+            } footer: {
+                if frequency != nil {
+                    Text(
+                        "Complete this to add the next future date. Alerts and Calendar events don’t carry over. Blot won’t run a task."
+                    )
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -58,6 +96,7 @@ struct BriefEditor: View {
                         )
                     }
                 }
+                repeatSettings
                 if item.copiedBrief == true {
                     Label(
                         "Copied brief · Check the text before using it in replies.", systemImage: "doc.on.doc"
@@ -74,13 +113,19 @@ struct BriefEditor: View {
                 Section {
                     Toggle("Use in replies", isOn: $item.shared)
                 } footer: {
-                    Text(
-                        item.shared
-                            ? "OpenAI receives this with requests in this channel until you turn it off, complete it or forget it. Up to 12 active items."
-                            : (item.kind == .remit
-                                ? "Turn on Use in replies for Blot to take this role when you send a message. Otherwise this is a private note."
-                                : "This entry stays on this iPhone. Earlier messages have separate history settings.")
-                    )
+                    if item.shared && recurrence != nil {
+                        Text(
+                            "OpenAI receives the current follow-up with messages here. This includes future occurrences until you switch off Use in replies or stop repeating and complete it."
+                        )
+                    } else {
+                        Text(
+                            item.shared
+                                ? "OpenAI receives this with requests in this channel until you turn it off, complete it or forget it. Up to 12 active items."
+                                : (item.kind == .remit
+                                    ? "Turn on Use in replies for Blot to take this role when you send a message. Otherwise this is a private note."
+                                    : "This entry stays on this iPhone. Earlier messages have separate history settings.")
+                        )
+                    }
                 }
                 if item.calendarReceipt != nil {
                     Text("Editing or forgetting this entry won’t change events in Calendar.")
@@ -99,6 +144,7 @@ struct BriefEditor: View {
                         saved.text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
                         saved.due = item.kind == .commitment ? date : nil
                         saved.done = saved.due != nil && item.done
+                        saved.recurrence = recurrence
                         commit(saved)
                     }.disabled(
                         item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -302,7 +348,10 @@ struct ChannelBrief: View {
                     Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
                         .iconOnly
                     ).frame(minWidth: 44, minHeight: 44)
-                    Button("Complete", systemImage: "checkmark.circle") {
+                    Button(
+                        item.recurrence == nil ? "Complete" : "Complete and repeat",
+                        systemImage: "checkmark.circle"
+                    ) {
                         var updated = item
                         updated.done = true
                         failed = !store.reviseBrief(
@@ -328,14 +377,28 @@ struct ChannelBrief: View {
                             Text(item.kind.rawValue)
                         }
                         Spacer()
-                        if item.shared && !item.done {
+                        if item.shared && !item.done && !typeSize.isAccessibilitySize {
                             Label("In replies", systemImage: "bubble.left")
                         }
                         Image(systemName: "chevron.right").font(.caption2.bold())
                     }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    if typeSize.isAccessibilitySize && item.shared && !item.done {
+                        Label("In replies", systemImage: "bubble.left")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text(item.text).multilineTextAlignment(.leading).fixedSize(
                         horizontal: false, vertical: true)
                 }.padding(.vertical, 4).contentShape(Rectangle())
+            }
+            if let repeatRule = item.recurrence, let due = item.due,
+                let next = repeatRule.next(after: due, now: .now)
+            {
+                Label(
+                    repeatRule.frequency.rawValue + " · Next "
+                        + next.formatted(.dateTime.weekday().month().day()),
+                    systemImage: "repeat"
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
             if let receipt = item.calendarReceipt {
                 if receipt.status == .unconfirmed {

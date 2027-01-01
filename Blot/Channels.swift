@@ -96,12 +96,20 @@ struct Channels: View {
                     get: { completing != nil }, set: { if !$0 { completing = nil } }
                 ), presenting: completing
             ) { row in
-                Button("Complete") { apply(.complete, to: row) }
+                Button(row.followUp?.recurrence == nil ? "Complete" : "Complete and repeat") {
+                    apply(.complete, to: row)
+                }
                 Button("Cancel", role: .cancel) {}
             } message: { row in
-                Text(
-                    row.channel + " · " + row.title
-                        + "\n\nThis moves it to Completed in the brief and removes its Blot alert.")
+                if let next = row.followUp?.nextOccurrence(now: .now)?.due {
+                    Text(
+                        row.channel + " · " + row.title + "\n\nBlot will add the next follow-up for "
+                            + next.formatted() + ". Its alert won’t repeat.")
+                } else {
+                    Text(
+                        row.channel + " · " + row.title
+                            + "\n\nThis moves it to Completed in the brief and removes its Blot alert.")
+                }
             }
             .alert(
                 "Follow-up unchanged",

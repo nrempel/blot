@@ -233,3 +233,7 @@ Open [Second look](examples/second-look.json) from Files. Verify the two entries
 1. Run `testSwitchUnsentDraftsAfterRelaunch` on the next native interaction pass. Also try a long multi-paragraph draft, right-to-left text and two drafts starting with the same words. Check expansion, swapping, and cancelling deletion at large text sizes and with VoiceOver.
 2. With an unsent message in General, prepare a follow-up or open a scheduled request. Verify the save action names the existing draft, the new composer has only the requested instructions, and the earlier text is in **+ → Saved drafts**. Switch channels and confirm the text stays private.
 3. Set aside a prepared draft. Change its deadline in the brief. Open the saved draft and check that Blot requires a review. Cancel, reopen and compare the original and current dates. Try a worker reply or an attachment and confirm neither can be moved into saved drafts.
+
+## Repeating follow-ups
+
+Set a monthly follow-up on the 31st and a weekly follow-up before a daylight saving change. Check the preview and time zone. Change the device time zone and verify the original schedule survives relaunch. Complete one from Needs you and the other from the channel brief. Each should have one completed entry and one open successor. Check the new alert is off, no Calendar event was added, and only the active entry appears in enabled context. Set Repeat to Never, complete the last entry and check that no further date appears.

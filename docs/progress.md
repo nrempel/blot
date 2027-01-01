@@ -840,3 +840,9 @@ The [previous Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/530
 **Set draft aside** saves local text. **Saved drafts** opens or swaps it in one durable update. Reminders, Needs you, Plan together, Plan my day and Catch Up offer to save an occupied text draft before preparing new work. Replies, attached evidence, stop commands and independent review choices stay in their original destinations. A prepared draft tracks changed follow-ups even when set aside. Cleared channels remove their saved drafts.
 
 Portable tests, strict formatting, parsing and project checks passed including stale actions, channel and account isolation, relaunch, changed deadlines, empty selections and erasure. Added a [native relaunch check](device-checks.md#saved-drafts) for the next batch. Native interaction and visual review are pending. No tour.
+
+## Recurring responsibilities
+
+[Saved draft CI](https://github.com/nrempel/blot/actions/runs/53065350869) passed. Follow-ups can now repeat daily, weekly or monthly after explicit completion. The next date is calculated from the original wall time and time zone. A late completion advances to the first future occurrence. The completed entry stays in the brief. No Calendar write, notification or model call is scheduled.
+
+Portable tests verify January 31 through February and March, daylight saving changes, stale completion, sharing, answer labels, separate alert identities, Calendar receipt isolation and stopping repetition. The suite caught reordering of one-time completions in Needs you. Restored the original path and reran successfully. Parsing, lint and project checks passed. Rechecked the existing General, channel brief, Needs you and sidebar captures at phone size. Kept the date hint compact and separated sharing status at accessibility sizes. New labels and [device behavior](device-checks.md#repeating-follow-ups) still need native review. No tour.

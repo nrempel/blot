@@ -625,3 +625,59 @@ import Foundation
     assert(reopened.erase(.clear, in: id) && reopened.channel.savedDrafts == nil)
     print("Saved draft swaps, stale follow-ups, context isolation, relaunch and erasure passed")
 }
+
+@MainActor func checkRecurringFollowUps() throws {
+    let zone = TimeZone(identifier: "America/Los_Angeles")!
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    func at(_ month: Int, _ day: Int, _ hour: Int = 9) -> Date {
+        calendar.date(from: DateComponents(year: 2027, month: month, day: day, hour: hour))!
+    }
+    let monthly = FollowUpRecurrence(.monthly, starting: at(1, 31), in: zone)
+    assert(monthly.next(after: at(1, 31), now: at(1, 10)) == at(2, 28))
+    assert(monthly.next(after: at(2, 28), now: at(2, 28)) == at(3, 31))
+    assert(monthly.next(after: at(2, 28), now: at(6, 30)) == at(7, 31))
+    let daily = FollowUpRecurrence(.daily, starting: at(3, 13), in: zone)
+    assert(daily.next(after: at(3, 13), now: at(3, 13)) == at(3, 14))
+    assert(daily.next(after: at(3, 13), now: at(11, 6)) == at(11, 7))
+    let weekly = FollowUpRecurrence(.weekly, starting: at(3, 7), in: zone)
+    assert(weekly.next(after: at(3, 7), now: at(3, 7)) == at(3, 14))
+    assert(weekly.next(after: at(3, 7), now: at(3, 14)) == at(3, 21))
+    assert(weekly.next(after: at(3, 6), now: at(3, 7)) == nil)
+
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    var item = BriefItem(
+        kind: .commitment, text: "Check progress", shared: true,
+        due: at(3, 7), answerCopy: true, recurrence: weekly)
+    var external = item
+    external.answerCopy = nil
+    external.calendarCopy = true
+    assert(!external.valid && !store.reviseBrief(in: id, replacing: nil, with: external))
+    item.calendarReceipt = CalendarReceipt(id: UUID())
+    store.channel.savedItems = [item]
+    assert(store.prepare(item))
+    let row = store.state.attention(at: at(3, 16)).first!
+    try store.actOnFollowUp(row, action: .complete, now: at(3, 16))
+    rejects { try store.actOnFollowUp(row, action: .complete, now: at(3, 16)) }
+    let restored = Store(localFolder: folder)
+    let next = restored.channel.upcoming.first!
+    assert(restored.channel.brief.count == 2 && restored.channel.sharedBrief == [next])
+    assert(next.due == at(3, 21) && next.answerCopy == true && next.recurrence == weekly)
+    assert(next.calendarReceipt == nil && next.reminderID != item.reminderID)
+    assert(restored.state.reminderDestination(item.reminderID) == .completed)
+    assert(restored.channel.needsFollowUpReview && restored.channel.turns.isEmpty)
+    var completed = next
+    completed.done = true
+    assert(restored.reviseBrief(in: id, replacing: next, with: completed, now: at(3, 20)))
+    let third = restored.channel.upcoming.first!
+    assert(third.due == at(3, 28) && restored.channel.brief.filter(\.done).count == 2)
+    var final = third
+    final.recurrence = nil
+    final.done = true
+    assert(restored.reviseBrief(in: id, replacing: third, with: final, now: at(3, 28)))
+    assert(Store(localFolder: folder).channel.upcoming.isEmpty)
+    print("Recurring follow-ups, wall time, short months, overdue completion and stale taps passed")
+}

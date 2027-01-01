@@ -407,7 +407,15 @@ final class Store: ObservableObject {
             next.channels[index].installPreparation(draft, for: [item])
             next.open(id)
         case .complete:
-            next.channels[index].savedItems?[position].done = true
+            if item.recurrence == nil {
+                next.channels[index].savedItems?[position].done = true
+            } else {
+                var completed = item
+                completed.done = true
+                guard next.channels[index].recordBrief(completed, now: now) else {
+                    throw Problem("Check the follow-up date and repeat settings.")
+                }
+            }
         }
         guard checkpointState(next) else {
             scheduleSave()
@@ -572,7 +580,7 @@ final class Store: ObservableObject {
 
     func reviseBrief(
         in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil,
-        answer: AnswerCapture? = nil
+        answer: AnswerCapture? = nil, now: Date = .now
     ) -> Bool {
         guard state.selected == id, let index = state.channels.firstIndex(where: { $0.id == id }),
             let key = old?.id ?? value?.id, channel.brief.first(where: { $0.id == key }) == old
@@ -592,7 +600,7 @@ final class Store: ObservableObject {
         if var value {
             guard value.calendarReceipt == old?.calendarReceipt else { return false }
             value.inheritReminder(from: old)
-            guard value.id == key, next.channels[index].keep(value) else { return false }
+            guard value.id == key, next.channels[index].recordBrief(value, now: now) else { return false }
             if let source = value.source,
                 let turn = next.channels[index].turns.firstIndex(where: { $0.id == source })
             {
