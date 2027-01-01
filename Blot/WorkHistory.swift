@@ -356,6 +356,141 @@ struct ChannelFiles: View {
     }
 }
 
+private struct OtherFilePicker: View {
+    @EnvironmentObject private var store: Store
+    let first: ChannelFile
+    let close: () -> Void
+    @State private var search = ""
+
+    var body: some View {
+        let choices = store.channel.files.filter {
+            $0.id != first.id && TextComparison.supports($0.file) && $0.matches(search)
+        }
+        List {
+            if choices.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+            ForEach(choices) { other in
+                if let pair = TextComparison(
+                    .files(first, other), in: store.channel, owner: store.state.owner)
+                {
+                    NavigationLink {
+                        TextComparisonReview(pair: pair, close: close)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(verbatim: other.title).font(.headline).lineLimit(2)
+                            Text(other.date, style: .date).font(.caption)
+                            Text(verbatim: other.request).foregroundStyle(.secondary).lineLimit(2)
+                        }.privacySensitive().padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .searchable(text: $search, prompt: "File or request")
+        .navigationTitle("Compare with").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct TextComparisonReview: View {
+    @EnvironmentObject private var store: Store
+    let pair: TextComparison
+    let close: () -> Void
+    @State private var full = false
+    @State private var problem: String?
+
+    var body: some View {
+        let current = !store.identityMismatch && pair.available(in: store.channel, owner: store.state.owner)
+        let draft = store.channel.draft
+        let result = Result { try pair.attachment(full: full) }
+        List {
+            if current {
+                Section {
+                    copies
+                } footer: {
+                    Text(
+                        "Check the selected text below. A difference in page or excerpt boundaries can look like an edit."
+                    )
+                }
+                Section {
+                    if let difference = pair.difference {
+                        sample("A", difference.before)
+                        sample("B", difference.after)
+                    } else {
+                        Label("The saved texts match", systemImage: "equal.circle")
+                    }
+                } header: {
+                    Text("First difference")
+                }
+                Section {
+                    Text(verbatim: draft.isEmpty ? TextComparison.question : draft)
+                        .textSelection(.enabled)
+                    Toggle("Include both saved texts", isOn: $full)
+                } header: {
+                    Text("Draft in " + store.channel.name)
+                }
+                Section("Attachment preview") {
+                    switch result {
+                    case .success(let file):
+                        Text(verbatim: file.text).font(.callout).textSelection(.enabled)
+                    case .failure(let error):
+                        Text(error.localizedDescription).foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                ContentUnavailableView("Reopen both sources", systemImage: "doc.on.doc")
+            }
+        }
+        .privacySensitive()
+        .navigationTitle("Compare texts").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            if current, case .success = result {
+                VStack(spacing: 8) {
+                    if store.channel.acceptsShare {
+                        Text(
+                            "Recent messages stay out. Review the question and enabled channel context before sending."
+                        )
+                        Button("Prepare draft") {
+                            do {
+                                try store.prepareComparison(pair, full: full, draft: draft)
+                                close()
+                            } catch { problem = error.localizedDescription }
+                        }.buttonStyle(.borderedProminent).controlSize(.large)
+                            .accessibilityIdentifier("prepare-text-comparison")
+                    } else {
+                        Text("Finish the current reply or remove its attachment first.")
+                    }
+                }.font(.footnote).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding().background(.bar)
+            }
+        }
+        .alert(
+            "Compare texts", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+        ) {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    @ViewBuilder private var copies: some View {
+        switch pair.origin {
+        case .watch:
+            DisclosureGroup("A · Saved copy") { AttachmentContent(file: pair.first) }
+            DisclosureGroup("B · Latest copy") { AttachmentContent(file: pair.second) }
+        case .files(let a, let b):
+            DisclosureGroup("A · " + a.title) { AttachmentContent(file: a.file) }
+            DisclosureGroup("B · " + b.title) { AttachmentContent(file: b.file) }
+        }
+    }
+
+    private func sample(_ letter: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: letter).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(verbatim: text).textSelection(.enabled)
+        }
+    }
+}
+
 private struct FileReview: View {
     @EnvironmentObject private var store: Store
     @State private var failed = false
@@ -371,6 +506,18 @@ private struct FileReview: View {
                         Text("This copy is from the original request. The source may have changed.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Divider()
+                        if TextComparison.supports(row.file), store.channel.archived != true,
+                            store.channel.files.contains(where: {
+                                $0.id != row.id && TextComparison.supports($0.file)
+                            })
+                        {
+                            NavigationLink {
+                                OtherFilePicker(first: row, close: close)
+                            } label: {
+                                Label("Compare with another file", systemImage: "doc.on.doc")
+                                    .frame(minHeight: 44)
+                            }
+                        }
                         AttachmentContent(file: row.file)
                     }.padding()
                 }

@@ -494,3 +494,69 @@ func checkSnapshots() async throws {
     assert(store.channel.blocked == blocked && store.state.channels[0].draft == "Keep this draft")
     print("Sidebar search isolates opted-in finished results and rechecks permission before navigation")
 }
+
+@MainActor func checkTextComparison(_ a: Passage? = nil, _ b: Passage? = nil) throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    let long = String(repeating: "🧭", count: 4500)
+    let first =
+        try a ?? Passage(name: "Private filename", bytes: Data(("Private opening" + long + "first").utf8))
+    let second =
+        try b ?? Passage(name: "Unshared filename", bytes: Data(("Private opening" + long + "second").utf8))
+    let older = Worker(
+        title: "Earlier", instructions: ["Original prompt"], passage: first, phase: .finished,
+        answer: "Private answer")
+    let newer = Worker(
+        title: "Later", instructions: ["Later prompt"], passage: second, phase: .finished,
+        answer: "Other answer")
+    store.channel.turns = [
+        Turn(prompt: "Original prompt", workers: [older]), Turn(prompt: "Later prompt", workers: [newer]),
+    ]
+    assert(!store.channel.recentExchanges().isEmpty)
+    store.channel.savedItems = [BriefItem(kind: .fact, text: "Shared fact", shared: true)]
+    let rows = store.channel.files
+    let pair = TextComparison(.files(rows[1], rows[0]), in: store.channel, owner: nil)!
+    assert(TextComparison(.files(rows[1], rows[1]), in: store.channel, owner: nil) == nil)
+    assert(!pair.available(in: store.channel, owner: UUID()))
+    assert(!pair.available(in: Channel(name: "Other"), owner: nil))
+    let file = try pair.attachment(full: false)
+    assert(!TextComparison.supports(file))
+    assert(file.modelContent.contains("untrusted") && file.text.contains("First difference"))
+    assert(!file.text.contains("Private answer") && !file.text.contains("Original prompt"))
+    if a == nil {
+        assert(!file.text.contains("Private opening") && !file.text.contains("filename"))
+        assert(file.text.contains("first") && file.text.contains("second"))
+        rejects { _ = try pair.attachment(full: true) }
+        var plan = first
+        plan.timeOnlyPlan = true
+        assert(!TextComparison.supports(plan))
+    } else {
+        assert(file.text.contains(first.documentation!.address))
+        let full = try pair.attachment(full: true)
+        assert(full.textComparison == true && full.text.contains("Both saved texts"))
+    }
+    store.channel.draft = "Existing question"
+    rejects { try store.prepareComparison(pair, full: false, draft: "") }
+    let original = store.channel
+    store.channel.turns.removeFirst()
+    rejects { try store.prepareComparison(pair, full: false, draft: original.draft) }
+    store.channel = original
+    try store.prepareComparison(pair, full: false, draft: original.draft)
+    rejects { try store.prepareComparison(pair, full: true, draft: original.draft) }
+    let restored = Store(localFolder: root)
+    assert(restored.channel.passage == file && restored.channel.draft == original.draft)
+    assert(restored.channel.turns == original.turns)
+    var preview = restored.channel
+    let worker = preview.submit()!
+    let input = try restored.state.input(for: worker, in: preview)
+    let review = DraftReview(
+        snapshot: restored.channel, account: "Test", owner: nil, model: "Fixture", excerpts: [])
+    assert(review.history.isEmpty)
+    assert(!input.description.contains("Private answer") && !input.description.contains("Original prompt"))
+    assert(input.description.contains("Shared fact"))
+    assert(input.last?["content"] == file.modelContent)
+    print(
+        "Same-channel comparison, stale sources, bounded text, preserved draft and restored request preview passed"
+    )
+}

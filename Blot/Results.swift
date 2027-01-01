@@ -806,3 +806,98 @@ struct FormatRequest: Identifiable, Equatable {
         return results.filter { counts[$0.id]?.count == 1 }.sorted { $0.sample.date > $1.sample.date }
     }
 }
+
+/// Two local, explicitly selected sources. The destination, original question,
+/// file names and worker identities never enter the comparison attachment.
+struct TextComparison {
+    enum Origin {
+        case watch(DocsWatch)
+        case files(ChannelFile, ChannelFile)
+    }
+
+    let origin: Origin
+    let owner: UUID?
+    let channel: UUID
+    let first: Passage
+    let second: Passage
+
+    static let question =
+        "Compare these two texts. What differences matter, what remains uncertain, and what should I check next? Cite A and B. Don’t take any actions."
+
+    static func supports(_ file: Passage) -> Bool {
+        file.dayPlan != true && file.timeOnlyPlan != true && file.comparisonAddress == nil
+            && file.textComparison != true && file.sharedKind != .link && file.source == nil
+            && file.text.utf8.count <= Passage.limit
+    }
+
+    init?(_ origin: Origin, in home: Channel, owner: UUID?) {
+        self.origin = origin
+        self.owner = owner
+        channel = home.id
+        switch origin {
+        case .watch(let watch):
+            guard let pending = watch.pending, let link = watch.baseline.documentation?.link,
+                link == pending.documentation?.link
+            else { return nil }
+            first = watch.baseline
+            second = pending
+        case .files(let left, let right):
+            guard left.id != right.id else { return nil }
+            first = left.file
+            second = right.file
+        }
+        guard Self.supports(first), Self.supports(second), available(in: home, owner: owner)
+        else { return nil }
+    }
+
+    func available(in home: Channel, owner: UUID?) -> Bool {
+        guard home.id == channel, self.owner == owner, home.archived != true else { return false }
+        switch origin {
+        case .watch(let watch):
+            return watch.channel == home.id && watch.owner == owner && home.docsWatch == watch
+        case .files(let left, let right):
+            return left.id.resolve(in: home)?.passage == first
+                && right.id.resolve(in: home)?.passage == second
+        }
+    }
+
+    var difference: PageComparison.Change? { PageComparison.Change(first.text, second.text) }
+
+    func attachment(full: Bool) throws -> Passage {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        func block(_ label: String, _ file: Passage, _ text: String?) throws -> String {
+            var lines = [label]
+            if let docs = file.documentation, let link = docs.link {
+                lines += [
+                    link.absoluteString,
+                    docs.scope + " · " + ISO8601DateFormatter().string(from: docs.fetched),
+                ]
+            } else if file.pdfPages != nil {
+                lines.append("Selected PDF text. Layout and images may be missing.")
+            } else if file.photoText == true {
+                lines.append("Recognized photo text. Check for reading errors.")
+            } else if file.sharedKind == .excerpt {
+                lines.append("Partial shared article text.")
+            }
+            if let text { lines.append(String(decoding: try encoder.encode(text), as: UTF8.self)) }
+            return lines.joined(separator: "\n")
+        }
+        let change = difference
+        let scope =
+            full
+            ? "Both saved texts. Original sources may be incomplete."
+            : (change == nil
+                ? "Saved text matches. Only source details included."
+                : "First difference only. Other changes may be omitted.")
+        let a = try block("A", first, full ? first.text : change?.before)
+        let b = try block("B", second, full ? second.text : change?.after)
+        let bytes = Data([scope, a, b].joined(separator: "\n\n").utf8)
+        guard bytes.count <= Passage.limit else {
+            throw Problem("This comparison exceeds 32 KB. Choose the first difference or shorter texts.")
+        }
+        var file = try Passage(name: "Text comparison", bytes: bytes)
+        file.textComparison = true
+        return file
+    }
+}

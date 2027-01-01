@@ -1474,9 +1474,12 @@ struct DocsWatchDetails: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let id: UUID
+    var close: (() -> Void)? = nil
     @State private var problem: String?
     @State private var stopping = false
     @State private var accepting = false
+    @State private var comparing = false
+    @State private var prepared = false
 
     var body: some View {
         List {
@@ -1551,6 +1554,29 @@ struct DocsWatchDetails: View {
             Text("Edits earlier on the page can shift numbered excerpts. Checks pause while you review.")
         }
         Section {
+            if let pair = TextComparison(.watch(watch), in: store.channel, owner: store.state.owner) {
+                Button("Ask about changes", systemImage: "text.bubble") { comparing = true }
+                    .sheet(
+                        isPresented: $comparing,
+                        onDismiss: {
+                            guard prepared else { return }
+                            prepared = false
+                            if let close { close() } else { dismiss() }
+                        }
+                    ) {
+                        NavigationStack {
+                            TextComparisonReview(pair: pair) {
+                                prepared = true
+                                comparing = false
+                            }
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Cancel") { comparing = false }
+                                }
+                            }
+                        }
+                    }
+            }
             Button("Attach latest to draft", systemImage: "paperclip") { apply(.attach, watch) }
                 .disabled(!store.channel.acceptsShare || watch.owner != store.state.owner)
             Button("Use latest for future checks") { accepting = true }

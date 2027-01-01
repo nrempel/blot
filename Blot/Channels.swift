@@ -961,7 +961,7 @@ struct Details: View {
         if let watch = store.channel.docsWatch {
             Section {
                 NavigationLink {
-                    DocsWatchDetails(id: watch.id)
+                    DocsWatchDetails(id: watch.id, close: { dismiss() })
                 } label: {
                     Label("OpenAI Docs check", systemImage: "eye")
                 }

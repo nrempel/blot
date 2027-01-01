@@ -166,7 +166,10 @@ struct DraftReview: Identifiable {
     let model: String
     let excerpts: [ResultSummary]
 
-    var history: [Worker] { snapshot.recentExchanges(excludingSources: snapshot.references) }
+    var history: [Worker] {
+        snapshot.passage?.textComparison == true
+            ? [] : snapshot.recentExchanges(excludingSources: snapshot.references)
+    }
 
     func scope(_ choices: RequestChoices) -> Channel { choices.applying(to: snapshot) }
 
@@ -1402,6 +1405,21 @@ final class Store: ObservableObject {
             }
             return false
         }
+    }
+
+    func prepareComparison(_ pair: TextComparison, full: Bool, draft: String) throws {
+        guard canChangeDraft, !away, channel.acceptsShare, channel.draft == draft,
+            pair.available(in: channel, owner: state.owner),
+            let index = state.channels.firstIndex(where: { $0.id == pair.channel })
+        else { throw Problem("The drafts or sources changed. Review both texts again.") }
+        var next = state
+        next.channels[index].passage = try pair.attachment(full: full)
+        if draft.isEmpty { next.channels[index].draft = TextComparison.question }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the comparison. Your draft is unchanged.")
+        }
+        state = next
     }
 
     func reuse(_ row: ChannelFile) -> Bool {

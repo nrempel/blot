@@ -22,6 +22,7 @@ enum DocsChecks {
             print("Local filter reached final excerpt of", review.excerpts.count)
             let selected = try review.attachment([0, review.excerpts.count - 1])
             try await checkDraft(selected)
+            try await checkTextComparison(file, last)
             print("Restored first and last excerpts together, bytes", selected.text.utf8.count)
         }
         guard file.documentation?.link == first.url, !file.text.isEmpty else { throw Problem.invalid }
@@ -279,12 +280,22 @@ extension DocsChecks {
         assert(review.pending == changed.excerpts[0] && review.baseline == baseline)
         assert(reopened.channel.passage == nil && reopened.channel.turns.isEmpty)
         assert(reopened.checkDocsOnReturn(now: review.next) == nil)
+        let copies = TextComparison(.watch(review), in: reopened.channel, owner: nil)!
+        let local = Store(localFolder: root.appendingPathComponent("compare"))
+        local.state = reopened.state
+        local.channel.draft = ""
+        try local.prepareComparison(copies, full: true, draft: "")
+        assert(local.channel.docsWatch == review && local.channel.draft == TextComparison.question)
+        assert(local.channel.passage?.text.contains(baseline.text) == true)
+        assert(local.channel.passage?.text.contains("New text") == true)
+        assert(local.channel.turns.isEmpty)
         rejects { try reopened.changeDocsWatch(.stop, channel: id, owner: nil, expected: saved) }
         rejects { try reopened.changeDocsWatch(.attach, channel: id, owner: UUID(), expected: review) }
         try reopened.changeDocsWatch(.attach, channel: id, owner: nil, expected: review)
         assert(reopened.channel.draft == "Private question" && reopened.channel.passage == review.pending)
         rejects { try reopened.changeDocsWatch(.attach, channel: id, owner: nil, expected: review) }
         try reopened.changeDocsWatch(.accept, channel: id, owner: nil, expected: review)
+        assert(!copies.available(in: reopened.channel, owner: nil))
         let accepted = reopened.channel.docsWatch!
         assert(accepted.baseline == review.pending && accepted.pending == nil)
         let cancelled = reopened.checkDocsOnReturn(now: accepted.next) { _ in

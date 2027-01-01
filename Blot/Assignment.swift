@@ -623,6 +623,13 @@ struct AttachmentContent: View {
                     .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
+            if file.textComparison == true {
+                Text(
+                    "Two saved texts. Recent conversation stays out. Your enabled brief and writing preferences still apply."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
             if file.dayPlan == true {
                 Text(
                     file.timeOnlyPlan == true

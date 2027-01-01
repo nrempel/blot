@@ -50,6 +50,12 @@ Sign-in does not send a draft. Model discovery happens after authorization and a
 
 Requests set `store: false`. This is a protocol setting, not a guarantee of zero provider retention. Review the terms for your ChatGPT workspace before sending sensitive data.
 
+## Comparing saved text
+
+**Compare with another file** reads two saved text attachments in the current channel. **Ask about changes** in an OpenAI Docs check uses its saved and incoming copies. Both comparisons run locally. The preview shows the passages around the first difference by default. You can include both saved texts instead. Docs copies include the page address, read time and coverage. File names and original questions are not added to the attachment, though quoted content may contain sensitive details. Browser snapshots, links, day plans and other comparisons have separate review paths.
+
+Preparing the draft saves a new copy. Removing either original or stopping a check does not remove this draft. Sending to OpenAI includes the comparison, your message, any explicitly selected answers and enabled channel brief and writing preferences. Automatic recent exchanges are excluded for this attachment, including replies and retries. The answer can itself appear in later channel history.
+
 ## OpenAI Docs
 
 **Watch this text…** gives the current channel permission to fetch one public documentation page when you return, at most once every 24 hours. The Docs server receives the page URL and client protocol information. The filter phrase, excerpt number, saved copy, account credentials and draft stay on the phone. Blot retains the selected excerpt, check time and outcome, plus the new excerpt when different. A difference pauses further reads until review. Muting hides the conversation prompt and leaves the permission in place. Stop the check, archive the channel or clear it to remove the permission and check copies. Drafts or messages containing separately attached material have their own lifetime.
