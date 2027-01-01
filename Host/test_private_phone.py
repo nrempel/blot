@@ -2,7 +2,9 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
+from contextlib import contextmanager
 import http.client
+import multiprocessing
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,40 @@ from private_phone import device, tls
 
 HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
+
+
+def serve(connection, root, jobs, codes):
+    """No parent Python objects, grants or open sockets survive this launch."""
+    with connection:
+        private = HOST, "127.0.0.1", tls(root / "test.crt", root / "test.key"), *codes
+        with sessions(root, jobs, private=private):
+            connection.send("ready")
+            connection.recv()
+
+
+@contextmanager
+def host_process(root, jobs, codes):
+    context = multiprocessing.get_context("spawn")
+    parent, child = context.Pipe()
+    process = context.Process(target=serve, args=(child, root, jobs, codes))
+    with parent:
+        process.start()
+        child.close()
+        try:
+            if not parent.poll(10) or parent.recv() != "ready":
+                raise RuntimeError("Test listener did not start")
+            yield
+        finally:
+            try:
+                if process.is_alive():
+                    parent.send("shutdown")
+            finally:
+                process.join(10)
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+                if process.exitcode != 0:
+                    raise RuntimeError("Test listener failed to exit normally")
 
 
 class Pairing(unittest.TestCase):
@@ -180,6 +216,28 @@ class Pairing(unittest.TestCase):
                 self.assertEqual(conflict.result()[0], 400)
                 self.assertEqual(submit.call_count, 2)
 
+    def test_recover_after_host_exit(self):
+        jobs = [(self.job, PAGES[0])]
+        with host_process(self.root, jobs, ["01234567"]):
+            status, first = self.request()
+            self.assertEqual(status, 200)
+            self.assertTrue(first["canStart"])
+        # A durable receipt is the only job state available to the fresh host.
+        folder = self.root / self.job
+        folder.mkdir()
+        receipt = {"id": self.job, "url": PAGES[0], "status": "source-unavailable"}
+        (folder / "evidence.json").write_text(json.dumps(receipt))
+        with host_process(self.root, jobs, ["87654321"]):
+            for key in ["secret", "readSecret"]:
+                self.assertEqual(self.request(self.path, "GET", None,
+                                              Authorization="Bearer " + first[key])[0], 403)
+            status, resumed = self.request(body="87654321")
+            self.assertEqual(status, 200)
+            self.assertFalse(resumed["canStart"])
+            auth = "Bearer " + resumed["secret"]
+            self.assertEqual(self.request(self.path, "PUT", PAGES[0], Authorization=auth)[0], 403)
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=auth), (200, receipt))
+
     @unittest.skipUnless(LIVE, "Pass --live for two private jobs with rootless Docker")
     def test_pair_relaunch(self):
         archive = self.root / "swift"
@@ -187,7 +245,7 @@ class Pairing(unittest.TestCase):
         jobs = [(self.job, PAGES[0]), (str(uuid4()), PAGES[1])]
         secrets = []
         try:
-            with sessions(self.root, jobs, private=(*self.private, "87654321")):
+            with host_process(self.root, jobs, ["01234567", "87654321"]):
                 for index, (key, page) in enumerate(jobs):
                     status, grant = self.request(body=["01234567", "87654321"][index])
                     self.assertEqual(status, 200)
@@ -203,7 +261,7 @@ class Pairing(unittest.TestCase):
                     self.assertEqual([task.result()[0] for task in starts], [202, 202])
             containers = {inspect(self.root / key)[0] for key, _ in jobs}
             self.assertEqual(len(containers), 2)
-            with sessions(self.root, jobs, private=(*self.private[:3], "01357924", "24681357")):
+            with host_process(self.root, jobs, ["01357924", "24681357"]):
                 for index, (key, page) in enumerate(jobs):
                     status, grant = self.request(body=["01357924", "24681357"][index])
                     self.assertEqual(status, 200)
@@ -224,6 +282,7 @@ class Pairing(unittest.TestCase):
                     self.assertEqual(client("private-recover", archive, {
                         "invitation": invitation, "result": self.payload,
                     }), "recovered")
+            self.assertEqual({inspect(self.root / key)[0] for key, _ in jobs}, containers)
             for key, page in reversed(jobs):
                 self.assertEqual(client("attach", archive, key), "attached " + page)
             for saved in archive.rglob("*"):
