@@ -1923,6 +1923,12 @@ Local scripts/test.sh, strict formatting, parsing and project checks passed. Tes
 
 Local scripts/test.sh, strict Swift formatting, parsing and project checks passed. Controlled interruption with an independent worker still running proved that the reviewed ending matched the sent input, cancellation and relaunch sent nothing, a new draft prevented confirmation and duplicate approval produced just one request. Both results and the unrelated draft survived reload. Still check actual answer continuity, plan usage, VoiceOver and large text with a private account. Batch the planner, source review, browser excerpt and continuation for an unsigned Xcode compile without a screenshot tour.
 
+### Recover a stalled or disconnected stream
+
+Foreground answers now detect a 30-second byte timeout and iOS network path loss or interface changes. A transient interruption can trigger at most two delayed attempts with capped exponential backoff and jitter. A retry sends a new HTTP request with the partial ending as context when available. OpenAI’s [ChatGPT-plan preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) require `store: false` and omit `previous_response_id` on HTTP. The same docs describe continuation only within a single authenticated WebSocket connection, not after that connection is lost. Blot uses no WebSocket and does not rely on that mechanism. Already executed read-only tools are not rerun; an attempted tool with side effects disables automatic retry for the entire turn. Documented plan errors and pre-stream admission denials remain distinct from network loss. Exhaustion or backgrounding saves the partial text and shows a timestamped **Paused** state instead of a completed answer.
+
+The iPhone app stays foreground-only by default because the ChatGPT-plan route excludes Responses `background`. As a follow-up, evaluate iOS 26’s [BGContinuedProcessingTask](https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask) for a turn the user already started, with system progress, Stop and express consent under [Sign in with ChatGPT Terms §3.1](https://openai.com/policies/sign-in-with-chatgpt-terms/). Verify network lifetime, cancellation and expiration on a physical iPhone before offering it. This change does not enable it.
+
 ## Review continued answers as one export
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53181448152) and the batched [unsigned Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53181447092) passed on 5dd3fd9. A new continuation now marks the exact saved partial answer. In Work and results, a finished version can include the preceding parts in its Files or share preview, with visible breaks. Joining starts off and resets on version selection. It leaves model context unchanged. Keep generated continuation prompts visible in the thread but skip them for editing copies, reminders, reusable instructions, preference suggestions and specialist creation. Older archives have no link and retain their existing behavior.
@@ -2033,6 +2039,10 @@ Documentation only. No app code, capability or provider was added or enabled.
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.
 
 Tests/DeviceChecks.py checks four things. Every earlier check is still present. The results table matches the walkthrough. Links into both pages resolve. The runbook names only milestones and options the launcher supports. This change is documentation only and used no account, so nothing in the runbook has been verified yet.
+
+## Keep Stop reachable while an answer streams
+The composer keeps **Stop answer** in reach while Blot writes, preserves the unsent draft and stops auto-following when you scroll up.
+The fictional streaming UI tests cover the stop action and draft preservation at default text size, the largest text size and in dark mode. No account or plan request is needed.
 
 ## Check the experience review stress cases
 

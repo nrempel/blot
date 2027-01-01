@@ -3,6 +3,9 @@ import Foundation
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
+#if canImport(Network)
+    import Network
+#endif
 
 protocol PlanGrant: Sendable {
     func access() async throws -> String
@@ -36,12 +39,104 @@ struct Model: Decodable, Identifiable {
     var id: String { slug }
 }
 
+struct StreamRetryPolicy: Sendable {
+    var maxRetries = 2
+    var baseDelay: TimeInterval = 1
+    var maxDelay: TimeInterval = 4
+    var jitter: @Sendable () -> Double = { .random(in: 0.5...1) }
+    var sleep: @Sendable (TimeInterval) async throws -> Void = {
+        try await Task.sleep(for: .seconds($0))
+    }
+
+    struct State {
+        private var attempts = 0
+        private var attemptedSideEffect = false
+
+        mutating func record(_ effect: DeviceCall.Effect) {
+            if effect == .sideEffect { attemptedSideEffect = true }
+        }
+
+        mutating func delay(for problem: Problem, policy: StreamRetryPolicy) -> TimeInterval? {
+            guard attempts < policy.maxRetries, !attemptedSideEffect, !problem.retryDenied,
+                problem.recovery == .interrupted, problem.streamInterruption != nil
+            else { return nil }
+            let delay = min(policy.maxDelay, policy.baseDelay * pow(2, Double(attempts)))
+            attempts += 1
+            return delay * min(1, max(0, policy.jitter()))
+        }
+    }
+}
+
+private final class StreamWatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private let clock = ContinuousClock()
+    private let close: () -> Void
+    private var activity = ContinuousClock().now
+    private var closed = false
+    private var failure: Problem.StreamInterruption?
+
+    init(close: @escaping () -> Void) { self.close = close }
+
+    var interruption: Problem? { lock.withLock { failure?.problem } }
+
+    func pulse() { lock.withLock { activity = clock.now } }
+
+    func waitForStall(seconds: TimeInterval) async {
+        let timeout = Duration.seconds(seconds)
+        do {
+            while true {
+                let deadline = lock.withLock { activity.advanced(by: timeout) }
+                try await clock.sleep(until: deadline)
+                let finished = lock.withLock {
+                    if closed { return true }
+                    guard activity.duration(to: clock.now) >= timeout else { return false }
+                    stop(.stalled)
+                    return true
+                }
+                if finished { return }
+            }
+        } catch {}
+    }
+
+    func finish() { lock.withLock { stop(nil) } }
+
+    private func stop(_ reason: Problem.StreamInterruption?) {
+        guard !closed else { return }
+        closed = true
+        failure = reason
+        close()
+    }
+
+    #if canImport(Network)
+        private var interfaces: [String]?
+
+        func pathChanged(_ path: NWPath) {
+            let types: [NWInterface.InterfaceType] = [.wifi, .cellular, .wiredEthernet]
+            let active = path.availableInterfaces.filter {
+                types.contains($0.type) && path.usesInterfaceType($0.type)
+            }.map(\.name).sorted()
+            lock.withLock {
+                if path.status != .satisfied {
+                    stop(.lost)
+                } else if let interfaces, interfaces != active {
+                    stop(.changed)
+                } else {
+                    interfaces = active
+                }
+            }
+        }
+    #endif
+}
+
 struct Inference {
     let account: any PlanGrant
     var allowSecondTool = false
     // The archive must stop promising local-only delivery before URLSession
     // can see either the initial request or a tool result.
     var beforeOpen: (@MainActor @Sendable () throws -> Void)? = nil
+    var stallTimeout: TimeInterval = 30
+    var retryPolicy = StreamRetryPolicy()
+    var mayRetryStream: @MainActor @Sendable () -> Bool = { true }
 
     private func request(_ path: String) async throws -> URLRequest {
         try Task.checkCancellation()
@@ -139,18 +234,32 @@ struct Inference {
             openPage: (@MainActor (String, Date) async throws -> PageOutcome)?,
             deliver: @escaping @MainActor (String) -> Void
         ) async throws {
+            #if DEBUG && targetEnvironment(simulator)
+                if StreamFixture.enabled {
+                    try await stream(
+                        model: model, input: input, preference: preference,
+                        open: StreamFixture.open, started: started, performTool: performTool,
+                        openPage: openPage, deliver: deliver
+                    )
+                    return
+                }
+            #endif
+            let session = NoRedirect.makeSession(requestTimeout: stallTimeout)
+            defer { session.invalidateAndCancel() }
             try await stream(
                 model: model, input: input, preference: preference,
                 open: { request in
-                    let (bytes, response) = try await NoRedirect.session.bytes(for: request)
+                    let (bytes, response) = try await session.bytes(for: request)
                     return (bytes.lines, response, { bytes.task.cancel() })
-                }, started: started, performTool: performTool, openPage: openPage, deliver: deliver)
+                }, nativeTransport: true, started: started, performTool: performTool, openPage: openPage,
+                deliver: deliver)
         }
     #endif
 
     func stream<Lines: AsyncSequence>(
         model: String, input: [[String: String]], preference: String,
         open: (URLRequest) async throws -> (Lines, URLResponse, () -> Void),
+        nativeTransport: Bool = false,
         started: @escaping @MainActor () -> Void = {},
         performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation? = { call, _ in
             try call.calculate()
@@ -178,10 +287,12 @@ struct Inference {
         var clockUsed = false
         let budget = allowSecondTool ? 2 : 1
         var executed = Set<String>()
+        var recovery = StreamRetryPolicy.State()
         var round = 0
         var pagesOpened = 0
         // Each pass ends the answer or spends one of a fixed number of calls.
         while true {
+            var partial = ""
             let pagesLeft = openPage == nil ? 0 : PageReader.callCap - pagesOpened
             let available = round < budget || pagesLeft > 0
             var instruction: String
@@ -206,12 +317,8 @@ struct Inference {
                 "tools": (round < budget ? deviceTools : [])
                     + (pagesLeft > 0 ? [DeviceCall.pageDefinition] : []),
             ]
-            // Each HTTP response has its own acknowledgement. The tool call
-            // alone says nothing about delivery of the follow-up request.
-            var reader = StreamEvent.Reader()
-            var acknowledged = false
             var body: [String: Any] = [
-                "model": model, "input": history, "stream": true, "store": false,
+                "model": model, "stream": true, "store": false,
                 "tools": available ? [tools] : [],
                 "instructions": """
                 You are Blot, a concise iPhone assistant. Plain text. You cannot edit, publish,
@@ -235,96 +342,57 @@ struct Inference {
                 """,
             ]
             if available { body["parallel_tool_calls"] = false }
-            // Prepare even large attachments before the final grant and context checks.
-            let payload = try JSONSerialization.data(withJSONObject: body)
-            var request = try await request("responses")
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-            request.httpBody = payload
-            try await beforeOpen?()
-            try Task.checkCancellation()
-            let (lines, response, close) = try await open(request)
-            defer { close() }
-            if (response as? HTTPURLResponse)?.statusCode != 200 {
-                var errorBody = Data()
-                var truncated = false
+            var output: [[String: Any]]
+            var sent: [[String: Any]]
+            while true {
+                sent = history
+                if !partial.isEmpty {
+                    let excerpt = partial.count > 6000 ? ResultSummary.endingExcerpt(partial) : partial
+                    sent += [
+                        ["role": "assistant", "content": excerpt],
+                        [
+                            "role": "developer",
+                            "content": """
+                            The preceding assistant text is the saved ending of an interrupted answer.
+                            Continue exactly where it stopped. Do not repeat or summarize the text already sent.
+                            """,
+                        ],
+                    ]
+                }
+                body["input"] = sent
+                // Prepare even large attachments before the final grant and context checks.
+                let payload = try JSONSerialization.data(withJSONObject: body)
+                var request = try await request("responses")
+                request.httpMethod = "POST"
+                request.timeoutInterval = stallTimeout
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                request.httpBody = payload
+                try await beforeOpen?()
+                try Task.checkCancellation()
+                var received = ""
                 do {
-                    for try await line in lines {
-                        try Task.checkCancellation()
-                        guard errorBody.count + line.utf8.count <= 16384 else {
-                            truncated = true
-                            break
-                        }
-                        errorBody.append(contentsOf: line.utf8)
-                    }
-                } catch {
+                    output = try await receive(
+                        request, open: open, nativeTransport: nativeTransport, started: started,
+                        deliver: deliver, received: &received)
+                    break
+                } catch let problem as Problem {
                     try Task.checkCancellation()
-                    // A body read failure cannot undo a confirmed HTTP denial.
-                    truncated = true
-                }
-                try Task.checkCancellation()
-                try check(response, body: errorBody, truncated: truncated)
-            }
-            var completed = false
-            var output = [[String: Any]]()
-            var received = ""
-            var buffer = ""
-            var flushed = Date()
-            var wrote = false
-            do {
-                for try await line in lines {
+                    guard let delay = recovery.delay(for: problem, policy: retryPolicy),
+                        await mayRetryStream()
+                    else { throw problem }
+                    partial += received
+                    try await retryPolicy.sleep(delay)
                     try Task.checkCancellation()
-                    let event = try reader.read(line)
-                    if !acknowledged && event != .ignore && event != .complete {
-                        acknowledged = true
-                        await started()
-                        try Task.checkCancellation()
-                    }
-                    switch event {
-                    case .ignore, .started: continue
-                    case .append(let text):
-                        #if targetEnvironment(simulator)
-                            if !wrote && !text.isEmpty { SessionMilestone.textDelta.record() }
-                        #endif
-                        received += text
-                        buffer += text
-                        if !wrote || Date().timeIntervalSince(flushed) > 0.06 {
-                            await deliver(buffer)
-                            buffer = ""
-                            flushed = Date()
-                            wrote = true
-                        }
-                    case .complete:
-                        let final = try StreamCompletion(line: line, received: received)
-                        if !acknowledged {
-                            acknowledged = true
-                            await started()
-                            try Task.checkCancellation()
-                        }
-                        output = final.output
-                        buffer += final.tail
-                        completed = true
-                    }
-                    if completed { break }
+                    guard await mayRetryStream() else { throw problem }
                 }
-            } catch {
-                if !buffer.isEmpty { await deliver(buffer) }
-                try Task.checkCancellation()
-                if let problem = error as? Problem { throw problem.received(response) }
-                if let network = error as? URLError { throw Problem.transport(network).received(response) }
-                if error is CancellationError { throw error }
-                throw Problem.interrupted.received(response)
             }
-            if !buffer.isEmpty { await deliver(buffer) }
             try Task.checkCancellation()
-            guard completed else { throw Problem.interrupted.received(response) }
             guard
                 let call = try DeviceCall(
                     output: output, round: round, allowSecond: allowSecondTool, pagesLeft: pagesLeft,
                     pagesOpened: pagesOpened)
             else {
-                guard wrote || !buffer.isEmpty else { throw Problem.interrupted.received(response) }
                 #if targetEnvironment(simulator)
                     SessionMilestone.answerComplete.record()
                     if clockUsed { SessionMilestone.clockRoundTrip.record() }
@@ -337,12 +405,13 @@ struct Inference {
                 throw Problem(
                     "ChatGPT repeated a tool call identifier. Blot stopped before running it again.")
             }
+            recovery.record(call.effect)
             let reading = Date()
             if let address = call.page, let openPage {
                 pagesOpened += 1
                 let page = try await openPage(address, reading)
                 try Task.checkCancellation()
-                history += output
+                history = sent + output
                 history.append(call.result(now: reading, page: page))
                 continue
             }
@@ -350,11 +419,161 @@ struct Inference {
             let calculation = try await performTool(call, reading)
             clockUsed = clockUsed || calculation == nil
             try Task.checkCancellation()
-            history += output
+            history = sent + output
             history.append(call.result(now: reading, calculation: calculation))
         }
     }
+
+    private func receive<Lines: AsyncSequence>(
+        _ request: URLRequest,
+        open: (URLRequest) async throws -> (Lines, URLResponse, () -> Void),
+        nativeTransport: Bool, started: @escaping @MainActor () -> Void,
+        deliver: @escaping @MainActor (String) -> Void, received: inout String
+    ) async throws -> [[String: Any]] where Lines.Element == String {
+        let lines: Lines
+        let response: URLResponse
+        let close: () -> Void
+        do {
+            (lines, response, close) = try await open(request)
+        } catch let network as URLError {
+            try Task.checkCancellation()
+            throw streamProblem(network)
+        }
+        let watch = StreamWatch(close: close)
+        // URLSession measures inactivity on the bytes, including incomplete SSE lines.
+        // An injected line stream has no URLSession timer.
+        let timeout = nativeTransport ? nil : Task { await watch.waitForStall(seconds: stallTimeout) }
+        #if canImport(Network)
+            let monitor = nativeTransport ? NWPathMonitor() : nil
+            monitor?.pathUpdateHandler = { watch.pathChanged($0) }
+            monitor?.start(queue: DispatchQueue(label: "Blot.stream.path"))
+        #endif
+        defer {
+            timeout?.cancel()
+            #if canImport(Network)
+                monitor?.cancel()
+            #endif
+            watch.finish()
+        }
+        if (response as? HTTPURLResponse)?.statusCode != 200 {
+            var errorBody = Data()
+            var truncated = false
+            do {
+                for try await line in lines {
+                    if !nativeTransport { watch.pulse() }
+                    try Task.checkCancellation()
+                    guard errorBody.count + line.utf8.count <= 16384 else {
+                        truncated = true
+                        break
+                    }
+                    errorBody.append(contentsOf: line.utf8)
+                }
+            } catch {
+                try Task.checkCancellation()
+                // A body read failure cannot undo a confirmed HTTP denial.
+                truncated = true
+            }
+            try Task.checkCancellation()
+            try check(response, body: errorBody, truncated: truncated || watch.interruption != nil)
+        }
+        var reader = StreamEvent.Reader()
+        var acknowledged = false
+        do {
+            for try await line in lines {
+                if !nativeTransport { watch.pulse() }
+                try Task.checkCancellation()
+                let event = try reader.read(line)
+                if !acknowledged && event != .ignore && event != .complete {
+                    acknowledged = true
+                    await started()
+                    try Task.checkCancellation()
+                }
+                switch event {
+                case .ignore, .started: continue
+                case .append(let text):
+                    #if targetEnvironment(simulator)
+                        if received.isEmpty { SessionMilestone.textDelta.record() }
+                    #endif
+                    received += text
+                    await deliver(text)
+                case .complete:
+                    let final = try StreamCompletion(line: line, received: received)
+                    if !acknowledged {
+                        await started()
+                        try Task.checkCancellation()
+                    }
+                    guard
+                        !received.isEmpty || !final.tail.isEmpty
+                            || final.output.contains(where: { $0["type"] as? String == "function_call" })
+                    else {
+                        throw Problem.interrupted
+                    }
+                    if !final.tail.isEmpty { await deliver(final.tail) }
+                    return final.output
+                }
+            }
+            throw watch.interruption ?? Problem.StreamInterruption.ended.problem
+        } catch {
+            try Task.checkCancellation()
+            if let problem = error as? Problem { throw problem.received(response) }
+            if let problem = watch.interruption { throw problem.received(response) }
+            if let network = error as? URLError { throw streamProblem(network).received(response) }
+            if error is CancellationError { throw error }
+            throw Problem.interrupted.received(response)
+        }
+    }
+
+    private func streamProblem(_ error: URLError) -> Problem {
+        switch error.code {
+        case .notConnectedToInternet: Problem.StreamInterruption.offline.problem
+        case .networkConnectionLost: Problem.StreamInterruption.lost.problem
+        case .timedOut: Problem.StreamInterruption.stalled.problem
+        case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+            Problem.StreamInterruption.unreachable.problem
+        default: Problem.transport(error)
+        }
+    }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+    struct StreamFixture: PlanGrant {
+        static var enabled: Bool {
+            ProcessInfo.processInfo.arguments.contains("--synthetic-stream-recovery")
+                && ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:)) != nil
+        }
+
+        func access() async throws -> String { "synthetic-stream-test" }
+
+        static func open(_ request: URLRequest) throws -> (
+            AsyncThrowingStream<String, Error>, URLResponse, () -> Void
+        ) {
+            let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            let input = body?["input"] as? [[String: String]] ?? []
+            let last = input.last?["content"] ?? ""
+            let (stream, pipe) = AsyncThrowingStream<String, Error>.makeStream()
+            let producer = Task {
+                if last.hasPrefix("Continue the interrupted answer") {
+                    pipe.yield(
+                        #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic continuation complete."}]}]}}"#
+                    )
+                    pipe.finish()
+                } else {
+                    if input.last?["role"] != "developer" {
+                        pipe.yield(
+                            #"data: {"type":"response.output_text.delta","delta":"Synthetic partial answer."}"#
+                        )
+                        try await Task.sleep(for: .seconds(last == "Test background recovery" ? 25 : 2))
+                    }
+                    pipe.finish(throwing: URLError(.networkConnectionLost))
+                }
+            }
+            pipe.onTermination = { _ in producer.cancel() }
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (stream, response, { pipe.finish() })
+        }
+    }
+#endif
 
 /// Only a completed provider search with inline URL annotations can produce
 /// a saved result. Never render streamed, uncited prose as verified research.

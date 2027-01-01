@@ -502,6 +502,12 @@ final class Store: ObservableObject {
             state = Workspace()
             locked = true
         }
+        #if DEBUG && targetEnvironment(simulator)
+            if StreamFixture.enabled {
+                accountStatus = .enabled("Synthetic stream test")
+                model = "Synthetic model"
+            }
+        #endif
     }
 
     var channel: Channel {
@@ -2110,7 +2116,10 @@ final class Store: ObservableObject {
         for task in repositoryJobs.values { task.cancel() }
         repositoryJobs.removeAll()
         for id in Array(jobs.keys) where !allowed.contains(id) { jobs.removeValue(forKey: id)?.cancel() }
-        for i in state.channels.indices { state.channels[i].pauseRunning(except: allowed) }
+        let background = away ? Date() : nil
+        for i in state.channels.indices {
+            state.channels[i].pauseRunning(except: allowed, background: background)
+        }
         return save()
     }
 
@@ -4124,7 +4133,11 @@ final class Store: ObservableObject {
         failures[worker.id] = nil
         #if DEBUG
             if tour {
-                finishExample(worker)
+                if ProcessInfo.processInfo.arguments.contains("--stream-tour") {
+                    streamExample(worker)
+                } else {
+                    finishExample(worker)
+                }
                 return
             }
         #endif
@@ -4162,7 +4175,11 @@ final class Store: ObservableObject {
                     worker.isWebSearch
                     ? [] : try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
                 change { $0.note = "Waiting for ChatGPT" }
-                let grant = CheckedGrant(account: account) { [weak self] in
+                var plan: any PlanGrant = account
+                #if DEBUG && targetEnvironment(simulator)
+                    if StreamFixture.enabled { plan = StreamFixture() }
+                #endif
+                let grant = CheckedGrant(account: plan) { [weak self] in
                     guard let self else { throw CancellationError() }
                     guard !self.away else { throw Problem.interrupted }
                     if let reason = self.state.requestPause {
@@ -4201,8 +4218,14 @@ final class Store: ObservableObject {
                                 "Couldn’t save delivery status. Blot held the request on this iPhone.")
                         }
                         self.state = sending
+                    },
+                    mayRetryStream: { [weak self] in
+                        self?.away == false
                     })
                 if worker.isWebSearch {
+                    #if DEBUG && targetEnvironment(simulator)
+                        guard !StreamFixture.enabled else { throw Problem.invalid }
+                    #endif
                     guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
                     let result = try await inference.lookup(
                         model: selectedModel, question: worker.instructions[0])
@@ -4261,10 +4284,7 @@ final class Store: ObservableObject {
                         openPage: self.pageOpener(
                             for: worker, in: next, input: input, check: { try grant.check() }),
                         deliver: { text in
-                            change {
-                                $0.note = "Writing"
-                                $0.answer += text
-                            }
+                            change { $0.appendStreamText(text) }
                         })
                     change {
                         $0.completeToolResponse()
@@ -4302,6 +4322,15 @@ final class Store: ObservableObject {
                         return
                     }
                     let recovery = problem?.recovery
+                    if !worker.isWebSearch, let reason = problem?.streamInterruption,
+                        recovery == .interrupted, problem?.retryDenied != true
+                    {
+                        $0.phase = .paused
+                        $0.networkPaused = true
+                        $0.retryable = true
+                        $0.note = $0.pauseNote(reason.rawValue, at: .now)
+                        return
+                    }
                     // Only offer a review. Login or consent clears the model
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
@@ -4345,6 +4374,7 @@ final class Store: ObservableObject {
                     let result = state.channels[i].workers.first(where: { $0.id == worker.id }),
                     result.generation == worker.generation,
                     state.channels[i].muteResults != true || result.phase == .blocked
+                        || result.phase == .paused
                 {
                     state.channels[i].recordUpdate(worker.id)
                     state.channels[i].unread = state.selected != window.route.channel
@@ -4379,6 +4409,7 @@ final class Store: ObservableObject {
 #if DEBUG
     extension Workspace {
         static var example: Workspace {
+            if ProcessInfo.processInfo.arguments.contains("--stream-tour") { return Workspace() }
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
             let funnel = Worker(
@@ -4482,6 +4513,29 @@ final class Store: ObservableObject {
     }
 
     extension Store {
+        private func streamExample(_ worker: Worker) {
+            jobs[worker.id] = Task {
+                for line in 1...240 {
+                    guard !Task.isCancelled,
+                        state.update(
+                            worker.id, generation: worker.generation,
+                            { current in
+                                current.requestWithheld = true
+                                current.appendStreamText(
+                                    "Field note \(line): The tide was low when the shorebird survey began.\n\n"
+                                )
+                            })
+                    else { return }
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                }
+                state.update(worker.id, generation: worker.generation) {
+                    $0.phase = .finished
+                    $0.note = "Example complete"
+                }
+                jobs[worker.id] = nil
+            }
+        }
+
         func finishExample(_ worker: Worker) {
             state.update(worker.id, generation: worker.generation) {
                 $0.phase = .finished
