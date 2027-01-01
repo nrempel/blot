@@ -620,9 +620,10 @@ struct StreamCompletion {
     let tail: String
 
     init(line: String, received: String) throws {
-        guard
+        guard line.hasPrefix("data:"),
             let event = try JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
                 as? [String: Any],
+            event["type"] as? String == "response.completed",
             let response = event["response"] as? [String: Any],
             response["status"] == nil || response["status"] as? String == "completed",
             response["error"] == nil || response["error"] is NSNull,

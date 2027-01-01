@@ -207,6 +207,10 @@ Added an isolated Debug UI check that opens SFSafariViewController, follows an H
 
 The portable suite now reads the OpenStep project via Foundation and resolves actual source and resource membership. Verified the app and UI test targets, privacy manifest, asset catalog and Calendar usage descriptions on Linux. Manual Debug type checking also passed for portable sources. The new Linux workflow uses the offline test path on pull requests and main without Apple signing, provider credentials or live calls. Workflow execution remains unverified until a matching event.
 
+## Parser property and fuzz checks
+
+Added `Tests/PropertyChecks.swift`, a deterministic seeded pure-Swift property suite covering untrusted input parsers: SSE and Responses stream decoding (`StreamEvent.Reader`, `StreamCompletion`, `WebAnswer`, `Inference`, `LocalBrowserGrant`, `DeviceCall`/`Calculation`), `Protocol.swift` helpers (`Untrusted.visible`/`line`/`publicHost`, `BrowserRequest`, `Callback`, `Retry-After`, discovery), GitHub commit and pull request decoding, portable document/PDF/photo/snapshot import helpers, MCP connector JSON-RPC/SSE decoding and evidence sanitization, and `Workspace`/`Archive` JSON decoding. Exercises arbitrary bytes, invalid UTF-8, truncated JSON, huge numbers, deep nesting, split multi-byte UTF-8 across chunk boundaries, round-trips and hidden-Unicode invariants while keeping runtime under a few seconds. Fixed two bugs found by the suite: `StreamCompletion` now verifies the `data:` prefix and `response.completed` event type, and `Connector` evidence sanitization now strips hidden Unicode tag characters via `Untrusted.visible`.
+
 ## Simulator build recovery
 
 [Run 52950459585](https://github.com/nrempel/blot/actions/runs/52950459585) stopped in compilation at the channel settings form on 6111237. No UI tests ran. Split the view builder by purpose and moved work history above context controls. Start simulator boot alongside compilation, preserve named captures on late failures and check both artifact filters for double-digit steps. No change to Xcode Cloud dispatch or distribution.

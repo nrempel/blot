@@ -628,17 +628,15 @@ final class Connector {
             default: partial = true
             }
         }
-        // Remove control and direction-override characters that could hide
+        // Remove control, tag and direction-override characters that could hide
         // text from the person reviewing it.
-        var text = String(
-            String.UnicodeScalarView(
-                pieces.joined(separator: "\n\n").unicodeScalars.filter { scalar in
-                    if scalar == "\n" || scalar == "\t" { return true }
-                    if (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value) {
-                        return false
-                    }
-                    return scalar.properties.generalCategory != .control
-                }))
+        var text = Untrusted.visible(
+            String(
+                String.UnicodeScalarView(
+                    pieces.joined(separator: "\n\n").unicodeScalars.filter { scalar in
+                        if scalar == "\n" || scalar == "\t" { return true }
+                        return scalar.properties.generalCategory != .control
+                    })))
         text = Self.secrets.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[redacted]")
         if text.utf8.count > ConnectorEvidence.limit {
