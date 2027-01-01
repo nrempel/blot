@@ -171,8 +171,9 @@ struct AnswerReview: View {
         let comparison = worker.passage?.comparisonLink
         let earlier = worker.earlierParts(before: answer)
         let included = joinedVersion == answer.id ? earlier : []
+        let reviewed = answer.citationEvidence ?? worker.evidence
         let output = answer.export(
-            including: sources ? worker.evidence : [], coverage: worker.coverage,
+            including: sources ? reviewed : [], coverage: worker.coverage,
             snapshot: sources ? worker.passage?.source : nil, comparison: sources ? comparison : nil,
             earlierParts: included)
         return ScrollView {
@@ -258,13 +259,15 @@ struct AnswerReview: View {
                         Text(source).font(.subheadline.weight(.medium))
                         Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
                         CitationWarning(
-                            review: worker.citations(in: (included + [answer.text]).joined(separator: "\n")))
+                            review: worker.citations(
+                                in: (included + [answer.text]).joined(separator: "\n"),
+                                reviewing: answer.citationEvidence))
                     }
                 }
-                if !worker.evidence.isEmpty {
+                if !reviewed.isEmpty {
                     DisclosureGroup("Review sources") {
                         VStack(alignment: .leading, spacing: 14) {
-                            ForEach(worker.evidence) { item in
+                            ForEach(reviewed) { item in
                                 if store.tour || store.sourceTour {
                                     Label(item.title, systemImage: "doc.text")
                                 } else {
@@ -291,9 +294,9 @@ struct AnswerReview: View {
                     )
                     .font(.footnote).foregroundStyle(.secondary)
                 }
-                if !worker.evidence.isEmpty || worker.passage?.source != nil || comparison != nil {
+                if !reviewed.isEmpty || worker.passage?.source != nil || comparison != nil {
                     Toggle(
-                        comparison != nil && worker.evidence.isEmpty
+                        comparison != nil && reviewed.isEmpty
                             ? "Include source link" : "Include source links and titles", isOn: $sources)
                 }
                 Divider()

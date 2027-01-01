@@ -19,6 +19,7 @@ struct RevisionStamp: Codable, Equatable {
     var responseStarted: Date?
     // Only an explicit continuation links this output to the next instruction.
     var continued: Bool?
+    var citationEvidence: [Evidence]?
 }
 
 struct SavedAnswer: Identifiable {
@@ -32,6 +33,7 @@ struct SavedAnswer: Identifiable {
     let text: String
     let instruction: String?
     let instructionIndex: Int
+    var citationEvidence: [Evidence]? = nil
 
     var label: String {
         switch phase {
@@ -186,26 +188,33 @@ extension Worker {
     var savedAnswers: [SavedAnswer] {
         let positions = answerPositions ?? legacyPositions
         var answers = [(index: Int, order: Int, answer: SavedAnswer)]()
-        func add(_ key: SavedAnswer.Key, _ index: Int, _ updated: Date?, _ phase: Phase?, _ text: String) {
+        func add(
+            _ key: SavedAnswer.Key, _ index: Int, _ updated: Date?, _ phase: Phase?, _ text: String,
+            citationEvidence: [Evidence]?
+        ) {
             guard !text.isEmpty else { return }
             let answer = SavedAnswer(
                 id: key, date: updated, phase: phase, text: text,
                 instruction: instructions.indices.contains(index) ? instructions[index] : nil,
-                instructionIndex: index)
+                instructionIndex: index, citationEvidence: citationEvidence)
             answers.append((index, answers.count, answer))
         }
         for attempt in attempts ?? [] {
-            add(.generation(attempt.id), attempt.instruction, attempt.updated, attempt.phase, attempt.answer)
+            add(
+                .generation(attempt.id), attempt.instruction, attempt.updated, attempt.phase, attempt.answer,
+                citationEvidence: archivedCitationEvidence(nil))
         }
         for offset in previous.indices {
             let stamp = revisions?.first { $0.offset == offset }
             let key = stamp.map { SavedAnswer.Key.generation($0.generation) } ?? .legacy(id, offset)
             add(
                 key, positions.indices.contains(offset) ? positions[offset] : -1, stamp?.updated,
-                stamp?.phase, previous[offset])
+                stamp?.phase, previous[offset], citationEvidence: archivedCitationEvidence(stamp))
         }
         if phase != .running {
-            add(.generation(generation), instructions.count - 1, updated, phase, answer)
+            add(
+                .generation(generation), instructions.count - 1, updated, phase, answer,
+                citationEvidence: investigationCitationEvidence)
         }
         return answers.sorted { ($0.index, $0.order) > ($1.index, $1.order) }.map(\.answer)
     }

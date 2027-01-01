@@ -512,7 +512,8 @@ struct Channel: Codable, Identifiable {
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
                 phase: revised.phase, requestModel: revised.requestModel,
                 reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
-                responseStarted: revised.responseStarted, continued: continuing ? true : nil)
+                responseStarted: revised.responseStarted, continued: continuing ? true : nil,
+                citationEvidence: revised.investigationCitationEvidence)
             revised.revisions = (revised.revisions ?? []) + [stamp]
         } else if revised.requestModel != nil || revised.responseStarted != nil {
             // There are no words to archive, but the replaced request may
@@ -2258,16 +2259,25 @@ struct GitHubCitations: Equatable {
 }
 
 extension Worker {
+    var investigationCitationEvidence: [Evidence]? {
+        guard let investigation else { return nil }
+        return investigation.answerEvidence ?? evidence
+    }
+
+    func archivedCitationEvidence(_ stamp: RevisionStamp?) -> [Evidence]? {
+        stamp?.citationEvidence ?? (investigation == nil ? nil : [])
+    }
+
     /// Resolve references only within this worker's reviewed selection. A
     /// matching identifier says nothing about the truth of the surrounding claim.
-    func citations(in text: String) -> GitHubCitations {
+    func citations(in text: String, reviewing reviewed: [Evidence]? = nil) -> GitHubCitations {
         guard let repo, !coverage.isEmpty || !evidence.isEmpty, (try? PublicHistory(repo)) != nil else {
             return GitHubCitations(text: AttributedString(text), unmatched: [])
         }
         var result = AttributedString()
         var cursor = text.startIndex
         var unmatched = [String]()
-        let rows = investigation?.answerEvidence ?? evidence
+        let rows = reviewed ?? investigationCitationEvidence ?? evidence
         let reviewedPulls = Set(
             rows.flatMap {
                 $0.pulls?.items.compactMap { pull in

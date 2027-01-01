@@ -80,7 +80,9 @@ struct WorkerThread: View {
                                     ? "Partial answer"
                                     : (stamp?.phase == .running
                                         ? "Interrupted by your correction" : "Earlier answer")
-                                answer(previous, title: title, worker: worker, stamp: stamp)
+                                answer(
+                                    previous, title: title, worker: worker, stamp: stamp,
+                                    reviewed: worker.archivedCitationEvidence(stamp))
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
                                         VStack(alignment: .leading, spacing: 8) {
@@ -177,7 +179,10 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(_ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil)
+    private func answer(
+        _ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil,
+        reviewed: [Evidence]? = nil
+    )
         -> some View
     {
         VStack(alignment: .leading, spacing: 9) {
@@ -191,7 +196,7 @@ struct WorkerThread: View {
             if stamp?.phase == .running, let started = stamp?.responseStarted {
                 Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
             }
-            ResultText(worker: worker, text: text)
+            ResultText(worker: worker, text: text, reviewed: reviewed)
         }
     }
 
@@ -425,6 +430,7 @@ private struct ReviewedSources: View {
 struct ResultText: View {
     let worker: Worker
     let text: String
+    var reviewed: [Evidence]? = nil
 
     var body: some View {
         Group {
@@ -433,7 +439,7 @@ struct ResultText: View {
             } else if worker.phase == .running || worker.repo == nil {
                 Text(text)
             } else {
-                let review = worker.citations(in: text)
+                let review = worker.citations(in: text, reviewing: reviewed)
                 Text(review.text)
                 CitationWarning(review: review)
             }

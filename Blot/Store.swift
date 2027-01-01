@@ -2742,7 +2742,8 @@ final class Store: ObservableObject {
                         let stamp = RevisionStamp(
                             offset: $0.previous.count, generation: UUID(), updated: $0.updated,
                             phase: .stopped, requestModel: $0.requestModel,
-                            responseStarted: $0.responseStarted)
+                            responseStarted: $0.responseStarted,
+                            citationEvidence: $0.investigationCitationEvidence)
                         $0.revisions = ($0.revisions ?? []) + [stamp]
                         $0.answerPositions =
                             ($0.answerPositions ?? $0.legacyPositions)

@@ -164,6 +164,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await pauseAfterCorrection()
             try await stopDuringSynthesis()
             try await stopAfterCorrection()
+            try await keepArchivedCitations()
             try await emptyAndUnavailable()
             try await connectedSource()
         }
@@ -586,6 +587,59 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let finished = route.resolve(in: store.channel)!
             assert(finished.phase == .finished && finished.answer == "Checkout now requires confirmation.")
             assert(finished.previous == [prior])
+        }
+    }
+
+    private static func keepArchivedCitations() async throws {
+        try await fixture { store, question, folder in
+            let github = InvestigationGitHub(21, failedPage: "2")
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let (progress, ready) = AsyncStream<Void>.makeStream()
+            let (resume, release) = AsyncStream<Void>.makeStream()
+            let guessed = "commit 70000014"
+            let prior = "Checkout changed in commit 70000000 and maybe \(guessed)."
+            var requests = 0
+            let task = try store.investigate(question, source: source) { _, _, _, started, deliver in
+                requests += 1
+                started()
+                if requests == 1 {
+                    deliver(prior)
+                    ready.finish()
+                    for await _ in resume {}
+                } else {
+                    deliver("The first page includes commit 70000000.")
+                }
+            }
+            for await _ in progress {}
+            let route = route(store.channel)
+            let running = route.resolve(in: store.channel)!
+            store.channel.setReply("Only include checkout changes.", for: route.worker)
+            store.submitReply(route, generation: running.generation)
+            release.finish()
+            await task.value
+            let partial = route.resolve(in: store.channel)!
+            await github.recover()
+            let model = InvestigationModel()
+            model.answer = "Checkout also changed in \(guessed)."
+            try await store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
+                .value
+            let recovered = route.resolve(in: store.channel)!
+            try await store.retryInvestigation(recovered, at: route, source: source, synthesis: model.stream)
+                .value
+            let restored = Store(localFolder: folder)
+            let finished = route.resolve(in: restored.channel)!
+            let archived = finished.savedAnswers.first { $0.text == prior }!
+            let stamp = finished.stamp(beforeRevisionAt: 0)!
+            assert(finished.phase == .partial && finished.evidence.count == 21)
+            assert(finished.investigation?.modelPending == false)
+            assert(archived.citationEvidence == Array(finished.evidence.prefix(20)))
+            let old = finished.citations(in: archived.text, reviewing: archived.citationEvidence)
+            assert(old.unmatched == [guessed] && old.destinations == [finished.evidence[0].url])
+            assert(finished.archivedCitationEvidence(stamp) == archived.citationEvidence)
+            assert(finished.archivedCitationEvidence(nil) == [])
+            assert(finished.citations(in: finished.answer).destinations == [finished.evidence[20].url])
+            let export = archived.export(including: archived.citationEvidence!)
+            assert(!export.contains(finished.evidence[20].url.absoluteString))
         }
     }
 
