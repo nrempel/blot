@@ -1024,8 +1024,10 @@ struct Details: View {
                 ) {
                     source = true
                 }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
-                if let repo = store.channel.repo, github.account(for: store.channel.id) == nil,
-                    store.channel.onReturn != nil || store.channel.nextReview(for: repo, now: .now) != nil
+                if let repo = store.channel.repo,
+                    store.channel.onReturn != nil
+                        || (github.account(for: store.channel.id) == nil
+                            && store.channel.nextReview(for: repo, now: .now) != nil)
                 {
                     NavigationLink {
                         ReturnCheckSettings(channel: store.channel.id, repo: repo)
