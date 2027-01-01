@@ -28,7 +28,7 @@
 
 - **Channels with their own role and history.** Describe what a channel should look after in plain words; drafts, decisions and context stay scoped to that channel.
 - **Delegate to several workers at once.** Keep talking while work runs, redirect a specific worker from the composer or stop it without losing your draft.
-- **Answers with sources.** Link claims to exact commits, excerpts or PDF pages and distinguish partial results from empty ones.
+- **Answers with sources.** Link claims to exact commits, excerpts, PDF pages or camera photos (downscaled with location metadata removed; Simulator/device unverified) and distinguish partial results from empty ones.
 - **“Needs you” approvals before anything consequential.** Decisions and blocked tasks surface in one place so nothing acts behind your back.
 - **Siri and Shortcuts.** Jump into a channel, prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
 - **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
@@ -120,7 +120,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 ## Development status
 
-**Blot is in early development.** You can try the interface without an account or self-install from GitHub today. The ChatGPT integration uses OpenAI’s open-source preview; physical-device sign-in and live inference still need end-to-end verification. Hosted VMs, browser automation, scheduled jobs, vault connectors, MCP OAuth, Outlook, Calendar & Reminders agent tools, iCloud sync and live voice are **in progress** — see the [roadmap](ROADMAP.md) for what is in progress, next and later.
+**Blot is in early development.** You can try the interface without an account or self-install from GitHub today. Camera attachments (in code; Simulator and physical-device unverified) and the accessibility pass across main screens are merged. The ChatGPT integration uses OpenAI’s open-source preview; physical-device sign-in and live inference still need end-to-end verification. Hosted VMs, browser automation, scheduled jobs, vault connectors, MCP OAuth, Outlook, Calendar & Reminders agent tools, the web page tool, iCloud sync and live voice are **in progress** — see the [roadmap](ROADMAP.md) for what is in progress, next and later.
 
 | | How it works |
 | --- | --- |
@@ -134,7 +134,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | Access | What you can try |
 | --- | --- |
 | **No account** | Draft across channels, [reuse a private brief](docs/guide.md#reuse-a-brief), preview public commits and pull requests, watch an OpenAI Docs excerpt for changes when you return, or select pages from a PDF. |
-| **iPhone permissions** | Preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
+| **iPhone permissions** | Take a camera photo to review and attach to a draft, preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 

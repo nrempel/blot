@@ -2128,13 +2128,19 @@ final class Store: ObservableObject {
         stopReceiving(remaining)
     }
 
-    private func stopReceiving(_ workers: [Worker]) {
+    func interruptVoice(_ route: WorkerRoute, generation: UUID) {
+        guard let worker = route.resolve(in: channel), worker.generation == generation else { return }
+        stopReceiving([worker], keepVoiceContext: true)
+    }
+
+    private func stopReceiving(_ workers: [Worker], keepVoiceContext: Bool = false) {
         var next = state
         var cancelled = [UUID]()
         for worker in workers {
             let current = next.update(worker.id, generation: worker.generation) {
                 $0.phase = .stopped
                 $0.note = $0.stoppedNotice
+                $0.voiceInterruptedContext = keepVoiceContext ? true : nil
             }
             if current { cancelled.append(worker.id) }
         }
@@ -3461,6 +3467,28 @@ final class Store: ObservableObject {
                     && label != nil))
     }
 
+    var voicePause: VoicePauseReason? {
+        if channel.archived == true { return .unavailable("Unarchive this channel to start voice.") }
+        if tour { return nil }
+        if label == nil || identityMismatch || locked { return .signedOut }
+        if suspended || renewalDeadline != nil { return .planPaused }
+        if model.isEmpty || loading { return .unavailable("Choose an available ChatGPT model first.") }
+        return nil
+    }
+
+    func sendVoice(_ transcript: String, in channelID: UUID) -> (route: WorkerRoute, generation: UUID)? {
+        guard state.selected == channelID, channel.id == channelID, !sourceTour, canRequest,
+            voicePause == nil,
+            pendingReview == nil, draftReview == nil, direction == nil
+        else { return nil }
+        var next = channel
+        guard let route = next.appendVoiceTurn(transcript), let worker = route.resolve(in: next) else {
+            return nil
+        }
+        dispatch([worker], in: next)
+        return route.resolve(in: channel) == nil ? nil : (route, worker.generation)
+    }
+
     // Commit the unsent draft and its recipient before a review can interrupt
     // typing. Review choices stay in memory and must never resume on relaunch.
     private func preserveBeforeReview() -> Bool {
@@ -4175,6 +4203,7 @@ final class Store: ObservableObject {
                     try await inference.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
+                        image: requestWorker.passage?.cameraImage,
                         started: {
                             // Save the start receipt before consuming more events. Text
                             // deltas still use the normal coalesced background writer.

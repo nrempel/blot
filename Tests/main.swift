@@ -681,6 +681,7 @@ try await checkSnapshots()
 try checkSoloPlan()
 try await checkSuccessorAlerts()
 try checkTextComparison()
+try await checkVoiceConversation()
 
 // Optional remote checks run last so a network outage cannot mask local failures.
 do {
