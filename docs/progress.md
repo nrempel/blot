@@ -79,6 +79,10 @@ Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug c
 
 Since the hosted build, local checks cover the request loop, opt-in cross-channel selection, source-linked preferences, concurrent store cancellation, and stale Stop commands. Preference text is sent as user context. A stale Stop no longer cancels the replacement task. No further runner was dispatched for these changes. Recheck them on the next substantial native milestone. First unresolved release gate remains the real-device test in [device checks](device-checks.md).
 
+## D2 ink gallery
+
+The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
@@ -1986,6 +1990,12 @@ Local scripts/test.sh, strict Swift lint, parsing, project and diff checks passe
 Save the first page of a manual channel check before fetching page two. On interruption or failure, review saved commits immediately or explicitly load just the second page for the same repository and dates. Keep coverage partial across that gap, deduplicate overlapping commits and never start linked lookups or attach the result automatically. Automatic checks keep their existing review rules.
 
 Local scripts/test.sh, strict lint, Swift parsing, project and diff checks passed. Controlled tests covered interruption, timeout, a changed draft, stale and duplicate approvals, overlap and reopening. The live `--live-page` check recovered 40 public commits from nrempel/blot with one request per page across a local workspace reload. Test real suspension, large text and VoiceOver on the recovery action in the next combined Apple review. No hosted Apple run.
+
+## Spend fewer requests on public GitHub history
+
+Revalidate repeated commit and linked pull request reads with ETags and reuse the minimized previews from a bounded, protected on-device cache on a 304. Stop paging once the date window is covered and check each linked commit SHA at most once per batch. Preserve partial results and show GitHub’s next available check time when supplied. Public reads stay anonymous.
+
+Portable stubs cover cache revalidation, date-window pagination, duplicate lookups, both forms of rate limiting and a saved partial investigation. Native presentation and iOS file protection still need an Apple device check.
 
 ## Batched local simulator review of portable-only features
 
