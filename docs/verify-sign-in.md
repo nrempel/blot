@@ -154,18 +154,20 @@ Then continue with the rest of [Group 1](device-checks.md#group-1-sign-in-and-pl
 
 Fill this in privately. Start with the date, revision, Xcode version, simulator runtime, iPhone model and iOS version. Results are **Pass**, **Fail**, **Blocked** or **Not observed**.
 
+Latest Simulator run: `2027-01-01`, revision `ddefce5`, `Xcode 26.6` (`17F113`), `Blot Sign-In` (`iOS 27.0`). Physical iPhone: not yet run.
+
 | Step | What to record | Simulator | iPhone |
 | --- | --- | --- | --- |
-| 1. Cancel keeps the draft | `browser-closed`, `cancelled-draft`, draft kept | | |
-| 2. Callback | `callback`, page named Blot, returned by itself | | |
-| 3. Plan consent | Choices offered, `identity-only`, `plan-granted`, `plan-connected` | | |
-| 4. Model discovery | `models-loaded`, number of models, model chosen | | |
-| 5. Streamed response | `text-delta`, `answer-complete`, visibly streamed | | |
-| 6. Tool round trip | `clock-round-trip`, receipt shown, clock difference | | |
-| 7. Review retry screen | Three screenshots, clipping, cancelled or confirmed | | Not required |
-| 8. Relaunch and renewal | Still signed in, `session-renewed` if seen | | Force quit and restart |
-| 9. Usage limit and plan pause | Banner title, error category, three screenshots, recovery | | |
-| 10. Revocation | `revocation-confirmed`, behavior after a ChatGPT disconnect | | |
+| 1. Cancel keeps the draft | `browser-closed`, `cancelled-draft`, draft kept | Not observed (skipped during interactive sign-in) | |
+| 2. Callback | `callback`, page named Blot, returned by itself | Pass (`callback`, `browser-closed`, returned by itself) | |
+| 3. Plan consent | Choices offered, `identity-only`, `plan-granted`, `plan-connected` | Pass (`plan-granted`, `plan-connected`) | |
+| 4. Model discovery | `models-loaded`, number of models, model chosen | Pass (`models-loaded`, 9 models, `GPT-6.3-Astra`) | |
+| 5. Streamed response | `text-delta`, `answer-complete`, visibly streamed | Pass (`text-delta`, `answer-complete`, `answer-restored`, visibly streamed) | |
+| 6. Tool round trip | `clock-round-trip`, receipt shown, clock difference | Pass (`clock-round-trip`, `Review activity` receipt, <1s vs `date -u`) | |
+| 7. Review retry screen | Three screenshots, clipping, cancelled or confirmed | Blocked (mid-stream `Stop` button scrolls away as tokens stream; `Review retry` not reached) | Not required |
+| 8. Relaunch and renewal | Still signed in, `session-renewed` if seen | Pass (stayed signed in, no browser, `models-loaded`, history restored; `session-renewed` not due within <1h) | Force quit and restart |
+| 9. Usage limit and plan pause | Banner title, error category, three screenshots, recovery | Not observed (allowance not exhausted) | |
+| 10. Revocation | `revocation-confirmed`, behavior after a ChatGPT disconnect | Not observed (intentionally skipped to preserve live test-bench session) | |
 
 ## Update docs/progress.md
 
