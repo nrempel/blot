@@ -902,6 +902,10 @@ struct AccountPicker: View {
     private func start(_ slot: AccountSlot) {
         guard !login.busy, !loading else { return }
         problem = nil
+        guard store.save() else {
+            problem = "Couldn’t save the workspace before sign-in. Check available storage."
+            return
+        }
         let candidate = Account(slot: slot)
         login.start(candidate) { result in
             loading = true

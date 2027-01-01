@@ -162,22 +162,18 @@ final class Login: ObservableObject {
                     return
                 }
                 let bytes = buffer + chunk
-                guard bytes.count <= 16384 else {
+                let path: String
+                switch BrowserRequest.read(bytes, redirect: flow.redirect) {
+                case .incomplete:
+                    if done { connection.cancel() } else { self.read(connection, bytes, account, id) }
+                    return
+                case .reject:
                     connection.cancel()
                     return
-                }
-                let request = String(decoding: bytes, as: UTF8.self)
-                guard request.contains("\r\n\r\n") else {
-                    if !done { self.read(connection, bytes, account, id) }
-                    return
-                }
-                let parts = request.prefix(while: { !$0.isNewline }).split(separator: " ")
-                guard parts.count == 3, parts[0] == "GET" else {
-                    connection.cancel()
-                    return
+                case .get(let target): path = target
                 }
                 #if DEBUG
-                    if self.testingDenial, parts[1] == "/local-test" {
+                    if self.testingDenial, path == "/local-test" {
                         let location = flow.redirect + "?error=access_denied&state=" + flow.state
                         let response =
                             "HTTP/1.1 302 Found\r\nLocation: " + location
@@ -190,7 +186,7 @@ final class Login: ObservableObject {
                 #endif
                 guard
                     let result = Callback.receive(
-                        String(parts[1]), state: flow.state, registered: flow.registration)
+                        path, state: flow.state, registered: flow.registration)
                 else {
                     connection.cancel()
                     return
@@ -198,10 +194,8 @@ final class Login: ObservableObject {
                 self.presentation.receivedCallback()
                 self.attempt = nil
                 self.listener?.cancel()
-                let response =
-                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Blot."
                 connection.send(
-                    content: Data(response.utf8),
+                    content: BrowserRequest.acknowledgement,
                     completion: .contentProcessed { _ in connection.cancel() })
                 switch result {
                 case .failure(let problem):
@@ -233,6 +227,9 @@ final class Login: ObservableObject {
     func dismissed() {
         // A delayed teardown must never cancel a newly presented browser.
         guard browser == nil else { return }
+        #if targetEnvironment(simulator)
+            SessionMilestone.browserClosed.record()
+        #endif
         switch presentation.dismissed() {
         case .cancel: end(.failure(CancellationError()))
         case .deliver(let result): deliver(result)

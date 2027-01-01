@@ -240,6 +240,51 @@ extension Tokens {
     }
 }
 
+/// Frame a single browser request before inspecting any OAuth fields. Only
+/// the loopback authority advertised for this attempt is a valid destination.
+enum BrowserRequest: Equatable {
+    case incomplete, reject
+    case get(String)
+
+    static func read(_ bytes: Data, redirect: String) -> Self {
+        guard bytes.count <= 16_384 else { return .reject }
+        guard let end = bytes.range(of: Data("\r\n\r\n".utf8)) else { return .incomplete }
+        guard end.upperBound == bytes.endIndex,
+            let header = String(data: bytes[..<end.lowerBound], encoding: .utf8),
+            let port = URLComponents(string: redirect)?.port,
+            redirect == "http://127.0.0.1:\(port)/auth/callback"
+        else { return .reject }
+        let lines = header.components(separatedBy: "\r\n")
+        let parts = lines[0].split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "GET", parts[2] == "HTTP/1.1",
+            parts[1].hasPrefix("/"), parts[1].utf8.allSatisfy({ (33...126).contains($0) })
+        else { return .reject }
+        var matched = false
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":"), colon != line.startIndex,
+                !line.contains(where: { $0 == "\r" || $0 == "\n" })
+            else { return .reject }
+            let name = line[..<colon].lowercased()
+            guard !name.contains(where: { $0.isWhitespace }) else { return .reject }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            switch name {
+            case "host":
+                guard !matched, value == "127.0.0.1:\(port)" else { return .reject }
+                matched = true
+            case "transfer-encoding": return .reject
+            case "content-length" where value != "0": return .reject
+            default: break
+            }
+        }
+        return matched ? .get(String(parts[1])) : .reject
+    }
+
+    static let acknowledgement = Data(
+        ("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+            + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
+            + "Connection: close\r\n\r\nReturn to Blot.").utf8)
+}
+
 struct Callback {
     fileprivate let state: String
     let code: String

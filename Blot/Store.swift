@@ -374,6 +374,32 @@ final class Store: ObservableObject {
 
     @discardableResult func save() -> Bool { checkpointState(state) }
 
+    #if targetEnvironment(simulator) || !os(iOS)
+        /// The private launcher sees only a fixed flag. Verify the same active
+        /// draft and recipient in memory and on disk without forcing a new save.
+        func cancellationCheck(
+            arguments: [String] = ProcessInfo.processInfo.arguments,
+            root: URL = FileManager.default.temporaryDirectory
+        ) -> () -> Void {
+            guard arguments.contains("--verify-session"), let archive, !channel.draft.isEmpty else {
+                return {}
+            }
+            let owner = state.owner
+            let id = channel.id
+            let recipient = channel.target
+            let draft = channel.draft
+            return { [weak self] in
+                guard let self, self.state.owner == owner, self.state.selected == id,
+                    self.channel.target == recipient, self.channel.draft == draft,
+                    let restored = try? archive.load(allowNew: false), restored.owner == owner,
+                    restored.selected == id, let saved = restored.channels.first(where: { $0.id == id }),
+                    saved.target == recipient, saved.draft == draft
+                else { return }
+                SessionMilestone.cancelledDraft.record(arguments: arguments, root: root)
+            }
+        }
+    #endif
+
     private func checkpointState(_ candidate: Workspace) -> Bool {
         checkpoint &+= 1
         dirty = false

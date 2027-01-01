@@ -495,12 +495,20 @@ struct Conversation: View {
 
     private func signIn() {
         focused = false
+        guard store.save() else { return }
+        #if targetEnvironment(simulator)
+            let checkCancellation = store.cancellationCheck()
+        #endif
         login.start(store.account) { result in
             switch result {
             case .success:
                 Task { await store.loadAccount(afterSignIn: true) }
             case .failure(let error):
-                if !(error is CancellationError) {
+                if error is CancellationError {
+                    #if targetEnvironment(simulator)
+                        checkCancellation()
+                    #endif
+                } else {
                     let problem = error as? Problem
                     store.issue = problem?.message ?? "Sign-in failed. Try again."
                     if problem?.recovery == .consent {

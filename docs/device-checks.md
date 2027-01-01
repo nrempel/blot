@@ -28,10 +28,12 @@ For local verification with fixed milestone names, quit the app on **Blot Sign-I
 python3 scripts/sign-in.py --verify-session
 ```
 
-Keep the terminal open and do the sign-in steps yourself. Use one account and one request at a time. The launcher observes only this process for up to 15 minutes. Control-C ends observation and leaves the app open. It never enters credentials, sends a prompt or signs out for you.
+Keep the terminal open and do the sign-in steps yourself. First enter a fictional draft and continue to Safari. Close Safari without signing in. Check for both `browser-closed` and `cancelled-draft` and verify you can open the consent prompt again. Cancelling the consent prompt alone does not exercise Safari. Use one account and one request at a time. The launcher observes only this process for up to 15 minutes. Control-C ends observation and leaves the app open. It never enters credentials, sends a prompt or signs out for you.
 
 | Observed milestone | What it establishes |
 | --- | --- |
+| `browser-closed` | The sign-in sheet’s dismissal handler ran. This can happen after cancellation or a callback. |
+| `cancelled-draft` | A cancelled sign-in from the conversation preserved the nonempty draft and recipient in memory and in the saved workspace. |
 | `callback` | The open browser attempt returned a matching authorization callback. Exchange and identity verification still have to succeed. |
 | `identity-only` | Blot verified and saved the identity without permission to use a plan. |
 | `plan-granted` | Sign-in saved a verified registration with the required plan scope. |

@@ -1080,3 +1080,13 @@ All 13 private HTTPS tests passed with the live flag on Linux. Isolated Chromium
 After a single finished temporary worker, a plain “Do this every Friday” draft changes the send action to a bell. The local review shows the sample, the user’s corrections, the repository if present and an editable 9 AM proposal. The change-only wording from the product example explicitly falls back to a weekly reminder that requires a tap. No automatic investigation is promised. The existing notification flow opens the original result with a chance to select fresh evidence. Only a successful schedule consumes the exact reviewed draft.
 
 The local suite passed for the Friday daylight saving transition, ambiguous requests, direct replies, file context, stale owners, edited drafts, changed results and relaunch. Strict Swift formatting, parsing and project checks passed. Include the bell, sample and replacement disclosure in the next combined visual review. [Device checks](device-checks.md#repeating-a-report-by-hand) cover permission denial, actual notification delivery, VoiceOver and replacement.
+
+## Exercise sign-in over HTTP loopback and check cancelled drafts
+
+[Native CI](https://github.com/nrempel/blot/actions/runs/53085082448) and [portable CI](https://github.com/nrempel/blot/actions/runs/53085083002) passed for c3f7a23. Rechecked OpenAI’s [sign-in instructions](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations). The callback remains HTTP on 127.0.0.1 with a per-attempt port and fixed path.
+
+The controlled identity journey now follows actual HTTP redirects using URLSession and a disposable loopback listener. It exercises the same bounded request parser as the app, including matching the port, rejecting duplicate hosts and handling partial reads. A refusal leaves the registration untouched. Separate identity-only and plan approvals use test credentials, signed local tokens and controlled exchange and inference. The local suite, formatting and project checks passed.
+
+Both sign-in entry points save pending edits before opening Safari. The [private simulator check](device-checks.md#observe-a-private-session) observes sheet dismissal and separately verifies an unchanged nonempty draft in memory and on disk after cancellation. Tests reject stale text, a changed owner and missing saved state. No account details or draft text leave the app through these markers.
+
+The portable listener uses POSIX sockets. Safari, the app’s NWListener, Keychain access and real plan authorization still need private verification on Apple hardware. No hosted sign-in or screenshot tour was run.

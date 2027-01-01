@@ -620,12 +620,19 @@ extension SessionChecks {
         try await issuer.check()
         let storage = Storage()
         storage.record = Registration()
-        let redirect = "http://127.0.0.1:5445/auth/callback"
+        CallbackListener.checkFraming()
         let sessions = storage.make(refresh: { _, _ in fatalError("Unexpected renewal") })
         let service = Inference(account: SessionGrant(sessions: sessions))
 
+        let refusal = try CallbackListener()
+        let denied = try await sessions.begin(.primary, redirect: refusal.redirect)
+        guard case .failure(let problem) = try await refusal.receive(denied, query: "error=access_denied"),
+            problem.recovery == .declined, storage.saves == 0
+        else { throw Problem.invalid }
+
         func authorize(plan: Bool) async throws {
-            let flow = try await sessions.begin(.primary, redirect: redirect)
+            let listener = try CallbackListener()
+            let flow = try await sessions.begin(.primary, redirect: listener.redirect)
             let url = try flow.authorization(challenge: "fixture")
             let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
             func field(_ name: String) -> String? { fields.first { $0.name == name }?.value }
@@ -633,11 +640,8 @@ extension SessionChecks {
             assert(field("prompt") == (plan ? "consent" : nil))
             assert(field("id_token_hint") == (plan ? storage.record.hint : nil))
             let signed = try issuer.sign(flow.nonce)
-            let path = "/auth/callback?code=fixture&state=" + flow.state + (plan ? "" : "&client_id=issued")
-            guard
-                case .success(let callback) = Callback.receive(
-                    path, state: flow.state, registered: flow.registration)
-            else { fatalError("Missing callback") }
+            let query = "code=fixture" + (plan ? "" : "&client_id=issued")
+            let callback = try await listener.receive(flow, query: query).get()
             _ = try await sessions.finish(
                 .primary, flow, callback,
                 exchange: { exchange in
@@ -730,7 +734,7 @@ extension SessionChecks {
 }
 
 extension SessionChecks {
-    static func verifyObservation() throws {
+    @MainActor static func verifyObservation() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let run = UUID()
@@ -777,6 +781,28 @@ extension SessionChecks {
         verify(worker)
         let verified = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         assert(Set(verified) == ["answer-restored", "revision-restored", "evidence-restored"])
+        let store = Store(localFolder: root.appendingPathComponent("drafts"))
+        let marker = folder.appendingPathComponent("cancelled-draft")
+        let emptyCheck = store.cancellationCheck(arguments: arguments, root: root)
+        store.channel.draft = "Private draft"
+        let check = store.cancellationCheck(arguments: arguments, root: root)
+        check()
+        assert(!FileManager.default.fileExists(atPath: marker.path))
+        assert(store.save())
+        emptyCheck()
+        store.channel.draft = "Changed draft"
+        check()
+        assert(store.save())
+        store.channel.draft = "Private draft"
+        check()
+        assert(store.save())
+        store.state.owner = UUID()
+        check()
+        assert(!FileManager.default.fileExists(atPath: marker.path))
+        store.state.owner = nil
+        check()
+        let flag = try Data(contentsOf: marker)
+        assert(flag.isEmpty)
         for event in SessionMilestone.allCases {
             event.record(arguments: arguments, root: root)
             event.record(arguments: arguments, root: root)

@@ -506,6 +506,8 @@ struct SignInPresentation {
 #if targetEnvironment(simulator) || !os(iOS)
     /// Private simulator launcher only. Never accept arbitrary labels or payloads.
     enum SessionMilestone: String, CaseIterable {
+        case browserClosed = "browser-closed"
+        case cancelledDraft = "cancelled-draft"
         case callback
         case identityOnly = "identity-only"
         case planGranted = "plan-granted"

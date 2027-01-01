@@ -73,7 +73,7 @@ def install(name):
 
 # Check only fixed filenames. Never read app logs, preferences or workspace files.
 EVENTS = (
-    "callback", "identity-only", "plan-granted", "models-loaded", "session-renewed",
+    "browser-closed", "cancelled-draft", "callback", "identity-only", "plan-granted", "models-loaded", "session-renewed",
     "text-delta", "answer-complete", "clock-round-trip",
     "answer-restored", "revision-restored", "evidence-restored", "revocation-confirmed",
 )
