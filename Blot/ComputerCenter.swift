@@ -202,6 +202,8 @@ struct ComputerSetup: Identifiable, Equatable {
     /// Saves the task as sent, then sends it once.
     func start(_ pending: ComputerSetup) {
         guard let store else { return }
+        // A second tap on the same sheet must not start a second session.
+        guard setup?.id == pending.id else { return }
         guard let runner = runner(), !store.usesFictionalIntentWorkspace || testServer,
             let index = store.state.channels.firstIndex(where: { $0.id == pending.channel })
         else { return }

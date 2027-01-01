@@ -949,7 +949,9 @@ struct AgentsAPI: Sendable {
     /// Sent once. The caller never repeats this after an unknown outcome.
     func create(prompt: String, request id: UUID) async throws -> String {
         let response = try await perform(
-            request("POST", "agents/sessions", body: configuration.creation(prompt: prompt, request: id)))
+            request(
+                "POST", "agents/sessions", body: configuration.creation(prompt: prompt, request: id),
+                idempotency: "create-" + id.uuidString))
         guard let session = try object(response)["id"] as? String, Self.validSession(session) else {
             throw ComputerFailure.unknown
         }
