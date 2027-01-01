@@ -288,3 +288,7 @@ Keep a finished snapshot for comparison. Relaunch with a draft and import a seco
 ## Reuse a report outline
 
 Open two different finished versions of a report with Markdown headings. Choose **Keep this outline** on the earlier version. Confirm the editor shows the earlier titles in order, the correct channel, no report paragraphs and **Use in replies** off. Edit a heading and save. Reopen the channel brief, check the wording, enable the entry and inspect **Review before sending**. Verify another channel stays unaffected. Forget the procedure and confirm the original report remains readable.
+
+## Choose a screen while a second job runs
+
+Use the [private inspection setup](../Host/README.md#choose-a-screen) with two approved pages. Keep a draft in each channel. Enable screen selection and reconnect on the long page only. With VoiceOver and large text, read the nearby text, move down once and enlarge the image. Verify the second job finishes independently. Relaunch and confirm saved access permits viewing only. Pair again for the original job with inspection enabled and hand back the same screen before expiry. Verify the final image, original URL and unchanged draft. Review the text before attaching. Repeat with a timeout and confirm no attachment, replacement read or message.

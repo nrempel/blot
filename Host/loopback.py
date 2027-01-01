@@ -10,7 +10,7 @@ from socketserver import ThreadingMixIn
 from threading import BoundedSemaphore, Lock, Thread
 from uuid import UUID
 
-from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule
+from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule, control
 
 
 @contextmanager
@@ -20,7 +20,7 @@ def session(root, identifier, url, *, private=None):
 
 
 @contextmanager
-def sessions(root, jobs, *, private=None, on_schedule=None):
+def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=False):
     """Share a listener, never an authorization, between two private jobs."""
     if len(jobs) not in (1, 2) or len({key for key, _ in jobs}) != len(jobs):
         raise ValueError("Expected one or two distinct jobs")
@@ -45,6 +45,8 @@ def sessions(root, jobs, *, private=None, on_schedule=None):
         selections[identifier] = None if choose_article else url
         grants.append({"id": identifier, "url": url, "secret": secrets.token_urlsafe(32),
                        "expires": expires, "canStart": can_start})
+        if allow_inspection and private:
+            grants[-1]["allowInspection"] = True
         if on_schedule and private and can_start:
             grants[-1]["allowLater"] = True
     attempts = 5
@@ -154,7 +156,11 @@ def sessions(root, jobs, *, private=None, on_schedule=None):
             identifier = grant["id"]
             path = "/v1/snapshots/" + identifier
             self.due = None
-            if self.path != path:
+            self.inspecting = self.command == "PUT" and self.path == path + "/inspect"
+            if self.inspecting or self.command == "PATCH":
+                if not grant.get("allowInspection") or (not self.inspecting and self.path != path):
+                    return self.reply(403)
+            elif self.path != path:
                 match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})", self.path)
                 if not match or self.command != "PUT" or not grant.get("allowLater"):
                     return self.reply(404)
@@ -187,10 +193,27 @@ def sessions(root, jobs, *, private=None, on_schedule=None):
                         reservation = schedule(root, identifier, selected, self.due)
                         on_schedule(reservation)
                         return self.reply(202, reservation)
-                    submit(root, identifier, selected)
+                    if self.inspecting:
+                        submit(root, identifier, selected, inspection=True)
+                    else:
+                        submit(root, identifier, selected)
                     return self.reply(202, {"id": identifier, "url": selected, "status": "accepted"})
                 if selected is None or not (root / identifier).is_dir():
                     return self.reply(404)
+                if self.command == "PATCH":
+                    lengths = self.headers.get_all("Content-Length", [])
+                    if len(lengths) != 1 or not re.fullmatch(r"[4-9]", lengths[0]):
+                        return self.reply(400)
+                    raw = self.rfile.read(int(lengths[0]))
+                    if len(raw) != int(lengths[0]) or not raw.isascii():
+                        return self.reply(400)
+                    if self.server.closing or time.time() >= expires:
+                        return self.reply(403)
+                    try:
+                        result = control(root, identifier, selected, raw.decode("ascii"))
+                    except ValueError:
+                        return self.reply(409)
+                    return self.reply(200, result)
                 if self.command == "DELETE":
                     try:
                         source = read_source(root / identifier)
@@ -210,7 +233,7 @@ def sessions(root, jobs, *, private=None, on_schedule=None):
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 return self.reply(503)
 
-        do_GET = do_PUT = do_DELETE = request_job
+        do_GET = do_PUT = do_PATCH = do_DELETE = request_job
 
     with Listener((address, 8443) if private else ("127.0.0.1", 0), Handler) as listener:
         for grant in grants:

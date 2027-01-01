@@ -155,6 +155,81 @@ class Pairing(unittest.TestCase):
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
+    @unittest.skipUnless(LIVE, "Pass --live for interactive Chromium")
+    def test_inspect_live(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        page = WIKIPEDIA + "Design_thinking"
+        second = str(uuid4())
+        jobs = [(self.job, page), (second, PAGES[0])]
+        try:
+            with sessions(self.root, jobs, private=(*self.private, "87654321"), allow_inspection=True):
+                grant = self.request()[1]
+                invitation = self.payload
+                auth = "Bearer " + grant["secret"]
+                read = "Bearer " + grant["readSecret"]
+                sibling = "Bearer " + self.request(body="87654321")[1]["secret"]
+                path = "/v1/snapshots/" + second
+                start = client("private-reserve", archive, {"invitation": invitation, "inspection": True})
+                self.assertEqual(start, self.path + "/inspect")
+                self.assertEqual(self.request(start, "PUT", page, Authorization=auth)[0], 202)
+                def status(path, auth):
+                    for _ in range(60):
+                        code, value = self.request(path, "GET", None, Authorization=auth)
+                        self.assertEqual(code, 200)
+                        if value["status"] != "running":
+                            return value
+                        time.sleep(1)
+                    self.fail("Browser did not reach a stable state")
+                first = status(self.path, read)
+                self.assertEqual(first["status"], "inspecting")
+                down = client("private-inspect", archive, {
+                    "invitation": invitation, "result": self.payload, "command": "down"})
+                self.assertEqual(down, "0:down")
+                original = inspect(self.root / self.job)[0]
+                self.assertEqual(first["screen"]["revision"], 0)
+                self.assertTrue(first["screen"]["down"])
+                self.assertEqual(self.request(self.path, "PATCH", "0:down", Authorization=read)[0], 403)
+                self.assertEqual(self.request(self.path, "PATCH", "0:down", Authorization=sibling)[0], 403)
+                self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=sibling)[0], 202)
+                self.assertEqual(status(path, sibling)["status"], "finished")
+                self.assertEqual(status(self.path, auth), first)
+                code, moved = self.request(self.path, "PATCH", down, Authorization=auth)
+                self.assertEqual(code, 200)
+                if moved["status"] == "running":
+                    moved = status(self.path, auth)
+                self.assertEqual(moved["status"], "inspecting")
+                frame = moved["screen"]["viewport"]
+                self.assertGreater(frame["offset"], 0)
+                self.assertNotEqual(frame["png"], first["screen"]["viewport"]["png"])
+                self.assertEqual(self.request(self.path, "PATCH", "0:finish", Authorization=auth)[0], 409)
+                self.assertEqual(status(self.path, read), moved)
+            with sessions(self.root, [jobs[0]], private=self.private, allow_inspection=True):
+                grant = self.request()[1]
+                invitation = self.payload
+                self.assertFalse(grant["canStart"])
+                auth = "Bearer " + grant["secret"]
+                self.assertEqual(status(self.path, auth), moved)
+                finish = client("private-inspect", archive, {
+                    "invitation": invitation, "result": self.payload, "command": "finish"})
+                self.assertEqual(finish, "1:finish")
+                self.assertEqual(self.request(self.path, "PATCH", finish, Authorization=auth)[0], 200)
+                result = status(self.path, auth)
+                self.assertEqual(result["status"], "finished")
+                self.assertEqual(inspect(self.root / self.job)[0], original)
+                self.assertEqual(result["untrustedPage"]["viewport"], frame)
+                self.assertEqual(client("private-recover", archive, {
+                    "invitation": invitation, "result": self.payload}), "recovered")
+            self.assertEqual(client("attach", archive, self.job), "attached " + page)
+            print("Same paused browser survived listener restart, sibling finished, handback retained selected viewport")
+        finally:
+            for key, _ in jobs:
+                if (self.root / key / "source.json").exists():
+                    reconcile(self.root, key, "stop")
+                    container, state = inspect(self.root / key)
+                    if state["Status"] == "exited":
+                        subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+
     def test_access(self):
         with session(self.root, self.job, PAGES[0], private=self.private) as grant:
             self.assertEqual(self.request(Origin="https://example.com")[0], 403)
@@ -172,6 +247,8 @@ class Pairing(unittest.TestCase):
             self.assertEqual(self.request(self.path, "DELETE", None, Authorization=read)[0], 403)
             self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 404)
             self.assertEqual(self.request(self.path, "PUT", PAGES[1], Authorization=auth)[0], 400)
+            self.assertEqual(self.request(self.path + "/inspect", "PUT", PAGES[0], Authorization=auth)[0], 403)
+            self.assertEqual(self.request(self.path, "PATCH", "0:down", Authorization=auth)[0], 403)
             self.assertFalse((self.root / self.job).exists())
         with session(self.root, self.job, PAGES[0], private=self.private):
             self.assertEqual(self.request(self.path, "GET", None, Authorization=auth)[0], 403)

@@ -22,6 +22,19 @@ class Jobs(unittest.TestCase):
                      "State": {"Status": "running", "Running": True}}
         self.result = {"title": "Title", "text": "Public evidence", "truncated": False}
 
+    @patch("jobs.docker")
+    def test_screen_limits(self, docker):
+        for control in ("0:click", "0:down\n", "61:finish", "-1:up", "01:up", "status:down"):
+            with self.assertRaises(ValueError):
+                jobs.inspection_command("worker", control)
+        docker.assert_not_called()
+        receipt = dict(excerpt="body", revision=0, down=True, expires=1, viewport={})
+        for change in ({"revision": True}, {"revision": 61}, {"down": 1}, {"excerpt": "x" * 481},
+                       {"expires": "1"}, {"url": self.page}, {}):
+            docker.return_value = json.dumps({**receipt, **change})
+            with self.assertRaises(ValueError):
+                jobs.paused_screen("worker", {})
+
     @patch("jobs.time.time", return_value=100)
     @patch("jobs.launch")
     def test_scheduled(self, launch, clock):

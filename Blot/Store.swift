@@ -709,12 +709,24 @@ final class Store: ObservableObject {
         let step: SnapshotProgress.Step
         switch outcome {
         case .accepted:
+            if let screen = previous?.screen { return .inspecting(screen) }
             if previous?.step == .running { return .running }
             step = .accepted
         case .scheduled:
             if previous?.step == .running { return .running }
             step = .scheduled
-        case .running: step = .running
+        case .inspecting(let screen):
+            if let latest = previous?.screen {
+                if latest.revision > screen.revision { return .inspecting(latest) }
+                guard latest.expires == screen.expires, latest.revision != screen.revision || latest == screen
+                else { throw Problem.invalid }
+                if latest == screen { return outcome }
+            }
+            step = .inspecting(screen)
+        case .running:
+            // A status read may have started before the new screen arrived.
+            if previous?.screen != nil { return .running }
+            step = .running
         case .ready(let file):
             next.channels[index].snapshotStopPending = nil
             step = .ready(file)
@@ -2537,9 +2549,17 @@ final class Store: ObservableObject {
         /// opening a connection, even if the caller subsequently disappears.
         func localBrowser(
             _ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action,
-            recoverAfterClose: Bool = false
+            recoverAfterClose: Bool = false, control: (BrowserScreen.Command, BrowserScreen)? = nil
         ) async throws -> SnapshotJob.Outcome {
-            let request = try grant.request(action, job: job)
+            let request: URLRequest
+            if let (command, screen) = control {
+                guard action == .check, pendingBrowser(grant) == job, channel.id == job.channel,
+                    channel.snapshotProgress?.screen == screen, channel.snapshotStopPending == nil
+                else { throw Problem("Check the current screen in its original channel.") }
+                request = try grant.control(command, screen: screen, job: job)
+            } else {
+                request = try grant.request(action, job: job)
+            }
             try Task.checkCancellation()
             guard !locked, !tour, !identityMismatch, state.owner == job.owner else { throw Problem.invalid }
             if action == .start {

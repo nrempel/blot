@@ -3,6 +3,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-
     && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=bind,source=.,target=/build pip install --find-links=/build --no-cache-dir playwright==1.62.0
 ENV HOME=/tmp/home PYTHONDONTWRITEBYTECODE=1
-COPY --chmod=0444 render.py /opt/render.py
+COPY --chmod=0444 render.py inspection.py /opt/
 USER 10001:10001
 ENTRYPOINT ["python", "-I", "/opt/render.py"]

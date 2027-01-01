@@ -37,6 +37,7 @@ def page_arg(url):
 
 
 IMAGE = "blot-browser:dev"
+INSPECTION_IMAGE = "blot-browser:inspect"
 LABEL = "com.nrempel.blot.snapshot"
 
 
@@ -77,14 +78,15 @@ def persist(path, record):
     tmp.replace(path)
 
 
-def submit(root, identifier, url):
+def submit(root, identifier, url, *, inspection=False):
     if not supported(url):
         raise ValueError("Choose an approved public page")
     folder = root / str(UUID(identifier))
     try:
         folder.mkdir(mode=0o700)
     except FileExistsError:
-        if (folder / "source.json").exists() and read_source(folder)["url"] == url:
+        if ((folder / "source.json").exists() and read_source(folder)["url"] == url
+                and bool(read_source(folder).get("inspection")) == inspection):
             # A saved page alone cannot confirm that Docker accepted the job.
             # Reconcile without fetching the page or starting another browser.
             receipt = reconcile(root, folder.name)
@@ -93,7 +95,7 @@ def submit(root, identifier, url):
                 return folder.name
         raise ValueError("Job ID is occupied. Inspect the existing job.")
     # Reserve the ID before any external read. Never replay a partial submission.
-    return launch(folder, url)
+    return launch(folder, url, inspection=inspection)
 
 
 def cancel_missing(root, identifier, url):
@@ -152,7 +154,7 @@ def scheduled(root, identifier, action="status", approved=None):
         return record
 
 
-def launch(folder, url):
+def launch(folder, url, *, inspection=False):
     document = folder / "document.html"
     try:
         document.write_bytes(fetch(url))
@@ -161,7 +163,8 @@ def launch(folder, url):
         persist(folder / "evidence.json", {"id": folder.name, "url": url, "status": "source-unavailable"})
         raise
     persist(folder / "source.json", {
-        "url": url, "id": folder.name, "fetched": datetime.now(timezone.utc).isoformat(),
+        "url": url, "id": folder.name, "fetched": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+        **({"inspection": True} if inspection else {}),
     })
     docker(
         "run", "--detach", "--pull=never", "--name", "blot-" + folder.name,
@@ -170,7 +173,8 @@ def launch(folder, url):
         "--memory=768m", "--cpus=1", "--pids-limit=180", "--shm-size=128m",
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m", "--restart=no", "--init",
         "--log-driver=json-file", "--log-opt=max-size=256k", "--log-opt=max-file=1",
-        "--mount", f"type=bind,source={document.resolve()},target=/document.html,readonly", IMAGE,
+        "--mount", f"type=bind,source={document.resolve()},target=/document.html,readonly",
+        *((INSPECTION_IMAGE, "inspect") if inspection else (IMAGE,)),
     )
     return folder.name
 
@@ -199,18 +203,62 @@ def evidence(raw):
             and type(data["truncated"]) is bool):
         raise ValueError("Invalid evidence")
     if "viewport" in data:
-        view = data["viewport"]
-        if (not isinstance(view, dict) or set(view) != {"png", "captured"}
-                or not isinstance(view["png"], str) or len(view["png"]) > 174764
-                or not isinstance(view["captured"], str)
-                or datetime.fromisoformat(view["captured"]).tzinfo is None):
-            raise ValueError("Invalid viewport")
-        image = base64.b64decode(view["png"], validate=True)
-        if (len(image) > 131072 or not image.startswith(
-                bytes.fromhex("89504e470d0a1a0a0000000d494844520000050000000384"))
-                or not image.endswith(bytes.fromhex("0000000049454e44ae426082"))):
-            raise ValueError("Unexpected browser image")
+        validate_frame(data["viewport"])
     return data
+
+
+def validate_frame(view):
+    if (not isinstance(view, dict) or set(view) - {"offset"} != {"png", "captured"}
+            or not isinstance(view["png"], str) or len(view["png"]) > 174764
+            or not isinstance(view["captured"], str)
+            or datetime.fromisoformat(view["captured"]).tzinfo is None):
+        raise ValueError("Invalid viewport")
+    image = base64.b64decode(view["png"], validate=True)
+    if (len(image) > 131072 or not image.startswith(
+            bytes.fromhex("89504e470d0a1a0a0000000d494844520000050000000384"))
+            or not image.endswith(bytes.fromhex("0000000049454e44ae426082"))):
+        raise ValueError("Unexpected browser image")
+    if "offset" in view and (type(view["offset"]) is not int or not 0 <= view["offset"] <= 100000000):
+        raise ValueError("Invalid viewport offset")
+
+
+def inspection_command(container, command):
+    if command != "status" and not re.fullmatch(r"(?:[0-9]|[1-5][0-9]|60):(up|down|finish)", command):
+        raise ValueError("Unknown control")
+    raw = docker("exec", container, "python", "-I", "/opt/inspection.py", command)
+    if len(raw) > 200000:
+        raise ValueError("Oversized inspection")
+    return json.loads(raw)
+
+
+def control(root, identifier, url, command):
+    folder = root / str(UUID(identifier))
+    source = read_source(folder)
+    if (source.get("inspection") is not True or source["id"] != folder.name or source["url"] != url
+            or not supported(url) or command == "status" or (folder / "evidence.json").exists()):
+        raise ValueError("Check the original browser")
+    container, state = inspect(folder)
+    if not state["Running"]:
+        raise ValueError("Browser no longer running")
+    response = inspection_command(container, command)
+    if response not in ({"resuming": True}, {"moved": True}):
+        raise ValueError("Check the latest screen")
+    return reconcile(root, identifier)
+
+
+def paused_screen(container, source):
+    receipt = inspection_command(container, "status")
+    if receipt == {}:
+        return None
+    if (not isinstance(receipt, dict) or set(receipt) != {"viewport", "expires", "revision", "down", "excerpt"}
+            or not isinstance(receipt["excerpt"], str) or len(receipt["excerpt"]) > 480
+            or type(receipt["expires"]) is not int or type(receipt["revision"]) is not int
+            or not 0 <= receipt["revision"] <= 60 or type(receipt["down"]) is not bool):
+        raise ValueError("Invalid inspection")
+    validate_frame(receipt["viewport"])
+    if "offset" not in receipt["viewport"]:
+        raise ValueError("Missing viewport offset")
+    return {**source, "status": "inspecting", "screen": receipt}
 
 
 def reconcile(root, identifier, action="status"):
@@ -226,6 +274,16 @@ def reconcile(root, identifier, action="status"):
     if action == "stop" and state["Running"]:
         docker("stop", "--time=3", container)
         container, state = inspect(folder)
+    if state["Running"] and source.get("inspection") and action == "status":
+        try:
+            screen = paused_screen(container, source)
+            if screen:
+                return screen
+        except subprocess.CalledProcessError:
+            # Chromium can finish while the status process starts.
+            _, state = inspect(folder)
+            if state["Running"]:
+                raise
     if state["Status"] != "exited":
         return {**source, "status": state["Status"]}
     if state["ExitCode"] != 0:

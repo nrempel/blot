@@ -1,6 +1,6 @@
 # Local browser worker
 
-Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test and private iPhone simulator launcher use localhost. A Debug iPhone can request up to two separately approved jobs through an experimental private HTTPS listener. There is no AI connection or billing integration. It cannot take control of a browser, sign in, or run general instructions.
+Experimental developer check for one part of [remote delegation](../PRODUCT.md#give-a-worker-its-own-computer). This command-line host runs on user-owned compute. The CLI has no listener. A separate integration test and private iPhone simulator launcher use localhost. A Debug iPhone can request up to two separately approved jobs through an experimental private HTTPS listener. There is no AI connection or billing integration. A paired person can optionally scroll one static copy. The browser cannot sign in, follow links or run general instructions.
 
 A local operator approves a single public URL by passing it to `submit`. The client fetches up to 2 MB of UTF-8 HTML over HTTPS before starting the job. It accepts the fixed pages in `jobs.PAGES` and direct English Wikipedia article URLs. It refuses redirects and sends no account credentials. Chromium reads a snapshot in a detached container. It has no network, login, JavaScript, downloads, service workers or access to other jobs’ files through a shared volume. The result includes the page title, visible text up to 8,000 characters, truncation status, source URL and times. Chromium also captures its first 1280 × 900 viewport as a timestamped PNG. It omits images larger than 128 KiB. Older text-only results remain readable. Content loaded by scripts or additional requests is absent. The image shows the offline rendering, which can differ substantially from the live site. Treat every result as untrusted evidence.
 
@@ -9,7 +9,7 @@ A local operator approves a single public URL by passing it to `submit`. The cli
 Use Python 3.11+ and a local rootless Docker Engine on Linux with memory, PID and CPU limits available. Build the browser on a trusted host. No OpenAI credential is needed.
 
 ```sh
-docker build -t blot-browser:dev Host/browser
+docker build -t blot-browser:dev -t blot-browser:inspect Host/browser
 python3 Host/test_jobs.py
 python3 Host/live.py
 ```
@@ -70,6 +70,20 @@ python3 Host/private_phone.py --resume JOB_ID
 ```
 
 The first command refuses an existing directory, a matching Docker label or container name, or an unavailable Docker daemon. It reserves the unused ID with a stopped receipt. A delayed submission cannot start that ID afterward. Use the new invitation in the original channel to retrieve the receipt. A mismatched URL will prevent recovery. No replacement browser starts. Keep the stopped receipt on the host.
+
+### Choose a screen
+
+Build both image tags above. In the private Debug setup, explicitly allow inspection on the host.
+
+```sh
+python3 Host/private_phone.py --allow-inspection --wikipedia
+```
+
+Pair, choose an article and turn on **Choose a screen** before reading. This option only works for immediate reads. Chromium applies a narrow reading layout and pauses on the saved HTML for up to four minutes. Tap the image to enlarge it or read the nearby text. Use **Up** and **Down** for up to 60 overlapping steps. **Hand back this screen** resumes text extraction and keeps that image with the result. **Stop browser** ends the job. A timeout or an oversized image interrupts inspection without attaching anything.
+
+If disconnected, check the original job. For a new listener use `python3 Host/private_phone.py --allow-inspection --resume JOB_ID` and pair again before the pause expires. A saved read key can display the last screen but cannot move it. Each command names a screen revision. An old command cannot move a newer screen.
+
+Chromium has no network access. Styles, images and scripts from other requests are absent. The short excerpt can include text from a paragraph that extends beyond the image. Scrolling never changes the first 8,000 characters offered for review. Only sending an attached result shares page text with OpenAI. The image and scrolling excerpt stay out of the request.
 
 ### Schedule one public read
 

@@ -3,6 +3,8 @@ import base64
 from datetime import datetime, timezone
 import json
 import signal
+import sys
+import runpy
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -39,16 +41,22 @@ def render():
         page.goto(page_url)
         if not served or page.url != page_url:
             raise ValueError("Unexpected navigation")
+        chosen = None
+        if sys.argv[1:] == ["inspect"]:
+            chosen = runpy.run_path("/opt/inspection.py")["inspect_page"](page)
+            signal.alarm(45)
         title = page.title().strip()[:300]
         main = page.locator("main").first
         content = (main if main.count() else page.locator("body")).inner_text().strip()
         if not content or page.url != page_url:
             raise ValueError("No readable document")
         result = {"title": title, "text": content[:8000], "truncated": len(content) > 8000}
-        image = page.screenshot(type="png", animations="disabled", full_page=False)
+        image = None if chosen else page.screenshot(type="png", animations="disabled", full_page=False)
         if page.url != page_url:
             raise ValueError("Unexpected navigation")
-        if len(image) <= 131072:
+        if chosen:
+            result["viewport"] = chosen
+        elif len(image) <= 131072:
             result["viewport"] = {
                 "png": base64.b64encode(image).decode("ascii"),
                 "captured": datetime.now(timezone.utc).isoformat(timespec="microseconds"),

@@ -14,7 +14,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from jobs import WIKIPEDIA, page_arg, read_source, supported, scheduled
+from jobs import WIKIPEDIA, page_arg, read_source, supported, scheduled, INSPECTION_IMAGE
 from loopback import sessions
 
 
@@ -59,6 +59,8 @@ def main():
     mode.add_argument("--resume", type=UUID, action="append", help="One job ID per option, up to two")
     parser.add_argument("--allow-later", action="store_true",
                         help="Allow one phone-approved read per new job within 24 hours")
+    parser.add_argument("--allow-inspection", action="store_true",
+                        help="Allow the paired phone to scroll an isolated public page before capture")
     args = parser.parse_args()
     if args.allow_later and args.resume:
         parser.error("Resume only checks an existing job.")
@@ -87,6 +89,9 @@ def main():
         jobs = [(str(uuid4()), url) for url in (args.page or [WIKIPEDIA])]
         subprocess.run(["docker", "image", "inspect", "blot-browser:dev"],
                        stdout=subprocess.DEVNULL, check=True)
+    if args.allow_inspection and not args.resume:
+        subprocess.run(["docker", "image", "inspect", INSPECTION_IMAGE],
+                       stdout=subprocess.DEVNULL, check=True)
     codes = []
     while len(codes) < len(jobs):
         code = f"{secrets.randbelow(100_000_000):08d}"
@@ -100,7 +105,8 @@ def main():
 
         try:
             with sessions(folder, jobs, private=(host, address, context, *codes),
-                          on_schedule=queue if args.allow_later else None) as grants:
+                          on_schedule=queue if args.allow_later else None,
+                          allow_inspection=args.allow_inspection) as grants:
                 if any(grant["canStart"] == bool(args.resume) for grant in grants):
                     raise SystemExit("Job reservation changed.")
                 print("Computer", host)

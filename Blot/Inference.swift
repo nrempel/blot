@@ -460,11 +460,12 @@ extension Inference {
         private let readSecret: String?
         private var restoredJob: SnapshotJob? = nil
         private enum CodingKeys: String, CodingKey {
-            case id, url, port, secret, readSecret, expires, canStart, host, allowLater
+            case id, url, port, secret, readSecret, expires, canStart, host, allowLater, allowInspection
         }
         let expires: Double
         let canStart: Bool
         var allowLater: Bool? = nil
+        var allowInspection: Bool? = nil
         let host: String?
 
         var readOnly: Bool { restoredJob != nil }
@@ -588,6 +589,18 @@ extension Inference {
             case stop = "DELETE"
         }
 
+        func control(_ command: BrowserScreen.Command, screen: BrowserScreen, job: SnapshotJob) throws
+            -> URLRequest
+        {
+            guard !readOnly, allowInspection == true, host != nil, job.inspection == true,
+                screen.allows(command)
+            else { throw Problem("Check the latest screen and reconnect to control the browser.") }
+            var request = try request(.check, job: job)
+            request.httpMethod = "PATCH"
+            request.httpBody = Data((String(screen.revision) + ":" + command.rawValue).utf8)
+            return request
+        }
+
         func request(_ action: Action, job: SnapshotJob) throws -> URLRequest {
             if let restoredJob, action != .check || restoredJob != job { throw Problem.invalid }
             let base: String
@@ -603,6 +616,12 @@ extension Inference {
             }
             var suffix = ""
             let now = Date().timeIntervalSince1970
+            if action == .start, job.inspection == true {
+                guard host != nil, allowInspection == true, job.scheduledFor == nil else {
+                    throw Problem.invalid
+                }
+                suffix = "/inspect"
+            }
             if action == .start, let due = job.scheduledFor {
                 guard allowLater == true, host != nil, Double(due) > now, Double(due) <= now + 86400
                 else { throw Problem("Choose a later time within the next 24 hours.") }

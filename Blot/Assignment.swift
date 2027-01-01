@@ -459,7 +459,7 @@ private struct KeepPreference: View {
     }
 }
 
-private struct BrowserImage: View {
+struct BrowserImage: View {
     let frame: BrowserViewport
     @State private var expanded = false
 
@@ -493,7 +493,10 @@ private struct BrowserImage: View {
                 Text(
                     frame.captured, format: .dateTime.year().month().day().hour().minute().second().timeZone()
                 )
-                Text("First screen only · Image stays out of your message")
+                Text(
+                    frame.offset == nil
+                        ? "First screen only · Image stays out of your message"
+                        : "Browser image · Stays out of your message")
             }.font(.caption).foregroundStyle(.secondary)
         }
     }

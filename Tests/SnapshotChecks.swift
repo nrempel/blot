@@ -385,18 +385,20 @@ import Foundation
         print("recovered read-only")
         return
     }
-    if ["private-reserve", "private-add", "private-recover"].contains(action) {
+    if ["private-reserve", "private-add", "private-recover", "private-inspect"].contains(action) {
         // TLS terminates in the Python test client using its disposable CA.
         // Process the exact response bytes here, without trusting test keys in Blot.
         struct Exchange: Decodable {
             let invitation: Data
             let due: Int?
+            let inspection: Bool?
+            let command: String?
             let result: Data?
         }
         let exchange = try JSONDecoder().decode(Exchange.self, from: input)
         let invitation = try Grant.paired(exchange.invitation, host: "test-node.example.ts.net")
         let grant = invitation.needsArticle ? try invitation.selectingArticle("Design thinking") : invitation
-        let start = action != "private-recover"
+        let start = action == "private-reserve" || action == "private-add"
         if action == "private-add" {
             guard store.channel.snapshotJob != nil, store.createChannel(named: "Second") else {
                 throw Problem.invalid
@@ -407,17 +409,21 @@ import Foundation
             store.pendingBrowser(grant)
             ?? SnapshotJob(
                 id: grant.id, address: grant.url, channel: selected,
-                owner: store.state.owner, computer: grant.host, scheduledFor: exchange.due)
+                owner: store.state.owner, computer: grant.host, scheduledFor: exchange.due,
+                inspection: exchange.inspection)
         let request = try grant.request(start ? .start : .check, job: job)
-        guard grant.canStart == start,
+        let suffix = exchange.inspection == true && start ? "/inspect" : ""
+        guard action == "private-inspect" || grant.canStart == start,
             request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"
-                + job.id.uuidString.lowercased() + (exchange.due.map { "/at/" + String($0) } ?? ""),
+                + job.id.uuidString.lowercased() + suffix + (exchange.due.map { "/at/" + String($0) } ?? ""),
             request.httpMethod == (start ? "PUT" : "GET"),
             request.httpBody == (start ? Data(grant.url.utf8) : nil)
         else { throw Problem.invalid }
         if start {
             guard exchange.result == nil else { throw Problem.invalid }
-            store.channel.draft = invitation.needsArticle ? "Review before sending" : "Review " + job.address
+            store.channel.draft =
+                job.address.hasPrefix(BrowserSource.wikipedia)
+                ? "Review before sending" : "Review " + job.address
             try store.reserveSnapshot(job)
             if let name = ProcessInfo.processInfo.environment["BLOT_TEST_TICKET_FD"] {
                 // The parent keeps the read credential in memory across client exits.
@@ -429,11 +435,23 @@ import Foundation
                 guard store.save() else { throw Problem.invalid }
                 try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job, onAppReturn: true)))
             }
-            if exchange.due != nil {
+            if exchange.due != nil || exchange.inspection == true {
                 print(request.url!.path)
             } else {
                 print("reserved")
             }
+        } else if action == "private-inspect" {
+            guard let result = exchange.result,
+                let command = BrowserScreen.Command(rawValue: exchange.command ?? ""),
+                case .inspecting(let screen) = try store.recordSnapshot(job, response: result, status: 200),
+                store.channel.snapshotProgress?.screen == screen, store.channel.passage == nil,
+                !screen.allows(.finish, now: Date(timeIntervalSince1970: Double(screen.expires)))
+            else { throw Problem.invalid }
+            let patch = try grant.control(command, screen: screen, job: job)
+            guard patch.httpMethod == "PATCH", patch.url == request.url, let body = patch.httpBody else {
+                throw Problem.invalid
+            }
+            print(String(decoding: body, as: UTF8.self))
         } else {
             guard store.pendingBrowser(grant) == job, let result = exchange.result,
                 case .ready = try store.recordSnapshot(job, response: result, status: 200),

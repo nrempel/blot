@@ -1336,6 +1336,7 @@ struct PlanNotice: View {
         }
 
         @State private var reviewed: SnapshotJob?
+        @State private var inspecting = false
         @State private var later = false
         @State private var readDate = Date()
         @State private var submitted = false
@@ -1372,6 +1373,7 @@ struct PlanNotice: View {
                 if visible, let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
+                        inspecting = false
                         later = false
                         readDate = Date(
                             timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600)
@@ -1471,7 +1473,16 @@ struct PlanNotice: View {
         }
 
         @ViewBuilder private func startOptions(_ grant: LocalBrowserGrant, job: SnapshotJob) -> some View {
-            if grant.allowLater == true {
+            if grant.allowInspection == true && !later {
+                Toggle("Choose a screen", isOn: $inspecting)
+                if inspecting {
+                    Text(
+                        "Scroll the saved page for up to four minutes. Hand it back to keep one image on this iPhone. Links and forms stay off."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            if grant.allowLater == true && !inspecting {
                 Toggle("Read later", isOn: $later)
                 if later {
                     DatePicker(
@@ -1509,9 +1520,58 @@ struct PlanNotice: View {
             }.disabled(later && readDate <= Date.now)
         }
 
+        private func pausedBrowser(_ screen: BrowserScreen, _ grant: LocalBrowserGrant, _ job: SnapshotJob)
+            -> some View
+        {
+            Section {
+                BrowserImage(frame: screen.viewport)
+                if !screen.excerpt.isEmpty {
+                    DisclosureGroup("Nearby page text") {
+                        Text(verbatim: screen.excerpt).font(.callout).textSelection(.enabled)
+                    }
+                }
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if !screen.allows(.finish, now: context.date) {
+                        Text("The pause ended. Check status before continuing.")
+                    } else if grant.readOnly || grant.allowInspection != true {
+                        Text(
+                            "Reconnect with screen controls enabled on your computer to scroll or hand back.")
+                    } else {
+                        VStack(spacing: 12) {
+                            HStack {
+                                Button("Up", systemImage: "arrow.up") {
+                                    perform(.check, grant, job, control: (.up, screen))
+                                }.disabled(!screen.allows(.up, now: context.date))
+                                Button("Down", systemImage: "arrow.down") {
+                                    perform(.check, grant, job, control: (.down, screen))
+                                }.disabled(!screen.allows(.down, now: context.date))
+                            }.buttonStyle(.bordered)
+                            Button("Hand back this screen") {
+                                perform(.check, grant, job, control: (.finish, screen))
+                            }.buttonStyle(.borderedProminent)
+                            HStack {
+                                Text("Time left")
+                                Text(Date(timeIntervalSince1970: Double(screen.expires)), style: .timer)
+                                    .monospacedDigit()
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }.controlSize(.large).disabled(busy || store.channel.snapshotStopPending != nil)
+                    }
+                }
+            } header: {
+                Text("Browser paused")
+            } footer: {
+                Text(
+                    "Hand back to finish reading. You’ll review up to the first 8,000 characters of page text, regardless of where you scroll."
+                )
+            }
+        }
+
         private func browserDetails(_ grant: LocalBrowserGrant, job: SnapshotJob) -> some View {
             NavigationStack {
                 List {
+                    if store.channel.snapshotJob == job, let screen = store.channel.snapshotProgress?.screen {
+                        pausedBrowser(screen, grant, job)
+                    }
                     Section {
                         if let computer = job.computer {
                             Text(computer).font(.headline)
@@ -1544,7 +1604,7 @@ struct PlanNotice: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                                 }
                                 LabeledContent(
-                                    progress.step == .scheduled
+                                    progress.step == .scheduled || progress.screen != nil
                                         ? "Last confirmed"
                                         : (progress.step == .running ? "Running" : "Accepted")
                                 ) {
@@ -1617,6 +1677,7 @@ struct PlanNotice: View {
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
                     return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
                 }
+                if store.channel.snapshotProgress?.screen != nil { return "Choose a browser screen" }
                 if watching == job.id && pending == job {
                     return store.channel.snapshotProgress == nil
                         ? "Checking with your computer…" : "Reading on your computer…"
@@ -1646,10 +1707,12 @@ struct PlanNotice: View {
         }
 
         private func perform(
-            _ action: LocalBrowserGrant.Action, _ grant: LocalBrowserGrant, _ job: SnapshotJob
+            _ action: LocalBrowserGrant.Action, _ grant: LocalBrowserGrant, _ job: SnapshotJob,
+            control: (BrowserScreen.Command, BrowserScreen)? = nil
         ) {
             guard !busy, candidate(grant) == job else { return }
             var submission = job
+            if action == .start && inspecting { submission.inspection = true }
             if action == .start && later { submission.scheduledFor = Int(readDate.timeIntervalSince1970) }
             let job = submission
             let recover = recoverAfterClose && Double(job.scheduledFor ?? 0) < grant.expires
@@ -1659,14 +1722,14 @@ struct PlanNotice: View {
                 defer { busy = false }
                 do {
                     let outcome = try await store.localBrowser(
-                        grant, job: job, action: action, recoverAfterClose: recover)
+                        grant, job: job, action: action, recoverAfterClose: recover, control: control)
                     submitted = true
                     switch outcome {
                     case .ready: reviewed = nil
                     case .interrupted: failure = "The browser stopped. Your draft is saved."
                     case .unavailable: failure = "The computer couldn’t read this page."
                     case .missed: failure = "The computer missed this read."
-                    case .accepted, .running, .scheduled: break
+                    case .accepted, .running, .scheduled, .inspecting: break
                     }
                 } catch {
                     if store.state.channels.contains(where: { $0.snapshotJob == job }) {

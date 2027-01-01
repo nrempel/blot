@@ -1061,10 +1061,11 @@ struct SourceSelection: Codable, Equatable {
 struct BrowserViewport: Codable, Equatable {
     let png: Data
     let captured: Date
+    var offset: Int?
 
     // Only accept the bounded Chromium viewport. Never trust dimensions from Files.
     var valid: Bool {
-        guard png.count <= 131072,
+        guard (0...100_000_000).contains(offset ?? 0), png.count <= 131072,
             png.starts(with: [
                 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 5, 0, 0, 0, 3, 132,
             ]),
@@ -1123,6 +1124,7 @@ struct BrowserSource: Codable, Equatable {
                 struct Capture: Decodable {
                     let png: Data
                     let captured: String
+                    let offset: Int?
                 }
                 let viewport: Capture?
                 let title, text: String
@@ -1150,7 +1152,7 @@ struct BrowserSource: Codable, Equatable {
             guard let date = clock.date(from: image.captured), date >= fetched, date <= finished else {
                 throw Problem("The browser image time doesn’t match this job.")
             }
-            let frame = BrowserViewport(png: image.png, captured: date)
+            let frame = BrowserViewport(png: image.png, captured: date, offset: image.offset)
             guard frame.valid else { throw Problem("The browser image is damaged or unsupported.") }
             viewport = frame
         }
@@ -1896,16 +1898,43 @@ extension Channel {
     }
 }
 
+/// Only the most recently confirmed public screen is kept during inspection.
+struct BrowserScreen: Codable, Equatable {
+    enum Command: String { case up, down, finish }
+    let excerpt: String
+    let revision: Int
+    let down: Bool
+    let expires: Int
+    let viewport: BrowserViewport
+
+    func allows(_ command: Command, now: Date = .now) -> Bool {
+        guard (0...60).contains(revision), Double(expires) > now.timeIntervalSince1970,
+            Double(expires) <= now.timeIntervalSince1970 + 300, let offset = viewport.offset
+        else { return false }
+        switch command {
+        case .up: return revision < 60 && offset > 0
+        case .down: return revision < 60 && down
+        case .finish: return true
+        }
+    }
+}
+
 /// Only validated fields survive a reconnect. A ready result remains local
 /// until the user chooses to attach or discard it.
 struct SnapshotProgress: Codable, Equatable {
     enum Step: Codable, Equatable {
         case accepted, scheduled, running
+        case inspecting(BrowserScreen)
         case ready(Passage)
     }
 
     let step: Step
     let confirmed: Date
+
+    var screen: BrowserScreen? {
+        if case .inspecting(let screen) = step { return screen }
+        return nil
+    }
 
     var preview: Passage? {
         if case .ready(let file) = step { return file }
@@ -1922,11 +1951,13 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
 
     var computer: String?
     var scheduledFor: Int?
+    var inspection: Bool?
 
     var scheduledDate: Date? { scheduledFor.map { Date(timeIntervalSince1970: Double($0)) } }
 
     enum Outcome: Equatable {
         case accepted, scheduled, running, interrupted, unavailable, missed
+        case inspecting(BrowserScreen)
         case ready(Passage)
     }
 
@@ -1935,9 +1966,18 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
             let id: UUID
             let url, status: String
             let scheduledFor: Int?
+            let screen: BrowserScreen?
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let timestamp = try decoder.singleValueContainer().decode(String.self)
+            let clock = ISO8601DateFormatter()
+            clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let date = clock.date(from: timestamp) else { throw Problem.invalid }
+            return date
         }
         guard data.count <= Passage.snapshotLimit,
-            let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
+            let receipt = try? decoder.decode(Receipt.self, from: data),
             receipt.id == id, receipt.url == address, BrowserSource.supports(address)
         else { throw Problem("The host returned a different or unreadable job.") }
         switch (status, receipt.status) {
@@ -1945,11 +1985,22 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
         case (202, "scheduled"), (200, "scheduled"), (200, "missed"):
             guard let scheduledFor, receipt.scheduledFor == scheduledFor else { throw Problem.invalid }
             return receipt.status == "missed" ? .missed : .scheduled
+        case (200, "inspecting"):
+            guard inspection == true, scheduledFor == nil, let screen = receipt.screen,
+                screen.excerpt.unicodeScalars.count <= 480, (0...60).contains(screen.revision),
+                screen.viewport.valid, screen.viewport.offset != nil,
+                screen.viewport.captured.timeIntervalSince1970 <= Double(screen.expires) + 1,
+                screen.viewport.captured.timeIntervalSince1970 >= Double(screen.expires) - 241
+            else { throw Problem.invalid }
+            return .inspecting(screen)
         case (200, "running"): return .running
         case (200, "interrupted"): return .interrupted
         case (200, "source-unavailable"): return .unavailable
         case (200, "finished"):
             let file = try Passage(snapshot: data)
+            guard (file.source?.viewport?.offset != nil) == (inspection == true) else {
+                throw Problem.invalid
+            }
             if let scheduledDate {
                 guard let source = file.source, source.fetched >= scheduledDate else { throw Problem.invalid }
             }
