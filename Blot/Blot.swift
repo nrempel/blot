@@ -1834,7 +1834,9 @@ struct PlanNotice: View {
                                 Label(browserTitle(at: max(context.date, Date.now)), systemImage: "macbook")
                             }
                         } else {
-                            Label(browserTitle(at: .now), systemImage: "macbook")
+                            TimelineView(.everyMinute) { time in
+                                Label(browserTitle(at: max(time.date, Date.now)), systemImage: "macbook")
+                            }
                         }
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 } else if !privateConnection, let job = store.channel.snapshotJob,
@@ -2138,7 +2140,7 @@ struct PlanNotice: View {
                                         || progress.handback != nil
                                         ? "Last confirmed"
                                         : (progress.step == .running || progress.step == .handedBack
-                                            ? "Running" : "Accepted")
+                                            ? "Last seen running" : "Accepted")
                                 ) {
                                     Text(progress.confirmed, style: .relative)
                                 }
@@ -2226,16 +2228,22 @@ struct PlanNotice: View {
                 if store.channel.snapshotProgress?.step == .waiterStopped {
                     return "Scheduled read paused · Check computer"
                 }
+                if let recovery = store.channel.browserRecovery(owner: store.state.owner, now: now) {
+                    return recovery.title
+                }
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
+                    if date <= now { return "Read due · Awaiting confirmation" }
                     return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
                 }
                 if let screen = store.channel.snapshotProgress?.screen {
                     return screen.allows(.finish, now: now)
                         ? "Choose a browser screen" : "Screen expired · Check status"
                 }
+                if let handoff = store.channel.browserHandoff(owner: store.state.owner, now: now) {
+                    return handoff
+                }
                 if watching == job.id && pending == job {
-                    return store.channel.snapshotProgress == nil
-                        ? "Checking with your computer…" : "Reading on your computer…"
+                    return "Reading on your computer…"
                 }
             }
             return store.channel.snapshotProgress == nil

@@ -2636,6 +2636,17 @@ struct SnapshotFailure: Codable, Equatable {
 }
 
 extension Channel {
+    /// A reservation is local. Even a successful submission only confirms
+    /// acceptance until the host reports the browser running.
+    func browserHandoff(owner: UUID?, now: Date) -> String? {
+        guard let job = snapshotJob, job.owner == owner, job.channel == id,
+            snapshotStopPending == nil, archived != true,
+            snapshotProgress == nil || snapshotProgress?.step == .accepted,
+            browserRecovery(owner: owner, now: now) == nil
+        else { return nil }
+        return snapshotProgress == nil ? "Awaiting browser confirmation" : "Browser request accepted"
+    }
+
     /// Let the foreground polling window finish before asking for help. A
     /// stale receipt says nothing about execution on the computer.
     func browserRecovery(owner: UUID?, now: Date) -> AttentionItem? {
@@ -2655,7 +2666,10 @@ extension Channel {
         } else {
             guard snapshotProgress?.screen == nil else { return nil }
             let scheduled = snapshotProgress?.step == .scheduled ? job.scheduledDate : nil
-            guard now.timeIntervalSince(max(last, scheduled ?? last)) >= 90 else { return nil }
+            // A clock correction can put the last receipt in the future.
+            // It no longer establishes that this work is current.
+            guard last.timeIntervalSince(now) > 5 || now.timeIntervalSince(max(last, scheduled ?? last)) >= 90
+            else { return nil }
             if confirmed == nil {
                 title = "Browser start unconfirmed"
             } else {

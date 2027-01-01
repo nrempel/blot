@@ -1476,3 +1476,13 @@ The local suite passed including a single-item time-only request after relaunch,
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53126796275) passed on 7a35fb7. **Move and alert me** now checks permission before moving, revalidates the suggested time and requests one reminder for the saved deadline in its original channel. **Move without alert** retains the quiet path. A scheduling error after saving leaves the deadline in place with an explicit warning. A changed notification target is retired after an in-flight request.
 
 The local Swift suite tested seven paths with controlled notification callbacks, including permission refusal, a schedule change, account retirement, elapsed time, an unconfirmed alert and replacement during delivery. It verified persistence before scheduling and rejected replay. All 19 host checks, strict lint, parsing and project checks passed. Device delivery, VoiceOver, large text and the permission prompt remain pending. No tour.
+
+## Keep the browser handoff visible
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53127338137) and the [native build](https://github.com/nrempel/blot/actions/runs/53127336409) passed on 28f99b4, including the latest planner changes.
+
+The private browser experiment now shows a pending start in the channel preview through relaunch. A local reservation awaits confirmation. A host acknowledgment says the request was accepted. Only a running receipt or confirmed handback can put the browser in Working. The detail view dates the last observation. An overdue schedule awaits confirmation, then moves to Needs you when stale. A receipt more than five seconds ahead of the local clock also prompts a status check. The short tolerance avoids false alarms when rendering a timestamp sampled just before the receipt arrived.
+
+Pending combined device review covers switching channels during a slow submission, waiting past the scheduled time, and checking status at accessibility sizes. No new hosted tour or live private pairing.
+
+The local suite passed for reservation and acceptance across relaunch, muted and archived previews, mismatched owners, draft preservation, the 90-second threshold, clock rollback and handback. All 19 host checks, strict lint, Swift parsing and project checks passed.

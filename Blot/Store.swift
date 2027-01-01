@@ -1065,7 +1065,13 @@ final class Store: ObservableObject {
         try saveSnapshot(next)
     }
 
-    func sidebarPreview(for channel: Channel) -> String {
+    func sidebarPreview(for channel: Channel, now: Date = .now) -> String {
+        if !locked, !identityMismatch, channel.muteResults != true, channel.blocked == nil,
+            channel.repositoryCheck?.active != true,
+            let handoff = channel.browserHandoff(owner: state.owner, now: now)
+        {
+            return handoff
+        }
         guard channel.muteResults != true, channel.repositoryCheck == nil, channel.blocked == nil,
             let page = pageReview(in: channel)?.file, let source = page.source, !channel.quietPageMatch
         else { return channel.preview }

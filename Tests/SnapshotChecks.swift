@@ -394,7 +394,17 @@ import Foundation
     assert(reopened.channel.snapshotJob == job && reopened.channel.passage == nil)
     let reserved = reopened.channel.snapshotReservedAt!
     assert(reopened.state.attention(at: reserved.addingTimeInterval(89)).isEmpty)
+    assert(reopened.sidebarPreview(for: reopened.channel, now: reserved) == "Awaiting browser confirmation")
+    assert(reopened.channel.draft == "Original")
+    var hidden = reopened.channel
+    hidden.muteResults = true
+    assert(reopened.sidebarPreview(for: hidden, now: reserved) == "Draft · Original")
+    hidden.muteResults = nil
+    hidden.archived = true
+    assert(reopened.sidebarPreview(for: hidden, now: reserved) == "Draft · Original")
+    assert(reopened.channel.browserHandoff(owner: UUID(), now: reserved) == nil)
     let stale = reserved.addingTimeInterval(90)
+    assert(reopened.channel.browserHandoff(owner: job.owner, now: stale) == nil)
     let pending = reopened.state.attention(at: stale).first!
     assert(pending.title == "Browser start unconfirmed")
     assert(pending.id.available(in: reopened.state, now: stale))
@@ -416,11 +426,25 @@ import Foundation
     let accepted = try receipt("accepted")
     try reopened.recordSnapshot(job, response: accepted, status: 202)
     assert(reopened.state.sidebar(at: .now).reads.isEmpty)
+    do {
+        let returned = Store(localFolder: root)
+        let stamp = returned.channel.snapshotProgress!.confirmed
+        assert(returned.sidebarPreview(for: returned.channel, now: stamp) == "Browser request accepted")
+        assert(returned.channel.browserHandoff(owner: job.owner, now: stamp.addingTimeInterval(90)) == nil)
+        assert(
+            returned.state.attention(at: stamp.addingTimeInterval(90)).first?.title == "Check browser status")
+        print(
+            "Browser reservations and acknowledgments stay visible across relaunch without implying execution"
+        )
+    }
     try reopened.recordSnapshot(job, response: running, status: 200)
     let progress = reopened.channel.snapshotProgress
     assert(progress?.step == .running)
     do {
         let stamp = progress!.confirmed
+        assert(reopened.channel.browserHandoff(owner: job.owner, now: stamp) == nil)
+        let earlier = reopened.state.sidebar(at: stamp.addingTimeInterval(-60))
+        assert(earlier.reads.isEmpty && earlier.attention.first?.title == "Check browser status")
         let reads = reopened.state.sidebar(at: stamp).reads
         assert(reads.count == 1 && reads[0].source == URL(string: job.address)?.host)
         let target = reads[0].id
