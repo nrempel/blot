@@ -1273,7 +1273,7 @@ struct ComputerRunner: Sendable {
     @discardableResult func download(_ id: UUID, only: String? = nil) async -> Int {
         guard let task = await update(id, { _ in }), let session = task.session else { return 0 }
         var missed = 0
-        for file in task.files.prefix(20) where file.saved == nil && (only == nil || only == file.id) {
+        for file in task.files where file.saved == nil && (only == nil || only == file.id) {
             guard file.bytes <= Self.fileLimit, let data = try? await api.content(file, in: session),
                 data.count <= Self.fileLimit
             else {
