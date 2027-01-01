@@ -321,13 +321,16 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
         XCTAssertEqual(stop.label, "Stop answer")
         XCTAssertFalse(send.exists)
-        if checkScrolling {
-            XCTAssertTrue(writing.waitForExistence(timeout: 8))
-            let transcript = app.scrollViews["conversation-transcript"]
-            let jump = app.buttons["jump-latest"]
+        let transcript = app.scrollViews["conversation-transcript"]
+        let jump = app.buttons["jump-latest"]
+        func scrollUp() {
             let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
             let end = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
             start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        if checkScrolling {
+            XCTAssertTrue(writing.waitForExistence(timeout: 8))
+            scrollUp()
             XCTAssertTrue(jump.waitForExistence(timeout: 5))
             XCTAssertTrue(stop.isHittable)
             jump.tap()
@@ -339,6 +342,10 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(stop.isHittable)
         XCTAssertFalse(send.exists)
         capture(name, after: stop)
+        if checkScrolling {
+            scrollUp()
+            XCTAssertTrue(jump.waitForExistence(timeout: 5))
+        }
         stop.tap()
 
         XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
@@ -346,6 +353,13 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(send.isEnabled)
         XCTAssertEqual(draft.value as? String, "Keep this follow-up")
         XCTAssertEqual(writing.label, "Stopped locally")
+        if checkScrolling {
+            XCTAssertTrue(jump.exists)
+            send.tap()
+            XCTAssertTrue(stop.waitForExistence(timeout: 8))
+            XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.buttons.matching(identifier: "assignment").element(boundBy: 1).isHittable)
+        }
     }
 
     @MainActor func testComposerStopWhileStreamingKeepsDraft() {

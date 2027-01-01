@@ -1208,6 +1208,7 @@ struct FollowStream: ViewModifier {
     let assignment: UUID?
     let bytes: Int
     let running: Bool
+    var followOnArrival: UUID? = nil
     @Binding var paused: Bool
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1243,15 +1244,18 @@ struct FollowStream: ViewModifier {
                         - geometry.containerSize.height)
             } action: { before, after in
                 if before.assignment != after.assignment || !working { followingLatest = false }
+                let following =
+                    working && !voiceOver && !paused
+                    && (followingLatest || (id != nil && id == followOnArrival))
                 let catchingUp =
-                    followingLatest && !scrolling && !voiceOver && after.bytes > before.bytes
-                    && !after.nearBottom
+                    following && !scrolling && !after.nearBottom
+                    && (after.bytes > before.bytes || before.assignment != after.assignment)
                 let follow =
                     !paused
                     && (catchingUp
                         || after.shouldFollow(from: before, scrolling: scrolling, voiceOver: voiceOver))
                 if follow { scrollToEnd() }
-                showJump = !followingLatest && !follow && !after.nearBottom
+                showJump = !following && !follow && !after.nearBottom
             }
             .overlay(alignment: .bottomTrailing) {
                 if (paused || showJump) && assignment != nil {

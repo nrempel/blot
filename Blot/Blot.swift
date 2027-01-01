@@ -254,6 +254,7 @@ struct Conversation: View {
     @State private var expanded = Set<UUID>()
     @State private var position = ScrollPosition(idType: UUID.self)
     @State private var pausedFollowing = Set<UUID>()
+    @State private var followNewTurn: UUID?
     @State private var path = [WorkerRoute]()
     @State private var destination: UUID?
     @FocusState private var focused: Bool
@@ -1154,6 +1155,7 @@ struct Conversation: View {
             }
             .onChange(of: channel.id, initial: true) { _, _ in
                 focused = false
+                followNewTurn = nil
                 if let id = channel.anchor ?? channel.turns.last?.id {
                     position.scrollTo(id: id, anchor: .top)
                 } else {
@@ -1175,9 +1177,9 @@ struct Conversation: View {
                 }
             }
             .onChange(of: TimelineCount(channel: channel.id, count: channel.turns.count)) { old, new in
-                if !pausedFollowing.contains(new.channel) && old.channel == new.channel
-                    && new.count > old.count
-                {
+                if old.channel == new.channel && new.count > old.count {
+                    pausedFollowing.remove(new.channel)
+                    followNewTurn = channel.turns.last?.id
                     position.scrollTo(edge: .bottom)
                 }
             }
@@ -1186,6 +1188,7 @@ struct Conversation: View {
                     scrollToEnd: { position.scrollTo(edge: .bottom) }, assignment: channel.turns.last?.id,
                     bytes: channel.turns.last?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
                     running: channel.turns.last?.workers.contains(where: { $0.phase == .running }) == true,
+                    followOnArrival: followNewTurn,
                     paused: Binding(
                         get: { pausedFollowing.contains(channelID) },
                         set: { paused in
