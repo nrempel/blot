@@ -657,6 +657,9 @@ struct WeeklyStartReview: View {
                         "First eligible",
                         value: proposal.weekly.first.formatted(
                             .dateTime.weekday().month().day().hour().minute().timeZone()))
+                    LabeledContent("Destination", value: "Saved checks in " + proposal.name)
+                    Text("Shows here only for new commits or a check that couldn’t finish.")
+                        .font(.subheadline)
                 } header: {
                     Text(verbatim: proposal.name).textCase(nil)
                 } footer: {
@@ -1013,8 +1016,26 @@ struct Details: View {
         }
     }
 
+    @ViewBuilder private var savedChecks: some View {
+        if let checks = store.channel.commitChecks, !checks.isEmpty {
+            NavigationLink("Saved checks") {
+                List {
+                    ForEach(checks) { entry in
+                        SavedCheckRow(entry: entry)
+                    }
+                    Text(
+                        "Public default branch commits only. Partial and failed checks leave the next review open."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }.navigationTitle("Saved checks").navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
     @ViewBuilder private var connections: some View {
-        if !store.tour {
+        if store.tour {
+            Section { savedChecks }
+        } else {
             Section {
                 Button(
                     store.channel.repo ?? "Review public commits",
@@ -1036,19 +1057,7 @@ struct Details: View {
                                     ? "Paused" : "On"))
                     }
                 }
-                if let checks = store.channel.commitChecks, !checks.isEmpty {
-                    NavigationLink("Saved checks") {
-                        List {
-                            ForEach(checks) { entry in
-                                SavedCheckRow(entry: entry)
-                            }
-                            Text(
-                                "Public default branch commits only. Partial and failed checks leave the next review open."
-                            )
-                            .font(.footnote).foregroundStyle(.secondary)
-                        }.navigationTitle("Saved checks").navigationBarTitleDisplayMode(.inline)
-                    }
-                }
+                savedChecks
                 if store.channel.repo != nil {
                     Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
                 }
@@ -2654,7 +2663,7 @@ private struct SavedCheckRow: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 5) {
             Label(
-                entry.result.rawValue,
+                entry.result.record,
                 systemImage: entry.result == .filtered
                     ? "tray"
                     : entry.result == .unchanged || entry.result == .reviewed
@@ -2666,6 +2675,9 @@ private struct SavedCheckRow: View {
                 entry.window.start.formatted() + " – " + entry.window.end.formatted()
             )
             .font(.subheadline).foregroundStyle(.secondary)
+            if let detail = entry.result.recordDetail {
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
             Text("Saved " + entry.date.formatted())
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4).accessibilityElement(children: .combine)

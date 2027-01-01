@@ -204,6 +204,7 @@ struct PreferenceReview: Identifiable, Equatable {
     // requires reviewing the actual text and the destination channel.
     var suggestsStyle: Bool {
         guard correction.count <= 400, !correction.contains("?"),
+            WritingPreference.action(in: correction) == nil,
             !correction.contains("://"), !correction.contains("@")
         else { return false }
         let lines = correction.lowercased().split { ".!;\n".contains($0) }
@@ -689,6 +690,13 @@ final class Store: ObservableObject {
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
             let latest = channel.turns.last, let sample = revisit(latest.id)
         else { return nil }
+        return RecurringRevisit(sample: sample, draft: channel.draft)
+    }
+
+    /// The fictional tour shows the routine proposal without scheduling anything.
+    var tourRoutine: RecurringRevisit? {
+        guard tour, let latest = channel.turns.last else { return nil }
+        let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
@@ -3859,7 +3867,7 @@ final class Store: ObservableObject {
     }
 
     func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
-        guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
+        guard !locked, !sourceTour, !identityMismatch, state.selected == route.channel,
             channel.archived != true, let worker = route.resolve(in: channel),
             !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
             let correction = worker.latestCorrection,
@@ -3879,6 +3887,7 @@ final class Store: ObservableObject {
             let current = preferenceReview(review.route),
             let index = state.channels.firstIndex(where: { $0.id == review.route.channel })
         else { throw Problem("Check the correction and reopen the channel.") }
+        if !undo, WritingPreference.action(in: value) != nil { throw Problem(WritingPreference.rejected) }
         let expected = PreferenceReview(
             route: review.route, generation: review.generation, owner: review.owner,
             identity: review.identity, name: review.name, correction: review.correction,
@@ -4321,6 +4330,32 @@ final class Store: ObservableObject {
                             ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
                     }
                 }
+                return plan
+            }
+            if ProcessInfo.processInfo.arguments.contains("--routine-tour") {
+                let ask = "What changed in Studio this week?"
+                let worker = Worker(
+                    title: "Weekly changes",
+                    instructions: [ask, "Only show changes customers can see. Put the screenshots first."],
+                    phase: .finished,
+                    answer: "Screenshots: the new checkout sheet and the calmer empty state.\n\n"
+                        + "• Checkout confirms the plan before payment.\n• Empty channels suggest a first question."
+                )
+                var routine = Channel(name: "Studio")
+                routine.turns = [Turn(prompt: ask, workers: [worker])]
+                routine.draft = "Do this every Friday. Only bother me if something changed."
+                let now = Date.now
+                let week = DateInterval(start: now.addingTimeInterval(-14 * 86_400), duration: 7 * 86_400)
+                routine.commitChecks = [
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: DateInterval(start: week.end, end: now),
+                        result: .failed, date: now),
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: week, result: .unchanged, date: week.end),
+                ]
+                var plan = Workspace()
+                plan.channels.append(routine)
+                plan.open(routine.id)
                 return plan
             }
             if ProcessInfo.processInfo.arguments.contains("--brief-tour") {

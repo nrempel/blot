@@ -367,6 +367,7 @@ assert(preferred.preference.isEmpty && preferred.turns.count == home.turns.count
 print("Scoped preference replacement and forgetting passed")
 try await WorkerChecks.run()
 try WorkerChecks.checkPreferenceReview()
+try RoutineChecks.run()
 try await WorkerChecks.checkDirection()
 try await SecondMessageChecks.run()
 try await WorkerChecks.checkDirectionScope()
