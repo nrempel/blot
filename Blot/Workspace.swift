@@ -527,6 +527,7 @@ struct Channel: Codable, Identifiable {
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
         revised.pendingTool = nil
+        revised.investigation = nil
         revised.requestModel = nil
         revised.instructions.append(draft)
         revised.generation = UUID()
@@ -832,7 +833,7 @@ struct ResponseWindow: Identifiable, Equatable {
         init?(route: WorkerRoute, worker: Worker) {
             guard route.worker == worker.id, worker.phase == .running, worker.responseStarted != nil,
                 worker.readings?.last?.instruction != worker.instructions.count - 1,
-                !worker.isWebSearch
+                !worker.isWebSearch, worker.investigation == nil
             else { return nil }
             self.route = route
             generation = worker.generation
@@ -1238,7 +1239,7 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     var canRetry: Bool {
-        guard !isWebSearch, validReferences, !instructions.isEmpty,
+        guard investigation == nil, !isWebSearch, validReferences, !instructions.isEmpty,
             repo == nil || !coverage.isEmpty
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
@@ -1291,6 +1292,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var coverage = ""
     var limitedCoverage: Bool?
     var sourceWindow: DateInterval?
+    var investigation: InvestigationMetadata?
 }
 
 struct Evidence: Codable, Identifiable, Equatable {
@@ -1394,6 +1396,16 @@ struct PublicQuestion {
     }
 
     var explanation: String {
+        scopeExplanation
+            + "\n\nBlot saves your question here. GitHub receives the repository and dates for up to 40 public commits, then IDs for up to five pull request lookups. Review the results before sharing with ChatGPT."
+    }
+
+    var investigationExplanation: String {
+        scopeExplanation
+            + "\n\nInvestigate and answer uses public GitHub (no account). Blot sends your question, any corrections and the retrieved commit and linked pull request titles and identifiers to ChatGPT using your plan. No files are read or changed. Save question and check keeps the evidence on this iPhone."
+    }
+
+    private var scopeExplanation: String {
         var local = Date.FormatStyle.dateTime.year().month().day().hour().minute().second().timeZone()
         local.timeZone = zone
         let note: String
@@ -1407,7 +1419,6 @@ struct PublicQuestion {
         }
         return note + source.repo + "\n" + source.window.start.formatted(local) + " – "
             + source.window.end.formatted(local)
-            + "\n\nBlot saves your question here. GitHub receives the repository and dates for up to 40 public commits, then IDs for up to five pull request lookups. Review the results before sharing with ChatGPT."
     }
 }
 
@@ -2219,7 +2230,7 @@ struct ReminderSchedule {
     }
 }
 
-struct GitHubCitations {
+struct GitHubCitations: Equatable {
     let text: AttributedString
     let unmatched: [String]
 
@@ -2245,7 +2256,13 @@ extension Worker {
         var result = AttributedString()
         var cursor = text.startIndex
         var unmatched = [String]()
-        let reviewedPulls = Set(evidence.flatMap { $0.pulls?.items.map(\.id) ?? [] })
+        let rows = investigation?.answerEvidence ?? evidence
+        let reviewedPulls = Set(
+            rows.flatMap {
+                $0.pulls?.items.compactMap { pull in
+                    pull.url.absoluteString == "https://github.com/\(repo)/pull/\(pull.id)" ? pull.url : nil
+                } ?? []
+            })
         for match in text.matches(of: #/\b(?i:PR #[1-9][0-9]{0,15}|(?:commit |SHA )?[0-9a-f]{8,40})\b/#) {
             let reference = String(match.output)
             let destination: URL?
@@ -2253,12 +2270,15 @@ extension Worker {
             if reference.lowercased().hasPrefix("pr #") {
                 let number = Int(reference.dropFirst(4))
                 destination = number.flatMap { id in
-                    reviewedPulls.contains(id) ? URL(string: "https://github.com/\(repo)/pull/\(id)") : nil
+                    guard let url = URL(string: "https://github.com/\(repo)/pull/\(id)"),
+                        reviewedPulls.contains(url)
+                    else { return nil }
+                    return url
                 }
             } else {
                 guard let prefix = reference.split(separator: " ").last?.lowercased() else { continue }
-                let rows = evidence.filter { $0.id.lowercased().hasPrefix(prefix) }
-                if rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
+                let matches = rows.filter { $0.id.lowercased().hasPrefix(prefix) }
+                if matches.count == 1, let item = matches.first, item.id.utf8.count == 40,
                     item.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
                     item.url.absoluteString == "https://github.com/\(repo)/commit/\(item.id)"
                 {

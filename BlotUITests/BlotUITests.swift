@@ -238,6 +238,46 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
     }
 
+    @MainActor func testInvestigationReturnTour() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--investigation-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        XCTAssertEqual(draft.value as? String, "Book the morning train.")
+        XCTAssertFalse(app.buttons["open-channel-update"].exists)
+        app.buttons["channels"].tap()
+        let studio = app.buttons["channel-Studio"]
+        XCTAssertTrue(studio.waitForExistence(timeout: 8))
+        studio.tap()
+        let overview = app.buttons["open-channel-update"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 8))
+        XCTAssertTrue(overview.label.contains("Since you left"))
+        let returned = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        returned.name = "Investigation-since-you-left"
+        returned.lifetime = .keepAlways
+        add(returned)
+        overview.tap()
+        XCTAssertTrue(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Checkout now asks"))
+                .firstMatch.waitForExistence(timeout: 8))
+        let evidence = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "example/studio"))
+            .firstMatch
+        if !evidence.isHittable { app.swipeUp() }
+        XCTAssertTrue(evidence.waitForExistence(timeout: 8))
+        evidence.tap()
+        XCTAssertTrue(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Public GitHub (no account)"))
+                .firstMatch.waitForExistence(timeout: 5))
+        let sources = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        sources.name = "Investigation-partial-evidence"
+        sources.lifetime = .keepAlways
+        add(sources)
+    }
+
     @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()

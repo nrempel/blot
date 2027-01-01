@@ -39,6 +39,7 @@ struct Model: Decodable, Identifiable {
 struct Inference {
     let account: any PlanGrant
     var allowSecondTool = false
+    var allowTools = true
     // The archive must stop promising local-only delivery before URLSession
     // can see either the initial request or a tool result.
     var beforeOpen: (@MainActor @Sendable () throws -> Void)? = nil
@@ -176,7 +177,7 @@ struct Inference {
                 ["role": "user", "content": "Channel writing preference only: " + preference], at: 0)
         }
         var clockUsed = false
-        let budget = allowSecondTool ? 2 : 1
+        let budget = allowTools ? (allowSecondTool ? 2 : 1) : 0
         var executed = Set<String>()
         for round in 0...budget {
             let available = round < budget

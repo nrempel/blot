@@ -2638,6 +2638,280 @@ final class Store: ObservableObject {
         return PublicQuestion(channel, owner: state.owner)
     }
 
+    func canInvestigate(_ proposal: PublicQuestion) -> Bool {
+        canChangeDraft && canRequest && !testingDrafts && proposal.prior == nil
+    }
+
+    @discardableResult
+    func investigate(
+        _ proposal: PublicQuestion, source: any GitHubEvidenceSource = PublicGitHubSource(),
+        synthesis: ReadOnlyInvestigation.Synthesis? = nil
+    ) throws -> Task<Void, Never> {
+        guard canInvestigate(proposal), draftToSave(in: channel.id) == proposal.question,
+            channel.repo == proposal.source.repo, channel.name == proposal.channelName,
+            let index = state.channels.firstIndex(where: { $0.id == proposal.question.channel })
+        else { throw Problem("The question or ChatGPT access changed. Review it again.") }
+        let send = try investigationSynthesis(synthesis)
+        let metadata = InvestigationMetadata(
+            repo: proposal.source.repo, dateWindow: proposal.source.window, accountScope: source.accountScope,
+            scopeID: source.scopeID, includePulls: true)
+        var worker = Worker(
+            title: "Checking " + channel.name, instructions: [proposal.question.text], repo: metadata.repo,
+            requestWithheld: true, requestModel: model, note: "Checking commits on this iPhone",
+            coverage: metadata.scope, sourceWindow: metadata.dateWindow, investigation: metadata)
+        worker.updated = .now
+        let turn = Turn(prompt: proposal.question.text, workers: [worker])
+        var next = state
+        next.channels[index].draft = ""
+        next.channels[index].turns.append(turn)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save this investigation. Nothing was sent.")
+        }
+        state = next
+        let route = WorkerRoute(channel: proposal.question.channel, turn: turn.id, worker: worker.id)
+        return runInvestigation(worker, at: route, source: source, synthesis: send, retry: false)
+    }
+
+    func investigationRecovery(_ worker: Worker) -> InvestigationRecovery? {
+        guard canChangeDraft, !away, channel.archived != true, let info = worker.investigation,
+            channel.repo == info.repo, [.partial, .blocked, .paused, .stopped].contains(worker.phase),
+            let part = info.failedPart, part != .modelSynthesis || canRequest
+        else { return nil }
+        return part
+    }
+
+    @discardableResult
+    func retryInvestigation(
+        _ original: Worker, at route: WorkerRoute,
+        source: any GitHubEvidenceSource = PublicGitHubSource(),
+        synthesis: ReadOnlyInvestigation.Synthesis? = nil
+    ) throws -> Task<Void, Never> {
+        guard investigationRecovery(original) != nil, route.resolve(in: channel) == original,
+            let info = original.investigation, source.scopeID == info.scopeID,
+            source.accountScope == info.accountScope,
+            let index = state.channels.firstIndex(where: { $0.id == route.channel }),
+            let turn = channel.turns.firstIndex(where: { $0.id == route.turn }),
+            let position = channel.turns[turn].workers.firstIndex(of: original)
+        else { throw Problem("The investigation or GitHub access changed. Review the original task.") }
+        let send = try investigationSynthesis(synthesis)
+        var worker = original
+        worker.generation = UUID()
+        worker.phase = .running
+        worker.note = "Recovering this investigation"
+        worker.requestWithheld = true
+        worker.responseStarted = nil
+        worker.requestModel = model
+        worker.updated = .now
+        if info.failedPart != .modelSynthesis && !worker.answer.isEmpty && info.answerEvidence == nil {
+            worker.investigation?.answerEvidence = worker.evidence
+        }
+        var next = state
+        next.channels[index].turns[turn].workers[position] = worker
+        next.channels[index].updates?.removeAll { $0 == worker.id }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the retry. Nothing was sent.")
+        }
+        state = next
+        return runInvestigation(worker, at: route, source: source, synthesis: send, retry: true)
+    }
+
+    private func investigationSynthesis(_ provided: ReadOnlyInvestigation.Synthesis?) throws
+        -> ReadOnlyInvestigation.Synthesis
+    {
+        if let provided { return provided }
+        #if os(iOS)
+            return ReadOnlyInvestigation.live
+        #else
+            throw Problem.invalid
+        #endif
+    }
+
+    private func steerInvestigation(_ worker: Worker, at route: WorkerRoute) {
+        let text = channel.reply(to: worker.id)
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let index = state.channels.firstIndex(where: { $0.id == route.channel })
+        else { return }
+        var next = state
+        guard
+            next.update(
+                worker.id, generation: worker.generation,
+                {
+                    $0.instructions.append(text)
+                    $0.note =
+                        $0.requestWithheld == true
+                        ? "Correction saved for the answer"
+                        : "Correction saved. ChatGPT will answer again using it."
+                })
+        else { return }
+        next.channels[index].setReply("", for: worker.id)
+        if next.channels[index].target == worker.id { next.channels[index].address(nil) }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return
+        }
+        state = next
+    }
+
+    private func runInvestigation(
+        _ worker: Worker, at route: WorkerRoute, source: any GitHubEvidenceSource,
+        synthesis: @escaping ReadOnlyInvestigation.Synthesis, retry: Bool
+    ) -> Task<Void, Never> {
+        let selectedModel = model
+        let owner = state.owner
+        let identity = accountStatus.identity
+        failures[worker.id] = nil
+        let task = Task {
+            @MainActor func current() throws -> Worker {
+                try Task.checkCancellation()
+                guard !away, !locked, !identityMismatch, state.owner == owner,
+                    accountStatus.identity == identity,
+                    let origin = state.channels.first(where: { $0.id == route.channel }),
+                    let live = route.resolve(in: origin), live.generation == worker.generation,
+                    live.phase == .running
+                else { throw CancellationError() }
+                return live
+            }
+
+            @MainActor func record(_ edit: (inout Worker) -> Void) throws {
+                _ = try current()
+                var next = state
+                guard
+                    next.update(
+                        worker.id, generation: worker.generation, reading: reading,
+                        reviewingUpdates: reviewingUpdates, edit)
+                else { throw CancellationError() }
+                guard checkpointState(next) else {
+                    scheduleSave()
+                    throw Problem("Couldn’t save investigation progress on this iPhone.")
+                }
+                state = next
+            }
+
+            @MainActor func saveEvidence(_ info: InvestigationMetadata, _ rows: [Evidence]) throws {
+                try record {
+                    $0.investigation = info
+                    $0.evidence = rows
+                    $0.coverage = info.coverage(for: rows)
+                    if info.pullTargets?.isEmpty == false {
+                        $0.note = "Checking linked pull requests"
+                    } else if info.commitRecovery == .commitPage2 {
+                        $0.note = "First commit page saved"
+                    } else {
+                        $0.note = "Commit evidence saved"
+                    }
+                }
+            }
+
+            var received = ""
+            var instructions = [String]()
+            var modelPhase = false
+            defer { if !Task.isCancelled { jobs[worker.id] = nil } }
+            do {
+                guard let metadata = try current().investigation else { throw Problem.invalid }
+                let investigation = ReadOnlyInvestigation(source: source)
+                let (gathered, rows) =
+                    if retry {
+                        try await investigation.retryFailedPart(
+                            metadata, evidence: worker.evidence, save: saveEvidence)
+                    } else {
+                        try await investigation.gather(
+                            metadata, evidence: worker.evidence, save: saveEvidence)
+                    }
+                var info = gathered
+                var answer = worker.answer
+                let sourceRetry = retry && metadata.failedPart != .modelSynthesis
+                if sourceRetry && (rows != worker.evidence || info != metadata) {
+                    info.modelPending = true
+                    info.modelAttempted = false
+                } else if !sourceRetry && info.modelPending && !info.modelRetryDenied {
+                    modelPhase = true
+                    info.modelAttempted = true
+                    try saveEvidence(info, rows)
+                    let grant = CheckedGrant(account: account) {
+                        _ = try current()
+                        if let reason = self.state.requestPause { throw reason.problem }
+                        guard self.label != nil else { throw Problem.login }
+                    }
+                    repeat {
+                        let live = try current()
+                        instructions = live.instructions
+                        received = ""
+                        try record { $0.note = "Waiting for ChatGPT" }
+                        let inference = Inference(
+                            account: grant, allowTools: false,
+                            beforeOpen: {
+                                try grant.check()
+                                guard try current().instructions == live.instructions else {
+                                    throw InvestigationCorrection()
+                                }
+                                try record { $0.requestWithheld = nil }
+                            })
+                        do {
+                            try await synthesis(
+                                inference, selectedModel,
+                                ReadOnlyInvestigation.input(for: live, metadata: info),
+                                { try? record { $0.recordResponseStart(.now) } },
+                                { received += $0 })
+                        } catch is InvestigationCorrection {
+                            continue
+                        }
+                    } while try current().instructions != instructions
+                    answer = received
+                    info.modelPending = false
+                    info.answerEvidence = nil
+                }
+                let finalInfo = info
+                try record {
+                    $0.answer = answer
+                    $0.investigation = finalInfo
+                    $0.coverage = finalInfo.coverage(for: rows)
+                    let report = ReadOnlyInvestigation.report(for: $0, metadata: finalInfo)
+                    $0.limitedCoverage = report.isPartial
+                    $0.phase = report.isPartial ? .partial : .finished
+                    $0.note =
+                        finalInfo.modelPending
+                        ? "Review saved evidence before asking ChatGPT for an updated answer"
+                        : (rows.isEmpty
+                            ? "No commits returned in the reviewed window" : "Read-only GitHub review")
+                }
+            } catch {
+                guard (try? current()) != nil else { return }
+                let problem = (error as? Problem) ?? (error as? URLError).map(Problem.transport)
+                if modelPhase, let problem {
+                    handle(problem)
+                    if let diagnostic = problem.diagnostic {
+                        failures[worker.id] = (worker.generation, diagnostic)
+                    }
+                }
+                // Account handling may clear the label. The route and generation
+                // still protect this local record from a stale completion.
+                if state.update(
+                    worker.id, generation: worker.generation, reading: reading,
+                    reviewingUpdates: reviewingUpdates,
+                    {
+                        if modelPhase {
+                            $0.investigation?.modelRetryDenied = problem?.retryDenied == true
+                            if $0.answer.isEmpty, $0.instructions == instructions { $0.answer = received }
+                        }
+                        if let info = $0.investigation { $0.coverage = info.coverage(for: $0.evidence) }
+                        $0.limitedCoverage = true
+                        $0.phase = $0.evidence.isEmpty && $0.answer.isEmpty ? .blocked : .partial
+                        $0.note =
+                            modelPhase
+                            ? (problem?.message ?? "ChatGPT didn’t finish the answer.")
+                            : "GitHub couldn’t complete the commit check."
+                    })
+                {
+                    save()
+                }
+            }
+        }
+        jobs[worker.id] = task
+        return task
+    }
+
     func checkChanges(
         _ proposal: PublicQuestion,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
@@ -3429,6 +3703,10 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
+        if current.investigation != nil, current.phase == .running {
+            steerInvestigation(current, at: route)
+            return
+        }
         let prior = current.answer.isEmpty ? current.priorContextAnswer?.text : current.answer
         if current.passage != nil || current.repo != nil || current.reference != nil
             || current.webGeneration != nil || prior?.dropFirst(6000).isEmpty == false
@@ -3761,7 +4039,10 @@ final class Store: ObservableObject {
         var scope = choice.review.snapshot
         scope.setReply(choice.draft.text, for: task.worker)
         submitReply(route, generation: task.generation, directionScope: scope)
-        guard let current = route.resolve(in: channel), current.generation != task.generation else {
+        guard let current = route.resolve(in: channel),
+            current.generation != task.generation
+                || (current.investigation != nil && channel.reply(to: task.worker).isEmpty)
+        else {
             return nil
         }
         return route.turn
@@ -4250,6 +4531,11 @@ final class Store: ObservableObject {
 #if DEBUG
     extension Workspace {
         static var example: Workspace {
+            #if os(iOS)
+                if ProcessInfo.processInfo.arguments.contains("--investigation-tour") {
+                    return investigationExample
+                }
+            #endif
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
             let funnel = Worker(

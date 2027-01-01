@@ -1538,6 +1538,13 @@ struct Conversation: View {
                         get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
                     ), presenting: questionReview
                 ) { review in
+                    if store.canInvestigate(review) {
+                        Button("Investigate and answer") {
+                            do { try store.investigate(review) } catch {
+                                store.issue = error.localizedDescription
+                            }
+                        }
+                    }
                     Button("Save question and check") {
                         do { try store.checkChanges(review) } catch {
                             store.issue = error.localizedDescription
@@ -1549,7 +1556,9 @@ struct Conversation: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: { review in
-                    Text(verbatim: review.explanation)
+                    Text(
+                        verbatim: store.canInvestigate(review)
+                            ? review.investigationExplanation : review.explanation)
                 }
                 .alert(
                     timing?.prompt ?? "Automatic checks",

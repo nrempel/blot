@@ -299,6 +299,9 @@ struct WorkerThread: View {
     }
 
     @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
+        if let part = store.investigationRecovery(worker) {
+            InvestigationRetryButton(worker: worker, part: part, route: route)
+        }
         let retry = worker.canRetry && store.canRequest && !store.tour
         if retry && worker.canContinueAnswer && draft.wrappedValue.isEmpty
             && store.channel.archived != true && !store.sourceTour
@@ -383,7 +386,9 @@ private struct ReviewedSources: View {
     let tour: Bool
 
     var body: some View {
-        let showReferences = !tour && worker.phase == .finished && !worker.evidence.isEmpty
+        let showReferences =
+            !tour && !worker.evidence.isEmpty
+            && (worker.phase == .finished || (worker.phase == .partial && worker.investigation != nil))
         let cited: Set<URL> = showReferences ? worker.citations(in: worker.answer).destinations : []
         DisclosureGroup {
             VStack(alignment: .leading, spacing: 12) {

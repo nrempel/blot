@@ -1,0 +1,357 @@
+import Foundation
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+private actor InvestigationGitHub {
+    struct Call: Equatable {
+        let path: String
+        let page: String?
+    }
+    let count: Int
+    private var held = false
+    private var gate: CheckedContinuation<Void, Never>?
+    private var arrived: CheckedContinuation<Void, Never>?
+    private(set) var calls = [Call]()
+    private var failedPage: String?
+    private var failedPull: String?
+
+    init(_ count: Int, failedPage: String? = nil, failedPull: String? = nil, held: Bool = false) {
+        self.count = count
+        self.failedPage = failedPage
+        self.failedPull = failedPull
+        self.held = held
+    }
+
+    static func sha(_ n: Int) -> String {
+        String(format: "%08x", n + 0x7000_0000) + String(repeating: "a", count: 32)
+    }
+
+    func waitForRead() async {
+        if gate != nil { return }
+        await withCheckedContinuation { arrived = $0 }
+    }
+
+    func release() {
+        gate?.resume()
+        gate = nil
+        held = false
+    }
+
+    func recover() {
+        failedPage = nil
+        failedPull = nil
+        calls = []
+    }
+
+    func read(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let url = request.url!
+        assert(url.host == "api.github.com")
+        assert(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == nil)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let page = query.first(where: { $0.name == "page" })?.value
+        calls.append(Call(path: url.path, page: page))
+        if held {
+            await withCheckedContinuation {
+                gate = $0
+                arrived?.resume()
+                arrived = nil
+            }
+        }
+        let status: Int
+        let payload: [[String: Any]]
+        if let page {
+            status = page == failedPage ? 503 : 200
+            let offset = page == "1" ? 0 : 20
+            payload = (offset..<max(offset, min(offset + 20, count))).map {
+                [
+                    "sha": Self.sha($0),
+                    "commit": ["message": $0 == 0 ? "Checkout adds a confirmation step" : "Update notes"],
+                ]
+            }
+            assert(query.contains { $0.name == "since" } && query.contains { $0.name == "until" })
+        } else {
+            assert(url.path.hasSuffix("/pulls"))
+            status = failedPull.map(url.path.contains) == true ? 503 : 200
+            payload =
+                url.path.contains(Self.sha(0))
+                ? [["number": 17, "title": "Confirm checkout", "state": "closed", "merged_at": "now"]]
+                : []
+        }
+        return (
+            try JSONSerialization.data(withJSONObject: payload),
+            HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        )
+    }
+}
+
+@MainActor private final class InvestigationModel {
+    var failed = false
+    var answer = "Checkout changed in commit 70000000 and PR #17. Not reviewed: commit deadbeef or PR #404."
+    private(set) var inputs = [[String]]()
+
+    var stream: ReadOnlyInvestigation.Synthesis { ReadOnlyInvestigation.streaming(open: open) }
+
+    private func open(_ request: URLRequest) throws -> InferenceChecks.Feed {
+        assert(request.url?.absoluteString == "https://api.openai.com/v1/responses")
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+        assert(body["model"] as? String == "fixture-model" && body["store"] as? Bool == false)
+        assert((body["tools"] as? [Any])?.isEmpty == true)
+        let input = body["input"] as! [[String: String]]
+        inputs.append(input.compactMap { $0["content"] })
+        if failed {
+            return InferenceChecks.feed(
+                request, [#"data: {"type":"response.output_text.delta","delta":"An unfinished answer."}"#])
+        }
+        let response: [String: Any] = [
+            "type": "response.completed",
+            "response": [
+                "status": "completed",
+                "output": [
+                    [
+                        "type": "message", "role": "assistant", "status": "completed",
+                        "content": [["type": "output_text", "text": answer]],
+                    ]
+                ],
+            ],
+        ]
+        let event = String(decoding: try JSONSerialization.data(withJSONObject: response), as: UTF8.self)
+        return InferenceChecks.feed(request, ["data: " + event])
+    }
+}
+
+private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
+    let accountScope = "Approved studio connection"
+    let scopeID = "fictional-studio-binding"
+
+    func readCommits(repo: String, window: DateInterval, after first: [Evidence]) async throws
+        -> PublicHistory.Result
+    {
+        assert(first.isEmpty)
+        let sha = InvestigationGitHub.sha(0)
+        return .init(
+            rows: [
+                Evidence(
+                    id: sha, title: "Connected checkout",
+                    url: URL(string: "https://github.com/\(repo)/commit/\(sha)")!)
+            ],
+            incomplete: false)
+    }
+
+    func readPulls(repo: String, commits: [Evidence]) async throws -> [String: PullReview] {
+        assert(commits.count == 1)
+        return [commits[0].id: PullReview(items: [], limited: false)]
+    }
+}
+
+@MainActor enum InvestigationChecks {
+    static func run() async throws {
+        try await StreamTest.$wire.withValue(StreamWire()) {
+            try await journey()
+            try await recoverPage()
+            try await recoverPulls()
+            try await recoverModel()
+            try await emptyAndUnavailable()
+            try await connectedSource()
+        }
+        print(
+            "Read-only GitHub worker, cited synthesis, steering, channel return and targeted recovery passed")
+    }
+
+    private static func fixture(_ action: (Store, PublicQuestion, URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fictional")
+        store.model = "fixture-model"
+        let studio = Channel(
+            name: "Studio", draft: "What changed in Studio yesterday?", repo: "example/studio")
+        store.state.channels.append(studio)
+        store.open(studio.id)
+        try await action(store, store.publicQuestion!, folder)
+    }
+
+    private static func route(_ channel: Channel) -> WorkerRoute {
+        let turn = channel.turns.last!
+        return WorkerRoute(channel: channel.id, turn: turn.id, worker: turn.workers[0].id)
+    }
+
+    private static func journey() async throws {
+        try await fixture { store, question, folder in
+            let github = InvestigationGitHub(2, held: true)
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let model = InvestigationModel()
+            let task = try store.investigate(question, source: source, synthesis: model.stream)
+            let route = route(store.channel)
+            assert(store.channel.draft.isEmpty && route.resolve(in: store.channel)?.phase == .running)
+            await github.waitForRead()
+            store.channel.draft = "Only include checkout changes."
+            store.submit()
+            let direction = store.direction!
+            assert(store.directDraft(direction.id, to: direction.options.first!) == route.turn)
+            assert(route.resolve(in: store.channel)?.instructions.last == "Only include checkout changes.")
+            let travel = Channel(name: "Travel")
+            store.state.channels.append(travel)
+            store.open(travel.id)
+            store.channel.draft = "Book the morning train."
+            await github.release()
+            await task.value
+            assert(store.channel.id == travel.id && store.channel.draft == "Book the morning train.")
+            assert(store.channel.turns.isEmpty && store.channel.changes.isEmpty)
+            assert(store.state.channels.first(where: { $0.id == route.channel })?.unread == true)
+            store.open(route.channel)
+            let result = route.resolve(in: store.channel)!
+            let info = result.investigation!
+            let report = ReadOnlyInvestigation.report(for: result, metadata: info)
+            assert(
+                result.phase == .finished && !report.isPartial && info.dateWindow == question.source.window)
+            assert(info.accountScope == "Public GitHub (no account)" && info.missingData.isEmpty)
+            assert(info.limitations.count == 2 && result.coverage.contains("(UTC)"))
+            assert(
+                report.citations.destinations == [
+                    result.evidence[0].url, result.evidence[0].pulls!.items[0].url,
+                ])
+            assert(report.citations.unmatched == ["commit deadbeef", "PR #404"])
+            assert(model.inputs.count == 1)
+            let input = model.inputs[0].joined(separator: "\n")
+            for value in [
+                question.question.text, "Only include checkout changes.", "70000000", "#17",
+                "Checkout adds a confirmation step", info.accountScope, info.limitations[0],
+            ] {
+                assert(input.contains(value))
+            }
+            assert(
+                !input.contains("Book the morning train.") && !input.contains("No complete ChatGPT answer"))
+            let overview = ReturnOverview(
+                changes: store.channel.changes, window: FollowUpWindow(store.channel, at: .now))
+            assert(overview.counts == "1 update" && overview.changes.first?.route == route)
+            assert(overview.changes.first?.summary == result.answer)
+            let reopened = Store(localFolder: folder)
+            assert(route.resolve(in: reopened.channel) == result)
+            reopened.open(travel.id)
+            assert(reopened.channel.draft == "Book the morning train." && reopened.channel.turns.isEmpty)
+        }
+    }
+
+    private static func recoverPage() async throws {
+        try await fixture { store, question, _ in
+            let github = InvestigationGitHub(21, failedPage: "2")
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let model = InvestigationModel()
+            model.answer += " Also, commit 70000014."
+            try await store.investigate(question, source: source, synthesis: model.stream).value
+            let route = route(store.channel)
+            let partial = route.resolve(in: store.channel)!
+            assert(partial.phase == .partial && partial.evidence.count == 20 && !partial.answer.isEmpty)
+            assert(partial.investigation?.failedPart == .commitPage2)
+            assert(partial.coverage.contains("The second commit page is missing."))
+            assert(partial.citations(in: partial.answer).unmatched.contains("commit 70000014"))
+            await github.recover()
+            try await store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
+                .value
+            let calls = await github.calls
+            assert(calls.count == 1 && calls[0].page == "2")
+            let recovered = route.resolve(in: store.channel)!
+            assert(
+                recovered.evidence.count == 21
+                    && recovered.evidence.prefix(20).elementsEqual(partial.evidence))
+            assert(recovered.investigation?.failedPart == .modelSynthesis && recovered.phase == .partial)
+            assert(model.inputs.count == 1 && recovered.answer == partial.answer)
+            assert(recovered.citations(in: recovered.answer).unmatched.contains("commit 70000014"))
+            await github.recover()
+            try await store.retryInvestigation(recovered, at: route, source: source, synthesis: model.stream)
+                .value
+            let synthesisCalls = await github.calls
+            assert(synthesisCalls.isEmpty && model.inputs.count == 2)
+            assert(route.resolve(in: store.channel)?.investigation?.failedPart == nil)
+        }
+    }
+
+    private static func recoverPulls() async throws {
+        try await fixture { store, question, _ in
+            let github = InvestigationGitHub(3, failedPull: InvestigationGitHub.sha(1))
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let model = InvestigationModel()
+            try await store.investigate(question, source: source, synthesis: model.stream).value
+            let route = route(store.channel)
+            let partial = route.resolve(in: store.channel)!
+            assert(partial.investigation?.failedPart == .pullRequests)
+            assert(partial.evidence[0].pulls?.items.first?.id == 17 && partial.evidence[1].pulls == nil)
+            await github.recover()
+            try await store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
+                .value
+            let calls = await github.calls
+            assert(calls.count == 2 && calls.allSatisfy { $0.page == nil })
+            assert(
+                calls[0].path.contains(InvestigationGitHub.sha(1))
+                    && calls[1].path.contains(InvestigationGitHub.sha(2)))
+            let recovered = route.resolve(in: store.channel)!
+            assert(recovered.evidence.allSatisfy { $0.pulls != nil } && model.inputs.count == 1)
+            assert(recovered.investigation?.failedPart == .modelSynthesis)
+        }
+    }
+
+    private static func recoverModel() async throws {
+        try await fixture { store, question, _ in
+            let github = InvestigationGitHub(1)
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let model = InvestigationModel()
+            model.failed = true
+            try await store.investigate(question, source: source, synthesis: model.stream).value
+            let route = route(store.channel)
+            let partial = route.resolve(in: store.channel)!
+            assert(partial.investigation?.failedPart == .modelSynthesis && partial.evidence.count == 1)
+            assert(partial.answer == "An unfinished answer.")
+            await github.recover()
+            model.failed = false
+            try await store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
+                .value
+            let calls = await github.calls
+            assert(calls.isEmpty && model.inputs.count == 2)
+            assert(route.resolve(in: store.channel)?.phase == .finished)
+        }
+    }
+
+    private static func emptyAndUnavailable() async throws {
+        for failed in [false, true] {
+            try await fixture { store, question, _ in
+                let github = InvestigationGitHub(0, failedPage: failed ? "1" : nil)
+                let source = PublicGitHubSource(read: { try await github.read($0) })
+                let model = InvestigationModel()
+                model.answer = "No commits returned in this window."
+                try await store.investigate(question, source: source, synthesis: model.stream).value
+                let result = route(store.channel).resolve(in: store.channel)!
+                assert(result.evidence.isEmpty)
+                if failed {
+                    assert(result.phase == .blocked && result.investigation?.failedPart == .commitPage1)
+                    assert(model.inputs.isEmpty && result.answer.isEmpty)
+                } else {
+                    assert(result.phase == .finished && result.investigation?.missingData.isEmpty == true)
+                    assert(model.inputs.count == 1 && result.answer == model.answer)
+                }
+            }
+        }
+    }
+
+    private static func connectedSource() async throws {
+        try await fixture { store, question, _ in
+            let model = InvestigationModel()
+            model.failed = true
+            let source = ConnectedInvestigationGitHub()
+            try await store.investigate(question, source: source, synthesis: model.stream).value
+            let route = route(store.channel)
+            let partial = route.resolve(in: store.channel)!
+            assert(partial.investigation?.accountScope == source.accountScope)
+            assert(model.inputs.first?.joined().contains("Connected checkout") == true)
+            do {
+                _ = try store.retryInvestigation(partial, at: route, synthesis: model.stream)
+                assertionFailure("Public retry must never substitute for the bound connection")
+            } catch is Problem {}
+            model.failed = false
+            try await store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
+                .value
+            assert(route.resolve(in: store.channel)?.phase == .finished)
+        }
+    }
+}

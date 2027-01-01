@@ -81,6 +81,11 @@ struct Assignment: View {
                 if !primary.answer.isEmpty {
                     answer(primary)
                 }
+                if let part = store.investigationRecovery(primary) {
+                    InvestigationRetryButton(
+                        worker: primary, part: part,
+                        route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: primary.id))
+                }
             }
             if let worker = turn.ordinaryAnswer, !expanded {
                 quickActions(worker)
@@ -423,6 +428,37 @@ struct Assignment: View {
             return "Draft reply · " + recipient.title
         }
         return turn.activity
+    }
+}
+
+struct InvestigationRetryButton: View {
+    @EnvironmentObject private var store: Store
+    @State private var reviewing = false
+    let worker: Worker
+    let part: InvestigationRecovery
+    let route: WorkerRoute
+    private var action: String {
+        part == .modelSynthesis && worker.investigation?.modelAttempted == false
+            ? "Update ChatGPT answer" : part.action
+    }
+
+    var body: some View {
+        Button(action, systemImage: "arrow.clockwise") { reviewing = true }
+            .buttonStyle(.bordered)
+            .confirmationDialog(action + "?", isPresented: $reviewing, titleVisibility: .visible) {
+                Button(action) {
+                    do { try store.retryInvestigation(worker, at: route) } catch {
+                        store.issue = error.localizedDescription
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    part == .modelSynthesis
+                        ? "Send the saved question and findings to ChatGPT again. Blot won’t contact GitHub."
+                        : "Blot retries only the missing GitHub read. Nothing is sent to ChatGPT."
+                )
+            }
     }
 }
 
