@@ -76,10 +76,6 @@
                 pause(reason)
                 return
             }
-            guard !interrupted else {
-                pause(.interrupted)
-                return
-            }
             guard online else {
                 pause(.offline)
                 return
@@ -123,7 +119,13 @@
                     let session = AVAudioSession.sharedInstance()
                     try session.setCategory(
                         .playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                    try session.setActive(true)
+                    do {
+                        try session.setActive(true)
+                    } catch {
+                        if interrupted { throw VoicePauseReason.interrupted }
+                        throw error
+                    }
+                    interrupted = false
                     activeSession = true
                     try audio.inputNode.setVoiceProcessingEnabled(true)
                     let natural = audio.inputNode.outputFormat(forBus: 0)
