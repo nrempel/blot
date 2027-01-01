@@ -1159,7 +1159,13 @@ final class Store: ObservableObject {
             try saveSnapshot(next)
             return outcome
         }
-        next.channels[index].snapshotProgress = SnapshotProgress(step: step, confirmed: Date())
+        var progress = SnapshotProgress(step: step, confirmed: Date())
+        if step == .handedBack {
+            progress.awaitingFrame = previous?.chosenScreen
+        } else if case .ready(let file) = step, job.inspection == true {
+            progress.nearbyText = previous?.matchingExcerpt(in: file)
+        }
+        next.channels[index].snapshotProgress = progress
         try saveSnapshot(next)
         return outcome
     }
@@ -1260,7 +1266,11 @@ final class Store: ObservableObject {
         guard let file = candidate, let source = file.source, source.link != nil,
             job == nil || job?.address == source.address
         else { return nil }
-        return PageReview(id: channel.id, owner: state.owner, job: job, file: file)
+        var review = PageReview(id: channel.id, owner: state.owner, job: job, file: file)
+        if job?.inspection == true, let text = channel.snapshotProgress?.nearbyText {
+            review.nearby = Passage(nearby: text, source: source)
+        }
+        return review
     }
 
     var canAttachPage: Bool {
@@ -1302,26 +1312,34 @@ final class Store: ObservableObject {
     }
 
     /// Use only the locally reviewed result. No new host request or automatic send.
-    func finishSnapshot(_ review: PageReview, choice: SnapshotChoice) throws {
+    func finishSnapshot(_ review: PageReview, choice: SnapshotChoice, useNearby: Bool = false) throws {
         guard pageReview == review,
             let index = state.channels.firstIndex(where: { $0.id == review.id })
         else { throw Problem("Review the page in its original channel again.") }
+        let attachment: Passage
+        if useNearby {
+            guard let excerpt = review.nearby else { throw Problem("Review the selected screen again.") }
+            if case .keep = choice { throw Problem("Switch back to the page to keep it for comparison.") }
+            attachment = excerpt
+        } else {
+            attachment = review.file
+        }
         var next = state
         if case .resume(let question, let saving) = choice {
             guard canChangeDraft, canAttachPage, channel.archived != true,
                 channel.snapshotQuestion == question,
                 next.channels[index].openSavedDraft(question, saving: saving, owner: state.owner)
             else { throw Problem("Review your drafts again before adding this page.") }
-            next.channels[index].passage = review.file
+            next.channels[index].passage = attachment
         } else if case .replaceLink(let draft) = choice {
             guard canReplaceLink(with: review), channel.draft == draft else {
                 throw Problem("The link or draft changed. Review the page again.")
             }
-            next.channels[index].passage = review.file
+            next.channels[index].passage = attachment
         } else if choice == .attach {
             guard canAttachPage
             else { throw Problem("Finish the current draft before adding this page.") }
-            next.channels[index].passage = review.file
+            next.channels[index].passage = attachment
         } else if case .keep(let previous) = choice {
             guard channel.comparisonPage == previous else {
                 throw Problem("Your saved page changed. Review it again before replacing it.")

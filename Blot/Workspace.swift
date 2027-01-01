@@ -1689,7 +1689,11 @@ struct BrowserSource: Codable, Equatable {
     }
 
     var link: URL? { Self.supports(address) ? URL(string: address) : nil }
-    var summary: String { truncated ? "Truncated page snapshot" : "Page snapshot" }
+    var nearby: Bool?
+    var summary: String {
+        if nearby == true { return "Excerpt near the selected screen" }
+        return truncated ? "Truncated page snapshot" : "Page snapshot"
+    }
 
     // Earlier hosts clipped titles at 300 scalars without flagging the cut.
     var canCompareQuietly: Bool { !truncated && title.unicodeScalars.count < 300 }
@@ -1844,6 +1848,18 @@ struct Passage: Codable, Equatable {
         }
         guard data.count <= limit else { throw Problem(tooLarge) }
         return data
+    }
+
+    init?(nearby excerpt: String, source page: BrowserSource) {
+        guard page.viewport?.offset != nil, excerpt.unicodeScalars.count <= 480,
+            !excerpt.contains("\0"), !excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        let origin = BrowserSource(
+            viewport: page.viewport, address: page.address,
+            title: page.title, fetched: page.fetched, truncated: true, nearby: true)
+        name = origin.summary
+        source = origin
+        text = excerpt
     }
 
     init(snapshot: Data) throws {
@@ -2827,6 +2843,7 @@ struct PageReview: Identifiable, Equatable {
     let owner: UUID?
     let job: SnapshotJob?
     let file: Passage
+    var nearby: Passage?
 }
 
 /// A local, frozen copy. Neither browser image nor job credentials enter the draft.
@@ -3069,6 +3086,22 @@ struct SnapshotProgress: Codable, Equatable {
 
     let step: Step
     let confirmed: Date
+    // A handback may be acknowledged before the finished capture arrives.
+    // Retain the reviewed frame only until we can compare it with the result.
+    var awaitingFrame: BrowserScreen?
+    var nearbyText: String?
+
+    var chosenScreen: BrowserScreen? {
+        if case .handingBack(_, let screen) = step { return screen }
+        return step == .handedBack ? awaitingFrame : nil
+    }
+
+    func matchingExcerpt(in file: Passage) -> String? {
+        guard let screen = chosenScreen, let source = file.source,
+            screen.viewport == source.viewport
+        else { return nil }
+        return Passage(nearby: screen.excerpt, source: source)?.text
+    }
 
     var screen: BrowserScreen? {
         if case .inspecting(let screen) = step { return screen }

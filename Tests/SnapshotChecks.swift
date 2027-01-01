@@ -1346,6 +1346,12 @@ import Foundation
             store.channel.draft = "A later thought"
             try store.finishSnapshot(
                 review, choice: .resume(question, saving: store.draftToSave(in: job.channel)))
+        } else if job.inspection == true {
+            guard let excerpt = review.nearby else { throw Problem.invalid }
+            assert(excerpt.source?.nearby == true && excerpt.source?.truncated == true)
+            assert(excerpt.source?.viewport == file.source?.viewport && excerpt.text != file.text)
+            assert(excerpt.modelContent.hasSuffix(excerpt.text) && !excerpt.modelContent.contains(file.text))
+            try store.finishSnapshot(review, choice: .attach, useNearby: true)
         } else {
             try store.finishSnapshot(review, choice: .attach)
         }
@@ -1362,7 +1368,7 @@ import Foundation
         } else {
             assert(origin.draft == draft && restored.channel.draft == draft)
         }
-        assert(restored.channel.passage == file)
+        assert(restored.channel.passage == (job.inspection == true ? review.nearby : file))
         if let frame = restored.channel.passage?.source?.viewport {
             assert(frame.valid && !file.modelContent.contains(frame.png.base64EncodedString()))
             assert(!file.source!.citation.contains(frame.png.base64EncodedString()))
@@ -1514,7 +1520,33 @@ import Foundation
     resumed.channel.draft = "Unrelated"
     try resumed.recordSnapshot(target, response: running, status: 200, handback: attempt)
     assert(resumed.channel.draft == "Unrelated" && resumed.state.attention(at: now).isEmpty)
-    assert(resumed.state.channels.first?.snapshotProgress?.step == .handedBack)
+    let pending = Store(localFolder: root).state.channels.first!.snapshotProgress!
+    assert(pending.step == .handedBack && pending.chosenScreen == screen)
+    let source = BrowserSource(
+        viewport: frame, address: target.address, title: "Article", fetched: now, truncated: false)
+    let nearby = Passage(nearby: screen.excerpt, source: source)!
+    assert(pending.matchingExcerpt(in: nearby) == screen.excerpt)
+    assert(nearby.source?.canCompareQuietly == false && nearby.modelContent.contains(target.address))
+    assert(Passage(nearby: "  ", source: source) == nil)
+    assert(Passage(nearby: "a\0b", source: source) == nil)
+    assert(Passage(nearby: String(repeating: "a", count: 481), source: source) == nil)
+    var changedSource = source
+    changedSource.viewport?.offset = 720
+    let changedFrame = Passage(nearby: screen.excerpt, source: changedSource)!
+    assert(pending.matchingExcerpt(in: changedFrame) == nil)
+    assert(SnapshotProgress(step: .inspecting(screen), confirmed: now).matchingExcerpt(in: nearby) == nil)
+    assert(store.channel.snapshotProgress?.matchingExcerpt(in: nearby) == screen.excerpt)
+    let reviewStore = Store(localFolder: root.appendingPathComponent("review"))
+    reviewStore.state = store.state
+    reviewStore.channel.snapshotProgress = SnapshotProgress(step: .ready(changedFrame), confirmed: now)
+    let page = reviewStore.pageReview!
+    rejects { try reviewStore.finishSnapshot(page, choice: .attach, useNearby: true) }
+    reviewStore.channel.snapshotProgress?.nearbyText = "Only this excerpt"
+    rejects { try reviewStore.finishSnapshot(page, choice: .attach) }
+    let selection = reviewStore.pageReview!
+    rejects { try reviewStore.finishSnapshot(selection, choice: .keep(replacing: nil), useNearby: true) }
+    try reviewStore.finishSnapshot(selection, choice: .attach)
+    assert(reviewStore.channel.passage == changedFrame)
     print("Lost handback survives relaunch, ignores stale status and reconciles in the original channel")
     store.channel.snapshotStopPending = target.id
     assert(!item.id.available(in: store.state, now: now))

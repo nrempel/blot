@@ -2315,7 +2315,7 @@ struct PlanNotice: View {
                 Text("Browser paused")
             } footer: {
                 Text(
-                    "Hand back to finish reading. You’ll review up to the first 8,000 characters of page text, regardless of where you scroll."
+                    "Hand back to review the page. If the saved screen matches, you can attach just the nearby text. Nothing is sent yet."
                 )
             }
         }

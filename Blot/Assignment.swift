@@ -652,6 +652,10 @@ struct AttachmentContent: View {
                 Divider()
             }
             if let source = file.source {
+                if source.nearby == true {
+                    Text(verbatim: file.text).textSelection(.enabled)
+                    Divider()
+                }
                 if !source.title.isEmpty { Text(verbatim: source.title).font(.headline) }
                 if let link = source.link { Link(source.address, destination: link) }
                 if let frame = source.viewport {
@@ -660,14 +664,18 @@ struct AttachmentContent: View {
                 Text("Page fetched").font(.caption).foregroundStyle(.secondary)
                 Text(source.fetched, format: .dateTime.year().month().day().hour().minute().timeZone())
                 Text(
-                    source.truncated
-                        ? "Imported, unverified excerpt. The text was cut short. Scripts and linked resources were excluded."
-                        : "Imported, unverified snapshot. Scripts and linked resources were excluded."
+                    source.nearby == true
+                        ? "Text near your chosen screen may extend beyond the image. The image stays out of your message. The excerpt is unverified."
+                        : source.truncated
+                            ? "Imported, unverified excerpt. The text was cut short. Scripts and linked resources were excluded."
+                            : "Imported, unverified snapshot. Scripts and linked resources were excluded."
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
-            Text(verbatim: file.text).textSelection(.enabled)
+            if file.source?.nearby != true {
+                Text(verbatim: file.text).textSelection(.enabled)
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -869,6 +877,37 @@ struct PageReviewSheet: View {
     @State private var discarding = false
     @State private var keeping = false
     @State private var replacing: Passage?
+    @State private var useNearby = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var attachment: Passage {
+        if useNearby, let excerpt = review.nearby { return excerpt }
+        return review.file
+    }
+
+    private var textPicker: some View {
+        Picker("Text to attach", selection: $useNearby) {
+            Text("Page text").tag(false)
+            Text("Excerpt").tag(true)
+        }
+        .accessibilityIdentifier("page-text-choice")
+    }
+
+    @ViewBuilder private var textChoice: some View {
+        if review.nearby != nil {
+            if typeSize.isAccessibilitySize {
+                textPicker.pickerStyle(.menu)
+            } else {
+                textPicker.pickerStyle(.segmented)
+            }
+            Text(
+                useNearby
+                    ? "Attaching this excerpt keeps the source details and removes the rest of the page from this review."
+                    : "Choose Excerpt to attach only the text near your selected screen."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -879,6 +918,7 @@ struct PageReviewSheet: View {
                             + ". Attach to include the source and page text when you send your message to OpenAI."
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
+                    textChoice
                     if store.pageReview == review, let question = store.channel.snapshotQuestion {
                         let saving = store.draftToSave(in: review.id)
                         VStack(alignment: .leading, spacing: 8) {
@@ -899,50 +939,9 @@ struct PageReviewSheet: View {
                             }
                         }
                     }
-                    if let saved = store.channel.comparisonPage, store.pageReview == review,
-                        let comparison = PageComparison(saved: saved, incoming: review.file)
-                    {
-                        SnapshotComparisonView(saved: saved, incoming: review.file, comparison: comparison)
-                        if comparison.title != nil || comparison.body != nil {
-                            NavigationLink {
-                                PageQuestionReview(
-                                    review: review, saved: saved, original: store.channel.snapshotQuestion
-                                ) { dismiss() }
-                            } label: {
-                                Label("Ask about changes", systemImage: "text.bubble")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                            .buttonStyle(.glass)
-                            .accessibilityIdentifier("ask-page-changes")
-                        }
-                    }
-                    Button("Keep for comparison", systemImage: "bookmark") {
-                        replacing = store.channel.comparisonPage
-                        keeping = true
-                    }
-                    .disabled(store.pageReview != review)
-                    .accessibilityIdentifier("keep-page-comparison")
-                    .confirmationDialog(
-                        "Keep this page in this channel?", isPresented: $keeping,
-                        titleVisibility: .visible
-                    ) {
-                        Button(replacing == nil ? "Keep page" : "Replace saved page") {
-                            finish(.keep(replacing: replacing))
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        if let previous = replacing?.source {
-                            Text(
-                                "This replaces the saved copy of " + previous.address + " from "
-                                    + previous.fetched.formatted() + ". Nothing is attached or sent.")
-                        } else {
-                            Text(
-                                "Save the text, source and any image on this iPhone. Blot compares the next copy of this address here. Nothing is attached or sent."
-                            )
-                        }
-                    }
+                    if !useNearby { comparisonActions }
                     Divider()
-                    AttachmentContent(file: review.file)
+                    AttachmentContent(file: attachment)
 
                 }.padding()
             }
@@ -961,10 +960,12 @@ struct PageReviewSheet: View {
                     if store.canReplaceLink(with: review) {
                         let draft = store.channel.draft
                         Button("Replace link") { finish(.replaceLink(draft: draft)) }
-                            .accessibilityHint("Use the reviewed page in your draft. Nothing is sent.")
+                            .accessibilityHint(
+                                "Use the selected text and source in your draft. Nothing is sent."
+                            )
                             .accessibilityIdentifier("replace-page-link")
                     } else {
-                        Button("Attach") { finish(.attach) }
+                        Button(useNearby ? "Attach excerpt" : "Attach") { finish(.attach) }
                             .disabled(!store.canAttachPage || store.pageReview != review)
                     }
                 }
@@ -973,7 +974,7 @@ struct PageReviewSheet: View {
                 if !store.canAttachPage {
                     Text(
                         store.canReplaceLink(with: review)
-                            ? "Replace the link in your draft with this page and its address. Your question stays in place."
+                            ? "Replace the link in your draft with the selected text and its source. Your question stays in place."
                             : "Finish the current reply or remove its attachment to add this page."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
@@ -1000,9 +1001,54 @@ struct PageReviewSheet: View {
         }
     }
 
+    @ViewBuilder private var comparisonActions: some View {
+        if let saved = store.channel.comparisonPage, store.pageReview == review,
+            let comparison = PageComparison(saved: saved, incoming: review.file)
+        {
+            SnapshotComparisonView(saved: saved, incoming: review.file, comparison: comparison)
+            if comparison.title != nil || comparison.body != nil {
+                NavigationLink {
+                    PageQuestionReview(
+                        review: review, saved: saved, original: store.channel.snapshotQuestion
+                    ) { dismiss() }
+                } label: {
+                    Label("Ask about changes", systemImage: "text.bubble")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("ask-page-changes")
+            }
+        }
+        Button("Keep for comparison", systemImage: "bookmark") {
+            replacing = store.channel.comparisonPage
+            keeping = true
+        }
+        .disabled(store.pageReview != review)
+        .accessibilityIdentifier("keep-page-comparison")
+        .confirmationDialog(
+            "Keep this page in this channel?", isPresented: $keeping,
+            titleVisibility: .visible
+        ) {
+            Button(replacing == nil ? "Keep page" : "Replace saved page") {
+                finish(.keep(replacing: replacing))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let previous = replacing?.source {
+                Text(
+                    "This replaces the saved copy of " + previous.address + " from "
+                        + previous.fetched.formatted() + ". Nothing is attached or sent.")
+            } else {
+                Text(
+                    "Save the text, source and any image on this iPhone. Blot compares the next copy of this address here. Nothing is attached or sent."
+                )
+            }
+        }
+    }
+
     private func finish(_ choice: Store.SnapshotChoice) {
         do {
-            try store.finishSnapshot(review, choice: choice)
+            try store.finishSnapshot(review, choice: choice, useNearby: useNearby)
             dismiss()
         } catch { problem = error.localizedDescription }
     }

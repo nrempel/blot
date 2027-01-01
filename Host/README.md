@@ -99,7 +99,9 @@ If the connection drops during handback, look for **Browser handback unconfirmed
 
 If disconnected, check the original job. For a new listener use `python3 Host/private_phone.py --allow-inspection --resume JOB_ID` and pair again before the pause expires. A saved read key can display the last screen but cannot move it. Each command names a screen revision. An old command cannot move a newer screen.
 
-Chromium has no network access. Styles, images and scripts from other requests are absent. The short excerpt can include text from a paragraph that extends beyond the image. Scrolling never changes the first 8,000 characters offered for review. Only sending an attached result shares page text with OpenAI. The image and scrolling excerpt stay out of the request.
+Chromium has no network access. Styles, images and scripts from other requests are absent. The short excerpt can include text from a paragraph that extends beyond the image. In **Review page**, **Page text** starts at the beginning and includes up to 8,000 characters. Choose **Excerpt** to preview up to 480 characters near the screen you handed back. This works only when Blot can match the returned image, time and scroll position to your handback. An empty excerpt or a different capture leaves only **Page text** available. Page comparisons use the original snapshot.
+
+Review your selection before attaching. Only sending the message shares the selected text and source details with OpenAI. The image stays out of the request. Choosing the excerpt removes the other page text from the phone’s pending review. Your computer retains the original result.
 
 ### Schedule one public read
 
