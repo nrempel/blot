@@ -102,6 +102,7 @@ struct AnswerReview: View {
     @State private var document: AnswerFile?
     @State private var capture: AnswerCapture?
     @State private var outline: AnswerCapture?
+    @State private var reminder: Revisit?
 
     var body: some View {
         Group {
@@ -121,7 +122,16 @@ struct AnswerReview: View {
         .navigationTitle(store.tour ? "Review answer · Tour" : "Review answer").navigationBarTitleDisplayMode(
             .inline
         )
-        .deferReminderNavigation(while: capture != nil || outline != nil || exporting || failure)
+        .deferReminderNavigation(
+            while: capture != nil || outline != nil || reminder != nil || exporting || failure
+        )
+        .sheet(item: $reminder) { review in
+            if case .generation(let generation) = review.choice?.version {
+                ReminderSheet(
+                    id: review.id, prompt: review.turn.prompt, channel: review.name,
+                    previewOnly: false, generation: generation)
+            }
+        }
         .sheet(item: $capture) { AnswerCaptureSheet(capture: $0, search: search) }
         .sheet(item: $outline) { selection in
             if let item = selection.outline {
@@ -181,15 +191,23 @@ struct AnswerReview: View {
                 }
                 if !store.tour, !store.sourceTour, let selection = AnswerCapture(route: route, answer: answer)
                 {
-                    if let reuse, store.channel.archived != true,
+                    if store.channel.archived != true,
                         let proposal = store.revisit(
                             route.turn, choice: .init(route: route, version: answer.id))
                     {
-                        Button("Reuse instructions", systemImage: "doc.on.doc") { reuse(proposal) }
-                            .accessibilityHint(
-                                "Review a new draft using your instructions through this version."
-                            )
-                            .accessibilityIdentifier("reuse-answer-instructions")
+                        if let reuse {
+                            Button("Reuse instructions", systemImage: "doc.on.doc") { reuse(proposal) }
+                                .accessibilityHint(
+                                    "Review a new draft using your instructions through this version."
+                                )
+                                .accessibilityIdentifier("reuse-answer-instructions")
+                        }
+                        if case .generation = answer.id {
+                            Button("Remind me about this version", systemImage: "bell") {
+                                reminder = proposal
+                            }
+                            .accessibilityIdentifier("remind-answer-version")
+                        }
                     }
                     Button("Make a follow-up", systemImage: "calendar.badge.plus") { capture = selection }
                     if selection.outline != nil {

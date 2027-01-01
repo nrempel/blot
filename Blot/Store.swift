@@ -538,6 +538,22 @@ final class Store: ObservableObject {
         return review.options.isEmpty ? nil : review
     }
 
+    /// Resolve an opaque reminder against local history. Never fall back
+    /// to newer instructions when a specific version was requested.
+    func reminderReview(_ id: UUID, version: String?) -> Revisit? {
+        guard let version else { return revisit(id) }
+        guard let generation = UUID(uuidString: version),
+            let turn = channel.turns.first(where: { $0.id == id })
+        else { return nil }
+        let key = SavedAnswer.Key.generation(generation)
+        let matches = turn.workers.flatMap { worker in
+            worker.savedAnswers.filter { $0.id == key }.map { _ in worker.id }
+        }
+        guard matches.count == 1, let worker = matches.first else { return nil }
+        let route = WorkerRoute(channel: channel.id, turn: id, worker: worker)
+        return revisit(id, choice: .init(route: route, version: key))
+    }
+
     var weeklyRevisit: WeeklyRevisit? {
         guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
             channel.archived != true, channel.target == nil, channel.reference == nil,

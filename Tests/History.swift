@@ -1414,6 +1414,18 @@ extension HistoryChecks {
             store.revisit(turn.id, choice: .init(route: route, version: key))
         }
         let review = version(.generation(selected))!
+        let tap = ReminderTap(identifier: turn.id.uuidString, version: selected.uuidString)!
+        assert(tap.scheduled && tap.attempt == nil && !tap.publicCheck)
+        assert(store.reminderReview(tap.id, version: tap.version) == review)
+        assert(store.reminderReview(tap.id, version: nil)?.options == [report, sibling])
+        assert(store.reminderReview(tap.id, version: "invalid") == nil)
+        assert(store.reminderReview(tap.id, version: UUID().uuidString) == nil)
+        assert(store.reminderReview(UUID(), version: tap.version) == nil)
+        assert(ReminderTap(identifier: turn.id.uuidString, version: "invalid") == nil)
+        assert(ReminderTap(identifier: "result." + turn.id.uuidString, version: selected.uuidString) == nil)
+        store.channel.turns[0].workers[1].generation = selected
+        assert(store.reminderReview(tap.id, version: tap.version) == nil)
+        store.channel.turns = [turn]
         let text = review.text(for: report)
         assert(text == "Summarize\n\nUse a table\n\nSummarize")
         assert(
@@ -1447,6 +1459,22 @@ extension HistoryChecks {
         assert(
             reopened.channel.passage == nil && reopened.channel.selection == nil
                 && reopened.channel.target == nil)
+        assert(reopened.reminderReview(tap.id, version: tap.version) == review)
+        let latest = report.generation.uuidString
+        reopened.channel.setReply("Ignore the previous formatting", for: report.id)
+        assert(reopened.channel.revise(report.id) != nil)
+        assert(reopened.reminderReview(turn.id, version: latest) == nil)
+        reopened.channel.turns[0].workers[0].phase = .finished
+        reopened.channel.turns[0].workers[0].answer = "Later output"
+        assert(reopened.save())
+        let restored = Store(localFolder: folder)
+        let original = restored.reminderReview(turn.id, version: latest)!
+        assert(original.selectedVersion?.answer.text == "Current output")
+        assert(original.text(for: original.options[0]) == text + "\n\nShorter")
+        assert(restored.channel.draft == text + " today" && restored.channel.turns.count == 1)
+        restored.channel.turns = []
+        assert(restored.reminderReview(turn.id, version: latest) == nil)
+        print("Version reminders survive corrections and relaunch without falling back to another result")
         print(
             "Reused a selected version’s instructions without newer corrections, sibling work or attachments")
     }

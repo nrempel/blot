@@ -583,7 +583,13 @@ struct Conversation: View {
             } else {
                 path.removeAll()
                 destination = id
-                if tap.scheduled { revisit = store.revisit(id) }
+                if tap.scheduled {
+                    revisit = store.reminderReview(id, version: tap.version)
+                    if tap.version != nil && revisit == nil {
+                        store.issue =
+                            "That version isn’t available to revisit right now. Check the original request."
+                    }
+                }
             }
         }
     }

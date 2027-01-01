@@ -1914,7 +1914,13 @@ struct ReminderTap: Equatable {
     let id: UUID
     let attempt: UUID?
 
-    init?(identifier: String, attempt: String? = nil) {
+    private(set) var version: String?
+
+    init?(identifier: String, attempt: String? = nil, version: String? = nil) {
+        if let version {
+            guard UUID(uuidString: identifier) != nil, UUID(uuidString: version) != nil else { return nil }
+            self.version = version
+        }
         if let reminder = UUID(uuidString: identifier) {
             id = reminder
             scheduled = true

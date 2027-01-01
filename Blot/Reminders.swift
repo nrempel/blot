@@ -25,7 +25,8 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         }
         let request = response.notification.request
         let tap = ReminderTap(
-            identifier: request.identifier, attempt: request.content.userInfo["attempt"] as? String)
+            identifier: request.identifier, attempt: request.content.userInfo["attempt"] as? String,
+            version: request.content.userInfo["version"].map { $0 as? String ?? "" })
         DispatchQueue.main.async {
             if let tap { self.navigation.receive(tap) }
             completionHandler()
@@ -128,6 +129,12 @@ struct ReminderSheet: View {
     @EnvironmentObject private var store: Store
     private let due: Date?
     private let proposal: WeeklyRevisit?
+    @State private var version: String?
+    private var pinned: Revisit? {
+        guard let version else { return nil }
+        return store.reminderReview(id, version: version)
+    }
+    private var canSchedule: Bool { available && (version == nil || pinned != nil) }
     private var available: Bool {
         !previewOnly && !store.tour && !store.sourceTour
             && (proposal == nil || proposal == store.weeklyRevisit)
@@ -138,9 +145,10 @@ struct ReminderSheet: View {
 
     init(
         id: UUID, prompt: String, channel: String, previewOnly: Bool, initial: Date? = nil,
-        proposal: WeeklyRevisit? = nil
+        proposal: WeeklyRevisit? = nil, generation: UUID? = nil
     ) {
         self.proposal = proposal
+        _version = State(initialValue: (generation ?? proposal?.sample.options.first?.generation)?.uuidString)
         due = initial
         self.id = id
         self.prompt = prompt
@@ -183,18 +191,25 @@ struct ReminderSheet: View {
         NavigationStack {
             Form {
                 Section(channel) {
-                    if let proposal, let worker = proposal.sample.options.first {
-                        Text(verbatim: proposal.sample.text(for: worker))
-                        DisclosureGroup("Last answer") {
-                            Text(verbatim: worker.answer).textSelection(.enabled)
+                    if let pinned, let selected = pinned.selectedVersion {
+                        Label(
+                            "Version \(selected.number) · " + selected.worker.title, systemImage: "bookmark"
+                        )
+                        .font(.subheadline.weight(.medium))
+                        Text(verbatim: pinned.text(for: selected.worker))
+                        DisclosureGroup(proposal == nil ? "Saved answer" : "Last answer") {
+                            Text(verbatim: selected.answer.text).textSelection(.enabled)
                         }
-                        if let repo = worker.repo {
+                        if let repo = selected.worker.repo {
                             Label(repo, systemImage: "doc.text.magnifyingglass")
                         }
                         Text(
-                            "Blot can remind you to run this. Open the reminder to review the instructions and choose sources again. It can’t check for changes or run the task on its own."
+                            "The reminder keeps these instructions even if you revise the answer later. Open it to choose fresh sources. Nothing runs automatically."
                         )
                         .font(.subheadline).foregroundStyle(.secondary)
+                    } else if version != nil {
+                        Text(
+                            "This version is unavailable. Check the original request or remove the reminder.")
                     } else {
                         Text(prompt)
                         Text(
@@ -235,6 +250,9 @@ struct ReminderSheet: View {
                     }
                     Text(zone.identifier).foregroundStyle(.secondary)
                 } footer: {
+                    if weekly && version != nil {
+                        Text("You’ll get a reminder every week, even if nothing changed.")
+                    }
                     Text("On this iPhone, the notification says “Open Blot to revisit a request.”")
                 }
                 .disabled(loading || saving)
@@ -245,14 +263,14 @@ struct ReminderSheet: View {
                         Button(existing == nil ? "Set reminder" : "Update reminder") {
                             saving = true
                             Task { await schedule() }
-                        }.disabled(loading || saving || trigger.nextTriggerDate() == nil)
+                        }.disabled(loading || saving || !canSchedule || trigger.nextTriggerDate() == nil)
                     }
                     if let existing {
                         LabeledContent("Currently scheduled") {
                             Text(existing, format: .dateTime.month().day().hour().minute().timeZone())
                                 .environment(\.timeZone, zone)
                         }
-                        if proposal != nil {
+                        if version != nil {
                             Text("Updating replaces the existing reminder for this request.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
@@ -280,6 +298,9 @@ struct ReminderSheet: View {
                     let scheduled = trigger.nextTriggerDate()
                 {
                     existing = scheduled
+                    if version == nil, due == nil, let saved = request.content.userInfo["version"] {
+                        version = saved as? String ?? ""
+                    }
                     if proposal == nil {
                         date = scheduled
                         weekly = trigger.repeats
@@ -295,7 +316,7 @@ struct ReminderSheet: View {
 
     @MainActor private func schedule() async {
         defer { saving = false }
-        guard available else {
+        guard canSchedule else {
             issue = "This item changed. Reopen the reminder."
             return
         }
@@ -305,12 +326,13 @@ struct ReminderSheet: View {
                 issue = "To receive reminders, allow notifications for Blot in Settings."
                 return
             }
-            guard available else {
+            guard canSchedule else {
                 issue = "This item changed. Reopen the reminder."
                 return
             }
             let content = UNMutableNotificationContent()
             content.body = "Open Blot to revisit a request."
+            if let version { content.userInfo = ["version": version] }
             let requestTrigger = trigger
             guard requestTrigger.nextTriggerDate() != nil else {
                 issue = "Choose a future minute."
