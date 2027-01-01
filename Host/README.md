@@ -137,11 +137,20 @@ The launcher hands a single-use file containing a short-lived bearer credential 
 
 ## Test Swift recovery on the same machine
 
-From the repository root, build the portable Swift checks and run the local transport tests. The live checks require the browser image above and read the IANA example domains page. The paired check also reads Python.org.
+Run the same offline checks as portable CI from the repository root. Build the Swift test client first so the transport tests exercise recovery across process restarts.
 
 ```sh
 scripts/test.sh
+python3 Host/test_private_phone.py
 python3 Host/test_loopback.py
+python3 Host/test_simulator.py
+```
+
+The loopback tests cover lost start and stop responses. If the job finished, one review for the original job should replace the warning after relaunch.
+
+The following live checks require the browser image above and read the IANA example domains page. The paired check also reads Python.org.
+
+```sh
 python3 Host/live_client.py
 python3 Host/live_client.py --stop
 python3 Host/live_client.py --pair

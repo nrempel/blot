@@ -621,8 +621,13 @@ import Foundation
         guard store.pendingBrowser(grant) == job,
             case .ready(let page) = try await store.followBrowser(grant, job: job)
         else { throw Problem.invalid }
-        assert(store.channel.passage == nil && Store(localFolder: folder).channel.snapshotStopPending == nil)
-        assert(Store(localFolder: folder).state.attention(at: .distantFuture).isEmpty)
+        let restored = Store(localFolder: folder)
+        assert(store.channel.passage == nil && restored.channel.snapshotStopPending == nil)
+        let results = restored.state.attention(at: .distantFuture)
+        guard results.count == 1, let item = results.first, item.kind == .ready,
+            case .page(let channel, let id, _) = item.id, channel == job.channel, id == job.id,
+            item.id.available(in: restored.state, now: .now), restored.pageReview?.file == page
+        else { throw Problem.invalid }
         print("ready", page.source!.address)
         return
     }
