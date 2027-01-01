@@ -1072,3 +1072,11 @@ For the private browser experiment, Needs you now tracks unconfirmed stops immed
 The portable suite, strict formatting, project checks, eight loopback tests and the simulator launcher test passed. Separate Swift processes exercised lost start and stop responses against a local listener with controlled failures. Recovery polled the saved ID once, preserved a page completed before the stop and avoided duplicate submissions.
 
 All 13 private HTTPS tests passed with the live flag on Linux. Isolated Chromium jobs recovered in separate channels, a paused public snapshot survived listener restart while its sibling finished, and a deferred read ran after the Swift client and listener closed. The tests use temporary local TLS and public examples. They do not establish private networking on iPhone, hosted execution or signed-in browsing. Include the [new status labels and recovery paths](device-checks.md#an-uncertain-browser-result) in the next combined native build and device review.
+
+## Ask to revisit a finished result every week
+
+[Portable browser recovery CI](https://github.com/nrempel/blot/actions/runs/53084573801) passed for 3bac96e.
+
+After a single finished temporary worker, a plain “Do this every Friday” draft changes the send action to a bell. The local review shows the sample, the user’s corrections, the repository if present and an editable 9 AM proposal. The change-only wording from the product example explicitly falls back to a weekly reminder that requires a tap. No automatic investigation is promised. The existing notification flow opens the original result with a chance to select fresh evidence. Only a successful schedule consumes the exact reviewed draft.
+
+The local suite passed for the Friday daylight saving transition, ambiguous requests, direct replies, file context, stale owners, edited drafts, changed results and relaunch. Strict Swift formatting, parsing and project checks passed. Include the bell, sample and replacement disclosure in the next combined visual review. [Device checks](device-checks.md#repeating-a-report-by-hand) cover permission denial, actual notification delivery, VoiceOver and replacement.

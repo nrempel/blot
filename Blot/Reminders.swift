@@ -127,21 +127,32 @@ extension View {
 struct ReminderSheet: View {
     @EnvironmentObject private var store: Store
     private let due: Date?
+    private let proposal: WeeklyRevisit?
     private var available: Bool {
         !previewOnly && !store.tour && !store.sourceTour
+            && (proposal == nil || proposal == store.weeklyRevisit)
             && store.channel.reminderTarget(id, prompt: prompt, due: due)
     }
     let id: UUID
     let prompt: String
 
-    init(id: UUID, prompt: String, channel: String, previewOnly: Bool, initial: Date? = nil) {
+    init(
+        id: UUID, prompt: String, channel: String, previewOnly: Bool, initial: Date? = nil,
+        proposal: WeeklyRevisit? = nil
+    ) {
+        self.proposal = proposal
         due = initial
         self.id = id
         self.prompt = prompt
         self.channel = channel
         self.previewOnly = previewOnly
+        let now = Date()
+        let suggested = proposal?.suggestion(after: now, zone: .current)
+        _weekly = State(initialValue: proposal != nil)
+        _day = State(initialValue: proposal?.weekday)
         _date = State(
-            initialValue: max(initial ?? Date.now.addingTimeInterval(3600), Date.now.addingTimeInterval(60)))
+            initialValue: suggested
+                ?? max(initial ?? now.addingTimeInterval(3600), now.addingTimeInterval(60)))
     }
     let channel: String
     let previewOnly: Bool
@@ -172,11 +183,25 @@ struct ReminderSheet: View {
         NavigationStack {
             Form {
                 Section(channel) {
-                    Text(prompt)
-                    Text(
-                        "Only a reminder. Open Blot to review the result or ask again. Nothing runs automatically."
-                    )
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    if let proposal, let worker = proposal.sample.options.first {
+                        Text(verbatim: proposal.sample.text(for: worker))
+                        DisclosureGroup("Last answer") {
+                            Text(verbatim: worker.answer).textSelection(.enabled)
+                        }
+                        if let repo = worker.repo {
+                            Label(repo, systemImage: "doc.text.magnifyingglass")
+                        }
+                        Text(
+                            "Blot can remind you to run this. Open the reminder to review the instructions and choose sources again. It can’t check for changes or run the task on its own."
+                        )
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        Text(prompt)
+                        Text(
+                            "Only a reminder. Open Blot to review the result or ask again. Nothing runs automatically."
+                        )
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 Section {
                     Picker("Repeat", selection: $weekly) {
@@ -223,11 +248,13 @@ struct ReminderSheet: View {
                         }.disabled(loading || saving || trigger.nextTriggerDate() == nil)
                     }
                     if let existing {
-                        HStack {
-                            Text("Currently scheduled")
-                            Spacer()
-                            Text(existing, format: .dateTime.month().day().hour().minute())
+                        LabeledContent("Currently scheduled") {
+                            Text(existing, format: .dateTime.month().day().hour().minute().timeZone())
                                 .environment(\.timeZone, zone)
+                        }
+                        if proposal != nil {
+                            Text("Updating replaces the existing reminder for this request.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                         Button("Remove reminder", role: .destructive) {
                             guard available else {
@@ -252,13 +279,15 @@ struct ReminderSheet: View {
                     let trigger = request.trigger as? UNCalendarNotificationTrigger,
                     let scheduled = trigger.nextTriggerDate()
                 {
-                    date = scheduled
-                    weekly = trigger.repeats
-                    if weekly {
-                        day = trigger.dateComponents.weekday
-                        zone = trigger.dateComponents.timeZone ?? .current
-                    }
                     existing = scheduled
+                    if proposal == nil {
+                        date = scheduled
+                        weekly = trigger.repeats
+                        if weekly {
+                            day = trigger.dateComponents.weekday
+                            zone = trigger.dateComponents.timeZone ?? .current
+                        }
+                    }
                 }
             }
         }
@@ -297,6 +326,7 @@ struct ReminderSheet: View {
                 ReminderDelegate.clear([id])
                 issue = "This item changed. The reminder was removed."
             case .request, .followUp:
+                if let proposal { store.finishRevisitReminder(proposal) }
                 dismiss()
             }
         } catch { issue = "Couldn’t schedule this reminder. Check notification settings." }

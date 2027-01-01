@@ -145,6 +145,8 @@ Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and Voic
 
 ## Repeating a report by hand
 
+After a correction, type “Do this every Friday. Only bother me if something changed.” Verify that the composer announces **Review weekly reminder**. Check the sample, 9 AM suggestion, time zone and disclosure that every week gets an alert. Cancel and deny permission in separate attempts. The draft should survive both. Try again, change the time and confirm. Check that only the matching draft clears and no request is sent. Repeat with an existing alert and verify the replacement time. Attach a file or address one worker directly and confirm Send retains its ordinary meaning.
+
 1. Set a weekly reminder on a finished report with a correction. Tap its notification. Check that **Revisit request** shows the result and both instructions. For independent reviews, choose a thread and confirm each keeps its own edits. Open the original request without starting a job.
 2. With a draft underway, verify you can read the result without replacing the existing draft. With an empty composer, edit the instructions and choose **Use as draft**. Relaunch and check the text. No file, linked answer, source selection or search permission should carry over.
 3. Repeat for a complete public GitHub review. Choose **Review fresh commits**. Verify the dates cover the earliest missed period. Confirm no read begins until **Preview commits**. When only previously reviewed IDs return, save the quiet check and look under the channel title for **Saved checks**. Verify no model usage, no extra message and no draft loss.

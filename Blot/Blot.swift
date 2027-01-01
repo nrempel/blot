@@ -154,6 +154,7 @@ struct Conversation: View {
     @State private var timing: CheckTiming?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
+    @State private var weeklyReview: WeeklyRevisit?
     @State private var revisit: Revisit?
     @State private var freshRepo: String?
     @State private var consent = false
@@ -414,6 +415,11 @@ struct Conversation: View {
         }
         .sheet(item: $planReview) { FollowUpDraftSheet(review: $0) }
         .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
+        .sheet(item: $weeklyReview) { proposal in
+            ReminderSheet(
+                id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
+                previewOnly: false, proposal: proposal)
+        }
         .sheet(item: $reminderRequest) { request in
             ReminderSheet(
                 id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
@@ -513,7 +519,7 @@ struct Conversation: View {
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
-            reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
+            reminderRequest == nil, weeklyReview == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
             !reviewSource, !showDocumentation, searchConsent == nil,
             !importing, !store.readingFile, !login.busy, !consent, !welcomingPlan, !resume, picker == nil,
@@ -794,18 +800,20 @@ struct Conversation: View {
 
     private var sendIcon: String {
         if channel.requestsStop { return "stop.fill" }
+        if store.weeklyRevisit != nil { return "bell.badge" }
         if channel.timingProposal() != nil { return "calendar.badge.clock" }
         return channel.needsFollowUpReview ? "doc.text.magnifyingglass" : "arrow.up"
     }
 
     private var sendLabel: String {
         if channel.requestsStop { return "Stop task" }
+        if store.weeklyRevisit != nil { return "Review weekly reminder" }
         if channel.timingProposal() != nil { return "Review automatic checks" }
         return channel.needsFollowUpReview ? "Review draft" : (ready ? "Send" : store.accountStatus.action)
     }
 
     private var canSend: Bool {
-        if channel.timingProposal() != nil {
+        if channel.timingProposal() != nil || store.weeklyRevisit != nil {
             return !store.identityMismatch && !login.busy && !store.loading && !store.readingFile
         }
         if channel.requestsStop { return true }
@@ -987,7 +995,7 @@ struct Conversation: View {
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("review-follow-ups")
-            } else if let item = channel.capture {
+            } else if store.weeklyRevisit == nil, let item = channel.capture {
                 Button(
                     item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
                     systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
@@ -1152,6 +1160,9 @@ struct Conversation: View {
                         } else {
                             store.submit()
                         }
+                    } else if let proposal = store.weeklyRevisit {
+                        focused = false
+                        weeklyReview = proposal
                     } else if let proposal = channel.timingProposal() {
                         focused = false
                         timing = proposal

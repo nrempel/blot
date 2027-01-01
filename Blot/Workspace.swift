@@ -2181,6 +2181,41 @@ struct Revisit: Identifiable, Equatable {
     }
 }
 
+/// An explicit local reminder proposal. Its sample never enters the notification.
+struct WeeklyRevisit: Identifiable, Equatable {
+    let sample: Revisit
+    let draft: String
+    let weekday: Int
+    var id: UUID { sample.id }
+
+    init?(sample: Revisit, draft: String) {
+        guard draft.utf8.count <= 120, sample.turn.workers.count == 1,
+            let worker = sample.options.first, worker.specialist == nil, !worker.answer.isEmpty
+        else { return nil }
+        var phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
+        let qualifier = ". only bother me if something changed"
+        if phrase.hasSuffix(qualifier) { phrase.removeLast(qualifier.count) }
+        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        guard
+            let prefix = ["do this every ", "remind me to do this every ", "run this every "]
+                .first(where: { phrase.hasPrefix($0) }),
+            let index = days.firstIndex(of: String(phrase.dropFirst(prefix.count)))
+        else { return nil }
+        self.sample = sample
+        self.draft = draft
+        weekday = index + 1
+    }
+
+    func suggestion(after now: Date, zone: TimeZone) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar.nextDate(
+            after: now, matching: DateComponents(hour: 9, minute: 0, second: 0, weekday: weekday),
+            matchingPolicy: .nextTime)
+    }
+}
+
 struct ReturnCheck: Codable, Equatable {
     var id = UUID()
     let repo: String

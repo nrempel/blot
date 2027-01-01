@@ -156,6 +156,10 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
 
+**Revisit a result every week.** After one worker finishes, type “Do this every Friday” in the channel and tap the bell that replaces Send. Blot suggests 9 AM in your current time zone. Read the instructions, including corrections, and expand **Last answer** to check the sample. Adjust the day and time, then confirm. Closing leaves your message in place. An updated reminder replaces the existing one for that request.
+
+The alert repeats every week even if nothing changed. It takes a tap to review the instructions, choose fresh sources and ask again. This shortcut recognizes complete English weekday phrases in a plain draft after a single finished response from a temporary worker. For other requests use **Remind me to revisit** on the result.
+
 **Repeat a follow-up.** In the brief, edit a follow-up and choose **Repeat → Daily**, **Weekly** or **Monthly**. Check the time zone and preview. When you complete it, Blot keeps that entry under **Completed** and adds the first future date. Completing a late item skips dates already past. A monthly follow-up on January 31 falls on the last day of February and returns to March 31. Choose **Never** to end repetition.
 
 Repeating keeps the same **Use in replies** setting. Turn on **Alert on future dates** to request one alert for the next date each time you mark an occurrence complete. This starts off. It leaves any alert on the current date unchanged. Review scheduled alerts under **Reminders**. If you complete a follow-up late, skipped dates get no alerts. A denied notification request leaves the follow-up in your brief.

@@ -488,6 +488,31 @@ final class Store: ObservableObject {
         return review.options.isEmpty ? nil : review
     }
 
+    var weeklyRevisit: WeeklyRevisit? {
+        guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
+            channel.archived != true, channel.target == nil, channel.reference == nil,
+            channel.additionalReferences?.isEmpty != false, channel.passage == nil,
+            !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
+            let latest = channel.turns.last, let sample = revisit(latest.id)
+        else { return nil }
+        return WeeklyRevisit(sample: sample, draft: channel.draft)
+    }
+
+    // Scheduling belongs to iOS. Only consume the reviewed phrase after the
+    // notification center has accepted the request, never on cancellation.
+    func finishRevisitReminder(_ proposal: WeeklyRevisit) {
+        guard weeklyRevisit == proposal,
+            let index = state.channels.firstIndex(where: { $0.id == proposal.sample.channel })
+        else { return }
+        var next = state
+        next.channels[index].draft = ""
+        if checkpointState(next) {
+            state = next
+        } else {
+            issue = "The reminder is set. Your draft couldn’t be cleared."
+        }
+    }
+
     var canRevisit: Bool {
         channel.emptyComposer && channel.preparedFollowUps == nil && !readingFile && fileSelection == nil
             && pendingReview == nil && draftReview == nil && direction == nil

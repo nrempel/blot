@@ -323,6 +323,55 @@ extension HistoryChecks {
         let proposal = store.revisit(turn.id)!
         let text = proposal.text(for: worker)
         assert(text == "Check\n\nKeep it short")
+        for text in [
+            "Do this every day", "Run this every Friday at noon", "Do this every Friday?",
+            "Remind me to do this every Thursday and Monday", "Do this every Friday and send it",
+        ] {
+            store.channel.draft = text
+            assert(store.weeklyRevisit == nil)
+        }
+        store.channel.draft = "Do this every Friday. Only bother me if something changed."
+        let weekly = store.weeklyRevisit!
+        assert(weekly.sample == proposal && weekly.weekday == 6)
+        let zone = TimeZone(identifier: "America/Los_Angeles")!
+        let clock = ISO8601DateFormatter()
+        let friday = clock.date(from: "2026-03-06T17:00:00Z")!
+        assert(weekly.suggestion(after: friday.addingTimeInterval(-1), zone: zone) == friday)
+        let nextFriday = weekly.suggestion(after: friday, zone: zone)!
+        assert(nextFriday == clock.date(from: "2026-03-13T16:00:00Z"))
+        let parts = ReminderSchedule(date: nextFriday, weekly: true, zone: zone).components
+        assert(parts.weekday == 6 && parts.hour == 9 && parts.minute == 0 && parts.timeZone == zone)
+        store.channel.passage = try Passage(name: "Note", bytes: Data("Keep".utf8))
+        assert(store.weeklyRevisit == nil)
+        store.channel.passage = nil
+        store.channel.turns[0].workers.append(worker)
+        assert(store.weeklyRevisit == nil)
+        store.channel.turns = [turn]
+        store.channel.turns[0].workers[0].phase = .running
+        assert(store.weeklyRevisit == nil)
+        store.channel.turns = [turn]
+        store.channel.address(worker.id)
+        store.channel.draft = weekly.draft
+        assert(store.weeklyRevisit == nil)
+        store.channel.setReply("", for: worker.id)
+        store.channel.address(nil)
+        store.state.owner = UUID()
+        store.finishRevisitReminder(weekly)
+        assert(store.channel.draft == weekly.draft)
+        store.state.owner = proposal.owner
+        store.channel.draft = "Remind me to do this every Sunday!"
+        store.finishRevisitReminder(weekly)
+        assert(store.weeklyRevisit?.weekday == 1)
+        store.channel.draft = weekly.draft
+        store.channel.turns[0].workers[0].generation = UUID()
+        store.finishRevisitReminder(weekly)
+        assert(store.channel.draft == weekly.draft)
+        store.channel.turns = [turn]
+        store.finishRevisitReminder(weekly)
+        let afterReminder = Store(localFolder: folder)
+        assert(afterReminder.channel.draft.isEmpty && afterReminder.channel.turns == [turn])
+        assert(afterReminder.revisit(turn.id)?.text(for: worker) == text)
+        print("Weekly reminder proposals keep corrections, wall time and stale drafts local")
         store.channel.draft = "Other work"
         rejects { try store.prepareAgain(proposal, worker: worker, text: text) }
         assert(store.channel.draft == "Other work")
