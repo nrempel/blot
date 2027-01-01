@@ -1359,6 +1359,32 @@ extension HistoryChecks {
         store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
         await store.returnPass?.value
         assert(paths.count == 2)
+
+        let preview = try PublicHistory("example/preview", until: now)
+        let reset = Date(timeIntervalSince1970: (max(.now, now).timeIntervalSince1970 + 300).rounded(.down))
+        let local = get("Local")
+        store.open(local.id)
+        do {
+            _ = try await preview.read(
+                using: store.publicGitHubTransport { request in
+                    githubResponse(
+                        request, status: 403,
+                        headers: [
+                            "X-RateLimit-Remaining": "0",
+                            "X-RateLimit-Reset": String(Int(reset.timeIntervalSince1970)),
+                        ])
+                })
+            assertionFailure("Preview rate limit reported as success")
+        } catch let error as Problem {
+            assert(error.message.hasPrefix("GitHub allows more checks at "))
+        }
+        store.checkOnReturn(now: now, read: read)
+        assert(store.channel.repositoryCheck == nil && paths.count == 2)
+        store.checkOnReturn(now: reset, includingOtherChannels: true, read: read)
+        assert(store.channel.repositoryCheck?.active == true)
+        await store.returnPass?.value
+        assert(store.channel.repositoryCheck?.stage == .ready && paths.last == "/repos/example/Local/commits")
+        print("Preview GitHub rate limits pause automatic checks without recording a failed attempt")
         print(
             "App return checks respect per-channel grants, rate limits, unopened drafts and queued revocation"
         )

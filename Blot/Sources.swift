@@ -369,6 +369,7 @@ struct SourceReview: View {
                 defer { if lookup?.id == current.id { lookup = nil } }
                 lookupWarning = nil
                 await current.run(
+                    using: store.publicGitHubTransport(),
                     current: { commit in
                         lookup?.id == current.id && store.channel.id == channelID
                             && store.state.owner == destination.owner && !store.identityMismatch
@@ -1015,7 +1016,7 @@ struct SourceReview: View {
                     }, incomplete: false)
             }
         #endif
-        return try await source.read()
+        return try await source.read(using: store.publicGitHubTransport())
     }
 
     private func attach(_ preview: Preview) {

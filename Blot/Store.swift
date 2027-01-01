@@ -424,6 +424,19 @@ final class Store: ObservableObject {
 
     private(set) var returnPass: Task<Void, Never>?
     private var publicHistoryRetryAt: Date?
+
+    func publicGitHubTransport(
+        using read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) -> PublicHistory.Read {
+        { [self] request in
+            let (data, response) = try await read(request)
+            if let http = response as? HTTPURLResponse, let reset = PublicHistory.RateLimit(http)?.reset {
+                publicHistoryRetryAt = max(publicHistoryRetryAt ?? .distantPast, reset)
+            }
+            return (data, response)
+        }
+    }
+
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     @Published private(set) var responseWindow: ResponseWindow?
@@ -2809,13 +2822,7 @@ final class Store: ObservableObject {
         let id = check.id
         repositoryJobs[id] = Task {
             defer { repositoryJobs[id] = nil }
-            let checked: PublicHistory.Read = { [self] request in
-                let (data, response) = try await read(request)
-                if let http = response as? HTTPURLResponse, let reset = PublicHistory.RateLimit(http)?.reset {
-                    publicHistoryRetryAt = max(publicHistoryRetryAt ?? .distantPast, reset)
-                }
-                return (data, response)
-            }
+            let checked = publicGitHubTransport(using: read)
             @MainActor func update() -> Bool {
                 guard !Task.isCancelled, !locked, !away || background, !identityMismatch,
                     owner == state.owner,
