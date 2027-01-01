@@ -363,7 +363,27 @@ enum SessionChecks {
         )
     }
 
+    private static func checkPlanWelcome() {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = PlanWelcome(slot: .primary)
+        let other = PlanWelcome(slot: AccountSlot(id: UUID()))
+        let plan = AccountStatus.enabled("Fictional")
+        assert(!first.needed(for: .signedOut, defaults: defaults))
+        assert(!first.needed(for: .planOff("Fictional"), defaults: defaults))
+        assert(first.needed(for: plan, defaults: defaults))
+        defaults.set(true, forKey: "planAcknowledged")
+        assert(!first.needed(for: plan, defaults: defaults))
+        assert(other.needed(for: plan, defaults: defaults))
+        other.acknowledge(defaults: defaults)
+        assert(!PlanWelcome(slot: other.slot).needed(for: plan, defaults: defaults))
+        assert(!defaults.dictionaryRepresentation().keys.contains { $0.contains("Fictional") })
+        print("First plan welcome, identity-only access and account switching passed")
+    }
+
     static func run() async throws {
+        checkPlanWelcome()
         try await checkInterruptedConsent()
         try await checkAuthorizationLifetime()
         try await checkOAuthRequests()

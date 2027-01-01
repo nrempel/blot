@@ -54,6 +54,24 @@ enum AccountStatus: Equatable {
     }
 }
 
+/// Only a local workspace key is used. Keep the original primary preference
+/// for existing installations, without applying it to newly added accounts.
+struct PlanWelcome {
+    let slot: AccountSlot
+
+    private var key: String {
+        slot == .primary ? "planAcknowledged" : "planAcknowledged." + slot.key
+    }
+
+    func needed(for status: AccountStatus, defaults: UserDefaults = .standard) -> Bool {
+        status.planLabel != nil && !defaults.bool(forKey: key)
+    }
+
+    func acknowledge(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: key)
+    }
+}
+
 struct Registration: Codable {
     var host = "urn:uuid:" + UUID().uuidString.lowercased()
     var client: String?

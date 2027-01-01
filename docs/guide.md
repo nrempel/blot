@@ -46,6 +46,8 @@ To get one notification while working in another channel, expand a running assig
 
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
 
+After the first plan grant for a workspace, tap **Got it**. Open **… → Manage usage** beside the model picker to review your plan in ChatGPT settings.
+
 When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
 
 If a connection drops, Blot keeps the text that arrived. Choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.

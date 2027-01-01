@@ -876,3 +876,9 @@ At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nre
 Choose **Make follow-up** for a plain draft in any language. Review the text, due date and optional one-time alert together. Save persists the entry and consumes the reviewed draft before requesting permission. Denial leaves the entry available. Blot rechecks ownership, deadline and the saved entry around notification scheduling, clearing superseded requests.
 
 Local suite, Swift parsing, strict formatting and project checks passed. Portable checks covered a French draft, denial, account change, late dates, rescheduling during submission and reopening. [Device review](device-checks.md#save-a-draft-with-an-alert) still needs native permission and delivery checks.
+
+## Make plan use visible when selecting a model
+
+[Follow-up CI](https://github.com/nrempel/blot/actions/runs/53069049111) passed. Rechecked OpenAI’s [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and [UI guidelines](https://developers.openai.com/siwc/ui-ux-guidelines). Acknowledging the plan welcome now applies to the selected local workspace. Kept the existing primary preference. A separate message waits for account loading and errors to clear. Manage usage sits alongside the model picker and is the primary limit action.
+
+The portable suite, parsing and strict lint passed. Tested the existing primary preference, a second account and identity-only access. Verify welcome dismissal, switching and usage links with a real grant. No new tour.

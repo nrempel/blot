@@ -105,6 +105,7 @@ struct Conversation: View {
     @State private var revisit: Revisit?
     @State private var freshRepo: String?
     @State private var consent = false
+    @State private var welcomingPlan = false
     @State private var enableAfterDetails = false
     @State private var resume = false
     @State private var importing = false
@@ -131,6 +132,11 @@ struct Conversation: View {
 
     private var channel: Channel { store.channel }
     private var ready: Bool { store.canRequest }
+    private var planWelcome: PlanWelcome { PlanWelcome(slot: store.account.slot) }
+    private var canWelcome: Bool {
+        !store.tour && !store.sourceTour && !store.loading && !store.identityMismatch
+            && !login.busy && !accounts && store.issue == nil && store.label != nil
+    }
     private var checkingAccess: Bool { store.state.planPause == .access }
 
     var body: some View {
@@ -186,7 +192,18 @@ struct Conversation: View {
                                     accounts = true
                                 }
                             }
-                            if !store.models.isEmpty {
+                            if store.label != nil && !store.tour && !store.sourceTour {
+                                Section("Using ChatGPT plan") {
+                                    if !store.models.isEmpty {
+                                        Picker("Model", selection: $store.model) {
+                                            ForEach(store.models) { Text($0.displayName).tag($0.slug) }
+                                        }
+                                    }
+                                    Link(destination: PlanPause.usage) {
+                                        Label("Manage usage", systemImage: "arrow.up.right")
+                                    }
+                                }
+                            } else if !store.models.isEmpty {
                                 Picker("Model", selection: $store.model) {
                                     ForEach(store.models) { Text($0.displayName).tag($0.slug) }
                                 }
@@ -393,6 +410,16 @@ struct Conversation: View {
                     : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
             )
         }
+        .onChange(of: canWelcome, initial: true) { _, ready in
+            if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
+        }
+        .alert("You’re using your ChatGPT plan", isPresented: $welcomingPlan) {
+            Button("Got it") { planWelcome.acknowledge() }
+        } message: {
+            Text(
+                "Eligible requests in Blot use your ChatGPT plan. Choose Manage usage in the conversation menu to review your limits in ChatGPT settings."
+            )
+        }
         .alert("Use your ChatGPT plan?", isPresented: $consent) {
             Button("Continue") { signIn() }
             Button("Cancel", role: .cancel) {}
@@ -415,10 +442,6 @@ struct Conversation: View {
         login.start(store.account) { result in
             switch result {
             case .success:
-                if !UserDefaults.standard.bool(forKey: "planAcknowledged") {
-                    store.issue = "You’re using your ChatGPT plan. Manage usage in ChatGPT settings."
-                    UserDefaults.standard.set(true, forKey: "planAcknowledged")
-                }
                 Task { await store.loadAccount(afterSignIn: true) }
             case .failure(let error):
                 if !(error is CancellationError) {
@@ -442,7 +465,7 @@ struct Conversation: View {
             reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
             !reviewSource, !showDocumentation, searchConsent == nil,
-            !importing, !store.readingFile, !login.busy, !consent, !resume, picker == nil,
+            !importing, !store.readingFile, !login.busy, !consent, !welcomingPlan, !resume, picker == nil,
             store.direction == nil,
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
@@ -1088,7 +1111,7 @@ struct PlanNotice: View {
             Text(
                 reason == .access
                     ? "Check your ChatGPT account"
-                    : (reason == .limit ? "Plan limit reached" : "Plan availability unknown")
+                    : (reason == .limit ? "ChatGPT plan limit reached" : "ChatGPT plan availability unknown")
             )
             .font(.subheadline.weight(.semibold))
             ViewThatFits(in: .horizontal) {
@@ -1101,7 +1124,7 @@ struct PlanNotice: View {
         if reason == .access {
             Button("Check access…", action: resume)
         } else {
-            Link("ChatGPT usage", destination: PlanPause.usage).underline()
+            Link("Manage usage", destination: PlanPause.usage).buttonStyle(.borderedProminent)
             Button("Resume requests…", action: resume)
         }
     }

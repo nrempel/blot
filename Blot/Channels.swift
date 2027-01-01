@@ -555,7 +555,7 @@ struct Details: View {
                             dismiss()
                         }.disabled(store.loading)
                     } else {
-                        Link("ChatGPT usage", destination: PlanPause.usage)
+                        Link("Manage usage", destination: PlanPause.usage)
                     }
                     Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
                 }
@@ -797,8 +797,6 @@ struct AccountPicker: View {
                 do {
                     _ = try result.get()
                     try await hub.activate(candidate)
-                    hub.current.issue =
-                        "You’re using the selected ChatGPT plan. Manage usage in ChatGPT settings."
                 } catch {
                     if !(error is CancellationError) {
                         problem =
