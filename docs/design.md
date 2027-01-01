@@ -490,6 +490,7 @@ Blot stays OpenAI-only. No workstream adds a provider, moves provider logic out 
 
 ## Deciding later
 
+- Living documents — answers promoted with **Keep this updated** — live on the channel page under Results without adding a tab; see [living documents](living-documents.md).
 - Voice, writes and remote workers get no placeholder in the interface. When proven, they join the composer, the evidence card and the routine.
 - Widgets, Live Activities and shortcuts read the same one list. A Live Activity shows the age of its last confirmed status and ends when local work stops.
 - The plan is a design judgment from research and a simulator walk. Before D9 ships, watch five people return to a blocked task and a finished one, and ask: "Is it still working? What does it need? Do you believe the answer?"

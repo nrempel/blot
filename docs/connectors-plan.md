@@ -2,7 +2,7 @@
 
 Status: **decision document. Nothing here is implemented or enabled.** This document decides how Blot should add read-only email and calendar connectors for **Outlook / Microsoft 365** and **Gmail / Google Calendar**, and evaluates whether **iCloud Mail** is feasible.
 
-It follows [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [docs/providers.md](providers.md), [docs/security.md](security.md), the read-only MCP client groundwork in `Blot/Connector.swift`, the existing native Apple Calendar integration in `Blot/CalendarImport.swift`, and the private GitHub device-flow groundwork (`Blot/GitHubConnection.swift`, PR #3).
+It follows [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [docs/providers.md](providers.md), [docs/security.md](security.md), the read-only MCP client groundwork in `Blot/Connector.swift`, the existing native Apple Calendar integration in `Blot/CalendarImport.swift`, and the private GitHub device-flow groundwork (`Blot/GitHubConnection.swift`, PR #3). For the broader curated remote MCP server directory selection and MCP `2026-07-28` mobile authorization analysis, see [docs/research/mcp-directory.md](research/mcp-directory.md).
 
 Provider capabilities, scopes, verification rules, quotas, and MCP policies were checked against the linked primary-source documentation on **2027-01-01**. None of the cloud OAuth or MCP flows below have been exercised with a live account in Blot; treat every provider behavior as a documented claim until live physical-device acceptance tests pass.
 

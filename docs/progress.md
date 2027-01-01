@@ -671,6 +671,14 @@ Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP
 
 Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
 
+## Curated remote MCP directory research
+
+Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.
+
+Verified against primary vendor documentation and unauthenticated RFC 9728 / RFC 8414 metadata probes on 2027-01-01. Recommended first 10 entries: Microsoft Learn, Cloudflare Docs (anonymous Wave 1); Linear (`/readonly`), Notion, Vercel, Sentry, PostHog (CIMD public-client Wave 2); Atlassian Rovo, Google Calendar, and GitHub (`/x/repos/readonly` via Device Flow) (Wave 3). Slack, Asana V2, HubSpot, and Box require confidential client secrets (`none` omitted) and Figma restricts access to catalog-allowlisted clients.
+
+Still unverified: every authenticated OAuth handshake, `ASWebAuthenticationSession` redirect handling, CIMD custom-domain trust acceptance, token refresh/revocation, and authenticated tool discovery on a physical iPhone.
+
 ## Delivery confirmation while steering
 
 Checked OpenAI’s [Responses event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events). A response start or in-progress event with an ID, a visible delta or validated completion confirms that OpenAI started responding. Save the local observation time once per attempt without storing the provider ID. Show a confirmed start separately from completion, usage and the success of any later device clock request. Revision and retry begin without that confirmation. A retry preserves it alongside the previous attempt.
@@ -2048,6 +2056,10 @@ Documentation only. No app code or provider integration was changed or enabled.
 - Updated [ARCHITECTURE.md](../ARCHITECTURE.md) with the Agents API path, device-local Keychain API key rules, open/foreground/background-refresh reconciliation (noting alerts may be late without a webhook receiver), swappable environment boundary (Cloudflare as a later optional provider), and vault-backed background connectors, and marked the earlier paired-Mac / third-party-sandbox runner direction in `docs/delegation.md` and `Host/README.md` as superseded.
 - Added [ROADMAP.md](../ROADMAP.md) (Now / Next / Later) with one link from [README.md](../README.md), added the vault path for background jobs to [docs/connectors-plan.md](connectors-plan.md), and added the 2027-01-01 addendum to [docs/research/platform-2027.md](research/platform-2027.md).
 - Hosted VM/browser, scheduled automations and vaults remain in progress and unverified on device.
+
+## Agent-browser UX research for hosted VM and browser jobs
+
+Documentation only. Added [agent-browser UX research](research/agent-browser-ux.md) studying ChatGPT agent / Work and Operator history, Perplexity Comet (desktop and iOS), Claude computer use / Claude in Chrome, Manus (web and iOS), Google Project Mariner / Gemini Agent / Chrome auto browse, Opera Neon, and Devin-style async agents across remote visibility, approvals, takeover/handback, interruption/resume, notifications, failure honesty, cost display, and mobile surfaces. Ends with 12 iPhone UI recommendations aligned with [the design plan](design.md). Verified via official docs, release notes, App Store listings, issue trackers, and published reviews on 2027-01-01; direct on-device competitor testing, OpenAI Agents API mobile takeover transport, zero-server iOS push delivery, and live sandbox bot-block/cost rates remain unverified.
 
 ## Hands-on sign-in runbook and grouped device walkthrough
 
