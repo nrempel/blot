@@ -888,3 +888,9 @@ The portable suite, parsing and strict lint passed. Tested the existing primary 
 Save an explicit model selection in the local account workspace. Reconcile it with each fresh catalog. When a chosen model disappears, hold new requests in both composers and offer the listed alternatives. Existing workers retain their captured choice. First use still defaults to the first listed model.
 
 Local suite and strict lint passed. Tested relaunch, removal, rejected invalid choices, no fallback dispatch, account isolation and changing the saved choice. The [native review](device-checks.md#plan-acknowledgement-and-model-choice) requires an eligible plan.
+
+## Isolate Safari dismissal after reaching OpenAI
+
+[Signed-out check at eefcce4](https://github.com/nrempel/blot/actions/runs/53069063275) restored the draft, presented Safari, loaded the real login page and tapped a control. XCTest failed at line 452 waiting for the sign-in button. Safari reported redirect and initial load but no Done callback. No credentials, plan grant, inference or screenshots. [Model preference CI](https://github.com/nrempel/blot/actions/runs/53069635238) passed separately.
+
+The earlier query searched all buttons for Done before checking Close. [Apple documents Close](https://developer.apple.com/documentation/safariservices/sfsafariviewcontroller/dismissbuttonstyle-swift.property) as the default. Explicitly set that style and narrow the test to a unique Close button in a native bar, excluding page, alert and keyboard matches. The previous tap target remains unknown. Swift parsing, strict formatting and project checks passed.

@@ -9,6 +9,7 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let browser = SFSafariViewController(url: url)
+        browser.dismissButtonStyle = .close
         browser.delegate = context.coordinator
         #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
             context.coordinator.record("presented")

@@ -400,7 +400,6 @@ final class BlotUITests: XCTestCase {
             }
             guard sawPage else {
                 print("BlotCheck page-inaccessible")
-                if app.buttons["Done"].exists { print("BlotCheck browser-controls") }
                 XCTFail("No accessible Safari page")
                 return
             }
@@ -421,31 +420,33 @@ final class BlotUITests: XCTestCase {
                     }
                 }
             }
-            // Only native controls may dismiss Safari. Never tap a similarly
-            // named provider action or fall back to an estimated screen position.
+            // Safari uses .close. A Done button may belong to input controls.
+            // Require a unique native bar item outside the page and keyboard.
             func closeControl() -> XCUIElement? {
-                let roots = safari.state == .runningForeground ? [app, safari] : [app]
-                for name in ["Done", "Close", "Cancel"] {
-                    let label = NSPredicate(format: "label == %@ OR identifier == %@", name, name)
-                    guard
-                        !roots.contains(where: {
-                            $0.webViews.buttons.matching(label).firstMatch.exists
-                                || $0.alerts.buttons.matching(label).firstMatch.exists
-                        })
-                    else { continue }
-                    for root in roots {
-                        let button = root.buttons.matching(label).firstMatch
-                        if button.exists && button.isHittable { return button }
+                let roots = safari.state == .runningForeground ? [safari, app] : [app]
+                let close = NSPredicate(format: "label == %@ OR identifier == %@", "Close", "Close")
+                for root in roots {
+                    guard !root.webViews.buttons.matching(close).firstMatch.exists,
+                        !root.alerts.buttons.matching(close).firstMatch.exists,
+                        !root.keyboards.buttons.matching(close).firstMatch.exists
+                    else { return nil }
+                }
+                for root in roots {
+                    for bars in [root.navigationBars, root.toolbars] {
+                        let matches = bars.buttons.matching(close)
+                        if matches.count == 1 && matches.firstMatch.isHittable {
+                            return matches.firstMatch
+                        }
                     }
                 }
                 return nil
             }
-            guard let done = closeControl() else {
-                XCTFail("No accessible native Safari dismissal control")
+            guard let close = closeControl() else {
+                XCTFail("No accessible native Safari Close button")
                 return
             }
             print("BlotCheck browser-controls")
-            done.tap()
+            close.tap()
             // A remote Safari service can retain a web view after dismissal.
             // Verify the user can actually reopen consent and cancel again.
             // The connecting indicator replaces the button until cancellation.
