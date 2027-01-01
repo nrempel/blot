@@ -226,9 +226,7 @@ private struct SpecialistDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { snapshot in
-            Text(
-                "Remove " + snapshot.name + " and their unsent draft from " + home.name
-                    + ". Existing assignments keep their original instructions and results.")
+            Text(verbatim: removalMessage(for: snapshot))
         }
         .alert(
             "Send to ChatGPT?",
@@ -245,10 +243,7 @@ private struct SpecialistDetail: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { request in
-            Text(
-                request.profile.name + " in " + home.name + "\n" + request.account + " · " + request.model
-                    + "\n\nOpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan."
-            )
+            Text(verbatim: confirmationMessage(for: request))
         }
         .alert(
             "Couldn’t make that change",
@@ -258,6 +253,19 @@ private struct SpecialistDetail: View {
         } message: {
             Text(failure ?? "")
         }
+    }
+
+    private func removalMessage(for snapshot: Specialist) -> String {
+        "Remove \(snapshot.name) and their unsent draft from \(home.name). Existing assignments keep their original instructions and results."
+    }
+
+    private func confirmationMessage(for request: SpecialistRequest) -> String {
+        """
+        \(request.profile.name) in \(request.home.name)
+        \(request.account) · \(request.model)
+
+        OpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan.
+        """
     }
 
     private func compose(_ profile: Specialist) -> some View {
