@@ -1,4 +1,4 @@
-"""Durable single-owner jobs. The phone executes inference, not this host."""
+"""Durable single-owner jobs on a user-controlled runtime."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -18,6 +18,7 @@ import time
 from uuid import UUID, uuid4
 
 import jobs
+import host_signin
 from loopback import PairingCodes, serving, transport
 from private_phone import pairing_text, tls
 
@@ -67,7 +68,8 @@ def validated_steps(steps):
         fields = set(step) - {"kind", "stepId"}
         if kind == "read" and fields == {"url"} and jobs.supported(step["url"]):
             continue
-        if kind == "model_call" and fields == {"prompt"} and valid_text(step["prompt"]):
+        if (kind == "model_call" and fields in ({"prompt"}, {"prompt", "runOn"})
+                and step.get("runOn", "phone") in ("phone", "host") and valid_text(step["prompt"])):
             continue
         if (kind == "write" and fields == {"action", "destination", "payload"}
                 and step["action"] == "save-note" and isinstance(step["destination"], str)
@@ -164,8 +166,10 @@ def submit_job(root, job_id, steps, *, deadline=None, pairing_id=None):
     job_id = identifier(job_id)
     spec = {"steps": validated_steps(steps), "deadline": deadline,
             "pairingId": None if pairing_id is None else identifier(pairing_id)}
-    if spec["pairingId"] is None and any(step["kind"] != "read" for step in steps):
-        raise ValueError("Write and model steps require a paired job")
+    if spec["pairingId"] is None and any(
+            step["kind"] == "write" or (step["kind"] == "model_call" and step.get("runOn") != "host")
+            for step in steps):
+        raise ValueError("Write and phone model steps require a paired job")
     if deadline is not None and type(deadline) is not int:
         raise ValueError("Expected a Unix deadline")
     with locked(root, job_id, create=True) as folder:
@@ -354,22 +358,61 @@ def start_browser(folder, state, step, container):
             pass
 
 
-def model_step(folder, state, step, model_response, phone_bridge, request_id):
+def pause_model(folder, state, reason):
+    if state.get("reason") != reason:
+        update_status(folder, state, "paused", reason, modelRequest=state["pendingModelRequest"])
+
+
+def host_model_step(folder, state, step, pending, host_model):
+    if state.get("reason") == "host_model_requested":
+        pause_model(folder, state, "host_model_outcome_unknown")
+    if state.get("reason") == "host_model_outcome_unknown":
+        return
+    try:
+        with host_signin.background_grant(folder.parent) as (grant, reason):
+            if reason is not None:
+                pause_model(folder, state, reason)
+                return
+            if host_model is None:
+                pause_model(folder, state, "host_model_unavailable")
+                return
+            pause_model(folder, state, "host_model_requested")
+            if maybe_end(folder, state):
+                return
+            text = host_model(dict(pending), grant)
+            if not valid_text(text):
+                raise ValueError("Expected a bounded host model response")
+    except host_signin.SignInRejected:
+        pause_model(folder, state, "host_signin_revoked")
+        return
+    except (OSError, ValueError, HTTPException):
+        reason = "host_model_outcome_unknown" if state.get("reason") == "host_model_requested" else "host_signin_unavailable"
+        pause_model(folder, state, reason)
+        return
+    if not maybe_end(folder, state):
+        confirm(folder, state, step, {"untrusted": True, "source": "host-model", "data": text})
+
+
+def model_step(folder, state, step, model_response, phone_bridge, request_id, host_model):
     pending = state.get("pendingModelRequest")
+    on_host = step.get("runOn") == "host"
     if pending is None:
         if model_response is not None:
             raise ValueError("No matching pending model request")
         pending = {"jobId": state["id"], "stepId": step["stepId"], "requestId": str(uuid4()),
                    "prompt": step["prompt"]}
         state["pendingModelRequest"] = pending
-        reason = "phone_unreachable" if phone_bridge is None else "awaiting_phone"
+        reason = "host_model_pending" if on_host else ("phone_unreachable" if phone_bridge is None else "awaiting_phone")
         update_status(folder, state, "paused", reason, modelRequest=pending)
+    if on_host and model_response is None and phone_bridge is None:
+        host_model_step(folder, state, step, pending, host_model)
+        return
     if model_response is None and phone_bridge is not None:
         try:
             model_response = phone_bridge(dict(pending))
         except (ConnectionError, TimeoutError, OSError):
             pass
-    if model_response is None and state["reason"] != "phone_unreachable":
+    if model_response is None and not on_host and state["reason"] != "phone_unreachable":
         update_status(folder, state, "paused", "phone_unreachable")
     if model_response is not None:
         if (not isinstance(model_response, dict) or set(model_response) != {"requestId", "text"}
@@ -439,7 +482,7 @@ def remember(state, request_id):
 
 
 def advance(folder, state, *, request_id=None, approval_token=None, model_response=None,
-            pairing_secret=None, phone_bridge=None, still_authorized=None):
+            pairing_secret=None, phone_bridge=None, still_authorized=None, host_model=None):
     if state["status"] in TERMINAL or maybe_end(folder, state):
         return
     steps = state["spec"]["steps"]
@@ -460,7 +503,7 @@ def advance(folder, state, *, request_id=None, approval_token=None, model_respon
         if step["kind"] == "write":
             execute_write(folder, state, step, approval_token, pairing_secret, request_id, still_authorized)
         else:
-            model_step(folder, state, step, model_response, phone_bridge, request_id)
+            model_step(folder, state, step, model_response, phone_bridge, request_id, host_model)
         if state["status"] != "queued":
             return
         request_id = approval_token = model_response = None
@@ -512,14 +555,14 @@ def stop_job(root, job_id, *, still_authorized=None):
         return state
 
 
-def recover_jobs(root, *, job_id=None):
+def recover_jobs(root, *, job_id=None, host_model=None):
     recovered = []
     paths = (Path(root) / identifier(job_id) / "job.json",) if job_id else sorted(Path(root).glob("*/job.json"))
     for path in paths:
         with locked(root, path.parent.name) as folder:
             state = load(folder)
             try:
-                advance(folder, state)
+                advance(folder, state, host_model=host_model)
             except (OSError, subprocess.SubprocessError):
                 # Leave the durable intent in place while the Docker outcome is unknown.
                 state = load(folder)
@@ -645,9 +688,9 @@ def paired_listener(root, job_id, host, address, context, code, *, port=8443):
         yield invitation(host, address, pairing_id, code, expires), listener.server_port
 
 
-def run(root, *, paired_job=None):
+def run(root, *, paired_job=None, host_model=None):
     while True:
-        states = recover_jobs(root, job_id=paired_job)
+        states = recover_jobs(root, job_id=paired_job, host_model=host_model)
         if all(state["status"] in TERMINAL and (not paired_job or time.time() >= state["deadline"])
                for state in states):
             return
@@ -675,6 +718,10 @@ def main():
     pair.add_argument("--address", type=local_bind, default="127.0.0.1")
     pair.add_argument("--cert", type=Path, required=True)
     pair.add_argument("--key", type=Path, required=True)
+    commands.add_parser("prepare-host")
+    commands.add_parser("consent-background")
+    commands.add_parser("disable-background")
+    commands.add_parser("forget-host-signin")
     args = parser.parse_args()
     os.umask(0o077)
     args.root.mkdir(mode=0o700, exist_ok=True)
@@ -683,6 +730,20 @@ def main():
         result = submit_job(args.root, args.job_id, json.loads(args.spec.read_text(encoding="utf-8")),
                             deadline=args.deadline, pairing_id=args.job_id if args.pairable else None)
         print(result["id"])
+    elif args.command == "prepare-host":
+        print(json.dumps(host_signin.prepare_host(args.root)))
+    elif args.command == "consent-background":
+        if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.getenv("CI"):
+            parser.error("Confirm background use in a private, interactive terminal")
+        host = host_signin.prepare_host(args.root)
+        print(f"Allow Blot on {host['hostName']} (host ID {host['extAgentHostId']}) to use your ChatGPT plan "
+              "for locally approved host model steps when your iPhone is offline?")
+        name = input("Type the exact host name to allow background use: ")
+        host_signin.consent_background(args.root, name)
+    elif args.command == "disable-background":
+        host_signin.disable_background(args.root)
+    elif args.command == "forget-host-signin":
+        host_signin.forget_host_signin(args.root)
     elif args.command == "events":
         print(json.dumps(read_events(args.root, args.job_id, args.after)))
     elif args.command == "stop":

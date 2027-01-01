@@ -76,7 +76,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
 | **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
 | **Your time** | AI work runs in the foreground. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
-| **Your Mac** | The experimental [bounded-job host](Host/README.md#run-a-bounded-job-on-your-mac) can continue approved public reads without a connected phone. It is not wired into the iOS app yet. |
+| **Your computer** | The experimental [bounded-job host](Host/README.md#run-a-bounded-job-on-your-mac) can continue approved public reads on your Mac or your own Linux VM without a connected phone. A separate host ChatGPT sign-in and named background consent are supported by the runner interface; live host sign-in and iOS wiring aren’t shipped. |
 
 <details>
 <summary><strong>What can I try today?</strong></summary>

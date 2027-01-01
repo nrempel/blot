@@ -29,7 +29,7 @@ Use `stop` with the same ID to request cancellation. A finished result wins if t
 
 ## Run a bounded job on your Mac
 
-This separate host experiment is not connected to the iOS app. On an awake Mac with local Docker and the Chromium image built above, save a reviewed list such as this to `steps.json`:
+This separate host experiment is not connected to the iOS app. On an awake Mac or a Linux VM only you control, with local Docker and the Chromium image built above, save a reviewed list such as this to `steps.json`:
 
 ```json
 [
@@ -51,8 +51,19 @@ Only jobs staged locally with `submit --pairable` can use `pair "$job" --host HO
 
 - Poll `GET /v1/bounded-jobs/<job-id>/events?after=<cursor>` with the paired bearer. This returns events after the cursor, the latest cursor and job status.
 - An optional `write` step accepts only action `save-note`, a filename like `review.json` inside the job's `notes/` directory and a payload like `{"text":"Reviewed note"}`. It pauses with the exact preview. The paired client must show the preview and obtain explicit approval before using its approval secret to sign the job ID, approval ID and preview hash (`issue_approval_token`). Send the token as `approvalToken` with a UUID `requestId` to `POST /v1/bounded-jobs/<job-id>/resume`. The runner rechecks and consumes the approval before writing. A consumed approval is rejected even with the same resume ID; check the event cursor to recover a lost confirmation. An uncertain write stays blocked for manual verification. There is no general shell, file or external write adapter.
-- A `model_call` step accepts a `prompt` string. The host records a pending request and pauses with `phone_unreachable` until the paired phone handles it; the future client should deduplicate model invocations by the pending request ID. Return `modelResponse` with that `requestId` and bounded `text` through the same resume endpoint, using a separate outer UUID for idempotent delivery. Never send ChatGPT credentials to the host. If the iPhone cannot answer, the job stays paused, not running inference elsewhere. Returned text and public page evidence are untrusted and cannot add steps.
+- A `model_call` step accepts a `prompt` string and defaults to `"runOn":"phone"`. The host records a pending request and pauses with `phone_unreachable` until the paired phone handles it; the future client should deduplicate model invocations by the pending request ID. Return `modelResponse` with that `requestId` and bounded `text` through the same resume endpoint, using a separate outer UUID for idempotent delivery. Never send iPhone ChatGPT credentials to the host. The paired interface rejects credential fields. Returned text and public page evidence are untrusted and cannot add steps.
 - Use the paired bearer with `DELETE /v1/bounded-jobs/<job-id>` to request cancellation.
+
+### Optional host-owned ChatGPT sign-in
+
+A locally reviewed model step can opt into `"runOn":"host"`. This requires a separate Sign in with ChatGPT registration for the user's Mac or Linux VM, a local model adapter, and separate permission to use the ChatGPT plan in the background. No iPhone grant is copied, and the runner never silently switches the account that pays for a model step.
+
+1. Run `python3 Host/bounded_jobs.py prepare-host` on the execution host. It displays the host name and assigns a persistent `ext_agent_host_id`. The local SIWC integration must use that ID and the documented OpenAI registration flow, obtain the issued `client_id`, validate the account and plan grant, and then call `Host/host_signin.py`'s `record_host_signin` on the same host. That hook is not a token import feature. Do not paste credentials, copy the phone's session or put credentials in a command, job, environment variable or backup. The owner-only `host_auth.json` stays under the private host root, outside browser mounts and the pairing API.
+2. Run `python3 Host/bounded_jobs.py consent-background` after signing in. It explains ChatGPT plan use while the iPhone is offline and requires typing the host's exact name. The consent record identifies that host, its ID, the affirmative choice and its time. This is separate from signing in and required by [Sign in with ChatGPT Terms §3.1](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+3. A trusted local integration can supply a bounded model callback to `run(..., host_model=...)`. Use only this host's validated plan grant; report a confirmed authentication rejection with `SignInRejected`. Missing, expired or revoked sign-in, missing consent, or an absent adapter pauses the job with a specific reason. An unknown host-model outcome is not retried automatically. A paired phone can still explicitly answer the pending request without sharing its grant. There is no developer-funded fallback.
+4. Use `disable-background` to withdraw the local permission or `forget-host-signin` to remove this host's stored grant. OpenAI's [Self-hosted VMs guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) describes a protected transfer from the computer that ran OAuth when a VM cannot run the browser itself; it notes that host-specific usage attribution and per-host revocation are not yet available for transferred sessions. Blot does not implement that transfer. Local disable or removal does not revoke issuer sessions.
+
+This foundation implements the storage, consent and execution boundary, not a built-in browser OAuth flow, refresh integration, or live OpenAI model adapter. Those remain to be connected and verified on both Mac and Linux; the stock CLI will pause a host-model step rather than pretend it ran.
 
 ## Review a finished result on iPhone
 

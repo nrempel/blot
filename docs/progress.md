@@ -2014,9 +2014,9 @@ Documentation only. No app code, capability or provider was added or enabled.
 
 ## Milestone 3 bounded jobs on a user-owned Mac
 
-Added a [host-only runner](../Host/README.md#run-a-bounded-job-on-your-mac) for locally reviewed public reads, an approval-gated job-local note and model requests answered by the paired phone. Durable job IDs, cursor-based events and Docker reconciliation let the runner resume after a host restart without reissuing an uncertain write. Without the phone, inference pauses; ChatGPT plan credentials never leave the iPhone. No push, managed sandbox, developer-funded fallback or iOS wiring.
+Added a [host-only runner](../Host/README.md#run-a-bounded-job-on-your-mac) for a user-owned Mac or Linux VM: locally reviewed public reads, an approval-gated job-local note, and model requests. Durable job IDs, cursor-based events and Docker reconciliation let the runner resume after a host restart without reissuing an uncertain write. The iPhone's ChatGPT credentials never leave it. An optional local adapter can use the host's own registration and `ext_agent_host_id` only after express background consent naming the host ([SIWC Terms §3.1](https://openai.com/policies/sign-in-with-chatgpt-terms/)). Missing or revoked sign-in or missing consent pauses the host path. OpenAI does not yet provide host-specific usage attribution or per-host revocation for transferred VM sessions. No push, managed sandbox, developer-funded fallback or iOS wiring.
 
-Offline checks cover container reconciliation, cancellation, retry, approval replay, the unreachable-phone pause and the one-time invitation over loopback HTTPS. A real Docker run on a Mac and an app-to-host workflow remain unverified.
+Offline checks cover container reconciliation, cancellation, retry, approval replay, the unreachable-phone pause, a fixture host model with separate consent, and the one-time invitation over loopback HTTPS. A real Docker run on a Mac or Linux VM and an app-to-host workflow remain unverified. Built-in host OAuth, refresh and live host inference are not implemented.
 
 ## Hands-on sign-in runbook and grouped device walkthrough
 

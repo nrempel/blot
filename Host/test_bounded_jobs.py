@@ -12,6 +12,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import bounded_jobs as bounded
+import host_signin
 import jobs
 from private_phone import tls
 
@@ -377,6 +378,94 @@ class BoundedJobs(unittest.TestCase):
         self.assertEqual(self.resume(phone_bridge=lambda req: {"requestId": req["requestId"], "text": "ok"})
                          ["status"], "done")
 
+    def install_host_signin(self):
+        host = host_signin.prepare_host(self.root)
+        host_signin.record_host_signin(
+            self.root, ext_agent_host_id=host["extAgentHostId"], client_id="oaiapp_fixture",
+            account_id="fixture-account", access_token="fixture-host-grant",
+            expires_at=int(time.time()) + 60, granted_scopes=host_signin.PLAN_SCOPES)
+        return host
+
+    def test_host_model_runs_without_phone_only_after_named_background_consent(self):
+        step = dict(self.model, runOn="host")
+        bounded.submit_job(self.root, self.key, [step])
+        host = self.install_host_signin()
+        self.assertEqual(host_signin.prepare_host(self.root), host)
+        self.assertEqual(stat.S_IMODE((self.root / "host_auth.json").stat().st_mode), 0o600)
+        calls = []
+
+        def host_model(request, grant):
+            self.assertEqual(request["prompt"], step["prompt"])
+            self.assertEqual(grant["extAgentHostId"], host["extAgentHostId"])
+            self.assertEqual(grant["clientId"], "oaiapp_fixture")
+            self.assertEqual(grant["accessToken"], "fixture-host-grant")
+            calls.append(request["requestId"])
+            return "Host answer"
+
+        with self.assertRaises(ValueError):
+            host_signin.consent_background(self.root, "wrong-host-name")
+        state = bounded.recover_jobs(self.root, host_model=host_model)[0]
+        self.assertEqual((state["status"], state["reason"]), ("paused", "background_consent_required"))
+        self.assertEqual(calls, [])
+        host_signin.consent_background(self.root, host["hostName"])
+        auth = json.loads((self.root / "host_auth.json").read_text())
+        self.assertEqual(auth["consent"], {**host, "backgroundUseConsented": True,
+                                           "consentedAt": auth["consent"]["consentedAt"]})
+        self.assertIsInstance(auth["consent"]["consentedAt"], int)
+        state = bounded.recover_jobs(self.root, host_model=host_model)[0]
+        self.assertEqual(state["status"], "done")
+        self.assertEqual(state["results"]["question"], {"untrusted": True, "source": "host-model", "data": "Host answer"})
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("fixture-host-grant", (self.folder / "job.json").read_text())
+        self.assertNotIn("fixture-host-grant", (self.folder / "events.jsonl").read_text())
+
+    def test_host_model_pauses_without_signin_or_after_provider_revokes_it(self):
+        self.submit(dict(self.model, runOn="host"))
+        calls = []
+
+        def revoked(request, grant):
+            calls.append(request["requestId"])
+            raise host_signin.SignInRejected
+
+        state = bounded.recover_jobs(self.root, host_model=revoked)[0]
+        self.assertEqual((state["status"], state["reason"]), ("paused", "host_signin_missing"))
+        host = self.install_host_signin()
+        host_signin.consent_background(self.root, host["hostName"])
+        state = bounded.recover_jobs(self.root, host_model=revoked)[0]
+        self.assertEqual((state["status"], state["reason"]), ("paused", "host_signin_revoked"))
+        self.assertEqual(bounded.recover_jobs(self.root, host_model=revoked)[0], state)
+        auth = json.loads((self.root / "host_auth.json").read_text())
+        self.assertTrue(auth["revoked"])
+        self.assertNotIn("signin", auth)
+        self.assertNotIn("consent", auth)
+        self.assertEqual(len(calls), 1)
+        response = {"requestId": state["pendingModelRequest"]["requestId"], "text": "Phone answer"}
+        with self.assertRaises(ValueError):
+            self.resume(model_response={**response, "accessToken": "fixture-phone-grant"})
+        self.assertEqual(self.resume(model_response=response)["status"], "done")
+
+    def test_host_model_unknown_outcome_is_not_reissued_after_restart(self):
+        self.submit(dict(self.model, runOn="host"))
+        host = self.install_host_signin()
+        host_signin.consent_background(self.root, host["hostName"])
+        def interrupted(request, grant):
+            raise SystemExit("host stopped after dispatch")
+
+        with self.assertRaises(SystemExit):
+            bounded.recover_jobs(self.root, host_model=interrupted)
+        state = bounded.recover_jobs(self.root, host_model=lambda *_: self.fail("reissued provider request"))[0]
+        self.assertEqual((state["status"], state["reason"]), ("paused", "host_model_outcome_unknown"))
+
+    def test_host_owner_can_disable_background_use_and_forget_signin(self):
+        self.submit(dict(self.model, runOn="host"))
+        host = self.install_host_signin()
+        host_signin.consent_background(self.root, host["hostName"])
+        host_signin.disable_background(self.root)
+        self.assertEqual(bounded.recover_jobs(self.root)[0]["reason"], "background_consent_required")
+        host_signin.forget_host_signin(self.root)
+        self.assertEqual(bounded.recover_jobs(self.root)[0]["reason"], "host_signin_missing")
+        self.assertEqual(host_signin.prepare_host(self.root), host)
+
     def test_bind_scope(self):
         for address in ("127.0.0.1", "100.64.0.1", "10.1.0.2", "172.31.4.5", "192.168.1.2"):
             self.assertEqual(bounded.local_bind(address), address)
@@ -413,6 +502,11 @@ class BoundedJobs(unittest.TestCase):
             status, grant = send("POST", "/v1/pair", code)
             self.assertEqual(status, 200)
             self.assertEqual(send("POST", "/v1/pair", code)[0], 403)
+            for forbidden in ({"access_token": "phone-token"}, {"refresh_token": "phone-token"},
+                              {"modelResponse": {"requestId": str(uuid4()), "text": "reply",
+                                                 "accessToken": "phone-token"}}):
+                body = json.dumps({"requestId": str(uuid4()), **forbidden})
+                self.assertEqual(send("POST", path + "/resume", body, secret=grant["secret"])[0], 409)
             status, result = send("GET", path + "/events?after=1", secret=grant["secret"])
             self.assertEqual(status, 200)
             approval = result["events"][0]["payload"]
@@ -423,7 +517,7 @@ class BoundedJobs(unittest.TestCase):
             self.assertEqual(send("POST", path + "/resume", body, secret=grant["secret"])[1]["status"], "done")
             self.assertEqual(send("POST", path + "/resume", body, secret=grant["secret"])[0], 409)
             self.assertEqual(send("GET", path + "/events", secret=grant["secret"])[1]["status"], "done")
-        for credential in (grant["secret"], grant["approvalSecret"], token):
+        for credential in (grant["secret"], grant["approvalSecret"], token, "phone-token"):
             self.assertNotIn(credential, (self.folder / "job.json").read_text())
             self.assertNotIn(credential, (self.folder / "events.jsonl").read_text())
 

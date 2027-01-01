@@ -73,13 +73,13 @@ Keep the assistant responsive while workers run. Persist checkpoints, cap retrie
 
 For later managed workers or a paired Mac, verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention. Confirm real work completes with the client terminated before claiming it. The [delegation decision document](docs/delegation.md) compares execution locations and proposes the first slice. Delegation is not enabled in the app. Push notifications are deferred.
 
-### Bounded jobs on your Mac
+### Bounded jobs on your own host
 
-The [host runner](Host/README.md#run-a-bounded-job-on-your-mac) can advance a locally reviewed job without a connected phone while the Mac and runner are available. It reserves a job ID against one specification, saves atomic checkpoints and exposes a resumable event log with cursors. Public HTML is fetched from the existing allowlist and rendered in networkless, read-only Chromium containers. Evidence is untrusted and cannot change the reviewed step list. After restart, the runner checks the original container rather than launching a replacement.
+The [host runner](Host/README.md#run-a-bounded-job-on-your-mac) can advance a locally reviewed job without a connected phone on the user's Mac or a Linux VM only they control. It reserves a job ID against one specification, saves atomic checkpoints and exposes a resumable event log with cursors. Public HTML is fetched from the existing allowlist and rendered in networkless, read-only Chromium containers. Evidence is untrusted and cannot change the reviewed step list. After restart, the runner checks the original container rather than launching a replacement.
 
 The only write adapter saves a job-local note. It pauses with the exact action, destination and payload; the paired phone approves that preview with a single-use token. The runner rechecks approval and expiry and records intent before writing. An unconfirmed write requires review and is never repeated. Pairing reuses the one-time invitation over private HTTPS, binds to loopback by default and does not expose a public listener.
 
-ChatGPT plan credentials stay on the iPhone. A model step leaves a pending request for the paired phone and pauses honestly when it cannot answer. There is no host inference or developer-funded fallback. This is a host-side foundation only; the app does not submit jobs, answer model requests or approve writes through it yet.
+The iPhone never sends its ChatGPT plan credentials. Phone model steps pause when the phone cannot answer. For expressly reviewed host model steps, the runner has an optional local adapter boundary for the user's separate [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) registration, with its own `ext_agent_host_id` and express background consent naming the host under [Terms §3.1](https://openai.com/policies/sign-in-with-chatgpt-terms/). Missing, expired or rejected host sign-in and missing consent leave work paused; there is no developer-funded fallback. OpenAI does not yet offer host-specific usage attribution or per-host revocation for the documented VM transfer path. Blot does not transfer the iPhone session or ship a host OAuth/model adapter in this foundation. The app is not wired to the runner.
 
 ## Evidence for contributors
 
