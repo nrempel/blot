@@ -1485,19 +1485,27 @@ struct DeviceCall {
 
     /// The clock reading sent to the model: UTC, plus this iPhone's offset and zone so "today" is the local day.
     static func clock(_ now: Date, in zone: TimeZone) -> String {
-        let local = ISO8601DateFormatter()
-        local.timeZone = zone
-        local.formatOptions = [.withInternetDateTime]
-        let seconds = zone.secondsFromGMT(for: now)
-        let minutes = abs(seconds) / 60
-        func pad(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
-        let offset = (seconds < 0 ? "-" : "+") + pad(minutes / 60) + ":" + pad(minutes % 60)
         let reading = [
-            "utc": ISO8601DateFormatter().string(from: now), "local": local.string(from: now),
-            "utc_offset": offset, "time_zone": zone.identifier,
+            "utc": ISO8601DateFormatter().string(from: now), "local": stamp(now, in: zone),
+            "utc_offset": offset(now, in: zone), "time_zone": zone.identifier,
         ]
         let data = try? JSONSerialization.data(withJSONObject: reading, options: [.sortedKeys])
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? ISO8601DateFormatter().string(from: now)
+    }
+
+    static func offset(_ date: Date, in zone: TimeZone) -> String {
+        let seconds = zone.secondsFromGMT(for: date)
+        let minutes = abs(seconds) / 60
+        func pad(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
+        return (seconds < 0 ? "-" : "+") + pad(minutes / 60) + ":" + pad(minutes % 60)
+    }
+
+    /// Local date-time with a colon offset, written here because Foundation versions format the offset differently.
+    static func stamp(_ date: Date, in zone: TimeZone) -> String {
+        let local = ISO8601DateFormatter()
+        local.timeZone = zone
+        local.formatOptions = [.withFullDate, .withTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
+        return local.string(from: date) + (zone.secondsFromGMT(for: date) == 0 ? "Z" : offset(date, in: zone))
     }
 
     func result(data: DeviceDataReading) -> [String: String] {

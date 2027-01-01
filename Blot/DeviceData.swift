@@ -299,9 +299,10 @@ enum DeviceDataReader {
     }
 
     private static func stamp(_ date: Date, dayOnly: Bool, zone: TimeZone) -> String {
+        guard dayOnly else { return DeviceCall.stamp(date, in: zone) }
         let formatter = ISO8601DateFormatter()
         formatter.timeZone = zone
-        formatter.formatOptions = dayOnly ? [.withFullDate] : [.withInternetDateTime]
+        formatter.formatOptions = [.withFullDate]
         return formatter.string(from: date)
     }
 
