@@ -830,6 +830,9 @@ final class MicrosoftGraph: ToolServer {
                 default: throw ConnectorFailure.unavailable
                 }
             }
+            // Access withdrawn while the token was renewed: nothing is read.
+            try Task.checkCancellation()
+            guard !closed, allowed() else { throw ConnectorFailure.disabled }
             var request = URLRequest(url: url, timeoutInterval: 20)
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Accept")

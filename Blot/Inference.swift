@@ -375,12 +375,12 @@ struct Inference {
                         )
                     }
                 }
-                unsent = false
                 var received = ""
                 do {
                     output = try await receive(
                         request, open: open, nativeTransport: nativeTransport, started: started,
                         deliver: deliver, received: &received)
+                    unsent = false
                     break
                 } catch let problem as Problem {
                     try Task.checkCancellation()
