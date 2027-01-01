@@ -315,6 +315,7 @@ final class Store: ObservableObject {
         #endif
     }
     private var proactiveScheduler = ProactiveScheduler()
+    private var proactiveReconcileTask: Task<Void, Never>?
     var postProactive: (ProactiveNotification) async throws -> Void = { notice in
         #if os(iOS)
             try await ReminderDelegate.postProactive(notice)
@@ -384,7 +385,16 @@ final class Store: ObservableObject {
         state.quietHours = quietHours.enabled ? quietHours : nil
         if tour || sourceTour { return }
         save()
-        Task { await reconcileProactiveUpdates() }
+    }
+
+    private func scheduleProactiveReconcile() {
+        guard !tour, !sourceTour, !locked, !identityMismatch else { return }
+        proactiveReconcileTask?.cancel()
+        proactiveReconcileTask = Task { [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled, let self else { return }
+            await self.reconcileProactiveUpdates()
+        }
     }
 
     func reconcileProactiveUpdates(
@@ -645,6 +655,7 @@ final class Store: ObservableObject {
         guard !locked else { return false }
         do {
             try archive?.save(candidate)
+            scheduleProactiveReconcile()
             return true
         } catch {
             issue = "Changes couldn’t be saved. Check available storage."

@@ -412,5 +412,35 @@ enum ProactiveChecks {
         assert(promptCount == 2)
         assert(reloaded.channel.notifications == nil)
         assert(relaunchCancelled.contains(staleID))
+
+        // Saving a follow-up or changing a routine automatically reconciles proactive updates
+        var autoScheduled = [ProactiveNotification]()
+        var autoCancelled = [String]()
+        reloaded.pendingProactiveIdentifiers = { [] }
+        reloaded.postProactive = { autoScheduled.append($0) }
+        reloaded.cancelProactive = { autoCancelled.append(contentsOf: $0) }
+        reloaded.proactiveNow = { makeDate(2027, 1, 11, 10, 0, timeZone: pacific) }
+        try await reloaded.setChannelNotifications(
+            ChannelNotifications(dueReminders: true), in: channelID
+        ) { true }
+
+        let dueFollowUp = BriefItem(
+            kind: .commitment,
+            text: "Confirm release notes",
+            due: makeDate(2027, 1, 11, 16, 0, timeZone: pacific)
+        )
+        reloaded.state.channels[0].savedItems = [dueFollowUp]
+        reloaded.save()
+        await Task.yield()
+        await Task.yield()
+        assert(autoScheduled.contains { $0.itemID == dueFollowUp.reminderID && $0.kind == .dueReminder })
+
+        // Completing the follow-up and saving cancels its pending proactive alert
+        reloaded.state.channels[0].savedItems?[0].done = true
+        reloaded.save()
+        await Task.yield()
+        await Task.yield()
+        let expectedID = "proactive.due.\(dueFollowUp.reminderID.uuidString)"
+        assert(autoCancelled.contains(expectedID))
     }
 }
