@@ -86,9 +86,8 @@
                 while true {
                     let page = try await database.recordZoneChanges(inZoneWith: zone, since: token)
                     for (_, result) in page.modificationResultsByID {
-                        if let stored = try? result.get().record, let record = Self.record(stored) {
-                            records.append(record)
-                        }
+                        // A record that failed to download must be asked for again, so keep the old cursor.
+                        if let record = Self.record(try result.get().record) { records.append(record) }
                     }
                     // Blot never deletes CloudKit records. It saves deletion markers.
                     token = page.changeToken

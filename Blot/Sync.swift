@@ -137,6 +137,8 @@ enum SyncFields {
         var archived: Bool
         var archivedAt: Int64?
         var archivedBy: UUID?
+        /// The person's choice to leave earlier messages out of requests.
+        var recentMessages: Bool?
     }
     struct DraftFields: Codable, Equatable {
         var text: String
@@ -174,6 +176,8 @@ enum SyncFields {
         var repo: String?
         var updated: Date?
         var model: String?
+        /// Keeps a specialist's task out of ordinary conversation context on every device.
+        var specialist: Specialist?
     }
     struct BriefFields: Codable, Equatable {
         var kind: String
@@ -191,13 +195,13 @@ enum SyncFields {
     }
 
     static let keys: [SyncRecord.Kind: Set<String>] = [
-        .channel: ["name", "pinned", "archived", "archivedAt", "archivedBy"],
+        .channel: ["name", "pinned", "archived", "archivedAt", "archivedBy", "recentMessages"],
         .draft: ["text"],
         .savedDraft: ["saved", "text", "position"],
         .turn: ["date", "prompt", "suggestedDate", "omitFromContext", "workers"],
         .worker: [
             "turn", "title", "role", "instructions", "answer", "previous", "phase", "note", "sources",
-            "coverage", "limitedCoverage", "repo", "updated", "model",
+            "coverage", "limitedCoverage", "repo", "updated", "model", "specialist",
         ],
         .brief: [
             "kind", "text", "source", "shared", "due", "done", "calendarCopy", "calendarEnd",
@@ -278,7 +282,9 @@ struct SyncProjection {
     var items = [String: Item]()
 
     static func fields(_ channel: Channel) -> SyncFields.ChannelFields {
-        .init(name: channel.name, pinned: channel.pinned, archived: channel.archived == true)
+        .init(
+            name: channel.name, pinned: channel.pinned, archived: channel.archived == true,
+            recentMessages: channel.recentMessages)
     }
 
     static func fields(_ turn: Turn) -> SyncFields.TurnFields {
@@ -296,7 +302,7 @@ struct SyncProjection {
                 .init(id: $0.id, title: $0.title, url: $0.url, committed: $0.committed)
             },
             coverage: worker.coverage, limitedCoverage: worker.limitedCoverage, repo: worker.repo,
-            updated: worker.updated, model: worker.requestModel)
+            updated: worker.updated, model: worker.requestModel, specialist: worker.specialist)
     }
 
     static func fields(_ item: BriefItem, position: Int) -> SyncFields.BriefFields {
@@ -327,7 +333,10 @@ struct SyncProjection {
                     SyncFields.SavedDraftFields(saved: saved.saved, text: saved.text, position: position))
             }
             for turn in channel.turns {
-                add(.turn, turn.id, channel.id, Self.fields(turn))
+                // A request leaves with its work, never ahead of it.
+                add(
+                    .turn, turn.id, channel.id, Self.fields(turn),
+                    busy: turn.workers.contains { $0.phase == .running })
                 for worker in turn.workers {
                     add(
                         .worker, worker.id, channel.id, Self.fields(worker, turn: turn.id),
@@ -395,6 +404,9 @@ struct SyncJournal: Codable {
     var entries = [String: Entry]()
     /// Received changes waiting for their turn, channel or for local work to settle.
     var waiting = [String: SyncRecord]()
+    /// Set until history that predates sync has been stamped. That history must not
+    /// outrank edits other devices made while this one was not syncing.
+    var joining: Bool?
 
     init() {}
 
@@ -407,6 +419,7 @@ struct SyncJournal: Codable {
         cursor = try container.decodeIfPresent(Data.self, forKey: .cursor)
         entries = try container.decodeIfPresent([String: Entry].self, forKey: .entries) ?? [:]
         waiting = try container.decodeIfPresent([String: SyncRecord].self, forKey: .waiting) ?? [:]
+        joining = try container.decodeIfPresent(Bool.self, forKey: .joining)
     }
 
     var pendingUploads: Int { entries.values.filter { $0.dirty && ($0.newer != true || $0.deleted) }.count }
@@ -425,7 +438,7 @@ struct SyncJournal: Codable {
         var stamp: SyncStamp?
         func next() -> SyncStamp {
             if let stamp { return stamp }
-            let made = tick(now)
+            let made = joining == true ? SyncStamp(time: 0, device: device) : tick(now)
             stamp = made
             return made
         }
@@ -436,7 +449,8 @@ struct SyncJournal: Codable {
                 ?? Entry(
                     kind: item.kind, id: item.id, channel: item.channel, digest: "",
                     stamp: SyncStamp(time: 0, device: device))
-            guard entry.digest != digest || entry.deleted else { continue }
+            // A conversation moved to another channel is an edit even when its text is the same.
+            guard entry.digest != digest || entry.channel != item.channel || entry.deleted else { continue }
             // A removal is final. The same identifier never returns.
             guard !entry.deleted else { continue }
             entry.digest = digest
@@ -462,6 +476,7 @@ struct SyncJournal: Codable {
             removed.extra = nil
             entries[name] = removed
         }
+        joining = nil
     }
 
     func outgoing(_ state: Workspace, limit: Int = 200) -> [SyncChange] {
@@ -567,7 +582,7 @@ struct SyncJournal: Codable {
             state.channels[channel].turns.firstIndex { $0.id == turn }
         }
         func busy(_ channel: Channel) -> Bool {
-            channel.runningCount > 0 || channel.snapshotJob != nil || channel.docsWatch != nil
+            channel.runningCount > 0 || channel.snapshotJob != nil
                 || channel.repositoryCheck?.active == true
         }
         func gone(_ channel: UUID) -> Bool {
@@ -717,6 +732,7 @@ struct SyncJournal: Codable {
             worker.repo = fields.repo
             worker.updated = fields.updated
             worker.requestModel = fields.model
+            worker.specialist = fields.specialist
             let known = Dictionary(worker.evidence.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             worker.evidence = fields.sources.map { source in
                 var row = known[source.id] ?? Evidence(id: source.id, title: source.title, url: source.url)
@@ -746,6 +762,18 @@ struct SyncJournal: Codable {
 
         for record in sorted {
             if record.kind != .channel && gone(record.channel) {
+                drop(record)
+                continue
+            }
+            // Removed here. Refresh what storage holds so the removal can replace it.
+            if !record.deleted, entries[record.name]?.deleted == true {
+                _ = accept(record)
+                continue
+            }
+            if record.kind == .worker, !record.deleted,
+                let fields = SyncFields.decode(SyncFields.WorkerFields.self, from: record.payload),
+                entries[SyncRecord.name(.turn, fields.turn)]?.deleted == true
+            {
                 drop(record)
                 continue
             }
@@ -798,9 +826,11 @@ struct SyncJournal: Codable {
                     state.channels[i].name = fields.name
                     state.channels[i].pinned = fields.pinned
                     state.channels[i].archived = fields.archived ? true : nil
+                    state.channels[i].recentMessages = fields.recentMessages
                 } else {
                     var channel = Channel(id: record.id, name: fields.name, pinned: fields.pinned)
                     channel.archived = fields.archived ? true : nil
+                    channel.recentMessages = fields.recentMessages
                     state.channels.append(channel)
                 }
                 entries[record.name]?.archived = fields.archived
@@ -823,7 +853,23 @@ struct SyncJournal: Codable {
                     unreadable(record)
                     continue
                 }
-                let existing = location(record.id, in: c).map { state.channels[c].turns[$0] }
+                var existing = location(record.id, in: c).map { state.channels[c].turns[$0] }
+                // The conversation was moved here from another channel.
+                var origin: Int?
+                if existing == nil {
+                    origin = state.channels.indices.first { $0 != c && location(record.id, in: $0) != nil }
+                    existing = origin.flatMap { from in
+                        location(record.id, in: from).map { state.channels[from].turns[$0] }
+                    }
+                    // Wait while the old channel is working or its composer addresses this conversation.
+                    if let origin, let moving = existing,
+                        busy(state.channels[origin])
+                            || moving.workers.contains(where: { $0.id == state.channels[origin].target })
+                    {
+                        hold(record)
+                        continue
+                    }
+                }
                 let local = Dictionary(
                     (existing?.workers ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 var ready = true
@@ -859,6 +905,7 @@ struct SyncJournal: Codable {
                     workers[id] = nil
                     return made
                 }
+                if let origin { state.channels[origin].turns.removeAll { $0.id == record.id } }
                 if let at = location(record.id, in: c) {
                     state.channels[c].turns[at] = turn
                 } else {
@@ -942,7 +989,7 @@ struct SyncJournal: Codable {
                     continue
                 }
                 guard accept(record) else { continue }
-                if let before, before.reminderID != item.reminderID {
+                if let before, before.reminderID != item.reminderID || (item.done && !before.done) {
                     outcome.removedReminders.append(before.reminderID)
                 }
                 if let at { items.remove(at: at) }
@@ -1084,7 +1131,7 @@ struct SyncJournal: Codable {
 /// docs/sync.md both use these lines.
 enum SyncDisclosure {
     static let synced = [
-        "Channel names, pins and archive state",
+        "Channel names, pins, archive state and whether a channel uses earlier messages",
         "Messages: your requests, answers, task notes and source links",
         "The unsent draft in each channel and saved drafts",
         "Channel briefs, including decisions and follow-ups",
@@ -1123,6 +1170,7 @@ enum SyncDisclosure {
     private(set) var status = Status.off { didSet { if status != oldValue { changed() } } }
     var changed: () -> Void = {}
     private var running = false
+    private var closing = false
 
     var enabled: Bool { journal != nil }
     var pendingUploads: Int { journal?.pendingUploads ?? 0 }
@@ -1159,6 +1207,7 @@ enum SyncDisclosure {
         guard journal == nil else { return }
         guard let account = try await backend.account() else { throw SyncFailure.noAccount }
         var fresh = SyncJournal()
+        fresh.joining = true
         fresh.account = SyncFields.digest(Data(account.utf8))
         try persist(fresh)
         journal = fresh
@@ -1167,6 +1216,13 @@ enum SyncDisclosure {
 
     /// Turn sync off. Local history is never touched. Optionally delete the stored copy first.
     func disable(eraseStored: Bool = false) async throws {
+        // Let a pass in flight finish first, so a late upload cannot put the copy back.
+        closing = true
+        defer { closing = false }
+        while running {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
         if eraseStored { try await backend.erase() }
         stop(.off)
     }
@@ -1189,7 +1245,7 @@ enum SyncDisclosure {
         read: () -> Workspace?, apply: (SyncJournal.Outcome) -> Bool, now: () -> Date = { Date() }
     ) async {
         guard journal != nil else { return }
-        guard !running else { return }
+        guard !running, !closing else { return }
         running = true
         defer { running = false }
         status = .syncing
@@ -1252,6 +1308,7 @@ enum SyncDisclosure {
                     if page.records.isEmpty || rounds > 1 { break }
                     continue
                 }
+                guard !closing else { return }
                 let rejected = try await backend.save(changes)
                 guard journal != nil else { return }
                 working.saved(changes, rejected: rejected)

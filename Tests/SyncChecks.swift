@@ -93,7 +93,112 @@ import Foundation
         try await ownership()
         try await turningOff()
         try await integrity()
+        try await boundaries()
         try await convergence()
+    }
+
+    static func boundaries() async throws {
+        let (a, b, backend) = try await pair()
+        defer {
+            a.remove()
+            b.remove()
+        }
+        await settle(a, b)
+        let home = a.state.channels[0].id
+        func onB(_ id: UUID) -> Int { b.state.channels.firstIndex { $0.id == id }! }
+
+        // A request stays on the device until its work settles.
+        let running = a.ask("Plan the launch", answer: nil)
+        await settle(a, b)
+        var stored = await backend.stored
+        assert(!stored.contains { $0.kind == .turn || $0.kind == .worker })
+        assert(b.state.channels[onB(home)].turns.isEmpty)
+        assert(
+            a.state.update(running.id, generation: running.generation) {
+                $0.answer = "Launch plan"
+                $0.phase = .finished
+            })
+
+        // A specialist's task and a history opt-out keep their meaning on the other device.
+        let apart = a.ask("Review the contract")
+        let t = a.state.channels[0].turns.firstIndex { $0.workers.contains { $0.id == apart.id } }!
+        a.state.channels[0].turns[t].workers[0].specialist = Specialist(
+            name: "Counsel", role: "Review contracts")
+        a.state.channels[0].recentMessages = false
+        await settle(a, b)
+        let received = b.state.channels[onB(home)]
+        assert(received.turns.count == 2 && received.recentMessages == false && !received.usesRecentMessages)
+        let copy = received.turns.flatMap(\.workers).first { $0.id == apart.id }!
+        assert(copy.specialist?.name == "Counsel" && copy.phase == .finished && !copy.isConversationContext)
+
+        // A conversation moved to a new channel moves on the other device too.
+        let moved = a.state.channels[0].turns.remove(at: 0)
+        var side = Channel(name: "Launch")
+        side.turns = [moved]
+        a.state.channels.append(side)
+        await settle(a, b)
+        assert(b.state.channels[onB(home)].turns.map(\.id) == [a.state.channels[0].turns[0].id])
+        assert(b.state.channels[onB(side.id)].turns.map(\.id) == [moved.id])
+        assert(b.state.channels[onB(side.id)].turns[0].workers[0].answer == "Launch plan")
+        var probe = b.state
+        try probe.restore()
+
+        // A removes a message while B, offline, changes its answer. The removal still reaches storage.
+        let doomed = moved.workers[0].id
+        let at = onB(side.id)
+        b.state.channels[at].turns[0].workers[0].answer = "Edited elsewhere"
+        b.clock.addTimeInterval(1)
+        await b.sync()
+        a.state.channels[a.state.channels.firstIndex { $0.id == side.id }!].removeRequest(moved.id)
+        await settle(a, b)
+        stored = await backend.stored
+        assert(stored.first { $0.kind == .worker && $0.id == doomed }?.deleted == true)
+        assert(stored.first { $0.kind == .turn && $0.id == moved.id }?.deleted == true)
+        assert(b.state.channels[onB(side.id)].turns.isEmpty)
+        assert(a.session.pendingUploads == 0 && b.session.pendingUploads == 0)
+
+        // Completing a follow-up elsewhere clears its alert here.
+        let due = start.addingTimeInterval(86_400)
+        let item = BriefItem(kind: .commitment, text: "Send the invoice", due: due)
+        a.state.channels[0].savedItems = [item]
+        await settle(a, b)
+        b.cleared = []
+        a.state.channels[0].savedItems?[0].done = true
+        await settle(a, b)
+        assert(b.state.channels[onB(home)].brief.first?.done == true && b.cleared.contains(item.reminderID))
+
+        // Both devices complete the same repeating follow-up while apart. One successor remains.
+        let weekly = BriefItem(
+            kind: .commitment, text: "Water the plants", due: due,
+            recurrence: FollowUpRecurrence(.weekly, starting: due))
+        a.state.channels[0].savedItems = [weekly]
+        await settle(a, b)
+        for device in [a, b] {
+            let at = device.state.channels.firstIndex { $0.id == home }!
+            var done = device.state.channels[at].brief.first { $0.id == weekly.id }!
+            done.done = true
+            var successor: BriefItem?
+            assert(device.state.channels[at].recordBrief(done, now: start, successor: &successor))
+        }
+        await settle(a, b)
+        for device in [a, b] {
+            let items = device.state.channels.first { $0.id == home }!.brief
+            assert(items.filter { $0.text == "Water the plants" && !$0.done }.count == 1)
+        }
+
+        // Turning sync back on does not let old history outrank edits made elsewhere meanwhile.
+        try await b.session.disable(eraseStored: false)
+        let ai = a.state.channels.firstIndex { $0.id == home }!
+        a.state.channels[ai].name = "Renamed while away"
+        await settle(a)
+        b.clock.addTimeInterval(600)
+        try await b.session.enable()
+        await settle(a, b)
+        assert(a.state.channels[ai].name == "Renamed while away")
+        assert(b.state.channels[onB(home)].name == "Renamed while away")
+        print(
+            "Running requests, specialist tasks, history opt-outs, moves and late removals keep their boundaries"
+        )
     }
 
     /// Random edits on three devices in random sync order always settle to the same history.
@@ -326,7 +431,7 @@ import Foundation
                 && !journal.contains("\"account\":\"account\""))
         // Every field a record may carry is declared, so a new one fails here first.
         let declared = SyncFields.keys.values.reduce(0) { $0 + $1.count }
-        assert(declared == 40)
+        assert(declared == 42)
         print("Records carry only declared conversation fields and no credentials, grants or attachments")
     }
 
@@ -811,19 +916,25 @@ import Foundation
         a.ask("Real question")
         await settle(a, b)
         let original = a.state.channels[0].turns[0]
-        // A damaged copy of a message claims to live in a second channel. Applying it
-        // would leave a workspace that cannot reopen, so only that channel is set aside.
+        // A damaged record puts this message's task under a second message in another channel.
+        // Applying it would leave a workspace that cannot reopen, so only that channel is set aside.
         let stored = await backend.stored
         let turn = stored.first { $0.kind == .turn && $0.id == original.id }!
         let worker = stored.first { $0.kind == .worker && $0.id == original.workers[0].id }!
         let other = stored.first { $0.kind == .channel && $0.id != turn.channel }!
         var changes = [SyncChange]()
-        for record in [turn, worker] {
-            var moved = record
-            moved.channel = other.id
-            moved.stamp = SyncStamp(time: record.stamp.time + 10, device: UUID())
-            changes.append(SyncChange(record: moved, base: record.stamp))
-        }
+        var second = turn
+        second.id = UUID()
+        second.channel = other.id
+        second.stamp = SyncStamp(time: turn.stamp.time + 10, device: UUID())
+        changes.append(SyncChange(record: second, base: nil))
+        var claimed = worker
+        claimed.channel = other.id
+        claimed.stamp = second.stamp
+        var detail = SyncFields.decode(SyncFields.WorkerFields.self, from: worker.payload)!
+        detail.turn = second.id
+        claimed.payload = SyncFields.encode(detail)
+        changes.append(SyncChange(record: claimed, base: worker.stamp))
         let rejected = try await backend.save(changes)
         assert(rejected.isEmpty)
         let onB = b.state.channels.firstIndex { $0.id == turn.channel }!

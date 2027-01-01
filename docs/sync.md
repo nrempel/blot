@@ -10,7 +10,7 @@ Open the channel title, then **iCloud sync**. The screen lists what syncs, what 
 
 What syncs:
 
-- Channel names, pins and archive state
+- Channel names, pins, archive state and whether a channel uses earlier messages
 - Messages: your requests, answers, task notes and source links
 - The unsent draft in each channel and saved drafts
 - Channel briefs, including decisions and follow-ups
@@ -56,7 +56,10 @@ Each channel, message, task answer, brief entry, saved draft and channel draft i
 | A channel archived, then a new message sent from another device | The channel returns to recent on every device. |
 | Two devices each created a channel with the same name | Both are kept. One gains a number, such as “General 2”. |
 | A task is paused, blocked or stopped on the device that ran it | Other devices show it as not finished on another device. They cannot resume it. Only the device that ran it can continue. |
-| A task is running | Nothing is uploaded until it settles. |
+| A task is running | Neither the request nor its task is uploaded until it settles. |
+| A conversation moved to another channel | It moves on every device. |
+| A repeating follow-up completed on two devices | One next occurrence remains. |
+| Sync turned on again after being off | History already on the iPhone does not outrank edits other devices made in the meantime. New edits do. |
 | Records are missing from iCloud | Nothing is deleted. Only a deletion marker removes history. |
 | The iCloud account changes | Sync turns off. History stays. Turning sync on again is a new decision. |
 | iCloud is signed out, offline or full | Sync stays on and waits. Edits keep their original time and upload later. |

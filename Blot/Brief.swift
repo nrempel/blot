@@ -126,8 +126,10 @@ extension BriefItem {
         guard let recurrence, let due, calendarCopy != true, kind == .commitment,
             let next = recurrence.next(after: due, now: now)
         else { return nil }
+        // Two devices completing the same occurrence must arrive at one successor.
         return BriefItem(
-            kind: .commitment, text: text, source: source, shared: shared, due: next,
+            id: SyncFields.stableID(id, "next"), kind: .commitment, text: text, source: source,
+            shared: shared, due: next,
             answerCopy: answerCopy, recurrence: recurrence, alertOnRepeat: alertOnRepeat)
     }
 }
