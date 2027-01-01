@@ -541,7 +541,7 @@ struct Inference {
                     )
                     pipe.finish()
                 } else {
-                    if input.last?["role"] != "developer" {
+                    if input.last?["role"] as? String != "developer" {
                         pipe.yield(
                             #"data: {"type":"response.output_text.delta","delta":"Synthetic partial answer."}"#
                         )
