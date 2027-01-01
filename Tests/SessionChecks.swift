@@ -747,6 +747,36 @@ extension SessionChecks {
         }
         let empty = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         assert(empty.isEmpty)
+        let archive = Archive(file: root.appendingPathComponent("workspace.json"))
+        var worker = Worker(
+            title: "Private", instructions: ["Question", "Correction"],
+            repo: "example/project", responseStarted: Date(), phase: .finished, answer: "Private answer")
+        worker.evidence = [
+            Evidence(id: "private", title: "Confidential", url: URL(string: "https://example.org")!)
+        ]
+        var state = Workspace()
+        state.channels[0].turns = [Turn(prompt: "Private", workers: [worker])]
+        func verify(_ attempt: Worker) {
+            SessionMilestone.verifyAnswer(
+                started: attempt, in: state.selected, state: state, archive: archive,
+                arguments: arguments, root: root)
+        }
+        verify(worker)
+        try archive.save(state)
+        var old = worker
+        old.generation = UUID()
+        verify(old)
+        state.channels[0].turns[0].workers[0].answer = "Changed"
+        verify(worker)
+        state.channels[0].turns[0].workers[0] = worker
+        state.owner = UUID()
+        verify(worker)
+        state.owner = nil
+        let missing = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        assert(missing.isEmpty)
+        verify(worker)
+        let verified = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        assert(Set(verified) == ["answer-restored", "revision-restored", "evidence-restored"])
         for event in SessionMilestone.allCases {
             event.record(arguments: arguments, root: root)
             event.record(arguments: arguments, root: root)

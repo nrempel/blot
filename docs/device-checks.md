@@ -39,10 +39,15 @@ Keep the terminal open and do the sign-in steps yourself. Use one account and on
 | `text-delta` | At least one streamed text fragment arrived. |
 | `answer-complete` | A response reached the completion event with text. |
 | `clock-round-trip` | The model requested the local UTC clock and the follow-up request returned a completed answer. |
+| `answer-restored` | After the response started and finished, the simulator saved and reread the identical worker from the original channel in the same workspace. |
+| `revision-restored` | The restored worker had more than one instruction. |
+| `evidence-restored` | The restored worker included public repository evidence. |
 | `session-renewed` | A normal refresh completed and the replacement session was saved. |
 | `revocation-confirmed` | The revocation request succeeded and Blot cleared the pending credential. |
 
 To check the clock, optionally send “Use the device clock tool to tell me the UTC date and time.” This can consume two requests on your plan. A model may answer without the tool. Check for the clock receipt in the thread and the round-trip milestone. To observe restoration, quit Blot, stop observation and run the same command again. Renewal only happens when due. Never change the system clock or edit Keychain to force a refresh.
+
+To exercise recovery, ask a short question, wait for **answer-restored**, then reply directly to that answer with a correction. Look for **revision-restored**. Separately attach a complete public commit selection to a new request and check for **evidence-restored**. Review the actual citations and correction yourself. These checks read back the saved answer inside Blot during the same launch. Quit and relaunch to verify the visible history and both drafts separately.
 
 Milestones are independent observations, printed once per launch. They can come from different requests and may appear together. A missing marker is inconclusive. Keep terminal output private. The launcher only checks for known filenames in a fresh temporary folder, then removes them on normal exit or Control-C. The simulator retains normal app data.
 

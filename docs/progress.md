@@ -962,3 +962,11 @@ Local suite, strict formatting, parsing and project checks passed. Tests cover r
 Move selected independent exchanges from a finished answer into a new private channel. Expand any candidate to read the full request and answer first. A single archive checkpoint keeps the original order, stable reminder IDs, context exclusions and channel history and mute choices. The operation rechecks owner, origin, selected content and dependencies before moving. Source evidence, parked replies, saved brief links and referenced messages stay in place.
 
 The local suite passed with stale owner, edited answer, linked draft, dependent worker, duplicate confirmation, parked reply and archive reopen coverage. Swift parsing and strict lint passed. [Native interaction](device-checks.md#move-a-conversation) and reminder routing on device are pending. The earlier public review build predates this sheet.
+
+## Read back a completed answer in private session checks
+
+The [Xcode build at f6449d4](https://github.com/nrempel/blot/actions/runs/53075105546) compiled the app and UI tests and passed PDFKit and portable checks on macOS. [Linux checks for the conversation move](https://github.com/nrempel/blot/actions/runs/53075467494) passed separately. No simulator tour.
+
+The private simulator launcher can now distinguish a completed OpenAI response from a finished answer Blot saved and read back. It compares the original channel, workspace owner, turn, worker generation and full worker value after the final checkpoint. Separate empty markers cover answers with corrections and repository evidence. The app does the comparison locally. The launcher sees only fixed event names. This is a same-launch archive check. Relaunch, live model behavior and citation quality still require the [private walkthrough](device-checks.md#observe-a-private-session).
+
+The local suite and strict lint passed. With a disposable archive, a missing checkpoint, stale generation, modified answer and different workspace owner produced zero observations. The matching read produced exactly the three empty files. No live credentials or requests were used.

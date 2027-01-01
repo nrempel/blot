@@ -2265,6 +2265,12 @@ final class Store: ObservableObject {
                 }
                 let saved = save()
                 if covered { cancelWindow() }
+                #if targetEnvironment(simulator)
+                    if saved, let archive {
+                        SessionMilestone.verifyAnswer(
+                            started: worker, in: next.id, state: state, archive: archive)
+                    }
+                #endif
                 await checkAlert(after: worker, saved: saved)
             }
         }

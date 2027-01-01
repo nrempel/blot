@@ -514,6 +514,9 @@ struct SignInPresentation {
         case textDelta = "text-delta"
         case answerComplete = "answer-complete"
         case clockRoundTrip = "clock-round-trip"
+        case answerRestored = "answer-restored"
+        case revisionRestored = "revision-restored"
+        case evidenceRestored = "evidence-restored"
         case revocationConfirmed = "revocation-confirmed"
 
         func record(
@@ -526,6 +529,40 @@ struct SignInPresentation {
             let folder = root.appendingPathComponent("blot-check-" + run.uuidString, isDirectory: true)
             // Only the launcher creates this folder. Removing it ends observation.
             try? Data().write(to: folder.appendingPathComponent(rawValue), options: .withoutOverwriting)
+        }
+    }
+
+    extension SessionMilestone {
+        /// Read the committed pages through the same serialized archive as the writer.
+        /// Never export a worker identifier, the answer, a source or a comparison digest.
+        static func verifyAnswer(
+            started: Worker, in channel: UUID, state: Workspace, archive: Archive,
+            arguments: [String] = ProcessInfo.processInfo.arguments,
+            root: URL = FileManager.default.temporaryDirectory
+        ) {
+            guard let flag = arguments.firstIndex(of: "--verify-session"), flag + 1 < arguments.count,
+                let run = UUID(uuidString: arguments[flag + 1]),
+                FileManager.default.fileExists(
+                    atPath: root.appendingPathComponent("blot-check-" + run.uuidString).path),
+                let turn = state.channels.first(where: { $0.id == channel })?.turns.first(where: {
+                    $0.workers.contains { $0.id == started.id }
+                }),
+                let finished = turn.workers.first(where: { $0.id == started.id }),
+                finished.generation == started.generation, finished.responseStarted != nil,
+                finished.phase == .finished, !finished.answer.isEmpty, !finished.isWebSearch,
+                let restored = try? archive.load(allowNew: false), restored.owner == state.owner,
+                let saved = restored.channels.first(where: { $0.id == channel })?.turns.first(where: {
+                    $0.id == turn.id
+                }),
+                saved.workers.first(where: { $0.id == started.id }) == finished
+            else { return }
+            answerRestored.record(arguments: arguments, root: root)
+            if finished.instructions.count > 1 {
+                revisionRestored.record(arguments: arguments, root: root)
+            }
+            if finished.repo != nil && !finished.evidence.isEmpty {
+                evidenceRestored.record(arguments: arguments, root: root)
+            }
         }
     }
 #endif
