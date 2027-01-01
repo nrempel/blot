@@ -115,18 +115,7 @@ struct Channels: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { row in
-                if let next = row.followUp?.nextOccurrence(now: .now)?.due {
-                    Text(
-                        row.channel + " · " + row.title + "\n\nBlot will add the next follow-up for "
-                            + next.formatted()
-                            + (row.followUp?.alertOnRepeat == true
-                                ? ". Blot will request an alert for that date." : ". Its alert won’t repeat.")
-                    )
-                } else {
-                    Text(
-                        row.channel + " · " + row.title
-                            + "\n\nThis moves it to Completed in the brief and removes its Blot alert.")
-                }
+                Text(completionMessage(for: row))
             }
             .alert(
                 "Follow-up unchanged",
@@ -146,6 +135,17 @@ struct Channels: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+    }
+
+    private func completionMessage(for row: AttentionItem) -> String {
+        let heading = "\(row.channel) · \(row.title)\n\n"
+        guard let item = row.followUp, let date = item.nextOccurrence(now: .now)?.due else {
+            return heading + "This moves it to Completed in the brief and removes its Blot alert."
+        }
+        let notice =
+            item.alertOnRepeat == true
+            ? "Blot will request an alert for that date." : "Its alert won’t repeat."
+        return heading + "Blot will add the next follow-up for \(date.formatted()). \(notice)"
     }
 
     private func activeWork(_ assignments: [ActiveAssignment]) -> some View {
