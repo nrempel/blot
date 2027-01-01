@@ -1689,6 +1689,52 @@ extension WorkerChecks {
 extension WorkerChecks {
     // Only the HTTP boundary is controlled. Use production serialization, grant
     // checks, event parsing, cancellation, dispatch, and the on-disk archive.
+    static func checkIncompleteResponse() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            store.channel.draft = "Review"
+            store.channel.parallelReview = true
+            store.submit()
+            try await Responses.waitFor { wire.calls.count == 2 }
+            let first = wire.calls["Review"]!
+            let sibling = wire.calls["Review-review"]!
+            first.yield(#"data: {"type":"response.output_text.delta","delta":"First"}"#)
+            first.yield(#"data: {"type":"response.output_text.delta","delta":" part"}"#)
+            first.yield(
+                #"data: {"type":"response.incomplete","response":{"id":"private-id","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"never"}]}}"#
+            )
+            try await Responses.waitFor { store.channel.workers[0].phase == .blocked }
+            let worker = store.channel.workers[0]
+            assert(worker.answer == "First part" && worker.currentReading == nil)
+            assert(worker.note.contains("length limit") && !worker.canRetry)
+            assert(store.state.planPause == nil && store.channel.runningCount == 1)
+            store.reviewRetry(worker, in: store.channel.turns[0].id)
+            assert(store.pendingReview == nil)
+            sibling.yield(
+                #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Independent result"}]}]}}"#
+            )
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            let restored = Store(localFolder: folder)
+            let turn = restored.channel.turns[0]
+            assert(turn.workers[0] == worker && turn.workers[1].phase == .finished)
+            assert(turn.workers[1].answer == "Independent result" && wire.calls.count == 2)
+            let encoded = String(decoding: try JSONEncoder().encode(restored.state), as: UTF8.self)
+            assert(!encoded.contains("private-id") && !encoded.contains("max_output_tokens"))
+            restored.resolve(worker, in: turn.id)
+            assert(restored.channel.workers[0].phase == .partial)
+            assert(restored.channel.workers[0].answer == "First part")
+            assert(restored.state.attention(at: .now).isEmpty)
+        }
+        print(
+            "Incomplete stream, buffered text, no tool or replay, sibling completion and local recovery passed"
+        )
+    }
+
     static func checkStreamingDirection() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

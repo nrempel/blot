@@ -281,6 +281,29 @@ extension InferenceChecks {
                 assert(answer == expected && attempts == 1 && closed == 1)
             }
         }
+        for (reason, fragment) in [
+            ("content_filter", "content filter"), ("max_messages", "message limit"),
+            ("reasoning_deadline_exceeded", "out of time"),
+            ("private-value", "marked this response incomplete"),
+        ] {
+            let event =
+                #"data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"\#(reason)"}}}"#
+            do {
+                _ = try StreamEvent.read(event)
+                fatalError("Incomplete event treated as successful")
+            } catch let problem as Problem {
+                assert(problem.message.contains(fragment) && problem.recovery == .none)
+                assert(!problem.message.contains(reason) && problem.diagnostic?.code == nil)
+            }
+        }
+        do {
+            _ = try StreamEvent.read(
+                #"data: {"type":"response.incomplete","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"},"incomplete_details":{"reason":"max_output_tokens"}}}"#
+            )
+            fatalError("Usage limit lost")
+        } catch let problem as Problem {
+            assert(problem.recovery == .pause(.limit))
+        }
         assert(Problem.transport(URLError(.secureConnectionFailed)).recovery == .none)
         assert(Problem.transport(URLError(.timedOut)).recovery == .interrupted)
         print("Truncated HTTP denials, connection loss, buffered output and retry restrictions passed")

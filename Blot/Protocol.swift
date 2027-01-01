@@ -405,8 +405,16 @@ struct RequestDiagnostic: Equatable {
 struct StreamEvent: Decodable {
     struct Response: Decodable {
         struct Failure: Decodable { let code, param: String? }
+        struct Incomplete: Decodable {
+            let reason: String?
+        }
         let error: Failure?
         let id: String?
+        let incompleteDetails: Incomplete?
+        enum CodingKeys: String, CodingKey {
+            case error, id
+            case incompleteDetails = "incomplete_details"
+        }
     }
     let type: String
     let delta: String?
@@ -417,6 +425,23 @@ struct StreamEvent: Decodable {
         case append(String)
         case started, complete, ignore
     }
+    // A terminal incomplete event differs from a dropped connection. Keep only
+    // fixed guidance, never the raw provider reason or unfinished output items.
+    private var incompleteProblem: Problem {
+        switch response?.incompleteDetails?.reason {
+        case "max_output_tokens":
+            Problem("The answer reached its length limit. Ask for a shorter answer or one section at a time.")
+        case "max_messages":
+            Problem("This response reached its message limit. Start a new question with the essentials.")
+        case "content_filter":
+            Problem("OpenAI stopped this response because of a content filter.")
+        case "reasoning_deadline_exceeded":
+            Problem("The model ran out of time. Try asking one part of the question at a time.")
+        default:
+            Problem("OpenAI marked this response incomplete. Review the request before asking again.")
+        }
+    }
+
     static func read(_ line: String) throws -> Action {
         guard line.hasPrefix("data:") else { return .ignore }
         let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
@@ -432,7 +457,9 @@ struct StreamEvent: Decodable {
         case "response.completed": return .complete
         case "response.failed", "error", "response.incomplete":
             let code = value.response?.error?.code ?? value.code
-            var problem = AccessFailure.classify(code: code)?.problem ?? Problem.interrupted
+            var problem =
+                AccessFailure.classify(code: code)?.problem
+                ?? (value.type == "response.incomplete" ? value.incompleteProblem : Problem.interrupted)
             problem.diagnostic = RequestDiagnostic(
                 status: nil, shape: .stream, code: code,
                 parameter: value.response?.error?.param ?? value.param)
