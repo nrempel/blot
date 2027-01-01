@@ -337,7 +337,9 @@ struct ReplyReviewSheet: View {
         if let worker = review.liveWorker(in: store.channel) {
             let changed = review.canRefresh(worker)
             let finished = worker.phase == .finished || worker.phase == .partial
-            if changed || finished || review.answerVersion != nil || worker.answer.count > 6000 {
+            if changed || finished || (!review.isComparisonReply && review.answerVersion != nil)
+                || worker.answer.count > 6000
+            {
                 Section {
                     if finished {
                         Label("This task finished while you reviewed", systemImage: "checkmark.circle")
@@ -346,18 +348,25 @@ struct ReplyReviewSheet: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     if changed {
-                        Button("Include newer text", systemImage: "arrow.clockwise") {
+                        Button(
+                            review.isComparisonReply ? "Review newer text" : "Include newer text",
+                            systemImage: "arrow.clockwise"
+                        ) {
+                            choices.includeComparisonAnswer = false
                             store.refreshReplyAnswer(review.id)
                         }
                     }
-                    if !review.reviewedAnswer.isEmpty {
+                    if !review.isComparisonReply, !review.reviewedAnswer.isEmpty {
                         DisclosureGroup("Answer text included") {
                             Text(verbatim: review.reviewedAnswer).textSelection(.enabled)
                         }
                     }
                 } footer: {
                     if changed {
-                        Text("More text arrived. It stays out of this reply unless you include it.")
+                        Text(
+                            review.isComparisonReply
+                                ? "More text arrived. After refreshing, choose again whether to include it."
+                                : "More text arrived. It stays out of this reply unless you include it.")
                     }
                     if worker.answer.count > 6000 {
                         Text("Only the first 6,000 characters can be included.")
@@ -394,12 +403,13 @@ struct ReplyReviewSheet: View {
         if let answer = review.comparisonAnswer {
             Section {
                 Toggle("Include previous response", isOn: $choices.includeComparisonAnswer)
+                    .accessibilityIdentifier("include-comparison-response")
                 DisclosureGroup("Review text") {
                     Text(verbatim: answer).textSelection(.enabled).padding(.vertical, 4)
                 }
             } footer: {
                 Text(
-                    "This response may quote sources that are no longer shared. Only the text shown here can be included."
+                    "Include this text to revise the response. It may quote sources that are no longer shared. Only the first 6,000 characters are available."
                 )
             }
         }
@@ -436,7 +446,7 @@ struct ReplyReviewSheet: View {
         } header: {
             Text("Earlier answers")
         } footer: {
-            if review.retriesComparisonReply {
+            if review.retry && review.isComparisonReply {
                 Text(
                     "Choose any excerpts to send again with your correction. Leave them off to retry without attachments. Earlier messages may still quote them."
                 )

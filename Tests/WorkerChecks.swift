@@ -867,13 +867,15 @@ extension WorkerChecks {
         let secondOnly = correction("Revisit the second estimate")
         assert(secondOnly.excerpts.map(\.link) == [links[1]])
         assert(!secondOnly.accepts([links[0].id]))
+        assert(secondOnly.isComparisonReply && secondOnly.comparisonAnswer == "Combined")
+        assert(!secondOnly.scoped(.init()).conversation.description.contains("Combined"))
         store.confirmReview(secondOnly.id, selected: [links[1].id])
         try await Responses.waitFor { Responses.calls.count == 1 }
         let key = Responses.calls.keys.first!
         let sent = Responses.calls[key]!.input
         assert(key.hasPrefix("Quoted earlier answer 2") && key.hasSuffix("Version 2"))
         assert(!sent.description.contains("Version 1") && !sent.description.contains("Private"))
-        assert(sent.description.contains("Combined") && sent.description.contains(secondOnly.message))
+        assert(!sent.description.contains("Combined") && sent.description.contains(secondOnly.message))
         let saved = Store(localFolder: root)
         let replay = try saved.state.input(for: saved.channel.workers[0], in: saved.channel)
         assert(!replay.description.contains("Version 2") && saved.pendingReview == nil)
@@ -894,7 +896,7 @@ extension WorkerChecks {
             return resumed.pendingReview!
         }
         let review = retryCorrection()
-        assert(review.retriesComparisonReply && review.comparisonAnswer == "Combined")
+        assert(review.isComparisonReply && review.comparisonAnswer == "Combined")
         assert(review.accepts([]) && review.accepts([links[1].id]) && !review.accepts([links[0].id]))
         assert(review.excerpts.map(\.link) == [links[1]])
         assert(review.scoped(.init()).conversation.compactMap { $0["content"] } == failed.instructions)
@@ -935,9 +937,11 @@ extension WorkerChecks {
         resumed.channel.setReply("Shorten it", for: failed.id)
         resumed.submitReply(route, generation: recovered.generation)
         let unquoted = resumed.pendingReview!
-        resumed.confirmReview(unquoted.id)
+        assert(unquoted.comparisonAnswer == "Revised")
+        resumed.confirmReview(unquoted.id, choices: including)
         try await Responses.waitFor { Responses.calls.count == 1 }
         assert(Responses.calls["Shorten it"]?.input.description.contains("Version 2") == false)
+        assert(Responses.calls["Shorten it"]?.input.description.contains("Revised") == true)
         let disconnected = Responses.calls.removeValue(forKey: "Shorten it")!
         disconnected.continuation.resume(throwing: Problem.interrupted)
         try await Responses.waitFor { resumed.channel.runningCount == 0 }
@@ -2170,5 +2174,68 @@ extension WorkerChecks {
         print(
             "Saved specialists isolate assignments, preserve drafts and retain thread history across edits and removal"
         )
+    }
+}
+
+extension WorkerChecks {
+    static func checkLiveComparisonReply() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        var origin = Channel(name: "Elsewhere", sharingGrant: UUID())
+        let source = Worker(
+            title: "Source", instructions: ["Original"], phase: .finished, answer: "Private quote")
+        let sourceTurn = Turn(prompt: "Original", workers: [source])
+        origin.turns = [sourceTurn]
+        store.state.channels.append(origin)
+        store.channel.references = [
+            ResultSummary(origin: origin, turn: sourceTurn, worker: source, local: false).link
+        ]
+        store.channel.parallelReview = true
+        store.channel.draft = "Compare this"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let primary = Responses.calls.keys.first { !$0.hasSuffix("-review") }!
+        let sibling = primary + "-review"
+        Responses.calls[primary]!.deliver("Early quote")
+        Responses.calls[sibling]!.deliver("Independent")
+        let turn = store.channel.turns[0]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: turn.workers[0].id)
+        store.channel.draft = "Only include totals"
+        store.submit()
+        let choice = store.direction!
+        store.directDraft(choice.id, to: choice.options[0])
+        let first = store.pendingReview!
+        assert(first.comparisonAnswer == "Early quote")
+        Responses.calls[primary]!.deliver(" plus more")
+        store.refreshReplyAnswer(first.id)
+        let refreshed = store.pendingReview!
+        assert(refreshed.answerVersion != nil && refreshed.comparisonAnswer == "Early quote plus more")
+        assert(!refreshed.scoped(.init()).conversation.description.contains("Early quote"))
+        let include = RequestChoices(includeComparisonAnswer: true)
+        assert(refreshed.scoped(include).conversation.description.contains("Early quote plus more"))
+        store.confirmReview(first.id, choices: include)
+        assert(store.pendingReview != nil && Responses.calls.count == 2)
+        Responses.calls[primary]!.deliver(" unreviewed")
+        store.confirmReview(refreshed.id, answerVersion: refreshed.answerVersion)
+        try await Responses.waitFor { Responses.calls["Only include totals"] != nil }
+        let input = Responses.calls["Only include totals"]!.input
+        assert(input == refreshed.scoped(.init()).conversation)
+        assert(input.compactMap { $0["content"] }.suffix(2) == ["Compare this", "Only include totals"])
+        for excluded in ["Private quote", "Early quote", "Independent", "unreviewed"] {
+            assert(!input.description.contains(excluded))
+        }
+        assert(store.channel.workers[1] == turn.workers[1])
+        Responses.finish(primary, "Stale")
+        Responses.finish(sibling, " result")
+        Responses.finish("Only include totals", "Totals")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        let reopened = Store(localFolder: folder)
+        let updated = route.resolve(in: reopened.channel)!
+        assert(updated.previous == ["Early quote plus more unreviewed"] && updated.answer == "Totals")
+        assert(reopened.channel.workers[1].answer == "Independent result" && reopened.pendingReview == nil)
+        print("Comparison steering limits the outgoing response while preserving late text and sibling work")
     }
 }

@@ -213,7 +213,9 @@ Start an independent review and a second assignment with the same first sentence
 
 ## Reply to a comparison
 
-Compare two answers from different channels. Reply to the comparison, check that both switches start off and cancel after selecting the second. Reopen and confirm both are off. Disable sharing in the first source channel. Return and check that Answer 1 is unavailable and Answer 2 still has its original label. Review the second excerpt, select it and send the reply. Check that the other draft stays unchanged. On the next reply, send without selecting an excerpt. Earlier conversation text may still quote the sources.
+Compare two answers from different channels. Reply to the comparison. Check the previous response and both numbered answers start off. Turn on the previous response, check **Messages in this request**, then select the second excerpt and cancel. Reopen and confirm all three are off. Disable sharing in the first source channel. Return and check that Answer 1 is unavailable and Answer 2 still has its original label. Review the second excerpt, select it and send the reply. Check that the other draft stays unchanged. On the next reply, send without selecting an excerpt. Earlier conversation text may still quote the sources.
+
+While two answers are streaming, steer one comparison with **Only include totals**. Open **Review newer text** while the previous response is selected. Confirm that switch resets and the numbered choices stay unchanged. Leave the response off and send. Verify late text remains in local history, the other worker finishes normally and only the selected excerpts are sent.
 
 ## Share from another app
 

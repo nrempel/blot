@@ -34,12 +34,12 @@ struct ReplyReview: Identifiable {
     let retry: Bool
     private(set) var excerpts: [ResultSummary]
 
-    var retriesComparisonReply: Bool {
-        retry && original.instructions.count > 1 && !original.references.isEmpty
+    var isComparisonReply: Bool {
+        planned.instructions.count > 1 && !original.references.isEmpty
     }
 
     var comparisonAnswer: String? {
-        guard retriesComparisonReply,
+        guard isComparisonReply,
             let position = (planned.answerPositions ?? planned.legacyPositions).last,
             planned.instructions.indices.contains(position), let text = planned.previous.last,
             !text.isEmpty
@@ -49,7 +49,7 @@ struct ReplyReview: Identifiable {
 
     func accepts(_ selected: Set<UUID>) -> Bool {
         let available = Set(excerpts.map(\.id))
-        return retry && !retriesComparisonReply ? selected == available : selected.isSubset(of: available)
+        return retry && !isComparisonReply ? selected == available : selected.isSubset(of: available)
     }
 
     func selecting(_ selected: Set<UUID>) -> Self? {
@@ -116,7 +116,7 @@ struct ReplyReview: Identifiable {
         copy.snapshot = choices.applying(to: snapshot)
         // A comparison may quote even a now-unavailable source. Suppress
         // only the outgoing copy. The user keeps the full local transcript.
-        if retriesComparisonReply && (!choices.includeComparisonAnswer || comparisonAnswer == nil) {
+        if isComparisonReply && (!choices.includeComparisonAnswer || comparisonAnswer == nil) {
             copy.planned.previous = []
             copy.planned.answerPositions = []
         }

@@ -487,6 +487,7 @@ print("Inline citations preserve text and only link unique reviewed GitHub commi
 try await WorkerChecks.checkErasure()
 try await WorkerChecks.checkCombinedAnswers()
 try await WorkerChecks.checkComparisonRetry()
+try await WorkerChecks.checkLiveComparisonReply()
 try await HistoryChecks.checkPulls()
 try await WorkerChecks.checkReplyReview()
 try await WorkerChecks.checkReviewedContext()

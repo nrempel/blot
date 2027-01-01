@@ -1136,3 +1136,11 @@ The portable CI sequence passed locally, including browser transport tests, form
 ## Find the source of a page comparison
 
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53090361191) passed at 61e1230. Comparison attachments now surface their public source address in Work and results and Channel files. A version’s detail shows the reviewed text and allows an opt-in URL citation. The portable tests confirm that searching the source does not index attachment bodies and the added citation contains no capture text. Unsupported addresses are refused. Local Swift, formatting, parsing and project checks passed. Include the source disclosure and export toggle in the next combined [native walkthrough](device-checks.md#compare-two-page-copies).
+
+## Choose whether a correction includes the prior comparison
+
+[Native build and macOS checks](https://github.com/nrempel/blot/actions/runs/53090360520) passed for 61e1230, including page questions and Needs you routing. [Portable CI](https://github.com/nrempel/blot/actions/runs/53090604799) passed for the citation follow-up at 3d7826b.
+
+The previous response could quote sources that had since become unavailable. Corrections now start with that response off, just like retries. The user can include the visible text separately from numbered excerpts. Reviewing newer text clears the response switch. A late completion stays in local history.
+
+The local Swift suite, strict formatting, parsing and project checks passed. Controlled concurrent streams verified that the earlier response, unselected excerpts, late output and sibling text stayed out of the correction while both local threads survived relaunch. Explicit inclusion and single-use retry consent also passed. Verify [live comparison review](device-checks.md#reply-to-a-comparison) in the next combined native and accessibility pass. No hosted tour or live ChatGPT grant was used.
