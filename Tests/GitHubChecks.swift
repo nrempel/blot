@@ -1175,8 +1175,46 @@ import Foundation
             assert(store.timingOffer(pause) == .review(pause) && store.timingOffer(nil) == nil)
         }
 
-        // 2. Records saved without a workspace key and before sign-in are never hidden with a
-        // grant left behind: claimed where a channel proves it, deleted or removable otherwise.
+        // The recovery action keeps the refused check's dates, even when the last review is
+        // older than the commit review's seven-day default.
+        do {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = Store(localFolder: root)
+            let repo = "example/project"
+            let reviewed = now.addingTimeInterval(-10 * 86_400)
+            let history = try PublicHistory(repo, until: reviewed)
+            guard store.createChannel(named: "Studio") else { throw Problem.invalid }
+            let channel = store.channel.id
+            store.channel.repo = repo
+            store.channel.turns = [
+                Turn(
+                    prompt: "Review",
+                    workers: [
+                        Worker(
+                            title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                            answer: "Complete", coverage: history.range, limitedCoverage: false,
+                            sourceWindow: history.window)
+                    ])
+            ]
+            store.setCheckOnReturn(true, repo: repo, in: channel, now: now)
+            store.usesPrivateGitHub = { $0 == channel }
+            store.channel.draft = "check now"
+            let proposal = store.channel.timingProposal(now: now)!
+            guard case .once(let refused) = proposal.action, let offer = store.timingOffer(proposal) else {
+                fatalError("Expected a one-time check")
+            }
+            // The review opens continuing this repository, which resolves to the same boundary.
+            assert(offer.continuing == repo && Store.TimingOffer.review(proposal).continuing == nil)
+            let resumed = store.channel.nextReview(for: offer.continuing!, now: now)
+            assert(resumed == refused && refused.through <= now.addingTimeInterval(-9 * 86_400))
+            let window = try resumed!.history(repo, now: now).window
+            assert(window.start <= reviewed && window.end.timeIntervalSince(window.start) > 8 * 86_400)
+        }
+
+        // 2. Records saved without a workspace key and before sign-in never leave a hidden
+        // grant: claimed where a channel proves it, otherwise deleted. No workspace sees or
+        // removes another workspace's login, and a cleared choice never comes back.
         do {
             let vault = MemoryGitHubVault()
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -1184,6 +1222,7 @@ import Foundation
             let file = folder.appending(path: "accounts.json")
             let home = UUID()
             let studio = UUID()
+            let travel = UUID()
             let elsewhere = UUID()
             func legacy(_ user: Int, _ login: String) -> GitHubAccount {
                 let account = GitHubAccount(id: UUID(), userID: user, login: login, connected: now)
@@ -1191,13 +1230,6 @@ import Foundation
                     access: GitHubSecret("ghu_" + String(repeating: "l", count: 36)), refresh: nil)
                 return account
             }
-            let used = legacy(1, "ada")
-            let unused = legacy(2, "grace")
-            let other = legacy(3, "lin")
-            let old = GitHubConnections.Stored(
-                accounts: [used, unused, other],
-                links: [.init(channel: studio, account: used.id), .init(channel: elsewhere, account: other.id)])
-            try GitHubConnections.write(try JSONEncoder().encode(old), to: file)
             var failing = true
             let save: GitHubConnections.Save = { data, file in
                 if failing { throw CocoaError(.fileWriteOutOfSpace) }
@@ -1208,53 +1240,66 @@ import Foundation
                 github.use(owner: owner, workspace: workspace)
                 return github
             }
-            // Nothing is swept at launch, and nothing is usable before ownership is known.
+            func saved() throws -> GitHubConnections.Stored {
+                try JSONDecoder().decode(GitHubConnections.Stored.self, from: Data(contentsOf: file))
+            }
+            let used = legacy(1, "ada")
+            let unused = legacy(2, "grace")
+            let other = legacy(3, "lin")
+            let old = GitHubConnections.Stored(
+                accounts: [used, unused, other],
+                links: [
+                    .init(channel: studio, account: used.id), .init(channel: travel, account: used.id),
+                    .init(channel: elsewhere, account: used.id), .init(channel: elsewhere, account: other.id),
+                ])
+            try GitHubConnections.write(try JSONEncoder().encode(old), to: file)
+
+            // Before ownership is known nothing is listed, usable or bindable.
             let github = open(home, "primary")
-            assert(vault.grants.count == 3 && github.accounts.isEmpty && github.unassigned.count == 3)
+            assert(vault.grants.count == 3 && github.accounts.isEmpty && github.bindings.isEmpty)
             assert(github.lease(for: studio) == nil && github.lease(for: elsewhere) == nil)
-            // A failed save changes nothing and is reported. The records stay listed for removal.
-            github.adopt(channels: [studio])
-            assert(github.storageProblem != nil && github.unassigned.count == 3 && vault.grants.count == 3)
+            try github.bind(elsewhere, to: other.id)
+            assert(github.bindings.isEmpty, "An unclaimed account must not be bindable")
+            // A failed save is reported and changes nothing. No grant is deleted on a guess.
+            github.adopt(channels: [studio, travel])
+            assert(github.storageProblem != nil && github.accounts.isEmpty && vault.grants.count == 3)
+            // Meanwhile the person chooses None for one channel. That choice must survive the claim.
             failing = false
-            github.adopt(channels: [studio])
-            // The channel here chose @ada, so it is claimed for this workspace and its owner.
+            try github.bind(travel, to: nil)
+            github.adopt(channels: [studio, travel])
+            // A channel here chose @ada, so it is claimed for this workspace and its owner.
             let claimed = github.account(for: studio)
             assert(claimed?.id == used.id && claimed?.owner == home && claimed?.workspace == "primary")
             assert(github.lease(for: studio) != nil && github.blocksAnonymous(studio))
-            // @grace was never chosen by any channel: its grant is deleted, not hidden.
-            assert(vault.grants[unused.id] == nil && !github.accounts.contains { $0.id == unused.id })
-            // @lin is used only by a channel that isn't here. It waits, unused but visible.
-            assert(github.unassigned.map(\.id) == [other.id] && vault.grants[other.id] != nil)
-            assert(github.account(for: elsewhere) == nil && github.accounts.map(\.id) == [used.id])
-            try github.bind(elsewhere, to: other.id)
-            assert(github.bindings == [studio: used.id], "An unassigned account must not be bindable")
-            // Its own workspace claims it on first load, before or after sign-in.
-            let second = open(nil, "second")
-            assert(second.accounts.isEmpty && second.unassigned.map(\.id) == [other.id])
-            second.adopt(channels: [elsewhere])
-            assert(second.account(for: elsewhere)?.id == other.id && second.unassigned.isEmpty)
-            second.use(owner: UUID(), workspace: "second")
-            assert(second.account(for: elsewhere)?.owner != nil && second.lease(for: elsewhere) != nil)
-            assert(open(home, "primary").accounts.map(\.id) == [used.id] && open(home, "primary").unassigned.isEmpty)
+            assert(github.bindings == [studio: used.id], "The claim revived a cleared or foreign binding")
+            assert(github.account(for: travel) == nil && !github.blocksAnonymous(travel))
+            // @grace was never chosen and @lin is chosen only elsewhere: both grants are deleted
+            // and neither login was ever shown here.
+            assert(Set(vault.grants.keys) == [used.id] && github.accounts.map(\.login) == ["ada"])
+            let kept = try saved()
+            assert(kept.accounts.map(\.id) == [used.id] && kept.links == [.init(channel: studio, account: used.id)])
+            // Another workspace finds nothing of it and can remove nothing.
+            let second = open(UUID(), "second")
+            second.adopt(channels: [elsewhere, studio])
+            try second.disconnect(used.id)
+            assert(second.accounts.isEmpty && second.bindings.isEmpty && vault.grants[used.id] != nil)
+            assert(open(home, "primary").account(for: studio)?.id == used.id)
 
-            // With no workspace left to claim it, the person removes it and the grant goes too.
+            // A Keychain deletion that fails is recorded and finished at the next launch.
             let stray = legacy(4, "kai")
-            let lost = GitHubConnections.Stored(accounts: [stray], links: [.init(channel: UUID(), account: stray.id)])
+            let lost = GitHubConnections.Stored(
+                accounts: [stray], links: [.init(channel: UUID(), account: stray.id)])
             try GitHubConnections.write(try JSONEncoder().encode(lost), to: file)
-            let last = open(home, "primary")
-            last.adopt(channels: [studio])
-            assert(last.accounts.isEmpty && last.unassigned.map(\.id) == [stray.id])
             vault.failRemoval = true
-            do {
-                try last.discard(unassigned: stray.id)
-                fatalError("Keychain failure hidden")
-            } catch {}
-            assert(vault.grants[stray.id] != nil)
+            let last = open(nil, "primary")
+            last.adopt(channels: [studio])
+            assert(last.accounts.isEmpty && vault.grants[stray.id] != nil)
+            let pending = try saved()
+            assert(pending.accounts.map(\.removing) == [true] && pending.links.isEmpty)
             vault.failRemoval = false
-            // The unfinished removal is retried at the next launch.
-            let next = open(home, "primary")
-            assert(vault.grants[stray.id] == nil && next.unassigned.isEmpty && next.accounts.isEmpty)
-            try next.discard(unassigned: used.id)
+            let next = open(nil, "primary")
+            let done = try saved()
+            assert(vault.grants[stray.id] == nil && next.accounts.isEmpty && done.accounts.isEmpty)
         }
         print("GitHub later finding checks passed")
     }

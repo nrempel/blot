@@ -223,7 +223,7 @@ struct Conversation: View {
     @State private var answerCapture: AnswerCapture?
     @State private var planReview: FollowUpReview?
     @State private var timing: CheckTiming?
-    @State private var checkRefusal: String?
+    @State private var checkRefusal: Store.TimingOffer?
     @State private var questionReview: PublicQuestion?
     @State private var addingToCheck: SavedQuestionChoice?
     @State private var separateQuestions = [QuestionAddition]()
@@ -1668,7 +1668,7 @@ struct Conversation: View {
                         switch offer {
                         case .review(let proposal): timing = proposal
                         // Explain it here. The draft is never sent to ChatGPT as a question.
-                        case .unavailable(_, let reason): checkRefusal = reason
+                        case .unavailable: checkRefusal = offer
                         }
                     } else if let proposal {
                         focused = false
@@ -1705,11 +1705,17 @@ struct Conversation: View {
                     isPresented: Binding(
                         get: { checkRefusal != nil }, set: { if !$0 { checkRefusal = nil } }
                     ), presenting: checkRefusal
-                ) { _ in
-                    Button("Change source or dates") { reviewSource = true }
+                ) { offer in
+                    Button("Change source or dates") {
+                        // Keep the unchecked dates of the refused check, however old.
+                        freshRepo = offer.continuing
+                        reviewSource = true
+                    }
                     Button("Dismiss check", role: .cancel) {}
-                } message: { reason in
-                    Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
+                } message: { offer in
+                    if case .unavailable(_, let reason) = offer {
+                        Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
+                    }
                 }
                 .alert(
                     timing?.prompt ?? "Automatic checks",

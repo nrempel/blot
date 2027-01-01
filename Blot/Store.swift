@@ -363,6 +363,13 @@ final class Store: ObservableObject {
     enum TimingOffer: Equatable {
         case review(CheckTiming)
         case unavailable(CheckTiming, reason: String)
+
+        /// The repository to preview instead. Opening the commit review with it continues
+        /// from the same reviewed boundary the refused check would have used.
+        var continuing: String? {
+            if case .unavailable(let proposal, _) = self { return proposal.permission.repo }
+            return nil
+        }
     }
 
     /// A one-time check typed in the composer is anonymous too.

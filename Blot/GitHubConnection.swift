@@ -480,9 +480,11 @@ final class GitHubConnections: ObservableObject {
         if let account {
             guard accounts.contains(where: { $0.id == account && $0.removing != true }) else { return }
         }
-        let visible = Set(accounts.map(\.id))
+        // A choice here also ends any unclaimed earlier choice for this channel,
+        // so a later claim can't bring back an account the person deselected.
+        let replaced = Set(accounts.map(\.id)).union(legacy.map(\.id))
         try commit { next in
-            next.links.removeAll { visible.contains($0.account) && $0.channel == channel }
+            next.links.removeAll { replaced.contains($0.account) && $0.channel == channel }
             if let account { next.links.append(Link(channel: channel, account: account)) }
         }
     }
@@ -522,46 +524,40 @@ final class GitHubConnections: ObservableObject {
     /// while the saved bindings can't be read.
     func blocksAnonymous(_ channel: UUID) -> Bool { unreadable || bindings[channel] != nil }
 
-    /// Saved before accounts recorded their workspace, and not signed in then,
-    /// so nothing says whose they are. Never used. Listed so they can be removed.
-    var unassigned: [GitHubAccount] {
-        guard workspace != nil else { return [] }
-        return everyAccount.filter { $0.owner == nil && $0.workspace == nil && $0.removing != true }
+    /// Saved by an earlier build before accounts recorded their workspace, and
+    /// not signed in then, so nothing says whose they are. Never shown or used.
+    private var legacy: [GitHubAccount] {
+        everyAccount.filter { $0.owner == nil && $0.workspace == nil && $0.removing != true }
     }
 
     /// Settle records without a workspace once this workspace's channels are
     /// known. A channel here that chose the account proves it belongs here, so
-    /// it is claimed with the same path as a sign-in. An account no channel
-    /// ever chose cannot belong anywhere: its grant is deleted. One chosen only
-    /// by channels elsewhere waits for its own workspace, unused.
+    /// it is claimed with the same path as a sign-in. Every other such record
+    /// is unclaimable: its grant is deleted from Keychain with its bindings, so
+    /// no workspace ever sees another's login and no grant stays behind hidden.
     func adopt(channels: Set<UUID>) {
-        guard let workspace, !unreadable, !fictional else { return }
-        let waiting = unassigned
+        guard let workspace, !unreadable, !fictional, !channels.isEmpty else { return }
+        let waiting = legacy
         guard !waiting.isEmpty else { return }
         let here = Set(
             waiting.map(\.id).filter { id in
                 links.contains { $0.account == id && channels.contains($0.channel) }
             })
         if !here.isEmpty {
-            try? commit { stored in
-                stored.accounts = stored.accounts.map { account in
-                    var account = account
-                    if here.contains(account.id) { account.workspace = workspace }
-                    return account
+            do {
+                try commit { stored in
+                    stored.accounts = stored.accounts.map { account in
+                        var account = account
+                        if here.contains(account.id) { account.workspace = workspace }
+                        return account
+                    }
+                    // Only the choices made in this workspace come along.
+                    stored.links.removeAll { here.contains($0.account) && !channels.contains($0.channel) }
                 }
-            }
+            } catch { return }
             claim()
         }
-        for account in waiting where !links.contains(where: { $0.account == account.id }) {
-            try? remove(account.id)
-        }
-    }
-
-    /// Delete the grant of an account that belongs to no workspace.
-    func discard(unassigned id: UUID) throws {
-        guard !unreadable else { throw GitHubFailure.unreadable }
-        guard unassigned.contains(where: { $0.id == id }) else { return }
-        try remove(id)
+        for account in waiting where !here.contains(account.id) { try? remove(account.id) }
     }
 
     /// Forget choices for channels that no longer exist in this workspace.

@@ -260,22 +260,6 @@ struct GitHubAccountsSection: View {
                     }
                 }
             }
-            ForEach(github.unassigned) { account in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("@" + account.login + " isn’t assigned to a workspace")
-                    Text(
-                        "It was saved by an earlier build before this workspace signed in, and no channel here uses it. Blot won’t read with it. Remove it, then connect again if you need it."
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
-                    Button("Remove @" + account.login, role: .destructive) {
-                        do {
-                            try github.discard(unassigned: account.id)
-                            problem = nil
-                        } catch { problem = error.localizedDescription }
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
             if let problem = problem ?? github.storageProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .accessibilityIdentifier("github-storage-problem")
