@@ -144,11 +144,11 @@ struct DeviceDataChooser: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Allow") {
+                    Button(action) {
                         done(Array(chosen).sorted())
                         dismiss()
                     }
-                    .disabled(chosen.isEmpty).accessibilityLabel(action)
+                    .disabled(chosen.isEmpty)
                     .accessibilityIdentifier("device-data-allow")
                 }
             }
