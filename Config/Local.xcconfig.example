@@ -1,0 +1,10 @@
+// Copy to Config/Local.xcconfig and replace both placeholders.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+BLOT_BUNDLE_ID = com.example.blot
+
+// The Share and UI-test bundle IDs append .share and .uitests.
+// The App Group uses group.<bundle ID>; future iCloud sync uses iCloud.<bundle ID>.
+
+// Uncomment for Xcode Personal Team installs. This removes the App Group
+// entitlement from both targets and disables the Share extension's handoff.
+// BLOT_FREE_TEAM = YES

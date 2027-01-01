@@ -264,6 +264,7 @@ final class Archive: @unchecked Sendable {
             reset()
             return Workspace()
         }
+        guard Untrusted.withinDepth(data) else { throw CocoaError(.fileReadCorruptFile) }
         let decoder = JSONDecoder()
         var state: Workspace
         var loaded: [UUID: Page] = [:]
@@ -330,6 +331,8 @@ final class Archive: @unchecked Sendable {
             return try recoverIndex(damaged: nil, lazyThreshold: lazyThreshold)
         }
 
+        // Too deep to parse safely, so not safe to salvage either. Refuse and write nothing.
+        guard Untrusted.withinDepth(data) else { throw CocoaError(.fileReadCorruptFile) }
         try Self.refuseNewer(data)
         if let index = try? JSONDecoder().decode(Index.self, from: data) {
             guard index.format == 2, index.pages.count == index.workspace.channels.count else {
@@ -449,7 +452,7 @@ final class Archive: @unchecked Sendable {
         // 1. Try the last index written beside the primary one.
         var backupData: Data?
         do { backupData = try readData(backupFile) } catch let error where Self.missing(error) {}
-        if let backupData {
+        if let backupData, Untrusted.withinDepth(backupData) {
             try Self.refuseNewer(backupData)
             if let index = try? JSONDecoder().decode(Index.self, from: backupData),
                 index.format == 2, index.pages.count == index.workspace.channels.count
@@ -764,7 +767,7 @@ final class Archive: @unchecked Sendable {
         if ids.count <= 4 {
             let decoder = JSONDecoder()
             return ids.map { id in
-                (id, Result { try decoder.decode(Page.self, from: readData(url(id))) })
+                (id, Result { try Self.page(readData(url(id)), decoder) })
             }
         }
         let count = ids.count
@@ -781,10 +784,18 @@ final class Archive: @unchecked Sendable {
             let id = ids[index]
             let pageURL = dir.appendingPathComponent(id.uuidString).appendingPathExtension("json")
             let decoder = JSONDecoder()
-            let result = Result { try decoder.decode(Page.self, from: read(pageURL)) }
+            let result = Result { try Self.page(read(pageURL), decoder) }
             base.advanced(by: index).pointee = (id, result)
         }
         return slots.compactMap { $0 }
+    }
+
+    /// Nesting past the limit is damage, found before the decoder can recurse into it.
+    private static func page(_ data: Data, _ decoder: JSONDecoder) throws -> Page {
+        guard Untrusted.withinDepth(data) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Nested too deeply"))
+        }
+        return try decoder.decode(Page.self, from: data)
     }
 
     private static func turnsUnchanged(_ current: [Turn], _ previous: [Turn]) -> Bool {
