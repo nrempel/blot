@@ -233,11 +233,19 @@ struct SurfaceStorage {
     func write(_ snapshot: WidgetSnapshot) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #if os(iOS)
+            var folder = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
             let options: Data.WritingOptions = [.atomic, .completeFileProtection]
         #else
             let options: Data.WritingOptions = [.atomic]
         #endif
         try JSONEncoder().encode(snapshot).write(to: file, options: options)
+        #if os(iOS)
+            var snapshotFile = file
+            try snapshotFile.setResourceValues(values)
+        #endif
     }
 
     func read() -> WidgetSnapshot? {
