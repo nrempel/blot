@@ -3211,6 +3211,80 @@ extension WorkerChecks {
 
 extension WorkerChecks {
     @MainActor
+    static func checkMixedCorrection() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        for prompt in ["Other", "Target"] {
+            store.channel.draft = prompt
+            store.submit()
+        }
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let history = SavedDraft(text: "Private source question")
+        store.channel.savedDrafts = [history]
+        let check = RepositoryCheck(
+            questionID: history.id, id: UUID(), repo: "example/project",
+            window: DateInterval(start: Date.now.addingTimeInterval(-86400), end: Date.now), range: "Today")
+        store.channel.repositoryCheck = check
+        let job = SnapshotJob(
+            id: UUID(), address: BrowserSource.pages[0], channel: store.channel.id, owner: store.state.owner)
+        store.channel.draft = "Private browser question"
+        try store.reserveSnapshot(job, question: store.draftToSave(in: job.channel))
+        store.channel.draft = "Only include recent changes."
+        let additions = store.questionAdditions
+        assert(additions.count == 2)
+        store.chooseDirection(including: additions)
+        let stale = store.direction!
+        assert(stale.options.count == 2 && stale.questions == additions)
+        assert(Store(localFolder: folder).channel.draft == store.channel.draft)
+        store.channel.snapshotStopPending = job.id
+        store.directToQuestion(stale.id, addition: additions[1])
+        assert(
+            store.issue != nil && store.direction == nil
+                && store.channel.snapshotQuestion == additions[1].original)
+        store.issue = nil
+        store.channel.snapshotStopPending = nil
+        store.chooseDirection(including: additions)
+        let picker = store.direction!
+        store.directToQuestion(stale.id, addition: additions[0])
+        assert(store.direction?.id == picker.id && store.channel.savedDrafts?.contains(history) == true)
+        store.directToQuestion(picker.id, addition: additions[1])
+        assert(store.direction == nil && store.channel.draft.isEmpty && store.channel.runningCount == 2)
+        assert(store.channel.snapshotQuestion?.text == additions[1].combined)
+        assert(Store(localFolder: folder).channel.snapshotQuestion?.text == additions[1].combined)
+        assert(store.channel.savedDrafts?.contains(history) == true && store.channel.repositoryCheck == check)
+        let correction = "Only include totals"
+        store.channel.draft = correction
+        store.chooseDirection(including: store.questionAdditions)
+        let separate = store.direction!
+        store.directDraft(separate.id, to: nil)
+        assert(store.draftReview?.id == separate.review.id && Responses.calls.count == 2)
+        store.dismissDraftReview()
+        store.chooseDirection(including: store.questionAdditions)
+        let revision = store.direction!
+        let target = revision.options.first { $0.prompt == "Target" }!
+        store.directDraft(revision.id, to: target)
+        try await Responses.waitFor { Responses.calls[correction] != nil }
+        let sent = Responses.calls[correction]!.input.compactMap { $0["content"] }.joined(separator: " ")
+        assert(!sent.contains("Private") && Responses.calls["Other"] != nil)
+        assert(
+            store.channel.snapshotQuestion?.text == additions[1].combined
+                && store.channel.savedDrafts?.contains(history) == true)
+        Responses.finish("Target", "Late text from the superseded request")
+        Responses.finish("Other", "Uninterrupted")
+        Responses.finish(correction, "Revised")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(Responses.calls.isEmpty)
+        assert(store.channel.turns[0].workers[0].answer == "Uninterrupted")
+        assert(store.channel.turns[1].workers[0].answer == "Revised")
+        print(
+            "One correction picker protects two active workers, two private questions and separate send review"
+        )
+    }
+
+    @MainActor
     static func checkSavedQuestionRouting() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

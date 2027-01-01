@@ -313,7 +313,9 @@ struct Conversation: View {
         .onChange(of: store.direction?.id) { _, id in
             if let id, let choice = store.direction {
                 focused = false
-                picker = TaskChoice(direction: id, options: choice.options, message: choice.draft.text)
+                picker = TaskChoice(
+                    direction: id, options: choice.options, message: choice.draft.text,
+                    questions: choice.questions)
             } else if picker?.direction != nil {
                 picker = nil
             }
@@ -655,6 +657,7 @@ struct Conversation: View {
         switch action {
         case .browserControls: return
         case .newQuestion: store.directDraft(id, to: nil)
+        case .savedQuestion(let addition): store.directToQuestion(id, addition: addition)
         case .reviewNewAnswers: store.reviewNewAnswers(id)
         case .task(let task):
             if let turn = store.directDraft(id, to: task) {
@@ -1092,6 +1095,14 @@ struct Conversation: View {
             .accessibilityValue(channel.savedDrafts == nil ? "" : "Saved drafts available")
     }
 
+    private func reviewCorrection(_ additions: [QuestionAddition]) {
+        if store.canDirectDraft {
+            store.chooseDirection(including: additions)
+        } else {
+            addingToCheck = SavedQuestionChoice(options: additions)
+        }
+    }
+
     private var composer: some View {
         let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
         let request = store.formatRequest()
@@ -1346,7 +1357,7 @@ struct Conversation: View {
             if routeCorrection {
                 Button("Review correction…", systemImage: "text.badge.plus") {
                     focused = false
-                    addingToCheck = SavedQuestionChoice(options: additions)
+                    reviewCorrection(additions)
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     .accessibilityIdentifier("add-to-check")
             }
@@ -1382,7 +1393,7 @@ struct Conversation: View {
                         homeReview = home
                     } else if routeCorrection {
                         focused = false
-                        addingToCheck = SavedQuestionChoice(options: additions)
+                        reviewCorrection(additions)
                     } else if let format {
                         focused = false
                         formatReview = format

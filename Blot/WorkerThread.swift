@@ -782,12 +782,14 @@ struct TaskChoice: Identifiable {
         case task(RunningTask)
         case moveDraft(RunningTask)
         case combine(ThreadDraftPair)
+        case savedQuestion(QuestionAddition)
     }
     let id = UUID()
     let direction: UUID?
     let options: [RunningTask]
     let message: String
     var reads: ReadStops? = nil
+    var questions: [QuestionAddition] = []
 }
 
 struct RunningTaskPicker: View {
@@ -876,7 +878,10 @@ struct RunningTaskPicker: View {
                         } ?? false
                     Section {
                         Text(verbatim: choice.message).lineLimit(4)
-                        Button("Send as new question", systemImage: "arrow.up.circle") {
+                        Button(
+                            choice.questions.isEmpty ? "Send as new question" : "Review as new question",
+                            systemImage: choice.questions.isEmpty ? "arrow.up.circle" : "text.magnifyingglass"
+                        ) {
                             select(.newQuestion)
                         }
                         if hasNewAnswers {
@@ -888,6 +893,34 @@ struct RunningTaskPicker: View {
                         if hasNewAnswers {
                             Text("New answers stay out of your question unless you review them.")
                         }
+                    }
+                }
+                if !stopping, !choice.questions.isEmpty {
+                    Section {
+                        ForEach(choice.questions) { option in
+                            DisclosureGroup {
+                                Text(verbatim: option.combined).textSelection(.enabled)
+                                Button("Update saved question", systemImage: "text.badge.plus") {
+                                    select(.savedQuestion(option))
+                                }
+                                .accessibilityLabel(
+                                    Text(verbatim: "Update saved question for " + option.source))
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: option.source).font(.footnote.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                    Text(verbatim: option.original.text).lineLimit(2)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                            .privacySensitive()
+                        }
+                    } header: {
+                        Text("Saved questions")
+                    } footer: {
+                        Text(
+                            "Updating a question only changes its text on this iPhone. The check and running tasks continue unchanged."
+                        )
                     }
                 }
                 if stopping, let reads = choice.reads {

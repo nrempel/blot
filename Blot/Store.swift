@@ -227,6 +227,7 @@ struct DraftDirection: Identifiable {
     let draft: ChannelDraft
     let review: DraftReview
     let options: [RunningTask]
+    let questions: [QuestionAddition]
 
     func hasNewAnswers(in channel: Channel) -> Bool {
         guard review.matches(channel) else { return false }
@@ -3122,12 +3123,29 @@ final class Store: ObservableObject {
             && channel.movableDraft != nil && channel.validReferences && channel.runningCount > 0
     }
 
-    func chooseDirection() {
+    func chooseDirection(including questions: [QuestionAddition] = []) {
+        guard questions.isEmpty || questions == questionAdditions else {
+            issue = "The saved questions changed. Review the destinations again."
+            return
+        }
         guard canDirectDraft, let draft = channel.movableDraft, let label, preserveBeforeReview()
         else { return }
         let review = DraftReview(
             snapshot: channel, account: label, owner: state.owner, model: model, excerpts: [])
-        direction = DraftDirection(draft: draft, review: review, options: channel.runningTasks)
+        direction = DraftDirection(
+            draft: draft, review: review, options: channel.runningTasks, questions: questions)
+    }
+
+    /// A local correction consumes the picker just like a worker reply. Never
+    /// fall through to dispatch when a read ends or a saved question changes.
+    func directToQuestion(_ id: UUID, addition: QuestionAddition) {
+        guard let choice = direction, choice.id == id else { return }
+        direction = nil
+        guard choice.questions.contains(addition), choice.draft == channel.movableDraft else {
+            issue = "The draft or destination changed. Nothing was sent."
+            return
+        }
+        do { try addToQuestion(addition) } catch { issue = error.localizedDescription }
     }
 
     func cancelDirection() { direction = nil }
@@ -3195,7 +3213,11 @@ final class Store: ObservableObject {
     @discardableResult func directDraft(_ id: UUID, to task: RunningTask?) -> UUID? {
         guard let choice = takeDirection(id) else { return nil }
         guard let task else {
-            sendDraft(review: choice.review)
+            if choice.questions.isEmpty {
+                sendDraft(review: choice.review)
+            } else {
+                draftReview = choice.review
+            }
             return nil
         }
         guard choice.options.contains(task), channel.runningTasks.contains(task) else {
