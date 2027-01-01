@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 private actor DeviceGrantFixture: PlanGrant {
     func access() async throws -> String { "fictional" }
 }
