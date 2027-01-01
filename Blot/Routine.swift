@@ -27,7 +27,11 @@ enum WritingPreference {
     private static let unconditionalPhrases: [[String]] = [
         ["on", "my", "behalf"], ["without", "asking"], ["go", "ahead", "and"], ["automatically"],
     ]
-    private static let autoVerbs: Set<String> = verbs.union(["post", "reply", "push"])
+    private static let actionCompoundVerbs: Set<String> = verbs.union(["post", "reply", "push"])
+    private static let actionPrefixes: Set<String> = ["auto", "bulk", "batch", "mass", "force", "re"]
+    private static let transitionPrepositions: Set<String> = [
+        "after", "before", "beyond", "despite", "besides", "with", "from",
+    ]
     private static let nounCompounds: [String: Set<String>] = [
         "email": [
             "subject", "subjects", "line", "lines", "header", "headers", "body", "format", "template",
@@ -45,19 +49,24 @@ enum WritingPreference {
     /// The first word or phrase that asks Blot to act rather than to write.
     static func action(in text: String) -> String? {
         // Scan whole-word token sequences across every clause (including
-        // subordinate clauses). Any action verb or verb phrase counts unless
-        // a determiner or noun compound makes it a noun, as in “the email
-        // subject line”, “keep the reply to one paragraph”, or “put pre-merge
-        // checks first”.
+        // subordinate clauses and parentheticals, without matching across
+        // punctuation boundaries). Any action verb or verb phrase counts
+        // unless a determiner or noun compound makes it a noun, as in “the
+        // email subject line”, “keep the reply to one paragraph”, or “put
+        // pre-merge checks first”.
         let lower = text.lowercased()
-        for clause in lower.split(whereSeparator: { ".!;:,\n".contains($0) }) {
+        for clause in lower.split(whereSeparator: { ".!;:,\n()[]{}".contains($0) }) {
             let words = clause.split(whereSeparator: { !$0.isLetter && $0 != "-" })
                 .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "-")) }
                 .filter { !$0.isEmpty }
             for (index, word) in words.enumerated() {
                 let previous = index > 0 ? words[index - 1] : nil
+                let beforePrevious = index > 1 ? words[index - 2] : nil
                 let next = index + 1 < words.count ? words[index + 1] : nil
-                let afterDeterminer = previous.map(determiners.contains) ?? false
+                let transition =
+                    (previous == "that" || previous == "this")
+                    && (beforePrevious.map(transitionPrepositions.contains) ?? false)
+                let afterDeterminer = !transition && (previous.map(determiners.contains) ?? false)
                 if let match = matchPhrase(unconditionalPhrases, in: words, at: index) {
                     return match
                 }
@@ -67,11 +76,12 @@ enum WritingPreference {
                 if word.contains("-"), word != "e-mail" {
                     let parts = word.split(separator: "-").map(String.init)
                     if parts.count >= 2, parts[0] == "auto",
-                        parts.dropFirst().contains(where: autoVerbs.contains)
+                        parts.dropFirst().contains(where: actionCompoundVerbs.contains)
                     {
                         return word
                     }
-                    if parts.count == 2, parts[0] == "re", verbs.contains(parts[1]), !afterDeterminer,
+                    if parts.count == 2, actionPrefixes.contains(parts[0]),
+                        actionCompoundVerbs.contains(parts[1]), !afterDeterminer,
                         !(next.map({ nounCompounds[parts[1]]?.contains($0) ?? false }) ?? false)
                     {
                         return word

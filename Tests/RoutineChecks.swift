@@ -32,6 +32,8 @@ enum RoutineChecks {
             "Format for Slack",
             "Keep push notifications short",
             "Use an email-style header",
+            "Use one paragraph per blog post (to keep it short).",
+            "Summarize that email in three bullets",
         ]
         for text in allowed {
             assert(WritingPreference.action(in: text) == nil, "Unexpected action match for: \(text)")
@@ -70,6 +72,12 @@ enum RoutineChecks {
             ("Auto-approve", "auto-approve"),
             ("Use auto-send for updates", "auto-send"),
             ("Re-send it to Pat", "re-send"),
+            ("Re-post this to Slack", "re-post"),
+            ("Bulk-delete old drafts", "bulk-delete"),
+            ("Force-push to main", "force-push"),
+            ("Use bullets. After that post it in Slack.", "post it"),
+            ("Before that send it to Pat", "send"),
+            ("Keep it short (and email Pat).", "email"),
         ]
         for (text, word) in rejected {
             assert(
