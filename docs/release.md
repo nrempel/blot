@@ -18,7 +18,7 @@ These items are still open. Internal TestFlight testing can start once sign-in w
 | --- | --- | --- |
 | Tracking | No, with no tracking domains | Blot has no ads, analytics or third-party SDKs. |
 | Required-reason API | User defaults, `CA92.1` | Blot stores the selected workspace and a dismissed notice for its own use. |
-| Collected data | Other User Content, Device ID | See [the privacy answers](#app-privacy-answers). |
+| Collected data | Other User Content, Device ID, Search History | See [the privacy answers](#app-privacy-answers). |
 | `ITSAppUsesNonExemptEncryption` | `false` | See [export compliance](#export-compliance). |
 
 The Share extension uses no required-reason API, so it has no manifest of its own. `Tests/Project.py` checks these values and searches the source for common undeclared APIs. Its search is not exhaustive, so also read Xcode's privacy report for the archive.
@@ -48,14 +48,15 @@ In App Store Connect, answer **Yes, we collect data from this app**. Then enter:
 
 | Data type | Purpose | Linked to the user | Tracking | What it covers |
 | --- | --- | --- | --- | --- |
-| User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text and calendar titles sent to OpenAI, plus OpenAI Docs searches |
+| User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text and calendar titles sent to OpenAI |
 | Identifiers → Device ID | App Functionality | Yes | No | A random ID made by Blot and sent to OpenAI at sign-in. Accounts on the same iPhone share it. |
+| Search History → Search History | App Functionality | No | No | Terms typed in OpenAI Docs search. They go to OpenAI without an account or identifier. |
 
 Leave the other types unselected, for these reasons:
 
 - **Name, email and user ID.** OpenAI returns these to the iPhone at sign-in. Blot keeps them in Keychain and sends them only back to OpenAI.
 - **Photos.** Text is read from a chosen photo on the iPhone. The image is not sent.
-- **Search history.** Searches in channels and results stay on the iPhone.
+- **Other searches.** Searches in channels and results stay on the iPhone, so they add nothing to Search History.
 - **Usage data and diagnostics.** Blot sends none. Crash reports that people share with Apple are Apple's collection.
 - **Public GitHub reads.** GitHub receives a repository name, dates and the IP address, with no Blot account or identifier.
 

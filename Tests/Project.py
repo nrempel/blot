@@ -32,10 +32,13 @@ privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []
 assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
         for row in privacy["NSPrivacyAccessedAPITypes"]} == {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"]}
-assert {row["NSPrivacyCollectedDataType"] for row in privacy["NSPrivacyCollectedDataTypes"]} == {
-    "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeDeviceID"}
+# OpenAI Docs searches carry no account or identifier, so only they are unlinked.
+assert {row["NSPrivacyCollectedDataType"]: row["NSPrivacyCollectedDataTypeLinked"]
+        for row in privacy["NSPrivacyCollectedDataTypes"]} == {
+    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypeDeviceID": True,
+    "NSPrivacyCollectedDataTypeSearchHistory": False}
 for row in privacy["NSPrivacyCollectedDataTypes"]:
-    assert row["NSPrivacyCollectedDataTypeLinked"] is True and row["NSPrivacyCollectedDataTypeTracking"] is False
+    assert row["NSPrivacyCollectedDataTypeTracking"] is False
     assert row["NSPrivacyCollectedDataTypePurposes"] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
 # Common names from Apple's required-reason list. A match needs a manifest entry and a docs/release.md update.
 undeclared = re.compile(
