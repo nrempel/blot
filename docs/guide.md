@@ -22,6 +22,8 @@ The selected requests and all their answers stay readable. Direct replies, manua
 
 Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
 
+Archiving a channel turns off its return checks and Docs watches. Local work keeps running while Blot is open, pending requests and upcoming follow-ups stay in **Needs you**, and scheduled reminders continue. Archiving never deletes the channel.
+
 ### Keep a specialist
 
 After a worker has finished a follow-up, open its thread and choose **Keep as specialist**. Give it a name and describe its role in your own words. You can copy individual instructions into working preferences and edit them before saving. The fields start empty. Saving stays local.
@@ -44,6 +46,16 @@ When a reminder opens a finished request, you can save the current draft and use
 
 Set aside works with text addressed to Blot. A reply to a worker already has its own draft. Finish or remove attachments, selected results and independent review options before switching drafts.
 
+## Open Blot from Shortcuts or Search
+
+Find **Ask Blot in Channel**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
+
+- **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Saved drafts**. If an attachment or review is in progress, finish it or remove it before trying again.
+- **Open Channel** selects a non-archived channel in the current workspace.
+- **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
+
+You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
+
 ## Send and steer
 
 Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from **… → Model**. Blot remembers that choice for this workspace on this iPhone. If the model disappears from your account, choose a replacement before sending. Your draft stays put. Switching models leaves active requests on their original model.
@@ -51,7 +63,7 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 | When you want to… | Try this |
 | --- | --- |
 | Ask something else | Write in the channel while a response streams. |
-| Change one task | Expand the assignment and tap **Reply**. Blot keeps a separate draft for each worker. Sending starts a new request with earlier instructions and available partial text. |
+| Change one task | Expand the assignment and tap **Reply**. Check **Reply to** above the composer; workers with the same name show their assignment number and any source. **Clear reply** returns to your Blot draft and keeps the worker’s unsent text for later. Sending starts a new request for that worker with earlier instructions and available partial text. |
 | Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
 | See what’s running | Expand **Working** in the sidebar. Tap a task for its thread and evidence, or a public GitHub read to open its channel and check progress or stop it. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
@@ -94,6 +106,8 @@ If OpenAI says your account or workspace is ineligible, new ChatGPT requests pau
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
 
 If **ChatGPT accounts** says **Sign in again** after a connection loss, Blot couldn’t confirm that the renewed session was saved. For the current account, return to the conversation and choose **Continue with ChatGPT**. For another account, choose its saved row. Use the same account. Your drafts stay in their workspace. Nothing sends automatically. If you prefer to remove access, sign out from the account list and disconnect Blot in ChatGPT Settings.
+
+If you sign out while tasks are running, Blot pauses them and labels each one **Paused when you signed out**. Nothing resumes on its own after you sign in again. Earlier answers and drafts stay on this iPhone. To remove a channel’s history, choose **Clear channel** in its settings.
 
 If **Checking ChatGPT models…** takes too long, tap **Cancel** to stop checking and keep writing. If the check fails, reconnect and choose **Reload ChatGPT models** beside your draft or worker reply. The check uses your current account and sends no message. When available, the info button shows details about the failed check.
 

@@ -133,12 +133,15 @@ struct WriteReview: View {
         case .pending:
             if !desk.available {
                 Text("This build can’t send it. Publishing needs a separate connection with write access.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(
+                        horizontal: false, vertical: true
+                    )
                     .accessibilityIdentifier("write-unavailable")
             }
             let layout =
                 typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
             layout {
                 Button(adapter.action) {
                     // The revision on screen is the one approved. A card that is out of date does nothing.
@@ -266,7 +269,9 @@ private struct WriteEditor: View {
                 workers: [
                     Worker(
                         title: "Trial label", instructions: [ask], phase: .finished,
-                        answer: "The fix is on fix/trial-label. Review the pull request below before it is opened.")
+                        answer:
+                            "The fix is on fix/trial-label. Review the pull request below before it is opened."
+                    )
                 ])
             let reply = "Reply on issue 12 that the fix covers it."
             let second = Turn(

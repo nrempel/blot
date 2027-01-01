@@ -20,13 +20,16 @@ import Foundation
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             await MainActor.run { requests.append(request) }
             if let before { await before() }
-            let reply = await MainActor.run { replies.isEmpty ? Reply.fail(.timedOut) : replies.removeFirst() }
+            let reply = await MainActor.run {
+                replies.isEmpty ? Reply.fail(.timedOut) : replies.removeFirst()
+            }
             switch reply {
             case .fail(let code): throw URLError(code)
             case .status(let status, let body):
                 return (
                     Data(body.utf8),
-                    HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                    HTTPURLResponse(
+                        url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
                 )
             }
         }
@@ -148,7 +151,8 @@ import Foundation
 
         let note = comment(in: box)
         wire.replies = [
-            .status(201, #"{"html_url":"https://github.com/example-studio/checkout/issues/12#issuecomment-5"}"#)
+            .status(
+                201, #"{"html_url":"https://github.com/example-studio/checkout/issues/12#issuecomment-5"}"#)
         ]
         await desk.approve(note, revision: desk.proposal(note)!.revision)
         assert(desk.proposal(note)!.phase == .completed && wire.posts.count == 2)
@@ -190,7 +194,9 @@ import Foundation
         wire.replies = [.status(201, opened)]
         await desk.approve(id, revision: edited)
         assert(desk.proposal(id)!.phase == .completed && wire.posts.count == 1)
-        assert(json(wire.posts[0])["title"] == "Trial label: one tap" && json(wire.posts[0])["body"] == "Edited.")
+        assert(
+            json(wire.posts[0])["title"] == "Trial label: one tap" && json(wire.posts[0])["body"] == "Edited."
+        )
     }
 
     static func revoked() async {
@@ -254,7 +260,9 @@ import Foundation
         let lease = gate.lease
         gate.lease = nil
         await desk.reconcile(id)
-        assert(desk.proposal(id)!.phase == .unconfirmed && desk.proposal(id)!.note?.contains("Reconnect") == true)
+        assert(
+            desk.proposal(id)!.phase == .unconfirmed && desk.proposal(id)!.note?.contains("Reconnect") == true
+        )
         gate.lease = lease
         // “Not there” right after a timeout is not yet an answer.
         wire.replies = [.status(200, "[]")]
@@ -263,7 +271,8 @@ import Foundation
         // Someone else's pull request, or an older one, is not this result.
         let row = { (login: String, date: String, head: String) in
             #"{"html_url":"https://github.com/example-studio/checkout/pull/9","created_at":""# + date
-                + #"","user":{"login":""# + login + #""},"head":{"ref":""# + head + #""},"base":{"ref":"main"}}"#
+                + #"","user":{"login":""# + login + #""},"head":{"ref":""# + head
+                + #""},"base":{"ref":"main"}}"#
         }
         desk.now = { start.addingTimeInterval(120) }
         wire.replies = [
@@ -276,7 +285,8 @@ import Foundation
         await desk.reconcile(id)
         item = desk.proposal(id)!
         assert(item.phase == .notSent && item.note?.contains("Nothing was created") == true)
-        assert(wire.posts.count == 1 && wire.requests.dropFirst().allSatisfy { $0.httpMethod ?? "GET" == "GET" })
+        assert(
+            wire.posts.count == 1 && wire.requests.dropFirst().allSatisfy { $0.httpMethod ?? "GET" == "GET" })
         let query = wire.requests.last!.url!.query!
         assert(query.contains("head=example-studio:fix/trial-label") && query.contains("base=main"))
 
@@ -468,7 +478,8 @@ import Foundation
         box.state.channels[0].draft = "Actually target the release branch"
         _ = box.state.channels[0].submit()
         var item = box.state.write(id)!
-        assert(item.phase == .withdrawn && item.approve(revision) == nil && item.approve(item.revision) == nil)
+        assert(
+            item.phase == .withdrawn && item.approve(revision) == nil && item.approve(item.revision) == nil)
         assert(box.state.write(other)!.phase == .pending)
         box.state.withdrawWrites(account: UUID())
         assert(box.state.write(other)!.phase == .pending)
@@ -495,7 +506,9 @@ import Foundation
                 fatalError("Expected rejection")
             } catch {}
         }
-        for target in [["repo": "a/b", "number": "0"], ["repo": "a/b", "number": "1/../2"], ["repo": "a/b"]] {
+        for target in [
+            ["repo": "a/b", "number": "0"], ["repo": "a/b", "number": "1/../2"], ["repo": "a/b"],
+        ] {
             do {
                 try note.validate(target: target, content: ["body": "Text"])
                 fatalError("Expected rejection")

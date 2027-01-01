@@ -363,7 +363,8 @@ struct WriteProblem: LocalizedError, Equatable {
             change(id) {
                 $0.release(
                     operation,
-                    note: "\(seal.identity.provider) access for \(seal.identity.login) is no longer available."
+                    note:
+                        "\(seal.identity.provider) access for \(seal.identity.login) is no longer available."
                         + " Nothing was sent.",
                     to: .notSent, now: self.now())
             }
@@ -410,13 +411,16 @@ struct WriteProblem: LocalizedError, Equatable {
             let seal = current.sealed, let sent = current.dispatched
         else { return }
         guard let capability, let adapter = capability.adapters[seal.adapter] else {
-            change(id) { $0.note = "This build can’t check. Open the destination to see whether it went through." }
+            change(id) {
+                $0.note = "This build can’t check. Open the destination to see whether it went through."
+            }
             return
         }
         busy.insert(id)
         defer { busy.remove(id) }
         let destination = adapter.destination(seal.target)
-        guard let lease = await capability.authorizer.writeLease(for: seal.identity, destination: destination),
+        guard
+            let lease = await capability.authorizer.writeLease(for: seal.identity, destination: destination),
             lease.covers(seal.identity, destination: destination)
         else {
             change(id) {
@@ -480,7 +484,8 @@ extension Workspace {
     /// A request that may already have landed stays visible until it is checked.
     mutating func withdrawWrites(account: UUID, now: Date = .now) {
         for i in channels.indices {
-            for j in channels[i].writes?.indices ?? 0..<0 where channels[i].writes?[j].identity.account == account {
+            for j in channels[i].writes?.indices ?? 0..<0
+            where channels[i].writes?[j].identity.account == account {
                 channels[i].writes?[j].withdraw("This account was disconnected. Nothing was sent.", now: now)
             }
         }
@@ -505,7 +510,8 @@ enum GitHubWrite {
     private static func repository(_ target: [String: String]) throws -> String {
         let repo = target["repo"] ?? ""
         let parts = repo.split(separator: "/", omittingEmptySubsequences: false)
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+        let allowed = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
         guard parts.count == 2,
             parts.allSatisfy({ part in
                 !part.isEmpty && part.count <= 100 && part != "." && part != ".."
@@ -525,7 +531,9 @@ enum GitHubWrite {
         return name
     }
 
-    private static func prepared(_ url: URL, lease: WriteLease, body: [String: Any]? = nil) throws -> URLRequest {
+    private static func prepared(_ url: URL, lease: WriteLease, body: [String: Any]? = nil) throws
+        -> URLRequest
+    {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -697,7 +705,8 @@ enum GitHubWrite {
         let action = "Post comment"
         let done = "Comment posted"
         let targetFields = [
-            WriteField(key: "repo", label: "Repository"), WriteField(key: "number", label: "Issue or pull request"),
+            WriteField(key: "repo", label: "Repository"),
+            WriteField(key: "number", label: "Issue or pull request"),
         ]
         let contentFields = [WriteField(key: "body", label: "Comment", multiline: true)]
 
@@ -712,7 +721,9 @@ enum GitHubWrite {
             _ = try number(target)
             let body = clean(content["body"])
             guard !body.isEmpty else { throw WriteProblem("Write a comment first.") }
-            guard (content["body"] ?? "").utf8.count <= 65_536 else { throw WriteProblem("Shorten the comment.") }
+            guard (content["body"] ?? "").utf8.count <= 65_536 else {
+                throw WriteProblem("Shorten the comment.")
+            }
         }
 
         func destination(_ target: [String: String]) -> String { target["repo"] ?? "" }
@@ -732,7 +743,8 @@ enum GitHubWrite {
 
         func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome {
             classify(sealed, status: status, body: body) {
-                link($0, in: sealed.target["repo"] ?? "", kinds: ["issues", "pull"], fragment: "issuecomment-")
+                link(
+                    $0, in: sealed.target["repo"] ?? "", kinds: ["issues", "pull"], fragment: "issuecomment-")
             }
         }
 
@@ -747,11 +759,13 @@ enum GitHubWrite {
                 var parts = URLComponents(string: "\(api)/repos/\(repo)/issues/\(issue)/comments")!
                 parts.queryItems = [
                     URLQueryItem(name: "since", value: ISO8601DateFormatter().string(from: earliest)),
-                    URLQueryItem(name: "per_page", value: "100"), URLQueryItem(name: "page", value: String(page)),
+                    URLQueryItem(name: "per_page", value: "100"),
+                    URLQueryItem(name: "page", value: String(page)),
                 ]
                 let list = try await rows(parts.url!, lease: lease, transport: transport)
                 for row in list {
-                    guard author(row, is: sealed.identity.login), let created = date(row), created >= earliest,
+                    guard author(row, is: sealed.identity.login), let created = date(row),
+                        created >= earliest,
                         let text = row["body"] as? String, normalized(text) == wanted,
                         let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
                         link(url, in: repo, kinds: ["issues", "pull"], fragment: "issuecomment-")
@@ -768,8 +782,12 @@ enum GitHubWrite {
 #if DEBUG
     extension WriteCapability {
         /// The fictional tour alone gets a stand-in. It never touches the network.
-        static func tour(_ tour: Bool, arguments: [String] = ProcessInfo.processInfo.arguments) -> WriteCapability? {
-            guard tour, arguments.contains("--write-tour"), !arguments.contains("--write-off") else { return nil }
+        static func tour(_ tour: Bool, arguments: [String] = ProcessInfo.processInfo.arguments)
+            -> WriteCapability?
+        {
+            guard tour, arguments.contains("--write-tour"), !arguments.contains("--write-off") else {
+                return nil
+            }
             return WriteCapability(
                 authorizer: TourWriteAccess(),
                 transport: TourWriteWire(silent: arguments.contains("--write-timeout")))

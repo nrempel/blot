@@ -252,7 +252,9 @@ final class BlotUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         for _ in 0..<30 where element.frame.maxY > window.height * 0.7 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+                .press(
+                    forDuration: 0.1,
+                    thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
             usleep(500_000)
         }
         return element
@@ -269,9 +271,12 @@ final class BlotUITests: XCTestCase {
         let status = app.staticTexts["write-status"].firstMatch
         XCTAssertTrue(status.label.contains("Nothing has been sent"))
         let card = app.descendants(matching: .any).matching(identifier: "write-review").firstMatch
-        for text in ["example-studio/checkout", "fix/trial-label", "finn-example on GitHub", "does not merge"] {
+        for text in [
+            "example-studio/checkout", "fix/trial-label", "finn-example on GitHub", "does not merge",
+        ] {
             XCTAssertTrue(
-                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists, text)
+                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
+                text)
         }
         snap("review")
 
@@ -425,6 +430,58 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Book the early train")
         XCTAssertFalse(app.buttons["assignment"].exists)
+    }
+
+    @MainActor func testComposerTargetAndDraftContinuity() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("General question")
+
+        let assignment = app.buttons["assignment"]
+        XCTAssertTrue(assignment.waitForExistence(timeout: 5))
+        assignment.tap()
+        let reply = app.buttons["reply-Checkout review"]
+        let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
+        let clear = app.buttons["clear-reply"]
+        let send = app.buttons["send"]
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.label, "Reply to Checkout review")
+        XCTAssertTrue(clear.exists)
+        XCTAssertEqual(clear.label, "Clear reply")
+        XCTAssertEqual(send.label, "Send to Checkout review")
+        XCTAssertFalse(send.isEnabled)
+
+        draft.tap()
+        draft.typeText("Only look at iOS")
+        let targeted = XCTAttachment(screenshot: app.screenshot())
+        targeted.name = "Composer targeting Checkout review"
+        targeted.lifetime = .keepAlways
+        add(targeted)
+        clear.tap()
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "General question")
+        XCTAssertEqual(send.label, "Send")
+        let cleared = XCTAttachment(screenshot: app.screenshot())
+        cleared.name = "Blot draft restored after clearing reply"
+        cleared.lifetime = .keepAlways
+        add(cleared)
+
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "Only look at iOS")
+        send.tap()
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "General question")
     }
 
     @MainActor func testPublicReviewTour() {

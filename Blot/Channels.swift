@@ -6,11 +6,11 @@ struct Channels: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var creating = false
-    @State private var needs = false
     @State private var planning = false
     @State private var showArchive = false
     @State private var completing: AttentionItem?
     @State private var actionError: String?
+    @Binding var needs: Bool
     @Binding var selection: AttentionItem.Target?
     @Binding var pageDestination: PageReview?
 
@@ -870,6 +870,7 @@ struct Details: View {
     @State private var signOut = false
     @State private var erasureChannel: UUID?
     @State private var clear = false
+    @State private var confirmationChannel: UUID?
     @State private var rename = false
     @State private var newName = ""
     @State private var archive = false
@@ -879,6 +880,7 @@ struct Details: View {
     @ViewBuilder private var channelSettings: some View {
         if !home {
             Button("Rename channel") {
+                confirmationChannel = store.channel.id
                 newName = store.channel.name
                 rename = true
             }
@@ -889,7 +891,10 @@ struct Details: View {
                 }
             } else {
                 Toggle("Pin channel", isOn: $store.channel.pinned)
-                Button("Archive channel") { archive = true }
+                Button("Archive channel") {
+                    confirmationChannel = store.channel.id
+                    archive = true
+                }
             }
         }
     }
@@ -1131,16 +1136,18 @@ struct Details: View {
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {
+                guard confirmationChannel == store.channel.id else { return }
                 store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
                 store.save()
             }.disabled(!store.state.availableName(newName, excluding: store.channel.id))
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            "Archive this channel? Return checks turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
+            "Archive this channel? Return checks and Docs watches turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
             isPresented: $archive, titleVisibility: .visible
         ) {
             Button("Archive") {
+                guard confirmationChannel == store.channel.id else { return }
                 if let check = store.channel.repositoryCheck, check.active {
                     store.endRepositoryCheck(check.id)
                 }
@@ -1175,7 +1182,8 @@ struct Details: View {
                     }
                 }
                 .confirmationDialog(
-                    "Stop all local work and sign out? Local history remains.", isPresented: $signOut,
+                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.",
+                    isPresented: $signOut,
                     titleVisibility: .visible
                 ) {
                     Button("Sign out", role: .destructive) {
