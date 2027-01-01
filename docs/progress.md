@@ -1034,3 +1034,13 @@ Linux scripts/test.sh passed, including default-off, wrong owner, unavailable de
 The app recognizes a small set of complete English phrases in plain channel drafts and confirms the repository and change before applying it locally. The settings menu can pause for one, seven or thirty days. Pauses cover both return and background checks. Resuming preserves the daily limit. Stopping retains earlier results.
 
 Portable tests passed for the 47-hour spring weekend, same-weekday rollover, relaunch, no early foreground or background read, coverage since the last review, stale drafts, preserved daily limits and saved results after stopping.
+
+## Alert only on a matching public change
+
+The [native build](https://github.com/nrempel/blot/actions/runs/53080099344) at e608e2a verified the compiled app’s background refresh identifier, fetch mode and Calendar permission text. [Portable CI](https://github.com/nrempel/blot/actions/runs/53080444767) passed for the later pause controls.
+
+A channel with cross-channel checks can separately opt into local alerts for new public commits, optionally filtered by a phrase in the title. Only a saved, complete automatic check qualifies. Failed and partial reads stay in Needs you. Reviewed commits and unmatched titles stay quiet. Taps validate the current workspace, check and alert rule before opening the existing review. The phrase and titles stay out of the notification.
+
+The Linux live client saved 13 real commits and found 14 in a later window. It captured one notice locally and resolved it to the pending review. No system notification was sent. Remaining [iPhone checks](device-checks.md#verify-a-public-change-alert) include system delivery, navigation across a modal and lock-screen privacy. Include the alert disclosure, matching title label and pause controls in the next combined visual review.
+
+The final portable suite also muted the channel during the notification settings check and confirmed delivery was suppressed. A second live pass saved 12 commits, returned 14 and resolved one captured notice. Strict Swift formatting and project checks passed.

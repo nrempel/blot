@@ -213,9 +213,62 @@ final class Store: ObservableObject {
         resultAlerts[id] = nil
     }
 
+    var checkAlertAuthorization: () async -> Bool = {
+        #if os(iOS)
+            await ReminderDelegate.canPostCheck()
+        #else
+            true
+        #endif
+    }
+
+    var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in
+        #if os(iOS)
+            try await ReminderDelegate.post(notice)
+        #endif
+    }
+
+    private func clearPublicChange(_ id: UUID?) {
+        #if os(iOS)
+            if let id { ReminderDelegate.clearCheck(id) }
+        #endif
+    }
+
+    func setCheckAlert(
+        _ alert: CheckAlert?, permission: ReturnCheck, in id: UUID,
+        authorize: () async throws -> Bool
+    ) async throws {
+        func valid() -> Bool {
+            !locked && !tour && !testingDrafts && !identityMismatch && !away && !Task.isCancelled
+                && channel.id == id && channel.archived != true && channel.onReturn == permission
+                && permission.repo == channel.repo && permission.owner == state.owner
+                && permission.onAppReturn == true && (alert == nil || channel.muteResults != true)
+        }
+        guard valid() else { throw Problem("Review this channel’s check settings again.") }
+        if alert != nil {
+            guard try await authorize() else {
+                throw Problem("Allow notifications for Blot in Settings to receive change alerts.")
+            }
+        }
+        guard valid(), let index = state.channels.firstIndex(where: { $0.id == id }) else {
+            throw Problem("The check changed. Review its alert settings again.")
+        }
+        var next = state
+        next.channels[index].onReturn?.alert = alert
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save your alert preference.")
+        }
+        state = next
+        clearPublicChange(channel.repositoryCheck?.id)
+    }
+
     func muteResults(_ muted: Bool) {
         channel.muteResults = muted
-        if muted { resultAlerts = resultAlerts.filter { $0.value.channel != state.selected } }
+        if muted {
+            channel.onReturn?.alert = nil
+            clearPublicChange(channel.repositoryCheck?.id)
+            resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
+        }
         save()
     }
 
@@ -473,6 +526,7 @@ final class Store: ObservableObject {
             throw Problem("Couldn’t save your review. The commit list is still here.")
         }
         state = next
+        clearPublicChange(check.id)
     }
 
     func keepCheck(
@@ -1416,6 +1470,7 @@ final class Store: ObservableObject {
             !next.channels.contains(where: { $0.repositoryCheck?.id == check.id })
         {
             repositoryJobs.removeValue(forKey: check.id)?.cancel()
+            clearPublicChange(check.id)
         }
         for id in cancelled { failures[id] = nil }
         cancelAttemptOptions(for: Set(cancelled))
@@ -1453,6 +1508,7 @@ final class Store: ObservableObject {
             scheduleSave()
             return
         }
+        if !enabled { clearPublicChange(channel.repositoryCheck?.id) }
         state = next
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
     }
@@ -1465,7 +1521,10 @@ final class Store: ObservableObject {
         else { return }
         var next = state
         next.channels[index].onReturn?.onAppReturn = enabled ? true : nil
-        if !enabled { next.channels[index].onReturn?.background = nil }
+        if !enabled {
+            next.channels[index].onReturn?.background = nil
+            next.channels[index].onReturn?.alert = nil
+        }
         var stop: UUID?
         if !enabled, let check = channel.repositoryCheck, check.active, check.permission == permission.id {
             stop = check.id
@@ -1475,6 +1534,7 @@ final class Store: ObservableObject {
             scheduleSave()
             return
         }
+        if !enabled { clearPublicChange(channel.repositoryCheck?.id) }
         state = next
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
     }
@@ -1511,6 +1571,7 @@ final class Store: ObservableObject {
             scheduleSave()
             throw Problem("Couldn’t save this change. Check your storage and try again.")
         }
+        if proposal.action == .stop { clearPublicChange(channel.repositoryCheck?.id) }
         state = next
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
     }
@@ -1701,6 +1762,7 @@ final class Store: ObservableObject {
         }
         if let automatic {
             check.permission = automatic.permission.id
+            check.alertID = automatic.permission.alert?.id
             next.channels[index].onReturn?.attempted = automatic.date
             next.channels[index].onReturn?.pausedUntil = nil
             next.channels[index].onReturn?.lastInBackground = background ? true : nil
@@ -1799,8 +1861,41 @@ final class Store: ObservableObject {
                 check.stage = .failed
                 check.message = (error as? Problem)?.message ?? "Check your connection or paste the changes."
             }
-            _ = update()
+            guard update(), let automatic, let rule = automatic.permission.alert,
+                let origin = state.channels.first(where: { $0.id == destination }),
+                let notice = origin.publicNotice(owner: state.owner), notice.check == id,
+                notice.rule == rule.id,
+                state.selected != destination || away || (background && Self.systemBackground)
+            else { return }
+            // The person may have muted the channel or opened the review while
+            // notification settings were being read. Never retry a delivery.
+            let allowed = await checkAlertAuthorization()
+            @MainActor func pending() -> Bool {
+                !Task.isCancelled && !identityMismatch && state.owner == owner
+                    && state.channels.first(where: { $0.id == destination })?.publicNotice(owner: owner)
+                        == notice
+            }
+            guard pending(), state.selected != destination || away || (background && Self.systemBackground)
+            else { return }
+            guard allowed else {
+                issue = "Change alerts are unavailable. Check notification settings for Blot."
+                return
+            }
+            do {
+                try await postPublicChange(notice)
+                if !pending() { clearPublicChange(id) }
+            } catch {
+                if pending() { issue = "Couldn’t deliver a change alert. The review is saved in Channels." }
+            }
         }
+    }
+
+    private static var systemBackground: Bool {
+        #if os(iOS)
+            ReminderDelegate.inBackground
+        #else
+            false
+        #endif
     }
 
     /// Attach only after explicit review. Restoring a question and saving the
@@ -1835,11 +1930,13 @@ final class Store: ObservableObject {
             throw Problem("Couldn’t save the selection. Your drafts and check are unchanged.")
         }
         state = next
+        clearPublicChange(reviewed.check?.id)
     }
 
     func endRepositoryCheck(_ id: UUID, discard: Bool = false) {
         guard let check = channel.repositoryCheck, check.id == id else { return }
         repositoryJobs.removeValue(forKey: id)?.cancel()
+        clearPublicChange(id)
         if discard || check.rows == nil {
             channel.repositoryCheck = nil
         } else {

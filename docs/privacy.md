@@ -98,6 +98,10 @@ To erase an entire local conversation, open the channel title and choose **Clear
 
 ## Result alerts
 
+**Alert me to changes** is a separate, persistent choice for one channel with automatic public checks enabled across the workspace. The optional title phrase stays in the protected workspace. Blot compares it locally and sends neither the rule nor the phrase to GitHub or OpenAI. After a complete matching check outside the open channel, iOS can display “New changes are ready to review in Blot.” The notification contains random identifiers for the check and alert rule. It contains no titles, repository, channel or account details.
+
+Muting the channel, archiving it, disconnecting the repository or turning off cross-channel checks removes the rule. Unmuting leaves alerts off. Disabling background refresh alone still permits alerts from checks on return. Blot validates a tap against the pending review and current workspace. Opening the alert does not attach results or start a model request.
+
 Blot stays quiet by default. **Alert me in other channels** asks for permission to show a single local notification about the current assignment. It uses random identifiers for the request and the specific attempt, plus a generic message. The system receives no channel name, request or answer text. Blot checks the active account and current request before opening the matching thread. Blot sends no remote push.
 
 The choice lasts for the current attempts while Blot stays open. Changing the request, stopping a selected task, muting results, signing out or leaving the app cancels it. Blot stays quiet if you are in the originating channel when the last task finishes. The alert is separate from any scheduled reminder.

@@ -235,6 +235,12 @@ While signed out, run **Check in channel** and open a complete list. Deselect on
 
 5. Type “pause until Monday” in a plain draft with automatic checks enabled. Cancel and check the text remains. Confirm on the second attempt, reopen the workspace and check the local date under the channel title. Verify the channel stays quiet while paused. Resume and confirm the previous daily limit still applies. Try “stop these reports” and verify earlier saved results remain. No model request should run.
 
+## Verify a public change alert
+
+Enable cross-channel return checks and choose **Alert me to changes**. Deny notification permission once and verify alerts remain off. Allow notifications, enter a phrase from a known upcoming change and enable matching alerts. Leave a private draft in another channel. After a complete matching read, check that a single generic notification appears with no source, phrase or channel name. Open it and inspect the marked rows. Verify all commits are available, the other draft is intact and nothing was attached or sent.
+
+Repeat after relaunch, while a confirmation is presented and after reviewing the result elsewhere. A stale tap must never open a replacement check. Unchanged, partial, already reviewed and nonmatching lists should stay quiet. Mute and unmute the channel and verify alerts stay off.
+
 ## Verify a background public read
 
 After a complete review, enable both return options and confirm **Check in the background** starts off. Enable it before opening the source channel again. Switch apps, leave the iPhone unlocked and let iOS decide when to deliver Background App Refresh. For a controlled check use Apple’s [background task testing guidance](https://developer.apple.com/documentation/backgroundtasks/starting-and-terminating-tasks-during-development). Record a simulated wake separately from natural delivery.

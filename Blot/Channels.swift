@@ -346,6 +346,7 @@ private struct ReturnCheckSettings: View {
                     )
                 }
                 if let permission = store.channel.onReturn, permission.onAppReturn == true {
+                    CheckAlertSettings(channel: channel, permission: permission).id(permission.id)
                     Section {
                         Toggle(
                             "Check in the background",
@@ -476,11 +477,11 @@ struct Details: View {
                 set: { store.muteResults($0) })
         )
         .accessibilityHint(
-            "Quiet results stay in the conversation. Decisions and scheduled reminders still appear."
+            "Turns off change alerts. Decisions and scheduled reminders still appear."
         )
         if store.channel.muteResults == true {
             Text(
-                "Results stay in this channel without a new badge, summary or result alert. Decisions and scheduled reminders still appear."
+                "No new result badges, summaries or alerts. Unmuting leaves change alerts off. Decisions and scheduled reminders still appear."
             ).font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -706,6 +707,7 @@ struct Details: View {
                 if let check = store.channel.repositoryCheck, check.active {
                     store.endRepositoryCheck(check.id)
                 }
+                if let check = store.channel.repositoryCheck { ReminderDelegate.clearCheck(check.id) }
                 store.channel.onReturn = nil
                 store.channel.archived = true
                 store.channel.pinned = false

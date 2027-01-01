@@ -39,6 +39,32 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         completionHandler([.banner, .list])
     }
 
+    @MainActor static var inBackground: Bool {
+        UIApplication.shared.applicationState == .background
+    }
+
+    static func clearCheck(_ id: UUID) {
+        let identifiers = ["check." + id.uuidString]
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    static func canPostCheck() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+    }
+
+    static func post(_ notice: CheckAlert.Notice) async throws {
+        let center = UNUserNotificationCenter.current()
+        try Task.checkCancellation()
+        let content = UNMutableNotificationContent()
+        content.body = notice.message
+        content.userInfo = ["attempt": notice.rule.uuidString]
+        try await center.add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: nil))
+    }
+
     static func post(_ notice: ResultAlert.Notice) async throws {
         let content = UNMutableNotificationContent()
         content.body = notice.message
@@ -502,5 +528,72 @@ struct RevisitSheet: View {
             prepared(repo)
             dismiss()
         } catch { issue = error.localizedDescription }
+    }
+}
+
+/// Keep authorization separate from permission to fetch public history.
+struct CheckAlertSettings: View {
+    @EnvironmentObject private var store: Store
+    let channel: UUID
+    let permission: ReturnCheck
+    @State private var phrase = ""
+    @State private var requesting = false
+    @State private var failure: String?
+
+    var body: some View {
+        Section {
+            if let alert = permission.alert {
+                Label(
+                    alert.phrase.isEmpty ? "Any new commit" : "Title contains “" + alert.phrase + "”",
+                    systemImage: "bell")
+                Button("Turn off change alerts") { change(nil) }
+            } else if store.channel.muteResults == true {
+                Label("This channel is muted", systemImage: "bell.slash")
+            } else {
+                DisclosureGroup {
+                    TextField("Title contains (optional)", text: $phrase)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text(
+                        "Leave blank for any new commit. Matching happens on this iPhone. Notifications hide the details."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    if let filter = CheckAlert(phrase) {
+                        Button(
+                            filter.phrase.isEmpty ? "Alert for any new commit" : "Alert for matching titles"
+                        ) {
+                            change(filter)
+                        }
+                    } else {
+                        Text("Enter up to 80 characters on one line or clear the field.").font(.footnote)
+                    }
+                } label: {
+                    Label("Alert me to changes", systemImage: "bell")
+                }
+            }
+            if let failure { Text(failure).font(.footnote).foregroundStyle(.secondary) }
+        } footer: {
+            Text(
+                "Blot alerts you only when you’re away from this channel. Incomplete checks stay in Needs you."
+            )
+        }
+        .disabled(requesting || store.identityMismatch || store.channel.archived == true)
+        .deferReminderNavigation(while: requesting)
+    }
+
+    private func change(_ alert: CheckAlert?) {
+        guard !requesting else { return }
+        requesting = true
+        failure = nil
+        Task {
+            defer { requesting = false }
+            do {
+                try await store.setCheckAlert(alert, permission: permission, in: channel) {
+                    try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+                }
+                phrase = ""
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
     }
 }

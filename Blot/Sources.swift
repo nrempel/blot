@@ -75,6 +75,14 @@ struct SourceReview: View {
     private let channelID: UUID
     private let savedCheck: RepositoryCheck?
 
+    private func alertMatches(in preview: Preview) -> Set<String> {
+        guard let savedCheck, savedCheck.repo == repo, savedCheck.window == preview.window,
+            let notice = store.channel.publicNotice(owner: store.state.owner), notice.check == savedCheck.id,
+            let alert = store.channel.onReturn?.alert, !alert.phrase.isEmpty
+        else { return [] }
+        return Set(preview.rows.filter(alert.matches).map(\.id))
+    }
+
     private struct Preview {
         var rows: [Evidence]
         let range: String
@@ -602,6 +610,7 @@ struct SourceReview: View {
                         .id(preview.range).disabled(lookup != nil)
                 }
             }
+            let matches = alertMatches(in: preview)
             Section("Default branch") {
                 ForEach(preview.rows) { row in
                     HStack(alignment: .top, spacing: 12) {
@@ -619,6 +628,10 @@ struct SourceReview: View {
                                     if row.reviewedBefore == true {
                                         Text("Reviewed before").font(.caption.weight(.medium))
                                             .foregroundStyle(.secondary)
+                                    }
+                                    if matches.contains(row.id) {
+                                        Label("Matches your alert", systemImage: "bell")
+                                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                                     }
                                     Text(row.title.isEmpty ? "Untitled commit" : row.title)
                                     HStack {

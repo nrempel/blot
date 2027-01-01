@@ -568,6 +568,11 @@ extension HistoryChecks {
         guard let permission = store.channel.onReturn else { throw Problem.invalid }
         store.setWorkspaceReturn(true, permission: permission, in: origin)
         store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: origin)
+        var notices = [CheckAlert.Notice]()
+        store.postPublicChange = { notices.append($0) }
+        try await store.setCheckAlert(CheckAlert(""), permission: store.channel.onReturn!, in: origin) {
+            true
+        }
         let home = store.state.channels[0].id
         store.open(home)
         store.enterBackground()
@@ -589,9 +594,20 @@ extension HistoryChecks {
                 guard result.stage == .ready, let rows = result.rows, !rows.isEmpty,
                     rows.allSatisfy({ $0.pulls == nil }), channel.unread == true
                 else { throw Problem(result.message ?? "No confirmed return check") }
+                if let expected = channel.publicNotice(owner: store.state.owner) {
+                    guard notices == [expected],
+                        let tap = ReminderTap(
+                            identifier: expected.identifier, attempt: expected.rule.uuidString),
+                        store.state.publicDestination(for: tap) == origin
+                    else { throw Problem.invalid }
+                    print("Live public changes routed to the exact pending review with a captured notice")
+                } else if !notices.isEmpty {
+                    throw Problem.invalid
+                }
                 print("Live return check surfaced", rows.count, "commits without attaching or sending")
             } else {
                 guard channel.commitChecks?.first?.result == .unchanged else { throw Problem.invalid }
+                guard notices.isEmpty else { throw Problem.invalid }
                 print("Live return check saved a quiet result")
             }
             return
@@ -1047,5 +1063,120 @@ extension HistoryChecks {
         print(
             "Check pauses preserve consent, drafts, daily limits and full coverage across daylight saving time"
         )
+    }
+}
+
+extension HistoryChecks {
+    @MainActor static func checkChangeAlerts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(localFolder: root)
+        let channel = store.channel.id
+        let repo = "example/review"
+        let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+        store.channel.repo = repo
+        store.channel.turns = [
+            Turn(
+                prompt: "Question",
+                workers: [
+                    Worker(
+                        title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                        answer: "Complete", coverage: history.range, limitedCoverage: false,
+                        sourceWindow: history.window)
+                ])
+        ]
+        store.setCheckOnReturn(true, repo: repo, in: channel, now: now)
+        store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: channel)
+        let original = store.channel.onReturn!
+        let rule = CheckAlert("  Checkout  ")!
+        assert(
+            CheckAlert("  ") == nil && CheckAlert("two\nlines") == nil
+                && CheckAlert(String(repeating: "a", count: 81)) == nil)
+        do {
+            try await store.setCheckAlert(rule, permission: original, in: channel) { false }
+            assertionFailure()
+        } catch {}
+        assert(store.channel.onReturn?.alert == nil)
+        do {
+            try await store.setCheckAlert(rule, permission: original, in: channel) {
+                guard store.createChannel(named: "Other") else { throw Problem.invalid }
+                return true
+            }
+            assertionFailure()
+        } catch {}
+        let other = store.channel.id
+        store.channel.draft = "Untouched"
+        store.open(channel)
+        assert(store.channel.onReturn == original)
+        try await store.setCheckAlert(rule, permission: original, in: channel) { true }
+        var notices = [CheckAlert.Notice]()
+        store.postPublicChange = { notices.append($0) }
+        var requests = 0
+        let read: PublicHistory.Read = { request in
+            requests += 1
+            let url = request.url!
+            assert(!url.absoluteString.lowercased().contains("checkout"))
+            let rows = [
+                ["sha": String(repeating: "c", count: 40), "commit": ["message": "Improve CHECKOUT"]]
+                    as [String: Any]
+            ]
+            return (
+                try JSONSerialization.data(withJSONObject: rows),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        store.open(other)
+        store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
+        await store.returnPass?.value
+        store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
+        await store.returnPass?.value
+        guard requests == 1, notices.count == 1, let notice = notices.first,
+            let tap = ReminderTap(identifier: notice.identifier, attempt: notice.rule.uuidString)
+        else { throw Problem.invalid }
+        assert(
+            !notice.message.localizedCaseInsensitiveContains(rule.phrase) && !notice.message.contains(repo))
+        assert(store.channel.id == other && store.channel.draft == "Untouched")
+        assert(ReminderTap(identifier: notice.identifier) == nil)
+        let restored = Store(localFolder: root)
+        assert(restored.state.publicDestination(for: tap) == channel)
+        let stale = ReminderTap(identifier: notice.identifier, attempt: UUID().uuidString)!
+        assert(restored.state.publicDestination(for: stale) == nil)
+        restored.state.owner = UUID()
+        assert(restored.state.publicDestination(for: tap) == nil)
+        restored.state.owner = nil
+        restored.open(channel)
+        var copy = restored.channel
+        copy.repositoryCheck?.incomplete = true
+        assert(copy.publicNotice(owner: nil) == nil)
+        copy.repositoryCheck?.incomplete = false
+        copy.repositoryCheck?.rows?[0].reviewedBefore = true
+        assert(copy.publicNotice(owner: nil) == nil)
+        copy.repositoryCheck?.rows?[0].reviewedBefore = nil
+        copy.repositoryCheck?.rows?[0].title = "Other"
+        assert(copy.publicNotice(owner: nil) == nil)
+        restored.muteResults(true)
+        restored.muteResults(false)
+        assert(restored.state.publicDestination(for: tap) == nil && restored.channel.onReturn?.alert == nil)
+        store.open(channel)
+        store.endRepositoryCheck(notice.check, discard: true)
+        assert(store.state.publicDestination(for: tap) == nil)
+        store.checkOnReturn(now: now.addingTimeInterval(86400), read: read)
+        while store.channel.repositoryCheck?.active == true { await Task.yield() }
+        assert(notices.count == 1 && requests == 2)
+        store.endRepositoryCheck(store.channel.repositoryCheck!.id, discard: true)
+        store.open(other)
+        var checkedPermission = false
+        store.checkAlertAuthorization = {
+            checkedPermission = true
+            store.open(channel)
+            store.muteResults(true)
+            store.open(other)
+            return true
+        }
+        store.checkOnReturn(now: now.addingTimeInterval(172800), includingOtherChannels: true, read: read)
+        await store.returnPass?.value
+        assert(checkedPermission && notices.count == 1 && requests == 3)
+        print("Public change alerts respect consent, phrase, quiet results, mute, relaunch and stale taps")
     }
 }

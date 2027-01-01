@@ -115,6 +115,10 @@ Turn on **Also when another channel is open** to include this repository when yo
 
 To let your iPhone check while you’re using other apps, turn on **Check in the background** as well. You need Background App Refresh enabled and your phone unlocked. iOS decides whether and when to wake Blot. **Eligible again** shows the earliest allowed time. All three options share one daily limit per channel. Turning off **Also when another channel is open** clears background permission too.
 
+To hear about changes while you’re away, expand **Alert me to changes** under the same settings. Leave the title field empty to hear about any new commit or enter a phrase like “checkout”. Choose the alert button and allow notifications. This setting works with checks on return and with background refresh if enabled. It doesn’t change how often Blot checks.
+
+Only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. A tap opens the saved review. **Matches your alert** marks titles that matched your phrase. Review the selection before attaching. Nonmatching changes still wait for review and can hold up the next check.
+
 To take a break, choose **Pause checks** under **Check when I return**, or type “pause until Monday” in a plain message in the source channel. Tap the calendar button and confirm the repository and date. You can name any weekday or tomorrow. The weekday means the next occurrence at local midnight. Use “resume checks” to lift a pause or “stop these reports” to turn automatic checks off. These exact English phrases open a local confirmation when applicable. Longer questions and replies to workers remain ordinary messages.
 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.

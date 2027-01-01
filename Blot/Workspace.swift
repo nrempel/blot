@@ -990,6 +990,7 @@ struct SourceDestination: Equatable {
 /// A channel-local, unsent public read. Only a reviewed SourceSelection enters a request.
 struct RepositoryCheck: Codable, Identifiable, Equatable {
     var permission: UUID?
+    var alertID: UUID?
     var questionID: UUID?
     enum Stage: String, Codable { case reading, linking, ready, paused, failed }
     let id: UUID
@@ -1657,6 +1658,7 @@ extension Workspace {
 /// Local result alerts add an opaque attempt ID. Calendar reminders and
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable {
+    private(set) var publicCheck = false
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
@@ -1666,6 +1668,14 @@ struct ReminderTap: Equatable {
             id = reminder
             scheduled = true
             self.attempt = nil
+        } else if identifier.hasPrefix("check."),
+            let check = UUID(uuidString: String(identifier.dropFirst(6))),
+            let attempt, let rule = UUID(uuidString: attempt)
+        {
+            id = check
+            scheduled = false
+            self.attempt = rule
+            publicCheck = true
         } else if let turn = ResultAlert.Notice.target(identifier) {
             id = turn
             scheduled = false
@@ -2054,11 +2064,60 @@ struct ReturnCheck: Codable, Equatable {
     var onAppReturn: Bool?
     var background: Bool?
     var lastInBackground: Bool?
+    var alert: CheckAlert?
     var pausedUntil: Date?
     var next: Date? {
         let daily = attempted?.addingTimeInterval(86400)
         guard let pausedUntil else { return daily }
         return max(pausedUntil, daily ?? .distantPast)
+    }
+}
+
+/// A title filter is evaluated on the phone. Neither the filter nor the
+/// matching title belongs in a provider request or notification payload.
+struct CheckAlert: Codable, Equatable {
+    let id: UUID
+    let phrase: String
+
+    init?(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count <= 80, !text.contains(where: { $0.isNewline }),
+            input.isEmpty || !text.isEmpty
+        else { return nil }
+        id = UUID()
+        phrase = text
+    }
+
+    struct Notice: Equatable {
+        let check: UUID
+        let rule: UUID
+        var identifier: String { "check." + check.uuidString }
+        var message: String { "New changes are ready to review in Blot." }
+    }
+
+    func matches(_ row: Evidence) -> Bool {
+        row.reviewedBefore != true && (phrase.isEmpty || row.title.localizedCaseInsensitiveContains(phrase))
+    }
+}
+
+extension Channel {
+    func publicNotice(owner: UUID?) -> CheckAlert.Notice? {
+        guard muteResults != true, archived != true, let permission = onReturn,
+            permission.owner == owner, permission.onAppReturn == true, permission.repo == repo,
+            let alert = permission.alert, let check = repositoryCheck,
+            check.permission == permission.id, check.alertID == alert.id, check.repo == permission.repo,
+            check.stage == .ready,
+            !check.partial, check.rows?.contains(where: alert.matches) == true
+        else { return nil }
+        return CheckAlert.Notice(check: check.id, rule: alert.id)
+    }
+}
+
+extension Workspace {
+    func publicDestination(for tap: ReminderTap) -> UUID? {
+        guard tap.publicCheck, let rule = tap.attempt else { return nil }
+        let notice = CheckAlert.Notice(check: tap.id, rule: rule)
+        return channels.first { $0.publicNotice(owner: owner) == notice }?.id
     }
 }
 

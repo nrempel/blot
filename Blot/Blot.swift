@@ -526,6 +526,18 @@ struct Conversation: View {
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
         let id = tap.id
+        if tap.publicCheck {
+            guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {
+                store.issue = "That review changed or is no longer available in this workspace."
+                return
+            }
+            focused = false
+            path.removeAll()
+            store.open(origin)
+            freshRepo = nil
+            reviewSource = true
+            return
+        }
         switch store.state.reminderDestination(id) {
         case .completed:
             store.issue = "That follow-up is already complete."
