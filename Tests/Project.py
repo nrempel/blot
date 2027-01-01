@@ -6,6 +6,7 @@ import plistlib
 from pathlib import Path
 import re
 import runpy
+import subprocess
 from xml.etree import ElementTree
 
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
@@ -65,7 +66,8 @@ for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
         assert (catalog.parent / image["filename"]).is_file(), catalog
 
 steps = runpy.run_path("scripts/tour.py")["STEPS"]
-tour = Path("BlotUITests/BlotUITests.swift").read_text()
+tour = "\n".join(source.read_text() for source in sorted(Path("BlotUITests").glob("*.swift"))
+                 if re.search(r"(?:class|extension) BlotUITests\b", source.read_text()))
 assert tuple(sorted(re.findall(r'capture\("([^"]+)"', tour))) == steps, "Tour and exporter disagree"
 for document in [*Path().glob("*.md"), *Path("docs").glob("*.md"), *Path("Design").glob("*.md")]:
     content = document.read_text()
@@ -102,13 +104,11 @@ for workflow in ["simulator", "tour", "sign-in"]:
 assert "secrets." not in Path(".github/workflows/portable.yml").read_text()
 print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
-portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
-assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
-for entry in portable_list:
-    assert re.fullmatch(r"Blot/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), (
-        f"Invalid portable file {entry}"
-    )
-assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
+portable_list = subprocess.check_output(["scripts/portable-files.sh"], text=True).splitlines()
+assert portable_list == sorted(set(portable_list)), "The portable file list must be sorted and unique"
+assert {"Blot/Storage.swift", "Blot/Store.swift", "Blot/Workspace.swift"} <= set(portable_list)
+assert not {"Blot/Account.swift", "Blot/Conversation.swift", "Blot/Intents.swift"} & set(portable_list)
+assert "scripts/portable-files.sh" in Path("scripts/test.sh").read_text()
 suite_block = Path("Tests/main.swift").read_text().split(
     "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
 )[1].split("\n\n", 1)[0].splitlines()
