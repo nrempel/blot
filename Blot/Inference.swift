@@ -89,14 +89,44 @@ struct Inference {
             try await NoRedirect.session.data(for: $0)
         }
     ) async throws -> [Model] {
-        struct Catalog: Decodable { let models: [Model] }
+        struct Entry: Decodable {
+            let listed: Model?
+
+            init(from decoder: Decoder) throws {
+                // Hidden entries need not have presentation metadata.
+                let fields = try decoder.container(keyedBy: Model.CodingKeys.self)
+                guard try fields.decodeIfPresent(String.self, forKey: .visibility) == "list" else {
+                    listed = nil
+                    return
+                }
+                listed = try Model(from: decoder)
+            }
+        }
+        struct Catalog: Decodable { let models: [Entry] }
         let request = try await request("models")
         let (data, response) = try await read(request)
         try check(response, body: data)
-        let models = try JSONDecoder().decode(Catalog.self, from: data).models.filter {
-            $0.visibility == "list"
+        func failure(_ message: String) -> Problem {
+            var problem = Problem(message, recovery: .catalog)
+            problem.diagnostic = RequestDiagnostic(
+                status: 200, shape: data.isEmpty ? .empty : .unknown, code: nil, parameter: nil)
+            return problem.received(response)
         }
-        guard !models.isEmpty else { throw Problem("No eligible models were listed for this account.") }
+        guard response.url == request.url,
+            let catalog = try? JSONDecoder().decode(Catalog.self, from: data)
+        else { throw failure("Couldn’t read the ChatGPT model list. Reload models.") }
+        var models = [Model]()
+        var names = [String: String]()
+        for model in catalog.models.compactMap(\.listed) {
+            guard !model.slug.isEmpty, !model.slug.contains(where: { $0.isWhitespace }),
+                !model.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                model.slug.rangeOfCharacter(from: .controlCharacters) == nil,
+                model.displayName.rangeOfCharacter(from: .controlCharacters) == nil,
+                names[model.slug] == nil || names[model.slug] == model.displayName
+            else { throw failure("Couldn’t verify the ChatGPT model list. Reload models.") }
+            if names.updateValue(model.displayName, forKey: model.slug) == nil { models.append(model) }
+        }
+        guard !models.isEmpty else { throw failure("No eligible models were listed for this account.") }
         return models
     }
 

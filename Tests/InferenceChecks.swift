@@ -40,6 +40,36 @@ struct InferenceChecks {
             return (data, response(request, 200))
         }
         assert(models.map(\.slug) == ["chosen"])
+        let catalogService = Inference(account: GrantFixture())
+        func catalog(_ body: String) async throws -> [Model] {
+            try await catalogService.catalog { request in
+                let http = HTTPURLResponse(
+                    url: request.url!, statusCode: 200, httpVersion: nil,
+                    headerFields: ["x-request-id": "req_catalog"])!
+                return (Data(body.utf8), http)
+            }
+        }
+        let visible = #"{"visibility":"list","slug":"first","display_name":"First model"}"#
+        let second = #"{"visibility":"list","slug":"second","display_name":"Second model"}"#
+        let hidden = #"{"visibility":"hide","display_name":null}"#
+        let choices = try await catalog(#"{"models":[{},\#(hidden),\#(second),\#(visible),\#(second)]}"#)
+        assert(choices.map(\.slug) == ["second", "first"] && choices[0].displayName == "Second model")
+        for body in [
+            "", "private", #"{"models":[]}"#, #"{"models":[\#(hidden)]}"#,
+            #"{"models":[{"visibility":"list"},\#(second)]}"#,
+            #"{"models":[\#(visible),{"visibility":"list","slug":"first","display_name":"private"}]}"#,
+            visible.replacingOccurrences(of: "first", with: " "),
+            visible.replacingOccurrences(of: "First model", with: " "),
+        ] {
+            do {
+                _ = try await catalog(body.hasPrefix(#"{"visibility"#) ? #"{"models":[\#(body)]}"# : body)
+                fatalError("Accepted an unusable catalog")
+            } catch let problem as Problem {
+                assert(problem.recovery == .catalog && problem.diagnostic?.status == 200)
+                assert(problem.diagnostic?.requestID == "req_catalog" && !problem.message.contains("private"))
+            }
+        }
+        print("Catalog skips hidden metadata, preserves order and rejects ambiguous visible choices")
         let call =
             #"data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"r1","summary":[],"encrypted_content":"opaque-fixture"},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
         func identified(_ line: String, _ id: String) -> String {

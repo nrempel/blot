@@ -302,6 +302,15 @@ extension Inference {
         await reopened.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !reopened.loading }
         assert(reopened.model == "b" && reopened.canRequest)
+        await reopened.loadAccount { _ in [] }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.models.isEmpty && reopened.model.isEmpty && !reopened.canRequest)
+        assert(reopened.state.preferredModel == "b" && reopened.channel.draft == "Keep my question")
+        reopened.submit()
+        assert(reopened.channel.turns.isEmpty)
+        await reopened.loadAccount { _ in [b, a] }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.model == "b" && reopened.canRequest)
         await reopened.loadAccount { _ in [a] }
         try await Responses.waitFor { !reopened.loading }
         assert(reopened.needsModelChoice && !reopened.canRequest)

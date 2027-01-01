@@ -418,7 +418,7 @@ Before signing in, type a plain draft and use **+ → Make follow-up**. Cancel a
 
 ## Plan acknowledgement and model choice
 
-On first plan approval, verify the usage message appears after model loading. Dismiss with **Got it**, open **… → Manage usage** and confirm it opens ChatGPT usage settings. Select a second listed model, leave a draft and relaunch. Verify the selection survives and the draft is unsent. Switch workspaces, acknowledge the other plan once and check the two choices remain independent. Return to the first account and check the welcome stays dismissed. With a saved model missing from a fresh list, verify Send stays unavailable in the conversation and worker thread until you select another listed model. Check VoiceOver announces the current choice and the usage link.
+On first plan approval, verify the usage message appears after model loading. Dismiss with **Got it**, open **… → Manage usage** and confirm it opens ChatGPT usage settings. Select a second listed model, leave a draft and relaunch. Verify the selection survives and the draft is unsent. Switch workspaces, acknowledge the other plan once and check the two choices remain independent. Return to the first account and check the welcome stays dismissed. With a saved model missing from a fresh list, verify Send stays unavailable in the conversation and worker thread until you select another listed model. If the catalog returns empty, verify the old choices disappear. Reload when access returns and verify the previous choice and unsent draft if that model is still listed. Check VoiceOver announces the current choice and the usage link.
 
 ## Scan a private invitation
 

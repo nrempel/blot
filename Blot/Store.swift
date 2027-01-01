@@ -1666,7 +1666,7 @@ final class Store: ObservableObject {
                 let list = try await loadModels(account)
                 try Task.checkCancellation()
                 guard let first = list.first, !first.slug.isEmpty else {
-                    throw Problem("No eligible models were listed for this account.")
+                    throw Problem("No eligible models were listed for this account.", recovery: .catalog)
                 }
                 if checkingAccess, reviewedPause == state.requestPause, label != nil, !identityMismatch {
                     var next = state
@@ -1703,6 +1703,11 @@ final class Store: ObservableObject {
     private func handle(_ error: Error) {
         guard let failure = error as? Problem else { return }
         switch failure.recovery {
+        case .catalog:
+            // Keep the saved choice for a later valid catalog. The last list
+            // no longer establishes eligibility for a new request.
+            model = ""
+            models = []
         case .pause(let reason):
             if reason == .access || reason == .ineligible {
                 model = ""

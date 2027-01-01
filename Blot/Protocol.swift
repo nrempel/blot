@@ -20,7 +20,7 @@ enum PlanPause: String, Codable {
 
 struct Problem: LocalizedError {
     enum Recovery: Equatable {
-        case none, login, consent, declined, callbackFailed, interrupted, contextChanged
+        case none, login, consent, declined, callbackFailed, interrupted, contextChanged, catalog
         case pause(PlanPause)
         case renewalDelayed, toolNeedsForeground
     }
@@ -285,6 +285,7 @@ extension Tokens {
     ) async throws {
         let discovery = ChatGPTIdentity.discovery
         let (data, response) = try await read(URLRequest(url: discovery, timeoutInterval: 8))
+        guard response.url == discovery else { throw Problem.invalid }
         try Sessions.checkStatus((response as? HTTPURLResponse)?.statusCode)
         let url = try ChatGPTIdentity.revocation(in: data)
         let request = TokenExchange.form(
@@ -292,8 +293,12 @@ extension Tokens {
             [
                 "client_id": client, "token": refresh, "token_type_hint": "refresh_token",
             ], timeout: 8)
-        let (_, result) = try await read(request)
+        let (receipt, result) = try await read(request)
+        guard result.url == url else { throw Problem.invalid }
         try Sessions.checkStatus((result as? HTTPURLResponse)?.statusCode)
+        // Only the documented empty 200 confirms remote sign-out. Keep an
+        // unexpected success body out of diagnostics and out of the retry loop.
+        guard receipt.isEmpty else { throw Problem.invalid }
     }
 }
 

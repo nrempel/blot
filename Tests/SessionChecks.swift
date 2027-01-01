@@ -160,6 +160,37 @@ enum SessionChecks {
                 assert(address != endpoint && calls == 1)
             }
         }
+        for scenario in ["nonempty", "redirect", "discovery", "success"] {
+            let storage = Storage()
+            var calls = 0
+            let sessions = storage.make(
+                refresh: { _, _ in fatalError() },
+                revoke: { client, token in
+                    try await Tokens.revoke(client: client, refresh: token) { request in
+                        calls += 1
+                        let wrong = URLRequest(url: URL(string: "https://example.org/unexpected")!)
+                        if request.httpMethod == "GET" {
+                            return response(
+                                scenario == "discovery" ? wrong : request, 200,
+                                #"{"revocation_endpoint":"https://auth.openai.com/oauth/revoke"}"#)
+                        }
+                        assert(request.httpMethod == "POST" && request.url?.absoluteString == endpoint)
+                        return response(
+                            scenario == "redirect" ? wrong : request, 200,
+                            scenario == "nonempty" ? "private response" : "")
+                    }
+                })
+            do {
+                try await sessions.disconnect(.primary)
+                assert(scenario == "success")
+            } catch let problem as Problem {
+                assert(scenario != "success" && problem.message == Problem.unconfirmedSignOut.message)
+            }
+            assert(calls == (scenario == "discovery" ? 1 : 2))
+            assert(storage.record.tokens == nil && storage.record.pendingRevocation == nil)
+            assert(storage.record.hint == nil && storage.record.client == "issued")
+        }
+        print("Only the empty revocation response confirms sign-out. Ambiguous replies clear local access")
         let initial = TokenExchange.authorization(first, callback)
         let renewal = TokenExchange.refresh(client: "issued", secret: "x+y&z=")
         for exchange in [initial, renewal] {
