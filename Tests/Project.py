@@ -97,7 +97,20 @@ for workflow in ["simulator", "tour", "sign-in"]:
     definition = Path(f".github/workflows/{workflow}.yml").read_text()
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
+assert "secrets." not in Path(".github/workflows/portable.yml").read_text()
 print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
+
+portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
+assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
+for entry in portable_list:
+    assert re.fullmatch(r"Blot/[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), f"Invalid portable file {entry}"
+assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
+suite_block = Path("Tests/main.swift").read_text().split(
+    "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
+)[1].split("\n\n", 1)[0].splitlines()
+suite_symbols = [re.sub(r"^(?:try\s+)?(?:await\s+)?", "", line) for line in suite_block]
+assert suite_symbols and suite_symbols == sorted(set(suite_symbols)), "Tests/main.swift suite block must stay sorted"
+print("Portable file list and test suite registration order passed")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
