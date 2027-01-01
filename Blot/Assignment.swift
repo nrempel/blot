@@ -717,8 +717,34 @@ private struct PageQuestionReview: View {
     let original: SavedDraft?
     let close: () -> Void
     @State private var useOriginal = true
-    @State private var fullText = false
+    private enum Selection: String, CaseIterable {
+        case first = "First difference"
+        case phrase = "Around a phrase"
+        case full = "All captured text"
+    }
+    @State private var selection = Selection.first
+    @State private var phrase = ""
+    @State private var savedMatch = 1
+    @State private var incomingMatch = 1
     @State private var problem: String?
+
+    private var scope: PageQuestion.Scope {
+        switch selection {
+        case .first: .first
+        case .full: .full
+        case .phrase: .phrase(phrase, saved: savedMatch, incoming: incomingMatch)
+        }
+    }
+
+    @ViewBuilder private func occurrence(_ name: String, count: Int, number: Binding<Int>) -> some View {
+        if count > 1 {
+            Stepper(value: number, in: 1...count) {
+                Text(name + " · " + String(number.wrappedValue) + " of " + String(count))
+            }
+            .accessibilityLabel(name + " match")
+            .accessibilityValue(String(number.wrappedValue) + " of " + String(count))
+        }
+    }
 
     var body: some View {
         let saving = store.draftToSave(in: review.id)
@@ -727,7 +753,7 @@ private struct PageQuestionReview: View {
             (store.channel.emptyComposer || saving != nil)
             && store.channel.archived != true && store.pageReview == review
             && store.channel.comparisonPage == saved
-        let result = Result { try PageQuestion(review: review, saved: saved, fullText: fullText) }
+        let result = Result { try PageQuestion(review: review, saved: saved, scope: scope) }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Question in " + store.channel.name).font(.headline)
@@ -741,13 +767,45 @@ private struct PageQuestionReview: View {
                 }
                 Text(verbatim: selected?.text ?? PageQuestion.question)
                     .privacySensitive()
-                Toggle("Include all captured text", isOn: $fullText)
-                Text(
-                    fullText
-                        ? "Review both copies below. Captures may be incomplete."
-                        : "Only the titles and the first text difference, if any, are included."
-                )
-                .font(.footnote).foregroundStyle(.secondary)
+                Picker("Include", selection: $selection) {
+                    ForEach(Selection.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("page-comparison-scope")
+                if selection == .phrase {
+                    TextField(
+                        "Find in both copies",
+                        text: Binding(
+                            get: { phrase },
+                            set: {
+                                phrase = $0
+                                savedMatch = 1
+                                incomingMatch = 1
+                            })
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .accessibilityIdentifier("page-comparison-phrase")
+                    Text(
+                        "Search page text on this iPhone. The attachment includes your phrase, both titles and a passage around each selected match."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    if case .success(let question) = result, let matches = question.matches {
+                        occurrence("Saved", count: matches.saved, number: $savedMatch)
+                        occurrence("Incoming", count: matches.incoming, number: $incomingMatch)
+                    }
+                } else {
+                    Text(
+                        selection == .full
+                            ? "Review both copies below. Captures may be incomplete."
+                            : "Only the titles and the first text difference, if any, are included."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
                 Divider()
                 switch result {
                 case .success(let question):
@@ -757,6 +815,7 @@ private struct PageQuestionReview: View {
                 }
             }.padding()
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Ask about changes")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {

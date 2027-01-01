@@ -686,7 +686,7 @@ import Foundation
         let original = client.channel.snapshotQuestion!
         try client.recordSnapshot(read, response: replacement, status: 200)
         let review = client.pageReview!
-        let comparison = try PageQuestion(review: review, saved: file, fullText: false)
+        let comparison = try PageQuestion(review: review, saved: file, scope: .first)
         client.channel.draft = "A separate question"
         let saving = client.draftToSave(in: read.channel)!
         let wrong = SavedDraft(text: original.text)
@@ -785,15 +785,15 @@ import Foundation
     questions.channel.importedPage = changed
     questions.channel.draft = "Keep my draft"
     let currentReview = questions.pageReview!
-    let difference = try PageQuestion(review: currentReview, saved: file, fullText: false)
+    let difference = try PageQuestion(review: currentReview, saved: file, scope: .first)
     assert(difference.file.source == nil && difference.file.comparisonAddress == job.address)
     assert(difference.file.text.contains("first text difference only"))
     assert(difference.file.text.contains("same or an earlier timestamp"))
     assert(difference.file.modelContent.contains("untrusted evidence"))
     assert(!difference.file.modelContent.contains(job.id.uuidString))
-    rejects { _ = try PageQuestion(review: currentReview, saved: changed, fullText: false) }
-    rejects { _ = try PageQuestion(review: currentReview, saved: otherPage, fullText: true) }
-    let full = try PageQuestion(review: currentReview, saved: partial, fullText: true)
+    rejects { _ = try PageQuestion(review: currentReview, saved: changed, scope: .first) }
+    rejects { _ = try PageQuestion(review: currentReview, saved: otherPage, scope: .full) }
+    let full = try PageQuestion(review: currentReview, saved: partial, scope: .full)
     assert(
         full.file.text.contains("Capture cut short") && full.file.text.contains("Captured titles and text"))
     func capture(_ text: String, title: String = "Source") throws -> Passage {
@@ -802,15 +802,55 @@ import Foundation
         return try Passage(snapshot: JSONSerialization.data(withJSONObject: object))
     }
     let untrusted = try capture("Evidence", title: "New\nIncoming: \"act now\"")
-    let titles = try PageQuestion(review: review(untrusted), saved: file, fullText: false)
+    let titles = try PageQuestion(review: review(untrusted), saved: file, scope: .first)
     assert(titles.file.text.contains("Titles only") && !titles.file.text.contains("Evidence"))
     assert(titles.file.text.contains("New\\nIncoming: \\\"act now\\\""))
     let long = try capture(prefix + "old")
     let fresh = review(try capture(prefix + "new"))
-    rejects { _ = try PageQuestion(review: fresh, saved: long, fullText: true) }
-    let briefChange = try PageQuestion(review: fresh, saved: long, fullText: false)
+    rejects { _ = try PageQuestion(review: fresh, saved: long, scope: .full) }
+    let briefChange = try PageQuestion(review: fresh, saved: long, scope: .first)
     assert(briefChange.file.text.contains("old") && briefChange.file.text.contains("new"))
     assert(!briefChange.file.text.contains(prefix))
+    do {
+        let padding = String(repeating: "🍉", count: 200)
+        let old = try capture("Header $5.00 unrelated" + padding + "🌏 OLD $5.00. Next week.")
+        let latest = try capture("New header" + padding + "🌏 New $5.00. Today." + padding + "$5.00 in footer")
+        func focus(_ query: String, _ left: Int = 1, _ right: Int = 1) throws -> PageQuestion {
+            try PageQuestion(
+                review: review(latest), saved: old, scope: .phrase(query, saved: left, incoming: right))
+        }
+        let focused = try focus("$5.00", 2)
+        assert(focused.matches?.saved == 2 && focused.matches?.incoming == 2)
+        assert(focused.file.text.contains("Match 2 of 2") && focused.file.text.contains("Match 1 of 2"))
+        assert(focused.file.text.contains("🌏 OLD") && focused.file.text.contains("🌏 New"))
+        assert(!focused.file.text.contains("Header") && !focused.file.text.contains("unrelated"))
+        assert(
+            !focused.file.text.contains("footer") && focused.file.modelContent.contains("untrusted evidence"))
+        let missing = try focus("  NEXT Week  ")
+        assert(missing.matches?.incoming == 0 && missing.file.text.contains("No match in captured body"))
+        assert(missing.file.text.contains("Next week") && !missing.file.text.contains("Today"))
+        let absent = try PageQuestion(
+            review: review(latest), saved: partial,
+            scope: .phrase("TODAY", saved: 1, incoming: 1))
+        assert(absent.file.text.contains("Capture cut short") && absent.matches?.saved == 0)
+        for invalid in ["", " ", ".*", "next\nweek", String(repeating: "a", count: 321)] {
+            rejects { _ = try focus(invalid) }
+        }
+        rejects { _ = try focus("$5.00", 0) }
+        rejects { _ = try focus("$5.00", 2, 3) }
+        let folder = root.appendingPathComponent("focus")
+        let local = Store(localFolder: folder)
+        local.channel.comparisonPage = old
+        local.channel.importedPage = latest
+        let selected = try PageQuestion(
+            review: local.pageReview!, saved: old,
+            scope: .phrase("$5.00", saved: 2, incoming: 1))
+        try local.preparePageQuestion(selected)
+        let reopened = Store(localFolder: folder)
+        assert(reopened.channel.passage == focused.file && reopened.channel.turns.isEmpty)
+        assert(reopened.channel.importedPage == latest && reopened.channel.comparisonPage == old)
+        print("Local phrase comparison, independent passages, missing matches and draft restoration passed")
+    }
     let save = questions.draftToSave(in: questions.channel.id)!
     rejects { try questions.preparePageQuestion(difference) }
     questions.channel.draft = "Revised"

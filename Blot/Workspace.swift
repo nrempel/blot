@@ -2651,7 +2651,42 @@ struct PageQuestion {
     static let question =
         "Compare the saved and incoming copies. What matters, what remains uncertain, and what should I check next? Cite the source and the reported times. Don’t take any actions."
 
-    init(review: PageReview, saved: Passage, fullText: Bool) throws {
+    enum Scope {
+        case first, full
+        case phrase(String, saved: Int, incoming: Int)
+    }
+
+    struct Matches {
+        let saved: Int
+        let incoming: Int
+    }
+    let matches: Matches?
+
+    // Search only the two bounded capture bodies. Treat the query as literal
+    // text, and quote the exact matched spelling and context from each copy.
+    private static func excerpt(_ text: String, search: NSRegularExpression, number: Int)
+        throws -> (label: String, text: String?, count: Int)
+    {
+        let range = NSRange(text.startIndex..., in: text)
+        var count = 0
+        var selected: Range<String.Index>?
+        search.enumerateMatches(in: text, range: range) { match, _, _ in
+            guard let match, let span = Range(match.range, in: text) else { return }
+            count += 1
+            if count == number { selected = span }
+        }
+        if count == 0 && number == 1 { return ("No match in captured body", nil, 0) }
+        guard let selected else { throw Problem("Choose a match in this copy.") }
+        let lower =
+            text.index(selected.lowerBound, offsetBy: -80, limitedBy: text.startIndex) ?? text.startIndex
+        let upper = text.index(selected.upperBound, offsetBy: 120, limitedBy: text.endIndex) ?? text.endIndex
+        let snippet =
+            (lower > text.startIndex ? "…" : "") + String(text[lower..<upper])
+            + (upper < text.endIndex ? "…" : "")
+        return ("Match " + String(number) + " of " + String(count), snippet, count)
+    }
+
+    init(review: PageReview, saved: Passage, scope: Scope) throws {
         let incoming = review.file
         guard let old = saved.source, let new = incoming.source,
             let comparison = PageComparison(saved: saved, incoming: incoming),
@@ -2671,16 +2706,45 @@ struct PageQuestion {
             if let text { lines.append(try quote(text)) }
             return lines.joined(separator: "\n")
         }
-        let scope =
-            fullText
-            ? "Captured titles and text"
-            : (comparison.body == nil ? "Titles only" : "Titles and first text difference only")
-        var lines = [old.address, scope]
+        let before: String?
+        let after: String?
+        var savedLabel = "Saved"
+        var incomingLabel = "Incoming"
+        var lines = [old.address]
+        switch scope {
+        case .first:
+            matches = nil
+            lines.append(comparison.body == nil ? "Titles only" : "Titles and first text difference only")
+            before = comparison.body?.before
+            after = comparison.body?.after
+        case .full:
+            matches = nil
+            lines.append("Captured titles and text")
+            before = saved.text
+            after = incoming.text
+        case .phrase(let query, let savedNumber, let incomingNumber):
+            let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !phrase.isEmpty, phrase.utf8.count <= 320, !phrase.contains(where: { $0.isNewline }) else {
+                throw Problem("Enter a short phrase on one line.")
+            }
+            let search = try NSRegularExpression(
+                pattern: phrase, options: [.ignoreMetacharacters, .caseInsensitive])
+            let left = try Self.excerpt(saved.text, search: search, number: savedNumber)
+            let right = try Self.excerpt(incoming.text, search: search, number: incomingNumber)
+            guard left.count + right.count > 0 else { throw Problem("No match in either captured body.") }
+            matches = Matches(saved: left.count, incoming: right.count)
+            lines.append(
+                "Titles and selected excerpts only. Case-insensitive body search for " + (try quote(phrase)))
+            savedLabel += " · " + left.label
+            incomingLabel += " · " + right.label
+            before = left.text
+            after = right.text
+        }
         if old.fetched >= new.fetched {
             lines.append("The incoming copy has the same or an earlier timestamp.")
         }
-        lines.append(try copy("Saved", old, fullText ? saved.text : comparison.body?.before))
-        lines.append(try copy("Incoming", new, fullText ? incoming.text : comparison.body?.after))
+        lines.append(try copy(savedLabel, old, before))
+        lines.append(try copy(incomingLabel, new, after))
         let data = Data(lines.joined(separator: "\n\n").utf8)
         guard data.count <= Passage.limit else {
             throw Problem("The comparison exceeds 32 KB. Choose less text or review the copies separately.")

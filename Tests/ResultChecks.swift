@@ -185,7 +185,7 @@ func checkSnapshots() async throws {
         export.contains("Example report") && export.contains("Truncated") && !export.contains(snapshot.text))
     let second = try Passage(snapshot: file(body: "New private material"))
     let pageReview = PageReview(id: channel.id, owner: nil, job: nil, file: second)
-    let pair = try PageQuestion(review: pageReview, saved: snapshot, fullText: true)
+    let pair = try PageQuestion(review: pageReview, saved: snapshot, scope: .full)
     var history = restored
     history.turns[0].workers[0].passage = pair.file
     assert(history.files.first?.matches("python.org") == true)
