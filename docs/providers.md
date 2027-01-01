@@ -90,7 +90,30 @@ This adapter handles the server’s single JSON or event-stream reply per call. 
 
 [Swift SDK 1.0.0](https://github.com/modelcontextprotocol/swift-sdk/blob/1.0.0/Package.swift) declares Swift tools 6.2.3 and iOS 18.0. Blot targets iOS 26 and later with Xcode 26 or newer. The deployment target now permits this SDK. Verify the minimum Swift toolchain before adding it. The upstream SDK includes Streamable HTTP and [OAuth support](https://github.com/modelcontextprotocol/swift-sdk/tree/179db3e62ccac50421e681dd2c3a91f0f83d9cc1/Sources/MCP/Base/Authorization). Review [Apache and MIT notices](https://github.com/modelcontextprotocol/swift-sdk/blob/179db3e62ccac50421e681dd2c3a91f0f83d9cc1/LICENSE) for any version incorporated. No SDK code is included here.
 
-GitHub’s [OAuth app web exchange](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) documents a client secret. A device flow requires an enabled registration and a client ID. No Blot registration was supplied. Never use an unrelated tool’s registration. Before enabling private reads, verify repository restrictions, denial, two identities, rotation, upstream disconnect and organization policies. Do not give a general OAuth app broad private access just to inspect one project.
+GitHub’s [OAuth app web exchange](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) documents a client secret. Never use an unrelated tool’s registration. Do not give a general OAuth app broad private access just to inspect one project: an OAuth app needs the `repo` scope for private repositories, which also grants writes.
+
+### Private GitHub groundwork
+
+Blot reads private commits and pull requests directly with the [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token). It is a public client: the app holds only a client ID, never a client secret. No Blot service is involved.
+
+The maintainer must register a GitHub App and supply its identifiers at build time:
+
+1. Create a GitHub App owned by the project. Enable **Device Flow**. No callback URL or webhook is needed; disable the webhook.
+2. Repository permissions: **Metadata: Read-only**, **Contents: Read-only** and **Pull requests: Read-only**. No account, organization or write permissions.
+3. Keep **Expire user authorization tokens** on. Blot refreshes with the device-flow refresh grant, which needs no client secret, and rotates the refresh token.
+4. Make the app public so people can install it on their own account or organization and choose repositories.
+5. Build with `BLOT_GITHUB_CLIENT_ID=<client ID>` and optionally `BLOT_GITHUB_APP_SLUG=<app slug>` for the “Choose repositories on GitHub” link. Both default to empty in `Blot.xcodeproj` and reach `Blot/Info.plist` as `BlotGitHubClientID` and `BlotGitHubAppSlug`. An empty or malformed ID hides private access; public reads keep working. Never commit a real value.
+
+Behavior:
+
+- Connect is offered in channel settings and inline in the commit review. Before the code is shown Blot explains the account, read-only access, what reaches OpenAI (only commit and pull request titles, IDs, statuses and links the user selects and sends) and the purpose. The device code opens only the fixed `https://github.com/login/device` page, never a provider-supplied link.
+- Each connection has its own Keychain item under `com.nrempel.blot.github`, separate from ChatGPT, accessible when unlocked on this device only. The account list and channel bindings in `Application Support/GitHub/accounts.json` contain no tokens.
+- A channel uses an account only when explicitly chosen in settings or in the inline prompt. Reconnect must approve the same GitHub user. No fallback to another account or to anonymous reads in a bound channel.
+- Authorized requests reuse `PublicHistory`: the same fixed `api.github.com` commit and pull request endpoints, two pages of 20, source links on github.com and partial versus empty results. Only GET requests under `/repos/` are signed.
+- 401 triggers one refresh, then marks the account for reconnect. Rate limits (`403`/`429` with `X-RateLimit-Remaining: 0` or `Retry-After`) keep rows already read as partial. 404 means the account can’t see the repository or the app isn’t installed there.
+- Disconnect cancels pending approvals, invalidates in-flight reads (late rows are discarded), removes bindings and deletes the Keychain item. [Revoking a user token](https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token) requires the client secret, so a public client cannot revoke upstream. Settings link to GitHub’s authorized apps page to revoke there.
+
+Not yet done: background return checks and “Check in channel” remain public-only and are hidden for a channel bound to an account. A Blot-side MCP client is still the preferred route for broader tools.
 
 ## Spoken answers
 

@@ -867,6 +867,7 @@ struct Details: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
+    @State private var connectGitHub = false
     @State private var signOut = false
     @State private var erasureChannel: UUID?
     @State private var clear = false
@@ -1128,11 +1129,13 @@ struct Details: View {
             history
             contextSettings
             connections
+            GitHubAccountsSection(connecting: $connectGitHub)
             localStorage
         }
         .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Done") { dismiss() } }
         .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
+        .sheet(isPresented: $connectGitHub) { GitHubConnect(channel: nil, reconnecting: nil) }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {

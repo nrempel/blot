@@ -334,6 +334,7 @@ print("Explicit result sharing, isolation, grant rotation and stale revision che
 
 try StorageChecks.run()
 try await HistoryChecks.run()
+try await GitHubChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.resumePulls()
 try await HistoryChecks.resumeCommits()

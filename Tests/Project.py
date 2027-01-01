@@ -12,6 +12,10 @@ ElementTree.parse("Design/Blot.svg")
 info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+# The maintainer supplies the GitHub registration at build time. Never commit a real one.
+assert info["BlotGitHubClientID"] == "$(BLOT_GITHUB_CLIENT_ID)"
+assert info["BlotGitHubAppSlug"] == "$(BLOT_GITHUB_APP_SLUG)"
+assert Path("Blot.xcodeproj/project.pbxproj").read_text().count('BLOT_GITHUB_CLIENT_ID = "";') == 2
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
