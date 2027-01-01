@@ -409,6 +409,8 @@ enum AgentEvent: Equatable {
         }
         let session = object["session"] as? [String: Any]
         let turn = object["turn"] as? [String: Any]
+        // Text from a subagent is not the task’s answer.
+        let subagent = turn.map { $0["subagent_id"].map { !($0 is NSNull) } ?? false } ?? false
         func root() -> String? {
             guard let turn, let id = turn["id"] as? String, !id.isEmpty, id.utf8.count <= 200 else {
                 return nil
@@ -434,12 +436,12 @@ enum AgentEvent: Equatable {
         case "agent.session.turn.failed":
             return root().map { .turnFailed($0, code: code(turn?["error"])) } ?? .ignored
         case "agent.session.turn.output_text.delta":
-            guard let item = object["item_id"] as? String, let text = object["delta"] as? String,
+            guard !subagent, let item = object["item_id"] as? String, let text = object["delta"] as? String,
                 !item.isEmpty, item.utf8.count <= 200
             else { return .ignored }
             return .delta(item: item, text: text)
         case "agent.session.turn.output_text.done":
-            guard let item = object["item_id"] as? String, let text = object["text"] as? String,
+            guard !subagent, let item = object["item_id"] as? String, let text = object["text"] as? String,
                 !item.isEmpty, item.utf8.count <= 200
             else { return .ignored }
             return .text(item: item, text: text)
