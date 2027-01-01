@@ -2008,6 +2008,10 @@ Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own
 
 Tests/DeviceChecks.py checks four things. Every earlier check is still present. The results table matches the walkthrough. Links into both pages resolve. The runbook names only milestones and options the launcher supports. This change is documentation only and used no account, so nothing in the runbook has been verified yet.
 
+## Keep Stop reachable while an answer streams
+The composer keeps **Stop answer** in reach while Blot writes, preserves the unsent draft and stops auto-following when you scroll up.
+The fictional streaming UI tests cover the stop action and draft preservation at default text size, the largest text size and in dark mode. No account or plan request is needed.
+
 ## Check the experience review stress cases
 
 Worked through every row of [Stress cases before expanding the product](experience-review.md#stress-cases-before-expanding-the-product). `WorkerChecks.checkStressCases` in Tests/StressChecks.swift adds one portable check per row using fictional names and local files only. Local scripts/test.sh passed on Linux.

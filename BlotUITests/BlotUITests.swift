@@ -300,6 +300,71 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
 
+    @MainActor private func checkComposerStop(
+        screenshot name: String, options: [String] = [], checkScrolling: Bool = false
+    ) {
+        let app = XCUIApplication()
+        app.launchArguments =
+            ["--tour", "--stream-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            + options
+        app.launch()
+
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Summarize the shorebird survey")
+        let send = app.buttons["send"]
+        send.tap()
+
+        let stop = app.buttons["composer-stop"]
+        let writing = app.buttons["assignment"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        XCTAssertEqual(stop.label, "Stop answer")
+        XCTAssertFalse(send.exists)
+        if checkScrolling {
+            XCTAssertTrue(writing.waitForExistence(timeout: 8))
+            let transcript = app.scrollViews["conversation-transcript"]
+            let jump = app.buttons["jump-latest"]
+            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+            let end = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            XCTAssertTrue(jump.waitForExistence(timeout: 5))
+            XCTAssertTrue(stop.isHittable)
+            jump.tap()
+            XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
+        }
+
+        draft.tap()
+        draft.typeText("Keep this follow-up")
+        XCTAssertTrue(stop.isHittable)
+        XCTAssertFalse(send.exists)
+        capture(name, after: stop)
+        stop.tap()
+
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertEqual(draft.value as? String, "Keep this follow-up")
+        XCTAssertEqual(writing.label, "Stopped locally")
+    }
+
+    @MainActor func testComposerStopWhileStreamingKeepsDraft() {
+        continueAfterFailure = false
+        checkComposerStop(screenshot: "ComposerStop-Default", checkScrolling: true)
+    }
+
+    @MainActor func testComposerStopAtLargestTextSize() {
+        continueAfterFailure = false
+        checkComposerStop(
+            screenshot: "ComposerStop-LargestText",
+            options: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    }
+
+    @MainActor func testComposerStopInDarkMode() {
+        continueAfterFailure = false
+        checkComposerStop(screenshot: "ComposerStop-Dark", options: ["--dark-tour"])
+    }
+
     @MainActor func testComposerTargetAndDraftContinuity() {
         continueAfterFailure = false
         let app = XCUIApplication()
