@@ -1199,7 +1199,7 @@ struct Conversation: View {
                 }
                 if !writes.isEmpty {
                     let known = Set(turns.map(\.id))
-                    reviews(writes.filter { !known.contains($0.origin) })
+                    reviews(writes.filter { $0.origin.map(known.contains) != true })
                 }
                 Color.clear.frame(height: 16)
             }.scrollTargetLayout().padding(.top, 16)
