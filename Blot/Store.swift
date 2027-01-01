@@ -3451,7 +3451,7 @@ final class Store: ObservableObject {
                         },
                         performTool: { call, date in
                             try Task.checkCancellation()
-                            guard !self.away else { throw Problem.interrupted }
+                            guard !self.away else { throw call.needsForeground }
                             try grant.check()
                             let calculation = try call.calculate()
                             if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
@@ -3500,7 +3500,7 @@ final class Store: ObservableObject {
                     $0.retryable =
                         problem?.retryDenied != true
                         && (recovery == .interrupted || recovery == .renewalDelayed
-                            || recovery == .contextChanged
+                            || recovery == .contextChanged || recovery == .toolNeedsForeground
                             || recovery == .login || recovery == .consent
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))

@@ -2338,6 +2338,9 @@ extension WorkerChecks {
             try await Responses.waitFor { store.responseWindow == nil }
             let blocked = tool.route.resolve(in: store.channel)!
             assert(blocked.phase == .blocked && blocked.readings == nil && ended == 4)
+            assert(blocked.canRetry && blocked.note.contains("device clock"))
+            assert(tool.route.resolve(in: Store(localFolder: root).channel)?.note == blocked.note)
+            assert(wire.calls["result-c1"] == nil)
             assert(
                 notices.count == 2 && notices.last?.needsReview == true
                     && notices.last?.attempt == tool.generation)
@@ -2399,9 +2402,21 @@ extension WorkerChecks {
             assert(recovered[0].phase == .paused && recovered[0].answer == "Beginning")
             assert(recovered[1].phase == .finished)
             store.enterForeground()
+            let held = try await start("Hold calculator", parallel: true, both: true)
+            store.enterBackground()
+            let calculator = clock.replacingOccurrences(of: "utc_now", with: "calculate")
+            wire.calls["Hold calculator-review"]!.yield(calculator)
+            try await Responses.waitFor { store.responseWindow?.paired == false }
+            let deferred = store.channel.turns.last!.workers[1]
+            assert(deferred.note.contains("calculator") && deferred.canRetry && deferred.readings == nil)
+            assert(store.responseWindow?.route == held.route && wire.calls["result-c1"] == nil)
+            wire.calls["Hold calculator"]!.yield(done)
+            try await Responses.waitFor { store.responseWindow == nil }
+            assert(held.route.resolve(in: store.channel)?.phase == .finished && ended == 9)
+            store.enterForeground()
             let stopping = try await start("Stop either", parallel: true, both: true)
             store.stop(store.channel.turns.last!.workers[1])
-            assert(store.responseWindow == nil && ended == 9)
+            assert(store.responseWindow == nil && ended == 10)
             assert(!store.allowFinish(stopping) { _ in fatalError() })
             store.enterBackground()
             assert(store.channel.runningCount == 0)

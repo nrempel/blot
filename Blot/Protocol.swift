@@ -22,7 +22,7 @@ struct Problem: LocalizedError {
     enum Recovery: Equatable {
         case none, login, consent, declined, callbackFailed, interrupted, contextChanged
         case pause(PlanPause)
-        case renewalDelayed
+        case renewalDelayed, toolNeedsForeground
     }
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
@@ -1014,6 +1014,18 @@ struct DeviceCall {
         default: throw invalid
         }
         self.id = id
+    }
+
+    var needsForeground: Problem {
+        let tool: String
+        switch action {
+        case .clock: tool = "the device clock"
+        case .calculate, .worksheet: tool = "the calculator"
+        }
+        return Problem(
+            "ChatGPT requested " + tool
+                + " while Blot was in the background. The tool didn’t run. Keep Blot open if you retry.",
+            recovery: .toolNeedsForeground)
     }
 
     func calculate() throws -> Calculation? {

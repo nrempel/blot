@@ -144,7 +144,7 @@ On a private Mac use `python3 scripts/sign-in.py --verify-continuation`. For a s
 
 With the same private flag, start a request with **Add independent review** and wait for both replies to start. Open either thread, choose **Try to finish if I leave → Both replies** and check that both threads let you revoke the same permission. No alert toggle should appear while both replies are pending. Start an unrelated request, then leave Blot. The unrelated request should pause.
 
-Check both completion orders. If iOS allows enough time, review both results in the original channel. If time expires after one finishes, check its complete answer and the saved partial text of the other after relaunch. Verify that a tool request while away runs no tool and sends no new request. Stop either worker before leaving and check that extra time is off for both. If one reply finishes while the confirmation is open, approving the stale pair must fail. A new attempt needs fresh consent.
+Check both completion orders. If iOS allows enough time, review both results in the original channel. If time expires after one finishes, check its complete answer and the saved partial text of the other after relaunch. If ChatGPT asks for the clock or calculator while away, check that the blocked reply names the tool after relaunch. Verify no tool ran, no result went back to OpenAI and the other reply could still finish. Open **Review retry** and cancel. A retry starts a fresh request and may use the plan again. Stop either worker before leaving and check that extra time is off for both. If one reply finishes while the confirmation is open, approving the stale pair must fail. A new attempt needs fresh consent.
 
 ### Optional alert while away
 
