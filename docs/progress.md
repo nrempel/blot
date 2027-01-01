@@ -982,3 +982,7 @@ Swift tests, strict lint, parsing, project checks and ten offline host tests pas
 Each channel can keep one browser snapshot on this iPhone for comparison. A later review of the same reported address shows both dates and the first difference in title or captured text. The channel preview distinguishes differing and matching excerpts. Comparison excludes images, live content and other channels. The original stays separate from the draft. Replacing or forgetting checks the saved copy again before committing.
 
 Local Swift suite, strict lint, parsing and project checks passed. Tests covered identical and partial captures, a late Unicode difference, different addresses, stale replacement, other channels, relaunch, local removal and exclusion from ordinary context. [Native comparison review](device-checks.md#compare-two-page-copies) remains open. The Xcode run for scheduling predates this UI.
+
+## Reduce SwiftUI type checking cost
+
+[Linux checks for scheduling](https://github.com/nrempel/blot/actions/runs/53076540818) passed. [Xcode 26.6 at 88bf190](https://github.com/nrempel/blot/actions/runs/53076548764) timed out type-checking the channel details body at Channels.swift line 612. Extracted the warning strings and settings form, and split the browser details and scheduling controls out of the host view. Local parsing, lint and project checks passed. Native build needs verification including the comparison UI.

@@ -602,73 +602,85 @@ struct Details: View {
         }
     }
 
+    private var deletionTitle: String {
+        let name = store.channel.name
+        let count = store.channel.runningCount
+        return
+            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, brief entries and reminders. Data already sent to other services remains.\(browserWarning)"
+    }
+
+    private var clearTitle: String {
+        "Stop local work and erase this channel’s messages, drafts, evidence, brief and preferences? This won’t remove data already sent to services.\(browserWarning)"
+    }
+
+    private var settingsForm: some View {
+        Form {
+            Section("Channel") {
+                channelSettings
+                notifications
+                preferenceSettings
+            }
+            history
+            contextSettings
+            connections
+            localStorage
+        }
+        .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Done") { dismiss() } }
+        .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
+        .alert("Rename channel", isPresented: $rename) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                store.save()
+            }.disabled(!store.state.availableName(newName, excluding: store.channel.id))
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Archive this channel? Return checks turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
+            isPresented: $archive, titleVisibility: .visible
+        ) {
+            Button("Archive") {
+                if let check = store.channel.repositoryCheck, check.active {
+                    store.endRepositoryCheck(check.id)
+                }
+                store.channel.onReturn = nil
+                store.channel.archived = true
+                store.channel.pinned = false
+                store.open(store.state.channels[0].id)
+                dismiss()
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Channel") {
-                    channelSettings
-                    notifications
-                    preferenceSettings
-                }
-                history
-                contextSettings
-                connections
-                localStorage
-            }
-            .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
-            .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
-            .alert("Rename channel", isPresented: $rename) {
-                TextField("Name", text: $newName)
-                Button("Save") {
-                    store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    store.save()
-                }.disabled(!store.state.availableName(newName, excluding: store.channel.id))
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog(
-                "Archive this channel? Return checks turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
-                isPresented: $archive, titleVisibility: .visible
-            ) {
-                Button("Archive") {
-                    if let check = store.channel.repositoryCheck, check.active {
-                        store.endRepositoryCheck(check.id)
+            settingsForm
+                .confirmationDialog(
+                    deletionTitle,
+                    isPresented: $remove, titleVisibility: .visible
+                ) {
+                    Button("Delete channel", role: .destructive) {
+                        if let erasureChannel, store.erase(.delete, in: erasureChannel) { dismiss() }
                     }
-                    store.channel.onReturn = nil
-                    store.channel.archived = true
-                    store.channel.pinned = false
-                    store.open(store.state.channels[0].id)
-                    dismiss()
                 }
-            }
-            .confirmationDialog(
-                "Delete " + store.channel.name + "? This stops " + String(store.channel.runningCount)
-                    + " active local tasks and erases local history, drafts, brief entries and reminders. Data already sent to other services remains."
-                    + browserWarning,
-                isPresented: $remove, titleVisibility: .visible
-            ) {
-                Button("Delete channel", role: .destructive) {
-                    if let erasureChannel, store.erase(.delete, in: erasureChannel) { dismiss() }
+                .confirmationDialog(
+                    "Stop all local work and sign out? Local history remains.", isPresented: $signOut,
+                    titleVisibility: .visible
+                ) {
+                    Button("Sign out", role: .destructive) {
+                        store.disconnect()
+                        dismiss()
+                    }
                 }
-            }
-            .confirmationDialog(
-                "Stop all local work and sign out? Local history remains.", isPresented: $signOut,
-                titleVisibility: .visible
-            ) {
-                Button("Sign out", role: .destructive) {
-                    store.disconnect()
-                    dismiss()
+                .confirmationDialog(
+                    clearTitle,
+                    isPresented: $clear, titleVisibility: .visible
+                ) {
+                    Button("Clear channel", role: .destructive) {
+                        if let erasureChannel, store.erase(.clear, in: erasureChannel) { dismiss() }
+                    }
                 }
-            }
-            .confirmationDialog(
-                "Stop local work and erase this channel’s messages, drafts, evidence, brief and preferences? This won’t remove data already sent to services."
-                    + browserWarning,
-                isPresented: $clear, titleVisibility: .visible
-            ) {
-                Button("Clear channel", role: .destructive) {
-                    if let erasureChannel, store.erase(.clear, in: erasureChannel) { dismiss() }
-                }
-            }
         }
     }
 }

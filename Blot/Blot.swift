@@ -1469,139 +1469,147 @@ struct PlanNotice: View {
                 if let grant {
                     let job =
                         store.channel.snapshotJob.flatMap { $0.id == proposed.id ? $0 : nil } ?? proposed
-                    NavigationStack {
-                        List {
-                            Section {
-                                if let computer = job.computer {
-                                    Text(computer).font(.headline)
-                                    Text("Uses that computer’s resources. No ChatGPT plan usage.")
-                                }
-                                Text(job.address).textSelection(.enabled)
-                                Label(store.channel.name, systemImage: "number")
-                            } header: {
-                                Text("Public page")
-                            } footer: {
-                                Text(
-                                    "Your computer fetches this page once. An isolated browser reads the saved HTML without scripts or sign-in. Your draft stays here. Review the result before sharing it with ChatGPT."
-                                )
-                            }
-                            Section {
-                                if busy {
-                                    ProgressView("Contacting your computer…")
-                                } else if store.channel.snapshotJob == job {
-                                    if let progress = store.channel.snapshotProgress {
-                                        if progress.step == .scheduled, let date = job.scheduledDate {
-                                            LabeledContent("Scheduled for") {
-                                                Text(
-                                                    date,
-                                                    format: .dateTime.month().day().hour().minute().timeZone()
-                                                )
-                                            }
-                                            Text(
-                                                "Keep the computer awake and the host open. Check back after the scheduled time."
-                                            )
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                        }
-                                        LabeledContent(
-                                            progress.step == .scheduled
-                                                ? "Last confirmed"
-                                                : (progress.step == .running ? "Running" : "Accepted")
-                                        ) {
-                                            Text(progress.confirmed, style: .relative)
-                                        }
-                                    } else {
-                                        Text("Start unconfirmed")
-                                    }
-                                    if store.channel.snapshotStopPending == job.id {
-                                        Text("Stop unconfirmed. The browser may still be running.")
-                                    }
-                                    if watching == job.id && pending == job
-                                        && store.channel.snapshotProgress?.step != .scheduled
-                                    {
-                                        ProgressView("Checking for updates…")
-                                    } else {
-                                        Button("Check status") { perform(.check, grant, job) }
-                                    }
-                                    if grant.readOnly {
-                                        Text("Read-only access. Pair again to stop this browser.")
-                                            .foregroundStyle(.secondary)
-                                        Button("Forget saved access") {
-                                            Task {
-                                                let removed = await BrowserTickets.shared.forget(job)
-                                                guard self.grant?.id == job.id, self.grant?.readOnly == true
-                                                else { return }
-                                                guard removed else {
-                                                    failure =
-                                                        "Couldn’t remove saved access. Unlock your iPhone and try again."
-                                                    return
-                                                }
-                                                reviewed = nil
-                                                self.grant = nil
-                                                pairedChannel = nil
-                                            }
-                                        }
-                                    } else {
-                                        Button("Stop browser", role: .destructive) {
-                                            perform(.stop, grant, job)
-                                        }
-                                    }
-                                } else if !submitted && grant.canStart {
-                                    if grant.allowLater == true {
-                                        Toggle("Read later", isOn: $later)
-                                        if later {
-                                            DatePicker(
-                                                "Read once", selection: $readDate,
-                                                in: Date.now...Date.now.addingTimeInterval(86400),
-                                                displayedComponents: [.date, .hourAndMinute])
-                                            Text(
-                                                "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
-                                            )
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                            if readDate.timeIntervalSince1970 >= grant.expires {
-                                                Text(
-                                                    "Access expires before this read. Pair again with the same job to check or cancel it."
-                                                )
-                                                .font(.footnote).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                    if grant.supportsRecovery
-                                        && (!later || readDate.timeIntervalSince1970 < grant.expires)
-                                    {
-                                        Toggle("Reconnect after closing", isOn: $recoverAfterClose)
-                                        if recoverAfterClose {
-                                            Text(
-                                                "When you reopen Blot, even in another channel, it checks this job using read-only access saved in Keychain until "
-                                                    + Date(timeIntervalSince1970: grant.expires).formatted(
-                                                        date: .omitted, time: .shortened)
-                                                    + ". Keep the computer connected."
-                                            )
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Button(later ? "Schedule one read" : "Read on my computer") {
-                                        perform(.start, grant, job)
-                                    }.disabled(later && readDate <= Date.now)
-                                }
-                                if let notice = store.channel.snapshotFailure, notice.job == job {
-                                    Text(notice.reason.message)
-                                } else if let failure {
-                                    Text(failure).foregroundStyle(.secondary)
-                                }
-                            } footer: {
-                                Text(job.id.uuidString.lowercased()).textSelection(.enabled)
-                            }
-                        }
-                        .navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { reviewed = nil }
-                            }
-                        }
-                    }
-                    .presentationDetents([.medium, .large])
+                    browserDetails(grant, job: job)
                 }
             }
+        }
+
+        @ViewBuilder private func startOptions(_ grant: LocalBrowserGrant, job: SnapshotJob) -> some View {
+            if grant.allowLater == true {
+                Toggle("Read later", isOn: $later)
+                if later {
+                    DatePicker(
+                        "Read once", selection: $readDate,
+                        in: Date.now...Date.now.addingTimeInterval(86400),
+                        displayedComponents: [.date, .hourAndMinute])
+                    Text(
+                        "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    if readDate.timeIntervalSince1970 >= grant.expires {
+                        Text(
+                            "Access expires before this read. Pair again with the same job to check or cancel it."
+                        )
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if grant.supportsRecovery
+                && (!later || readDate.timeIntervalSince1970 < grant.expires)
+            {
+                Toggle("Reconnect after closing", isOn: $recoverAfterClose)
+                if recoverAfterClose {
+                    Text(
+                        "When you reopen Blot, even in another channel, it checks this job using read-only access saved in Keychain until "
+                            + Date(timeIntervalSince1970: grant.expires).formatted(
+                                date: .omitted, time: .shortened)
+                            + ". Keep the computer connected."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Button(later ? "Schedule one read" : "Read on my computer") {
+                perform(.start, grant, job)
+            }.disabled(later && readDate <= Date.now)
+        }
+
+        private func browserDetails(_ grant: LocalBrowserGrant, job: SnapshotJob) -> some View {
+            NavigationStack {
+                List {
+                    Section {
+                        if let computer = job.computer {
+                            Text(computer).font(.headline)
+                            Text("Uses that computer’s resources. No ChatGPT plan usage.")
+                        }
+                        Text(job.address).textSelection(.enabled)
+                        Label(store.channel.name, systemImage: "number")
+                    } header: {
+                        Text("Public page")
+                    } footer: {
+                        Text(
+                            "Your computer fetches this page once. An isolated browser reads the saved HTML without scripts or sign-in. Your draft stays here. Review the result before sharing it with ChatGPT."
+                        )
+                    }
+                    Section {
+                        if busy {
+                            ProgressView("Contacting your computer…")
+                        } else if store.channel.snapshotJob == job {
+                            if let progress = store.channel.snapshotProgress {
+                                if progress.step == .scheduled, let date = job.scheduledDate {
+                                    LabeledContent("Scheduled for") {
+                                        Text(
+                                            date,
+                                            format: .dateTime.month().day().hour().minute().timeZone()
+                                        )
+                                    }
+                                    Text(
+                                        "Keep the computer awake and the host open. Check back after the scheduled time."
+                                    )
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                LabeledContent(
+                                    progress.step == .scheduled
+                                        ? "Last confirmed"
+                                        : (progress.step == .running ? "Running" : "Accepted")
+                                ) {
+                                    Text(progress.confirmed, style: .relative)
+                                }
+                            } else {
+                                Text("Start unconfirmed")
+                            }
+                            if store.channel.snapshotStopPending == job.id {
+                                Text("Stop unconfirmed. The browser may still be running.")
+                            }
+                            if watching == job.id && pending == job
+                                && store.channel.snapshotProgress?.step != .scheduled
+                            {
+                                ProgressView("Checking for updates…")
+                            } else {
+                                Button("Check status") { perform(.check, grant, job) }
+                            }
+                            if grant.readOnly {
+                                Text("Read-only access. Pair again to stop this browser.")
+                                    .foregroundStyle(.secondary)
+                                Button("Forget saved access") {
+                                    Task {
+                                        let removed = await BrowserTickets.shared.forget(job)
+                                        guard self.grant?.id == job.id, self.grant?.readOnly == true
+                                        else { return }
+                                        guard removed else {
+                                            failure =
+                                                "Couldn’t remove saved access. Unlock your iPhone and try again."
+                                            return
+                                        }
+                                        reviewed = nil
+                                        self.grant = nil
+                                        pairedChannel = nil
+                                    }
+                                }
+                            } else {
+                                Button("Stop browser", role: .destructive) {
+                                    perform(.stop, grant, job)
+                                }
+                            }
+                        } else if !submitted && grant.canStart {
+                            startOptions(grant, job: job)
+                        }
+                        if let notice = store.channel.snapshotFailure, notice.job == job {
+                            Text(notice.reason.message)
+                        } else if let failure {
+                            Text(failure).foregroundStyle(.secondary)
+                        }
+                    } footer: {
+                        Text(job.id.uuidString.lowercased()).textSelection(.enabled)
+                    }
+                }
+                .navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { reviewed = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
 
         private var title: String {
