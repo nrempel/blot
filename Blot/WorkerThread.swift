@@ -349,7 +349,9 @@ struct WorkerThread: View {
                 } else if store.loading {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
-                    Button("Choose another account", action: connect).frame(minHeight: 44)
+                    Button(action: connect) {
+                        Text("Choose another account").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 } else if let deadline = store.renewalDeadline, store.label != nil {
                     RenewalNotice(deadline: deadline)
                 } else if let reason = store.state.requestPause, store.label != nil {

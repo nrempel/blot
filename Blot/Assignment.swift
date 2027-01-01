@@ -325,9 +325,13 @@ struct Assignment: View {
                     ResultAlertButton(turn: turn)
                 }
                 if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
-                    Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
-                        .frame(minHeight: 44)
-                        .accessibilityHint("Review which tasks will stop")
+                    Button {
+                        stopping = scope
+                    } label: {
+                        Label("Stop all on this request", systemImage: "stop.circle")
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityHint("Review which tasks will stop")
                 }
                 if !store.tour {
                     Menu("Keep in brief", systemImage: "bookmark") {
@@ -351,23 +355,27 @@ struct Assignment: View {
                     }
                 }
                 if !store.tour, !store.sourceTour, turn.ordinaryAnswer != nil {
-                    Button("Move to new channel", systemImage: "rectangle.stack.badge.plus") {
+                    Button {
                         moving = ConversationMove(store.state, startingAt: turn.id)
                         if moving == nil {
                             store.issue =
                                 "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
                         }
+                    } label: {
+                        Label("Move to new channel", systemImage: "rectangle.stack.badge.plus")
+                            .frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    .frame(minHeight: 44)
                     .accessibilityIdentifier("move-conversation")
                 }
                 if !running && !blocked || !store.tour {
                     Divider()
                     HStack {
                         if !running && !blocked {
-                            Button("Remind me to revisit", systemImage: "bell", action: remind)
-                                .frame(minHeight: 44)
-                                .accessibilityIdentifier("reminder")
+                            Button(action: remind) {
+                                Label("Remind me to revisit", systemImage: "bell")
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("reminder")
                         }
                         if !store.tour {
                             Spacer()
