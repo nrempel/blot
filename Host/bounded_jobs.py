@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import fcntl
 import hashlib
 import hmac
+from http.client import HTTPException
 import ipaddress
 import json
 import os
@@ -336,6 +337,10 @@ def launch_read(folder, state, step):
 
     try:
         container = jobs.launch(browser, step["url"], before_container=before_container, create_only=True)
+    except HTTPException:
+        state.pop("intent")
+        update_status(folder, state, "failed", "source_unavailable")
+        return
     except DOCKER_ERRORS:
         return
     if container:

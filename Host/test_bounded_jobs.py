@@ -138,6 +138,19 @@ class BoundedJobs(unittest.TestCase):
         inspect.assert_called_once()
         fetch.assert_called_once()
 
+    @patch("jobs.docker")
+    @patch("jobs.fetch", side_effect=http.client.IncompleteRead(b"partial", 1))
+    def test_truncated_page_fails_only_the_reading_job(self, fetch, docker):
+        self.key = "00000000-0000-4000-8000-000000000001"
+        self.submit(self.read)
+        sibling = "00000000-0000-4000-8000-000000000002"
+        bounded.submit_job(self.root, sibling, [self.model], pairing_id=sibling)
+        read, model = bounded.recover_jobs(self.root)
+        self.assertEqual((read["status"], read["reason"]), ("failed", "source_unavailable"))
+        self.assertEqual((model["status"], model["reason"]), ("paused", "phone_unreachable"))
+        fetch.assert_called_once()
+        docker.assert_not_called()
+
     @patch("jobs.inspect", return_value=("container", {"Running": True}))
     @patch("jobs.docker", return_value="container")
     @patch("jobs.fetch", return_value=b"public")
