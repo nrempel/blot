@@ -662,7 +662,9 @@ struct Channel: Codable, Identifiable {
         return earlier.filter { visible.contains($0.id) }
     }
 
-    func context(for worker: Worker, includingEvidence: Bool = true) -> [[String: String]] {
+    func context(
+        for worker: Worker, includingEvidence: Bool = true, quotingGitHubText: Bool = false
+    ) -> [[String: String]] {
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
@@ -690,12 +692,16 @@ struct Channel: Codable, Identifiable {
         }
         if let repo = worker.repo, !worker.coverage.isEmpty {
             let formatter = ISO8601DateFormatter()
+            func evidenceText(_ text: String) -> String {
+                quotingGitHubText ? text.debugDescription : text
+            }
             let lines = worker.evidence.map { item in
                 let date = item.committed.map { formatter.string(from: $0) } ?? "undated"
                 let prior = item.reviewedBefore == true ? " [previously reviewed]" : ""
-                let heading = String(item.id.prefix(8)) + prior + " " + date + " " + item.title
+                let heading = String(item.id.prefix(8)) + prior + " " + date + " " + evidenceText(item.title)
                 guard let pulls = item.pulls else { return heading + " [pull requests unchecked]" }
-                return ([heading, pulls.summary] + pulls.items.map(\.label)).joined(separator: "\n  ")
+                return ([heading, pulls.summary] + pulls.items.map { evidenceText($0.label) }).joined(
+                    separator: "\n  ")
             }
             input.append([
                 "role": "user",
