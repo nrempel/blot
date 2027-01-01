@@ -1216,3 +1216,9 @@ The full local Swift suite, format, parse and project checks passed. Twelve priv
 Needs you previews the count and time of the next conflict in Plan my day. The planner groups only the first clash, separates ongoing meetings from overdue tasks and leaves all sharing decisions with the user. Point reminders use absolute minutes. Calendar durations use exact start and end times. The scan uses the existing sorted list of open commitments and requires no new permissions.
 
 Local checks cover the repeated fall hour, same-minute reminders, nested meetings, advancing to a later conflict in a different channel and a follow-up exactly at a short meeting’s end. Queue [VoiceOver, large text and moving selections](device-checks.md#plan-my-day) for the next combined review. No hosted tour.
+
+## Recover a lost browser handback
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53097992030) passed at 54acd23. In the private Debug browser, tapping **Hand back this screen** now saves the attempt before sending the command. Needs you shows an unconfirmed handback until the same job confirms a current pause, progress or a terminal outcome. A stale reply cannot restore the old controls. Reopening the app only checks status.
+
+The local Swift suite, formatting and project checks passed. A controlled disconnect survived relaunch and a late status left the other channel’s draft intact. All 17 local HTTPS checks passed. The handback test used a real paused Chromium screen, checked stale and current replies in Swift, restarted the listener, finished a sibling job and recovered the selected viewport after the handback response was withheld from Swift. [Device checks](device-checks.md#an-uncertain-browser-result) remain open for private networking, VoiceOver and large text. No hosted tour or account session.

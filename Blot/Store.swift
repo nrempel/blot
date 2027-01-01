@@ -872,10 +872,27 @@ final class Store: ObservableObject {
         state = next
     }
 
+    /// Hide controls before dispatch. A lost response can only be
+    /// reconciled by checking this same job, never by replaying finish.
+    func beginHandback(_ job: SnapshotJob, screen: BrowserScreen) throws {
+        guard !locked, !tour, !identityMismatch, job.owner == state.owner,
+            job.inspection == true, channel.id == job.channel, channel.snapshotJob == job,
+            channel.snapshotStopPending == nil, let progress = channel.snapshotProgress,
+            progress.screen == screen, screen.allows(.finish),
+            let index = state.channels.firstIndex(where: { $0.id == job.channel })
+        else { throw Problem("Check the current screen in its original channel.") }
+        var next = state
+        next.channels[index].snapshotProgress = SnapshotProgress(
+            step: .handingBack(UUID(), screen), confirmed: progress.confirmed)
+        try saveSnapshot(next)
+    }
+
     /// Callbacks can arrive after switching channels, or out of order.
     /// Never replace a finished preview or move the selected channel.
     @discardableResult
-    func recordSnapshot(_ job: SnapshotJob, response: Data, status: Int) throws -> SnapshotJob.Outcome {
+    func recordSnapshot(_ job: SnapshotJob, response: Data, status: Int, handback: UUID? = nil) throws
+        -> SnapshotJob.Outcome
+    {
         guard !locked, !tour, !identityMismatch, job.owner == state.owner,
             let index = state.channels.firstIndex(where: { $0.id == job.channel && $0.snapshotJob == job })
         else { throw Problem("Check the original job and account.") }
@@ -890,8 +907,11 @@ final class Store: ObservableObject {
         var next = state
         next.channels[index].snapshotReservedAt = nil
         let step: SnapshotProgress.Step
+        var priorScreen = previous?.screen
+        if case .handingBack(_, let screen) = previous?.step { priorScreen = screen }
         switch outcome {
         case .accepted:
+            if previous?.handback != nil || previous?.step == .handedBack { return .running }
             if let screen = previous?.screen { return .inspecting(screen) }
             if previous?.step == .running { return .running }
             step = .accepted
@@ -899,17 +919,20 @@ final class Store: ObservableObject {
             if previous?.step == .running { return .running }
             step = .scheduled
         case .inspecting(let screen):
-            if let latest = previous?.screen {
-                if latest.revision > screen.revision { return .inspecting(latest) }
+            guard previous?.handback == handback, previous?.step != .handedBack else { return .running }
+            if let latest = priorScreen {
+                if latest.revision > screen.revision {
+                    return handback == nil ? .inspecting(latest) : .running
+                }
                 guard latest.expires == screen.expires, latest.revision != screen.revision || latest == screen
                 else { throw Problem.invalid }
-                if latest == screen { return outcome }
+                if latest == screen && handback == nil { return outcome }
             }
             step = .inspecting(screen)
         case .running:
             // A status read may have started before the new screen arrived.
-            if previous?.screen != nil { return .running }
-            step = .running
+            if previous?.screen != nil || previous?.handback != handback { return .running }
+            step = handback != nil || previous?.step == .handedBack ? .handedBack : .running
         case .ready(let file):
             next.channels[index].snapshotStopPending = nil
             step = .ready(file)
@@ -3083,6 +3106,10 @@ final class Store: ObservableObject {
                     try saveSnapshot(next)
                 }
             }
+            if let (command, screen) = control, command == .finish {
+                try beginHandback(job, screen: screen)
+            }
+            let handback = state.channels.first(where: { $0.snapshotJob == job })?.snapshotProgress?.handback
             let session = browserSession
             #if os(iOS)
                 if action == .start, recoverAfterClose, grant.supportsRecovery {
@@ -3105,7 +3132,7 @@ final class Store: ObservableObject {
             guard let http = response as? HTTPURLResponse, http.mimeType == "application/json",
                 http.statusCode == (action == .start ? 202 : 200)
             else { throw Problem("The host couldn’t confirm this job. Check the same job again.") }
-            let result = try recordSnapshot(job, response: data, status: http.statusCode)
+            let result = try recordSnapshot(job, response: data, status: http.statusCode, handback: handback)
             #if os(iOS)
                 if job.computer != nil, pendingBrowser(grant) == nil {
                     await BrowserTickets.shared.forget(job)

@@ -1887,8 +1887,10 @@ struct PlanNotice: View {
                                 }
                                 LabeledContent(
                                     progress.step == .scheduled || progress.screen != nil
+                                        || progress.handback != nil
                                         ? "Last confirmed"
-                                        : (progress.step == .running ? "Running" : "Accepted")
+                                        : (progress.step == .running || progress.step == .handedBack
+                                            ? "Running" : "Accepted")
                                 ) {
                                     Text(progress.confirmed, style: .relative)
                                 }
@@ -1897,6 +1899,10 @@ struct PlanNotice: View {
                             }
                             if store.channel.snapshotStopPending == job.id {
                                 Text("Stop unconfirmed. The browser may still be running.")
+                            } else if store.channel.snapshotProgress?.handback != nil {
+                                Text(
+                                    "Handback unconfirmed. Check status to see whether the browser is still paused."
+                                )
                             }
                             if watching == job.id && pending == job
                                 && store.channel.snapshotProgress?.step != .scheduled
@@ -1960,6 +1966,9 @@ struct PlanNotice: View {
             if store.channel.snapshotJob == nil { return "Read a page on your computer" }
             if let job = store.channel.snapshotJob {
                 if store.channel.snapshotStopPending == job.id { return "Stop unconfirmed · Check browser" }
+                if store.channel.snapshotProgress?.handback != nil {
+                    return "Handback unconfirmed · Check browser"
+                }
                 if disconnected == job.id { return "Status unavailable · Check browser" }
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
                     return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)

@@ -330,6 +330,8 @@ Lose the connection after submitting a read. Reopen after 90 seconds and find **
 
 Interrupt the connection after asking Blot to stop. **Browser stop unconfirmed** should survive relaunch even when the last screen was waiting for you. Check status from a new invitation. A completed page still goes to review. A confirmed stop clears the prompt. Separately stop the host outside Blot and confirm the unexpected interruption stays visible until dismissed. Check large text and VoiceOver for each status.
 
+Interrupt the connection during **Hand back this screen**. Relaunch and check that **Browser handback unconfirmed** replaces the prompt to choose a screen. Reconnect to the original job. A fresh paused response should restore controls only with an active control grant. Check that a completed read preserves the chosen image, a second draft stays selected and relaunch sends no handback command. Try VoiceOver at the largest text size.
+
 ## One scheduled browser read
 
 With the [private host](../Host/README.md#schedule-one-public-read), pair once without the scheduling flag. Verify there is no time picker. Pair with the flag and schedule one public page for a few minutes ahead. Check VoiceOver, large text and time zone. Close Blot before the read and confirm no page has been fetched yet. Return after the chosen time. Open **Needs you** and tap the scheduled read. Check the timestamp and review the page before attaching. Close the review and confirm the row persists across relaunch. Keep the page for comparison and verify the row clears. Repeat with result muting enabled and check the ready row stays hidden. The original draft and other channels should stay untouched.

@@ -2178,6 +2178,8 @@ extension Channel {
         let title: String
         if stopping {
             title = "Browser stop unconfirmed"
+        } else if snapshotProgress?.handback != nil {
+            title = "Browser handback unconfirmed"
         } else {
             guard snapshotProgress?.screen == nil else { return nil }
             let scheduled = snapshotProgress?.step == .scheduled ? job.scheduledDate : nil
@@ -2241,7 +2243,14 @@ struct SnapshotProgress: Codable, Equatable {
     enum Step: Codable, Equatable {
         case accepted, scheduled, running
         case inspecting(BrowserScreen)
+        case handingBack(UUID, BrowserScreen)
+        case handedBack
         case ready(Passage)
+    }
+
+    var handback: UUID? {
+        if case .handingBack(let attempt, _) = step { return attempt }
+        return nil
     }
 
     let step: Step

@@ -95,6 +95,8 @@ python3 Host/private_phone.py --allow-inspection --wikipedia
 
 Pair, choose an article and turn on **Choose a screen** before reading. This option only works for immediate reads. Chromium applies a narrow reading layout and pauses on the saved HTML for up to four minutes. Tap the image to enlarge it or read the nearby text. Use **Up** and **Down** for up to 60 overlapping steps. **Hand back this screen** resumes text extraction and keeps that image with the result. **Stop browser** ends the job. A timeout or an oversized image interrupts inspection without attaching anything.
 
+If the connection drops during handback, look for **Browser handback unconfirmed** in **Needs you**. Blot hides the old controls and saves the job before sending the command. Check status on the same job. If the computer confirms it’s still paused, you can choose to hand back again with a current control grant. Reopening Blot never sends the command again.
+
 If disconnected, check the original job. For a new listener use `python3 Host/private_phone.py --allow-inspection --resume JOB_ID` and pair again before the pause expires. A saved read key can display the last screen but cannot move it. Each command names a screen revision. An old command cannot move a newer screen.
 
 Chromium has no network access. Styles, images and scripts from other requests are absent. The short excerpt can include text from a paragraph that extends beyond the image. Scrolling never changes the first 8,000 characters offered for review. Only sending an attached result shares page text with OpenAI. The image and scrolling excerpt stay out of the request.

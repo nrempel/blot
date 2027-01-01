@@ -700,8 +700,24 @@ import Foundation
             guard patch.httpMethod == "PATCH", patch.url == request.url, let body = patch.httpBody else {
                 throw Problem.invalid
             }
+            if command == .finish {
+                // A pre-handback status response cannot restore the controls.
+                try store.beginHandback(job, screen: screen)
+                let attempt = store.channel.snapshotProgress!.handback!
+                try store.recordSnapshot(job, response: result, status: 200)
+                guard store.channel.snapshotProgress?.screen == nil else { throw Problem.invalid }
+                // No PATCH was sent. A fresh GET of the same pause restores it.
+                try store.recordSnapshot(job, response: result, status: 200, handback: attempt)
+                guard store.channel.snapshotProgress?.screen == screen else { throw Problem.invalid }
+                try store.beginHandback(job, screen: screen)
+                try store.recordSnapshot(job, response: result, status: 200, handback: attempt)
+                guard store.channel.snapshotProgress?.handback != nil else { throw Problem.invalid }
+            }
             print(String(decoding: body, as: UTF8.self))
         } else {
+            if job.inspection == true {
+                guard store.channel.snapshotProgress?.handback != nil else { throw Problem.invalid }
+            }
             guard store.pendingBrowser(grant) == job, let result = exchange.result,
                 case .ready = try store.recordSnapshot(job, response: result, status: 200),
                 store.channel.id == selected,
@@ -901,6 +917,25 @@ import Foundation
     store.state.owner = UUID()
     assert(!item.id.available(in: store.state, now: now))
     store.state.owner = target.owner
+    try store.beginHandback(target, screen: screen)
+    rejects { try store.beginHandback(target, screen: screen) }
+    let resumed = Store(localFolder: root)
+    let attempt = resumed.channel.snapshotProgress!.handback!
+    let handback = resumed.state.attention(at: now)
+    assert(handback.count == 1 && handback[0].title == "Browser handback unconfirmed")
+    assert(handback[0].id.available(in: resumed.state, now: now))
+    assert(!item.id.available(in: resumed.state, now: now))
+    let running = try JSONSerialization.data(withJSONObject: [
+        "id": target.id.uuidString, "url": target.address, "status": "running",
+    ])
+    try resumed.recordSnapshot(target, response: running, status: 200)
+    assert(resumed.channel.snapshotProgress?.handback == attempt)
+    assert(resumed.createChannel(named: "Second job"))
+    resumed.channel.draft = "Unrelated"
+    try resumed.recordSnapshot(target, response: running, status: 200, handback: attempt)
+    assert(resumed.channel.draft == "Unrelated" && resumed.state.attention(at: now).isEmpty)
+    assert(resumed.state.channels.first?.snapshotProgress?.step == .handedBack)
+    print("Lost handback survives relaunch, ignores stale status and reconciles in the original channel")
     store.channel.snapshotStopPending = target.id
     assert(!item.id.available(in: store.state, now: now))
     assert(store.save())
