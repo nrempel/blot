@@ -7,6 +7,7 @@ struct Channels: View {
     @State private var query = ""
     @State private var creating = false
     @State private var needs = false
+    @State private var planning = false
     @State private var showArchive = false
     @State private var completing: AttentionItem?
     @State private var actionError: String?
@@ -37,30 +38,10 @@ struct Channels: View {
                     if needs || !items.isEmpty {
                         attentionFilter(attention)
                     }
+                    if query.isEmpty, !store.tour, !store.sourceTour, !store.identityMismatch {
+                        planLink(at: time.date)
+                    }
                     if needs {
-                        if query.isEmpty, !store.tour, !store.sourceTour, !store.identityMismatch {
-                            let available = DayPlan.available(in: store.state, at: time.date)
-                            if available.count >= 2 {
-                                NavigationLink {
-                                    PlanDay { dismiss() }
-                                } label: {
-                                    Label {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("Plan my day")
-                                            if let conflict = DayPlan.nextConflict(
-                                                in: available, at: time.date)
-                                            {
-                                                Text(conflict.title(at: time.date))
-                                                    .font(.subheadline).foregroundStyle(.secondary)
-                                                    .privacySensitive()
-                                            }
-                                        }
-                                    } icon: {
-                                        Image(systemName: "sun.max")
-                                    }
-                                }.accessibilityIdentifier("plan-day")
-                            }
-                        }
                         attentionRows(query.isEmpty ? attention : AttentionList(items, matching: query))
                     } else {
                         if query.isEmpty && !sidebar.active.isEmpty {
@@ -152,6 +133,9 @@ struct Channels: View {
             } message: {
                 Text(actionError ?? "")
             }
+            .navigationDestination(isPresented: $planning) {
+                PlanDay { dismiss() }
+            }
             .navigationDestination(isPresented: $creating) {
                 NewChannel { dismiss() }
             }
@@ -205,6 +189,29 @@ struct Channels: View {
                 WorkingInk()
                 Text("Working · " + String(count))
             }
+        }
+    }
+
+    @ViewBuilder private func planLink(at date: Date) -> some View {
+        let available = DayPlan.available(in: store.state, at: date)
+        let conflict = DayPlan.nextConflict(in: available, at: date)
+        if available.count >= 2 && (needs || conflict != nil) {
+            Button {
+                planning = true
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Plan my day")
+                        if let conflict {
+                            Text(conflict.title(at: date))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                .privacySensitive()
+                        }
+                    }
+                } icon: {
+                    Image(systemName: conflict == nil ? "sun.max" : "calendar.badge.exclamationmark")
+                }
+            }.accessibilityIdentifier("plan-day")
         }
     }
 
@@ -1570,6 +1577,8 @@ private struct PlanDay: View {
     @State private var chosen = [DayPlan.Entry]()
     @State private var timeOnly = Set<UUID>()
     @State private var review: DayPlan?
+    @State private var moving: DayPlan.Move?
+    @State private var movedTo: Date?
     @State private var problem: String?
     let finish: () -> Void
 
@@ -1608,6 +1617,10 @@ private struct PlanDay: View {
                             )
                             .font(.subheadline)
                         }
+                        if let movedTo {
+                            Label("Moved to " + formatted(movedTo), systemImage: "checkmark.circle")
+                                .font(.subheadline).privacySensitive()
+                        }
                         if stale {
                             Button("Remove changed selections") {
                                 chosen.removeAll { !available.contains($0) }
@@ -1618,7 +1631,9 @@ private struct PlanDay: View {
                     if let conflict {
                         rows(
                             conflict.title(at: clock.date), entries: conflict.entries,
-                            simultaneous: [], overlaps: [])
+                            simultaneous: [], overlaps: [],
+                            moves: DayPlan.moves(
+                                for: conflict, among: available, owner: store.state.owner, at: clock.date))
                     }
                     rows(
                         "In progress",
@@ -1679,7 +1694,29 @@ private struct PlanDay: View {
         }
         .navigationTitle("Plan my day").navigationBarTitleDisplayMode(.inline)
         .alert(
-            "Draft unchanged",
+            "Move this follow-up?",
+            isPresented: Binding(
+                get: { moving != nil }, set: { if !$0 { moving = nil } }
+            ), presenting: moving
+        ) { move in
+            Button("Move follow-up") {
+                do {
+                    try store.moveFollowUp(move)
+                    chosen.removeAll { $0.id == move.entry.id }
+                    timeOnly.remove(move.entry.id)
+                    movedTo = move.date
+                } catch { problem = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { move in
+            Text(
+                verbatim: move.entry.name + " · " + move.entry.item.text + "\n" + formatted(move.entry.date)
+                    + " → " + formatted(move.date)
+                    + "\n\nBlot checked only the items listed here. This removes any Blot reminder for this follow-up. Set a new alert in the brief."
+            )
+        }
+        .alert(
+            "Nothing changed",
             isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
         ) {
             Button("OK") { problem = nil }
@@ -1688,8 +1725,13 @@ private struct PlanDay: View {
         }
     }
 
+    private func formatted(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
+    }
+
     @ViewBuilder private func rows(
-        _ title: String, entries: [DayPlan.Entry], simultaneous: Set<UUID>, overlaps: Set<UUID>
+        _ title: String, entries: [DayPlan.Entry], simultaneous: Set<UUID>, overlaps: Set<UUID>,
+        moves: [DayPlan.Move] = []
     )
         -> some View
     {
@@ -1733,6 +1775,21 @@ private struct PlanDay: View {
                         }.buttonStyle(.plain)
                             .disabled(!selected && chosen.count >= DayPlan.limit)
                             .accessibilityAddTraits(selected ? .isSelected : [])
+                        if let move = moves.first(where: { $0.entry.id == entry.id }) {
+                            Button {
+                                moving = move
+                            } label: {
+                                Label(
+                                    "Move to " + formatted(move.date) + "…",
+                                    systemImage: "clock.arrow.circlepath"
+                                )
+                                .font(.subheadline).multilineTextAlignment(.leading)
+                                .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityHint(Text("Review a new time for " + entry.item.text))
+                            .privacySensitive()
+                        }
                         if selected {
                             Toggle(
                                 "Time only",

@@ -298,3 +298,70 @@ func checkAttention() throws {
     assert(restored.channel.context(for: job).contains { $0["content"] == review.file.modelContent })
     print("Day plan validates each selection, omits channel metadata and preserves drafts across relaunch")
 }
+
+@MainActor func checkConflictMove() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let now = Date(timeIntervalSince1970: 1_793_509_200)
+    func after(_ minutes: Int) -> Date { now.addingTimeInterval(Double(minutes) * 60) }
+    let store = Store(localFolder: root)
+    let meeting = BriefItem(
+        kind: .commitment, text: "Meeting", due: now, calendarCopy: true, calendarEnd: after(50))
+    let next = BriefItem(
+        kind: .commitment, text: "Next", due: after(50), calendarCopy: true, calendarEnd: after(75))
+    let point = BriefItem(kind: .commitment, text: "Due", due: after(75).addingTimeInterval(30))
+    let task = BriefItem(kind: .commitment, text: "Flexible", shared: true, due: after(5))
+    var other = Channel(name: "Work", draft: "Keep writing")
+    other.savedItems = [task]
+    store.state.channels[0].savedItems = [meeting, next, point]
+    store.state.channels.append(other)
+    let before = store.state
+    func suggestions() -> [DayPlan.Move] {
+        let entries = DayPlan.available(in: store.state, at: now)
+        guard let conflict = DayPlan.nextConflict(in: entries, at: now) else { return [] }
+        return DayPlan.moves(for: conflict, among: entries, owner: store.state.owner, at: now)
+    }
+    let moves = suggestions()
+    assert(moves.count == 1 && moves[0].date == after(90))
+    let move = moves[0]
+    var cleared = [UUID]()
+    store.clearDueAlert = { cleared.append($0) }
+    store.state.channels[0].savedItems?.append(BriefItem(kind: .commitment, text: "New", due: after(90)))
+    rejects { try store.moveFollowUp(move, now: now) }
+    store.state = before
+    store.state.channels[0].savedItems?[0].calendarEnd = after(1450)
+    assert(suggestions().isEmpty)
+    store.state = before
+    store.state.channels[1].savedItems?[0].recurrence = FollowUpRecurrence(.daily, starting: after(5))
+    assert(suggestions().isEmpty)
+    store.state = before
+    store.state.channels[1].savedItems?[0].calendarReceipt = CalendarReceipt(id: UUID())
+    assert(suggestions().isEmpty)
+    store.state = before
+    store.state.owner = UUID()
+    rejects { try store.moveFollowUp(move, now: now) }
+    store.state = before
+    store.state.channels[1].muteResults = true
+    rejects { try store.moveFollowUp(move, now: now) }
+    store.state = before
+    rejects { try store.moveFollowUp(move, now: after(6)) }
+    assert(cleared.isEmpty)
+    let faulty = root.appendingPathComponent("fault")
+    let failed = Store(localFolder: faulty)
+    failed.state = before
+    failed.clearDueAlert = { cleared.append($0) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data("occupied".utf8).write(to: faulty)
+    rejects { try failed.moveFollowUp(move, now: now) }
+    assert(cleared.isEmpty && failed.state.channels[1].brief == [task])
+    try store.moveFollowUp(move, now: now)
+    rejects { try store.moveFollowUp(move, now: now) }
+    assert(cleared == [task.reminderID])
+    let restored = Store(localFolder: root)
+    let updated = restored.state.channels[1].brief[0]
+    assert(updated.id == task.id && updated.due == move.date && updated.shared)
+    assert(updated.reminderID != task.reminderID)
+    assert(restored.state.selected == before.selected && restored.channel.brief == before.channels[0].brief)
+    assert(restored.state.channels[1].draft == other.draft)
+    print("Conflict move, clock change, stale suggestions, storage failure and reminder retirement passed")
+}

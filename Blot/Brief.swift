@@ -669,7 +669,13 @@ struct DayPlan: Identifiable {
         floor(date.timeIntervalSinceReferenceDate / 60)
     }
 
-    struct Conflict {
+    struct Move: Equatable {
+        let owner: UUID?
+        let entry: Entry
+        let date: Date
+    }
+
+    struct Conflict: Equatable {
         let date: Date
         let entries: [Entry]
     }
@@ -702,6 +708,33 @@ struct DayPlan: Identifiable {
             }
         }
         return nil
+    }
+
+    /// Suggest a deadline, never a duration or a claim of availability.
+    /// Walk the sorted entries once, advancing past each busy interval.
+    static func moves(for conflict: Conflict, among available: [Entry], owner: UUID?, at now: Date) -> [Move]
+    {
+        let flexible = conflict.entries.filter {
+            $0.item.calendarCopy != true && $0.item.calendarReceipt == nil && $0.item.recurrence == nil
+        }
+        guard !flexible.isEmpty else { return [] }
+        let quarter: TimeInterval = 15 * 60
+        func rounded(_ time: Date, up: Bool) -> Date {
+            let units = time.timeIntervalSinceReferenceDate / quarter
+            return Date(timeIntervalSinceReferenceDate: (up ? ceil(units) : floor(units) + 1) * quarter)
+        }
+        var candidate = rounded(max(now, conflict.date), up: false)
+        for entry in available {
+            if let end = entry.item.calendarEnd {
+                if entry.date <= candidate && candidate < end {
+                    candidate = rounded(end, up: true)
+                }
+            } else if minute(entry.date) == minute(candidate) {
+                candidate = rounded(candidate, up: false)
+            }
+        }
+        guard candidate <= FollowUpWindow.horizon(from: now) else { return [] }
+        return flexible.map { Move(owner: owner, entry: $0, date: candidate) }
     }
 
     static func simultaneous(_ entries: [Entry]) -> Set<UUID> {

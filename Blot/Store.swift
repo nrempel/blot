@@ -2223,6 +2223,29 @@ final class Store: ObservableObject {
         state = updated
     }
 
+    /// Recompute the suggestion just before committing. A new event, a
+    /// changed title or a different profile invalidates the old preview.
+    func moveFollowUp(_ move: DayPlan.Move, now: Date = .now) throws {
+        let available = DayPlan.available(in: state, at: now)
+        guard !locked, !tour, !sourceTour, !identityMismatch,
+            let conflict = DayPlan.nextConflict(in: available, at: now),
+            DayPlan.moves(for: conflict, among: available, owner: state.owner, at: now).contains(move),
+            let index = state.channels.firstIndex(where: { $0.id == move.entry.channel }),
+            let position = state.channels[index].brief.firstIndex(of: move.entry.item)
+        else { throw Problem("The schedule changed. Check the conflict again.") }
+        var next = state
+        var moved = move.entry.item
+        moved.due = move.date
+        moved.inheritReminder(from: move.entry.item)
+        next.channels[index].savedItems?[position] = moved
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the new time. Check available storage.")
+        }
+        state = next
+        clearDueAlert(move.entry.item.reminderID)
+    }
+
     func prepareDay(_ review: DayPlan, saving: DraftToSave? = nil, now: Date = .now) throws {
         guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil, draftReview == nil, direction == nil, state.owner == review.owner,
