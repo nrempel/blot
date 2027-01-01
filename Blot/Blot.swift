@@ -1720,6 +1720,7 @@ struct PlanNotice: View {
         @State private var reviewed: SnapshotJob?
         @State private var inspecting = false
         @State private var later = false
+        @State private var savedQuestion: DraftToSave?
         @State private var quietIfMatching = false
         @State private var readDate = Date()
         @State private var submitted = false
@@ -1766,6 +1767,7 @@ struct PlanNotice: View {
                         recoverAfterClose = false
                         later = false
                         quietIfMatching = false
+                        savedQuestion = nil
                         readDate = Date(
                             timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600)
                         reviewed = job
@@ -1874,6 +1876,20 @@ struct PlanNotice: View {
 
         @ViewBuilder private func startOptions(_ grant: LocalBrowserGrant, job: SnapshotJob) -> some View {
             let deadline = grant.returnDeadline(for: later ? Int(readDate.timeIntervalSince1970) : nil)
+            if let draft = store.draftToSave(in: job.channel), store.channel.archived != true {
+                Toggle(
+                    "Save question with this read",
+                    isOn: Binding(
+                        get: { savedQuestion == draft },
+                        set: { savedQuestion = $0 ? draft : nil }))
+                if savedQuestion == draft {
+                    Text(verbatim: draft.text)
+                    Text(
+                        "This frees the composer. Only the page address goes to your computer. The question stays in Saved Drafts until you open it."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if grant.allowInspection == true && !later {
                 Toggle("Choose a screen", isOn: $inspecting)
                 if inspecting {
@@ -2189,6 +2205,7 @@ struct PlanNotice: View {
                 }
             }
             let job = submission
+            let question = action == .start ? savedQuestion : nil
             let recover =
                 recoverAfterClose
                 && (grant.returnDeadline(for: job.scheduledFor) != nil
@@ -2199,7 +2216,8 @@ struct PlanNotice: View {
                 defer { busy = false }
                 do {
                     let outcome = try await store.localBrowser(
-                        grant, job: job, action: action, recoverAfterClose: recover, control: control)
+                        grant, job: job, action: action, recoverAfterClose: recover, control: control,
+                        question: question)
                     submitted = true
                     switch outcome {
                     case .ready: reviewed = nil

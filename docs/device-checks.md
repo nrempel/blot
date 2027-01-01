@@ -412,3 +412,7 @@ Open two different finished versions of a report with Markdown headings. Choose 
 ## Choose a screen while a second job runs
 
 Use the [private inspection setup](../Host/README.md#choose-a-screen) with two approved pages. Keep a draft in each channel. Enable screen selection and reconnect on the long page only. With VoiceOver and large text, read the nearby text, move down once and enlarge the image. Verify the second job finishes independently. Relaunch and confirm saved access permits viewing only. Pair again for the original job with inspection enabled and hand back the same screen before expiry. Verify the final image, original URL and unchanged draft. Review the text before attaching. Repeat with a timeout and confirm no attachment, replacement read or message.
+
+## Return to a private browser question (Debug)
+
+Follow the [private pairing instructions](../Host/README.md#pair-a-debug-iphone-over-private-https). Start with a plain draft and turn on **Save question with this read** and **Reconnect after closing**. Schedule a supported page, write a second draft, switch channels and reopen after the read. Verify that the selected channel and its composer stay put. In **Needs you**, review the original question and page address. With VoiceOver and large text, distinguish **Attach to saved question** from **Attach**. Choose the former and verify the original draft and reviewed page appear together, the second draft is saved and nothing sends. Repeat after deleting the saved question and check the shortcut disappears.

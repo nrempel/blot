@@ -1382,3 +1382,9 @@ The [unsigned iOS build](https://github.com/nrempel/blot/actions/runs/5311616063
 Replies to long answers now offer Beginning or End with an exact preview. The ending includes an omission notice within the 6,000-character limit. A live review holds its place until explicitly refreshed, including beyond that limit. Comparison consent remains separate. The original transcript survives interruption and retry.
 
 The local Swift suite and 19 host checks passed along with lint, parsing and project checks. The transport fixture verified the serialized request, Unicode boundaries, stale replacement rejection, full local recovery and retry defaults. No live model request or tour. Pending combined device review includes the picker at accessibility sizes, streaming refresh and comparison consent.
+
+## Keep a question with a private browser read
+
+[Portable CI](https://github.com/nrempel/blot/actions/runs/53117301640) passed on 37a371b. Debug browser reads now offer to save a plain question at reservation time. Only the channel stores the link to Saved Drafts. The host and read ticket never receive the question. Review can restore it and attach the page in one local save while preserving a newer draft. Deleted and changed drafts fail closed. A failed read leaves the saved question available.
+
+Local Swift, 19 host checks, formatting, parsing and project checks passed. The first live host suite passed 18 of 20 checks. Two tests mistakenly attached during recovery before the separate attachment step. After separating the steps, the affected offline and live Wikipedia checks passed, as did the extended scheduled Chromium test with simulated control expiry. Each checked local attachment after client exit, newer drafts in two channels and no automatic send. Device pairing, VoiceOver and accessibility sizes await a combined review. No tour or ChatGPT inference.

@@ -701,6 +701,26 @@ struct PageReviewSheet: View {
                             + ". Attach to include the source and page text when you send your message to OpenAI."
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
+                    if store.pageReview == review, let question = store.channel.snapshotQuestion {
+                        let saving = store.draftToSave(in: review.id)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Saved question").font(.subheadline.weight(.medium))
+                            Text(verbatim: question.text)
+                            Button {
+                                finish(.resume(question, saving: saving))
+                            } label: {
+                                Label("Attach to saved question", systemImage: "text.bubble")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(!store.canAttachPage || (saving == nil && !store.channel.emptyComposer))
+                            .accessibilityIdentifier("resume-page-question")
+                            if saving != nil {
+                                Text("Your current draft will move to Saved Drafts.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     if let saved = store.channel.comparisonPage, store.pageReview == review,
                         let comparison = PageComparison(saved: saved, incoming: review.file)
                     {

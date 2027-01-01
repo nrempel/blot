@@ -245,6 +245,7 @@ class Pairing(unittest.TestCase):
                     self.assertEqual(client("private-read", archive, {
                         "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
                     }), "recovered read-only")
+                    self.assertEqual(client("attach", archive, self.job), "attached " + PAGES[0])
                     print("Scheduled Chromium result recovered after simulated control expiry without re-pairing")
         finally:
             cancel.set()

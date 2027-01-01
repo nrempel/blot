@@ -19,6 +19,37 @@ import Foundation
             "untrustedPage": ["text": "Evidence", "truncated": false, "title": "Source"],
         ])
     }
+    do {
+        let folder = root.appendingPathComponent("question")
+        let client = Store(localFolder: folder)
+        client.state = store.state
+        let question = client.draftToSave(in: job.channel)!
+        client.channel.draft = "Changed"
+        rejects { try client.reserveSnapshot(job, question: question) }
+        assert(client.channel.snapshotJob == nil && client.channel.savedDrafts == nil)
+        client.channel.draft = question.text
+        try client.reserveSnapshot(job, question: question)
+        let saved = client.channel.snapshotQuestion!
+        assert(client.channel.draft.isEmpty && saved.text == question.text)
+        assert(client.createChannel(named: "Another"))
+        client.channel.draft = "Elsewhere"
+        try client.recordSnapshot(job, response: receipt("finished"), status: 200)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.draft == "Elsewhere")
+        restored.open(job.channel)
+        let review = restored.pageReview!
+        assert(restored.channel.snapshotQuestion == saved && restored.channel.passage == nil)
+        restored.channel.draft = "New draft"
+        let replacement = restored.draftToSave(in: job.channel)!
+        restored.channel.draft = "Updated draft"
+        rejects { try restored.finishSnapshot(review, choice: .resume(saved, saving: replacement)) }
+        assert(restored.pageReview == review && restored.channel.draft == "Updated draft")
+        let updated = restored.draftToSave(in: job.channel)!
+        try restored.changeDraft(.delete(saved), in: job.channel, owner: job.owner)
+        rejects { try restored.finishSnapshot(review, choice: .resume(saved, saving: updated)) }
+        assert(restored.channel.snapshotQuestion == nil && restored.pageReview == review)
+        print("Browser question survives a channel switch and rejects changed or removed drafts")
+    }
     let host = "blot-box.example.ts.net"
     let pairing = try LocalBrowserGrant.pairingRequest(host: host, code: "00000001")
     assert(pairing.url?.absoluteString == "https://blot-box.example.ts.net:8443/v1/pair")
@@ -724,6 +755,9 @@ import Foundation
             let origin = store.state.channels.first(where: { $0.id == job.channel }),
             store.pageReview(in: origin)?.job == job, origin.passage == nil, origin.turns.isEmpty
         else { throw Problem.invalid }
+        guard origin.snapshotQuestion?.text == "Which details matter?", origin.draft.isEmpty else {
+            throw Problem.invalid
+        }
         print("recovered read-only")
         return
     }
@@ -773,8 +807,9 @@ import Foundation
             store.channel.draft =
                 job.address.hasPrefix(BrowserSource.wikipedia)
                 ? "Review before sending" : "Review " + job.address
-            try store.reserveSnapshot(job)
             if let name = ProcessInfo.processInfo.environment["BLOT_TEST_TICKET_FD"] {
+                store.channel.draft = "Which details matter?"
+                try store.reserveSnapshot(job, question: store.draftToSave(in: job.channel))
                 // The parent keeps the read credential in memory across client exits.
                 // Never route it to standard output, logs or the workspace.
                 guard let fd = Int32(name), fd > 2 else { throw Problem.invalid }
@@ -783,6 +818,8 @@ import Foundation
                 store.channel.draft = "Keep writing"
                 guard store.save() else { throw Problem.invalid }
                 try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job, onAppReturn: true)))
+            } else {
+                try store.reserveSnapshot(job)
             }
             if exchange.due != nil || exchange.inspection == true {
                 print(request.url!.path)
@@ -893,21 +930,36 @@ import Foundation
         guard let review = store.pageReview, review.job == job, review.file == file else {
             throw Problem.invalid
         }
-        try store.finishSnapshot(review, choice: .attach)
+        if let question = origin.snapshotQuestion {
+            guard question.text == "Which details matter?", item.detail == question.text,
+                origin.draft.isEmpty
+            else { throw Problem.invalid }
+            store.channel.draft = "A later thought"
+            try store.finishSnapshot(
+                review, choice: .resume(question, saving: store.draftToSave(in: job.channel)))
+        } else {
+            try store.finishSnapshot(review, choice: .attach)
+        }
         let restored = Store(localFolder: folder)
         assert(!item.id.available(in: restored.state, now: .now))
         let article = job.address.hasPrefix(BrowserSource.wikipedia)
         let draft =
             job.computer == nil && restored.state.channels.count == 1 || article
             ? "Review before sending" : "Review " + job.address
-        assert(origin.draft == draft)
-        assert(restored.channel.passage == file && restored.channel.draft == draft)
+        if let question = origin.snapshotQuestion {
+            assert(restored.channel.snapshotJob == nil && restored.channel.snapshotQuestionID == nil)
+            assert(restored.channel.savedDrafts?.map(\.text) == ["A later thought"])
+            assert(restored.channel.draft == question.text && restored.channel.turns.isEmpty)
+        } else {
+            assert(origin.draft == draft && restored.channel.draft == draft)
+        }
+        assert(restored.channel.passage == file)
         if let frame = restored.channel.passage?.source?.viewport {
             assert(frame.valid && !file.modelContent.contains(frame.png.base64EncodedString()))
             assert(!file.source!.citation.contains(frame.png.base64EncodedString()))
         }
         for other in restored.state.channels where other.id != origin.id {
-            if article {
+            if article || origin.snapshotQuestion != nil {
                 assert(other.name == "Elsewhere" && other.draft == "Keep writing" && other.passage == nil)
                 continue
             }

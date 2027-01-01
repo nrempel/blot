@@ -122,6 +122,7 @@ struct Channel: Codable, Identifiable {
         }
     }
     var snapshotJob: SnapshotJob?
+    var snapshotQuestionID: UUID?
     var snapshotReservedAt: Date?
     var snapshotProgress: SnapshotProgress?
     var snapshotFailure: SnapshotFailure?
@@ -2069,6 +2070,11 @@ extension Channel {
         return old.title == new.title && saved.text == incoming.text
     }
 
+    var snapshotQuestion: SavedDraft? {
+        guard snapshotJob != nil, let snapshotQuestionID else { return nil }
+        return savedDrafts?.first { $0.id == snapshotQuestionID }
+    }
+
     // Only completed remote jobs need a prompt. Local imports already went
     // through the picker and stay available from the original channel.
     func pageAttention(owner: UUID?) -> AttentionItem? {
@@ -2083,7 +2089,7 @@ extension Channel {
             channel: name, archived: false,
             title: comparison?.summary
                 ?? (job.scheduledDate == nil ? "Review page" : "Review scheduled read"),
-            detail: job.address, kind: .ready, date: progress.confirmed)
+            detail: snapshotQuestion?.text ?? job.address, kind: .ready, date: progress.confirmed)
     }
 
     func repositoryAttention(owner: UUID?) -> AttentionItem? {

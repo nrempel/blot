@@ -905,7 +905,7 @@ final class Store: ObservableObject {
 
     /// Keep dispatch gated until the device has an authorized host. A client
     /// that loses the acknowledgement must reconcile the saved ID first.
-    func reserveSnapshot(_ job: SnapshotJob) throws {
+    func reserveSnapshot(_ job: SnapshotJob, question: DraftToSave? = nil) throws {
         guard !locked, !tour, !identityMismatch, job.owner == state.owner, job.channel == state.selected,
             BrowserSource.supports(job.address), channel.snapshotJob == nil,
             channel.importedPage == nil,
@@ -913,6 +913,14 @@ final class Store: ObservableObject {
             let index = state.channels.firstIndex(where: { $0.id == job.channel })
         else { throw Problem("Review this page and its destination again.") }
         var next = state
+        next.channels[index].snapshotQuestionID = nil
+        if let question {
+            guard canChangeDraft, channel.archived != true,
+                next.channels[index].makeRoom(saving: question, owner: state.owner),
+                let saved = next.channels[index].savedDrafts?.first
+            else { throw Problem("Review the question again before starting this read.") }
+            next.channels[index].snapshotQuestionID = saved.id
+        }
         next.channels[index].snapshotStopPending = nil
         next.channels[index].snapshotFailure = nil
         next.channels[index].snapshotJob = job
@@ -1000,6 +1008,7 @@ final class Store: ObservableObject {
             )
             // Only a confirmed terminal failure can free the reservation.
             next.channels[index].snapshotJob = nil
+            next.channels[index].snapshotQuestionID = nil
             next.channels[index].snapshotProgress = nil
             try saveSnapshot(next)
             return outcome
@@ -1037,6 +1046,7 @@ final class Store: ObservableObject {
 
     enum SnapshotChoice: Equatable {
         case attach, discard
+        case resume(SavedDraft, saving: DraftToSave?)
         case keep(replacing: Passage?)
     }
 
@@ -1094,7 +1104,13 @@ final class Store: ObservableObject {
             let index = state.channels.firstIndex(where: { $0.id == review.id })
         else { throw Problem("Review the page in its original channel again.") }
         var next = state
-        if choice == .attach {
+        if case .resume(let question, let saving) = choice {
+            guard canChangeDraft, canAttachPage, channel.archived != true,
+                channel.snapshotQuestion == question,
+                next.channels[index].openSavedDraft(question, saving: saving, owner: state.owner)
+            else { throw Problem("Review your drafts again before adding this page.") }
+            next.channels[index].passage = review.file
+        } else if choice == .attach {
             guard canAttachPage
             else { throw Problem("Finish the current draft before adding this page.") }
             next.channels[index].passage = review.file
@@ -1106,6 +1122,7 @@ final class Store: ObservableObject {
         }
         next.channels[index].importedPage = nil
         next.channels[index].snapshotJob = nil
+        next.channels[index].snapshotQuestionID = nil
         next.channels[index].snapshotProgress = nil
         try saveSnapshot(next)
         if choice == .attach { cancelFileSelection() }
@@ -3374,7 +3391,8 @@ final class Store: ObservableObject {
         /// opening a connection, even if the caller subsequently disappears.
         func localBrowser(
             _ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action,
-            recoverAfterClose: Bool = false, control: (BrowserScreen.Command, BrowserScreen)? = nil
+            recoverAfterClose: Bool = false, control: (BrowserScreen.Command, BrowserScreen)? = nil,
+            question: DraftToSave? = nil
         ) async throws -> SnapshotJob.Outcome {
             var request: URLRequest
             if let (command, screen) = control {
@@ -3388,7 +3406,7 @@ final class Store: ObservableObject {
             try Task.checkCancellation()
             guard !locked, !tour, !identityMismatch, state.owner == job.owner else { throw Problem.invalid }
             if action == .start {
-                try reserveSnapshot(job)
+                try reserveSnapshot(job, question: question)
             } else {
                 guard let index = state.channels.firstIndex(where: { $0.id == job.channel }),
                     state.channels[index].snapshotJob == job

@@ -125,6 +125,12 @@ Open **Channels → Working** to see the page domain and confirmation time while
 
 Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.
 
+### Return to the question behind a read
+
+Write a plain question in the channel before reviewing a private browser invitation. Turn on **Save question with this read** to move it into Saved Drafts when you start or schedule the read. Your computer receives the page address. The question stays on the phone. You can write something else immediately.
+
+When the page arrives, review the source and choose **Attach to saved question**. Blot sets aside your current plain draft, restores the question and attaches the page locally. Check the composer before sending. **Attach** in the toolbar uses the current composer instead. Opening or deleting the saved question separately removes the shortcut. A stopped or missed read leaves the question in Saved Drafts.
+
 ### Close the terminal before a scheduled read
 
 For a read that survives closing the pairing terminal, use a new invitation on your private computer.
