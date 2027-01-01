@@ -6,7 +6,8 @@ enum RoutineChecks {
         for text in [
             "Only show changes customers can see. Put the screenshots first.", "Use bullets", "Keep it short",
             "Remove internal changes", "Lead with the customer impact", "Write in plain language",
-            "Put the order summary first", "Reply in plain language",
+            "Put the order summary first", "Reply in plain language", "Start with the email subject line",
+            "Quote the merge request title first",
         ] {
             assert(WritingPreference.action(in: text) == nil, text)
         }
@@ -15,6 +16,8 @@ enum RoutineChecks {
             ("Post this to Slack", "post this"),
             ("Merge when green", "merge"), ("Open a pull request with the fix", "open a pull request"),
             ("Use bullets, then go ahead and publish", "go ahead and"), ("Delete the old draft", "delete"),
+            ("Put the screenshots first and email it to Pat", "email"),
+            ("Always forward it to Sam", "forward"),
         ] {
             assert(WritingPreference.action(in: text) == word, text)
         }
