@@ -265,6 +265,46 @@ extension ResultLink {
     static let limit = 4
 }
 
+/// Snapshot both answers in assignment order. Only the links and the user's
+/// editable question go into the channel draft.
+struct AnswerPair: Identifiable, Equatable {
+    let id: UUID
+    let channel: UUID
+    let name: String
+    let owner: UUID?
+    let question: String
+    let answers: [ResultSummary]
+    let titles: [String]
+    let saving: DraftToSave?
+
+    init?(_ turn: Turn, in origin: Channel, owner: UUID?) {
+        guard origin.acceptsShare, turn.canWeighAnswers,
+            origin.draft.isEmpty || origin.draftToSave(owner: owner) != nil
+        else { return nil }
+        id = turn.id
+        channel = origin.id
+        name = origin.name
+        self.owner = owner
+        question = """
+            Weigh Answer 1 and Answer 2. Recommend one next step and explain why. Identify any disagreement or missing evidence that could change the decision. Refer to each answer by number. Don’t take any actions.
+
+            Original question:
+            """ + "\n" + turn.prompt
+        titles = turn.workers.map(\.title)
+        answers = turn.workers.map { ResultSummary(origin: origin, turn: turn, worker: $0, local: true) }
+        saving = origin.draftToSave(owner: owner)
+    }
+}
+
+extension Turn {
+    var canWeighAnswers: Bool {
+        workers.count == 2 && workers[0].generation != workers[1].generation
+            && workers.allSatisfy {
+                $0.phase == .finished && !$0.answer.isEmpty && !$0.isolatesContext
+            }
+    }
+}
+
 extension Workspace {
     func quotes(for worker: Worker, in channel: UUID, reselected: [ResultSummary] = []) throws
         -> [ResultSummary]

@@ -164,7 +164,7 @@ struct DraftReview: Identifiable {
     let model: String
     let excerpts: [ResultSummary]
 
-    var history: [Worker] { snapshot.recentExchanges(excludingSamples: snapshot.references) }
+    var history: [Worker] { snapshot.recentExchanges(excludingSources: snapshot.references) }
 
     func scope(_ choices: RequestChoices) -> Channel { choices.applying(to: snapshot) }
 
@@ -2682,6 +2682,27 @@ final class Store: ObservableObject {
             throw Problem("Couldn’t save the catch-up. Both drafts are unchanged.")
         }
         reading = nil
+        state = next
+    }
+
+    func answerPair(_ id: UUID) -> AnswerPair? {
+        guard canChangeDraft, let turn = channel.turns.first(where: { $0.id == id }) else { return nil }
+        return AnswerPair(turn, in: channel, owner: state.owner)
+    }
+
+    func prepareDecision(_ pair: AnswerPair, question: String) throws {
+        var next = state
+        guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            answerPair(pair.id) == pair,
+            let index = next.channels.firstIndex(where: { $0.id == pair.channel }),
+            next.channels[index].makeRoom(saving: pair.saving, owner: state.owner)
+        else { throw Problem("The answers or draft changed. Review both answers again.") }
+        next.channels[index].references = pair.answers.map(\.link)
+        next.channels[index].draft = question
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the new draft. Your answers and draft are unchanged.")
+        }
         state = next
     }
 

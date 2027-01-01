@@ -17,6 +17,7 @@ struct Assignment: View {
     @State private var copying: Worker?
     @State private var deleting = false
     @State private var moving: ConversationMove?
+    @State private var pair: AnswerPair?
     @State private var stopping: AssignmentStop?
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.needsDecision != nil }
@@ -114,7 +115,10 @@ struct Assignment: View {
                 }.buttonStyle(.bordered)
             }
         }
-        .deferReminderNavigation(while: stopping != nil || deleting || copying != nil || moving != nil)
+        .deferReminderNavigation(
+            while: stopping != nil || deleting || copying != nil || moving != nil || pair != nil
+        )
+        .sheet(item: $pair) { DecisionDraft(pair: $0) }
         .sheet(item: $moving) { preview in
             MoveConversation(preview: preview)
         }
@@ -234,6 +238,18 @@ struct Assignment: View {
                         }.buttonStyle(.plain).accessibilityHint("Open full answer")
                     }
                 }
+            }
+            if turn.canWeighAnswers, !store.tour, !store.sourceTour, store.channel.acceptsShare {
+                Button("Weigh both answers…", systemImage: "arrow.triangle.merge") {
+                    if let current = store.answerPair(turn.id) {
+                        pair = current
+                    } else {
+                        store.issue = "Check your draft and the latest answers before comparing."
+                    }
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityHint("Review both excerpts and prepare a question without sending.")
+                .accessibilityIdentifier("weigh-answers")
             }
             if expanded {
                 ForEach(turn.workers) { worker in
@@ -1025,6 +1041,80 @@ private final class AnswerSpeech: NSObject, ObservableObject, AVSpeechSynthesize
             self.reading = nil
             position = completed ? 1 : 0
             playing = false
+        }
+    }
+}
+
+private struct DecisionDraft: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let pair: AnswerPair
+    @State private var question: String
+    @State private var issue: String?
+
+    init(pair: AnswerPair) {
+        self.pair = pair
+        _question = State(initialValue: pair.question)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Question for Blot", text: $question, axis: .vertical)
+                        .lineLimit(3...10).accessibilityIdentifier("decision-question")
+                    if let saving = pair.saving {
+                        Label("Save current draft first", systemImage: "tray.and.arrow.down")
+                            .font(.subheadline.weight(.medium))
+                        Text(verbatim: saving.text).lineLimit(3).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("New draft in " + pair.name)
+                } footer: {
+                    Text(
+                        "Sending shares the two excerpts and your question with OpenAI, along with enabled channel context. Original attachments stay behind."
+                    )
+                }
+                ForEach(Array(pair.answers.enumerated()), id: \.element.id) { index, answer in
+                    Section {
+                        Text(verbatim: answer.excerpt).textSelection(.enabled)
+                    } header: {
+                        Text(verbatim: "Answer " + String(index + 1) + " · " + pair.titles[index])
+                    } footer: {
+                        if answer.truncated { Text("Only the first 6,000 characters are included.") }
+                    }
+                }
+            }
+            .privacySensitive()
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Weigh both answers").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .safeAreaBar(edge: .bottom) {
+                Button {
+                    do {
+                        try store.prepareDecision(pair, question: question)
+                        dismiss()
+                    } catch { issue = error.localizedDescription }
+                } label: {
+                    Text(pair.saving == nil ? "Prepare draft" : "Save draft and prepare")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+                .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .padding(.horizontal).padding(.vertical, 8)
+            }
+            .alert(
+                "Draft unchanged",
+                isPresented: Binding(
+                    get: { issue != nil }, set: { if !$0 { issue = nil } }
+                )
+            ) {
+                Button("OK") { issue = nil }
+            } message: {
+                Text(issue ?? "")
+            }
         }
     }
 }

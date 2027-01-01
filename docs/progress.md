@@ -1584,3 +1584,11 @@ Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Ver
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53137639456) passed on 13af959. Rechecked OpenAI’s [plan route](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [preview restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and [function schemas](https://developers.openai.com/api/docs/guides/function-calling). A worker can now request up to six related decimal operations in one namespaced function. The receipt and tool response show the substituted equations in order. The two-request ceiling stays unchanged. No evaluator or external calculation service is involved.
 
 Local scripts/test.sh, strict lint, parsing and project checks passed. A controlled stream verified the saved subtotal, tax and total before the second request. Invalid steps produced no receipt and no follow-up. Checks include old receipts, percentage results, forward references, input bounds, rounding and divide-by-zero. Verify model acceptance, actual tool choice and reading order with an eligible account and VoiceOver.
+
+## Turn two completed answers into a decision draft
+
+[Native build](https://github.com/nrempel/blot/actions/runs/53138261742) and [portable checks](https://github.com/nrempel/blot/actions/runs/53138255004) passed at e155d5d. After both workers finish, Weigh both answers shows the two numbered excerpts and an editable question. Preparing keeps both original threads intact, saves any current plain draft and attaches links to the exact answer versions in a single local checkpoint. Private time-only plans stay out of the shortcut.
+
+Quoting either answer now excludes the original pair from automatic recent messages. This avoids duplicating both results and keeps a removed sibling out of the request while the other remains attached. Other eligible history stays available. Preparing starts no model request.
+
+Local scripts/test.sh, lint, Swift parsing and project checks passed. Verified partial and stale results, a changed account, long excerpts, relaunch, ordered model input, removal of either quote and attachment isolation. Check the sheet with VoiceOver, keyboard and large text in the next combined visual review. No hosted Apple run.

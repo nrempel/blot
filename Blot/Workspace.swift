@@ -619,13 +619,17 @@ struct Channel: Codable, Identifiable {
         return turns[..<end].suffix(6)
     }
 
-    func recentExchanges(before worker: UUID? = nil, excludingSamples links: [ResultLink] = []) -> [Worker] {
+    func recentExchanges(before worker: UUID? = nil, excludingSources links: [ResultLink] = []) -> [Worker] {
         guard usesRecentMessages else { return [] }
-        // Keep the window fixed. A selected example replaces the entire source
-        // request here, including newer corrections and independent reviews.
-        let samples = Set(links.filter { $0.formatSample == true && $0.channel == id }.map(\.turn))
-        return contextWindow(before: worker).filter { $0.omitFromContext != true && !samples.contains($0.id) }
-            .flatMap(\.workers).filter(\.isConversationContext)
+        // A format example replaces its entire source. With a paired review,
+        // quoting either answer must not pull the other back in through history.
+        return contextWindow(before: worker).filter { turn in
+            turn.omitFromContext != true
+                && !links.contains {
+                    $0.channel == id && $0.turn == turn.id
+                        && ($0.formatSample == true || turn.workers.count == 2)
+                }
+        }.flatMap(\.workers).filter(\.isConversationContext)
     }
 
     /// Submitting a new question appends a turn after the preview. Revising
@@ -633,7 +637,7 @@ struct Channel: Codable, Identifiable {
     /// second bound. Never introduce later conversations to an older task.
     func automaticHistory(for worker: Worker) -> [Worker] {
         guard !worker.isolatesContext else { return [] }
-        let earlier = recentExchanges(before: worker.id, excludingSamples: worker.references)
+        let earlier = recentExchanges(before: worker.id, excludingSources: worker.references)
         guard worker.instructions.count > 1 || worker.attempts?.isEmpty == false else { return earlier }
         let visible = Set(contextWindow().flatMap(\.workers).map(\.id))
         return earlier.filter { visible.contains($0.id) }

@@ -207,6 +207,72 @@ func checkSnapshots() async throws {
     }
 }
 
+@MainActor func checkAnswerPair() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    store.channel.draft = "Earlier question"
+    _ = store.channel.submit()
+    store.channel.turns[0].workers[0].phase = .finished
+    store.channel.turns[0].workers[0].answer = "Earlier context"
+    store.channel.draft = "Which route?"
+    store.channel.parallelReview = true
+    store.channel.passage = try Passage(name: "Notes", bytes: Data("Private details".utf8))
+    _ = store.channel.submit()
+    let id = store.channel.turns[1].id
+    assert(store.answerPair(id) == nil && store.answerPair(store.channel.turns[0].id) == nil)
+    store.channel.turns[1].workers[0].phase = .finished
+    store.channel.turns[1].workers[0].answer = "Take the train"
+    store.channel.turns[1].workers[1].phase = .partial
+    store.channel.turns[1].workers[1].answer = String(repeating: "x", count: 6000) + "End"
+    assert(store.answerPair(id) == nil)
+    store.channel.turns[1].workers[1].phase = .finished
+    let empty = store.answerPair(id)!
+    assert(empty.saving == nil && empty.question.contains("Which route?"))
+    store.channel.draft = "Keep this"
+    rejects { try store.prepareDecision(empty, question: empty.question) }
+    let pair = store.answerPair(id)!
+    assert(pair.answers[1].truncated && pair.answers[1].excerpt.count == 6000)
+    let original = store.state
+    store.channel.turns[1].workers[0].generation = UUID()
+    rejects { try store.prepareDecision(pair, question: pair.question) }
+    store.state = original
+    store.state.owner = UUID()
+    rejects { try store.prepareDecision(pair, question: pair.question) }
+    store.state = original
+    store.channel.passage = try Passage(name: "Private", bytes: Data("Unsent".utf8))
+    assert(store.answerPair(id) == nil)
+    store.state = original
+    rejects { try store.prepareDecision(pair, question: " ") }
+    assert(store.channel.draft == "Keep this" && store.channel.savedDrafts == nil)
+    try store.prepareDecision(pair, question: "Prioritize cost")
+    rejects { try store.prepareDecision(pair, question: "Again") }
+    let restored = Store(localFolder: root)
+    assert(restored.channel.turns == original.channels[0].turns && restored.channel.passage == nil)
+    assert(
+        restored.channel.draft == "Prioritize cost"
+            && restored.channel.savedDrafts?.first?.text == "Keep this")
+    assert(restored.channel.references == pair.answers.map(\.link))
+    var preview = restored.channel
+    let request = preview.submit()!
+    let input = try restored.state.input(for: request, in: preview).compactMap { $0["content"] }
+    assert(input.count == 5 && input[1] == "Earlier context" && input[2] == "Prioritize cost")
+    assert(input[3].hasSuffix("Take the train") && input[4].hasSuffix(pair.answers[1].excerpt))
+    assert(!input.joined().contains("Private details") && !input.joined().contains("Which route?"))
+    for source in pair.answers {
+        var single = restored.channel
+        single.references = [source.link]
+        let one = single.submit()!
+        let reduced = try restored.state.input(for: one, in: single).compactMap { $0["content"] }
+        assert(reduced.count == 4 && reduced.last!.hasSuffix(source.excerpt))
+        assert(single.automaticHistory(for: one).map(\.answer) == ["Earlier context"])
+    }
+    assert(restored.channel.recentExchanges().count == 3)
+    restored.channel.turns[1].workers[1].generation = UUID()
+    rejects { _ = try restored.state.input(for: request, in: preview) }
+    print("Paired recommendations preserve drafts, validate both generations and quote each answer once")
+}
+
 @MainActor func checkCatchUp() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
