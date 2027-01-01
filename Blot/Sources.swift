@@ -110,8 +110,8 @@ struct SourceReview: View {
             _repo = State(initialValue: pending.repo)
             _dates = State(initialValue: .init(start: pending.window.start, through: pending.window.end))
             let focused = alert.flatMap { channel.alertSelection(for: $0, owner: owner) }
-            _selection = State(initialValue: focused ?? Set(pending.rows?.map(\.id) ?? []))
-            if let rows = pending.rows {
+            _selection = State(initialValue: pending.reviewSelection(focused: focused))
+            if let rows = pending.reviewRows {
                 _preview = State(
                     initialValue: Preview(
                         rows: rows, range: pending.range, window: pending.window,
@@ -293,6 +293,18 @@ struct SourceReview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                if let preview, canSaveReview(preview) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Save for later", systemImage: "bookmark") {
+                            do {
+                                try store.saveCommitReview(preview.rows, selected: selection, to: destination)
+                                dismiss()
+                            } catch { problem = error.localizedDescription }
+                        }
+                        .accessibilityHint("Keeps your choices in this channel without attaching or sending")
+                        .accessibilityIdentifier("save-commit-review")
+                    }
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 if let preview, !choosingTitles {
@@ -390,6 +402,16 @@ struct SourceReview: View {
                 }
             }
         }
+    }
+
+    private func canSaveReview(_ preview: Preview) -> Bool {
+        guard let savedCheck, savedCheck == destination.check, !store.sourceTour, !store.tour,
+            store.channel.archived != true, lookup == nil, request == nil, savedCheck.repo == repo,
+            savedCheck.window == preview.window, savedCheck.incomplete == preview.incomplete,
+            let candidate = try? savedCheck.savingReview(preview.rows, selected: selection)
+        else { return false }
+        return candidate != savedCheck
+            && (savedCheck.reviewRows != preview.rows || savedCheck.reviewSelection() != selection)
     }
 
     private var dateExplanation: String {
@@ -666,7 +688,7 @@ struct SourceReview: View {
 
     @ViewBuilder private func resumePage(_ saved: RepositoryCheck, preview: Preview) -> some View {
         if saved.canResumeCommits, !store.sourceTour, !store.tour, store.channel.archived != true,
-            saved == destination.check, saved.rows == preview.rows, saved.repo == repo,
+            saved == destination.check, saved.reviewRows == preview.rows, saved.repo == repo,
             saved.window == preview.window, selection == Set(preview.rows.map(\.id)),
             lookup == nil, !choosingTitles
         {
@@ -742,6 +764,13 @@ struct SourceReview: View {
                     Image(systemName: "pencil")
                 }.multilineTextAlignment(.leading)
             }.accessibilityHint("Change source or dates")
+            if let savedCheck, savedCheck.review != nil, savedCheck.repo == repo,
+                savedCheck.window == preview.window, savedCheck.reviewRows == preview.rows,
+                savedCheck.reviewSelection() == selection
+            {
+                Label("Saved for later", systemImage: "bookmark.fill")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             if savedCheck?.remainingDates == true {
                 Text("Attaching includes only this period. Earlier commits stay in Saved checks.")
                     .font(.footnote).foregroundStyle(.secondary)

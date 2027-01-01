@@ -1573,6 +1573,63 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
         return rows.prefix(5).filter { $0.pulls == nil || $0.pulls?.unavailable == true }
     }
 
+    // Keep the original source response intact for coverage, alerts and retries.
+    // A local review changes only the proposed attachment.
+    struct Review: Codable, Equatable {
+        let selected: Set<String>
+        let lookups: [String: PullReview]
+        let removed: Set<String>
+    }
+    var review: Review?
+
+    var reviewRows: [Evidence]? {
+        guard let review else { return rows }
+        return rows?.map { original in
+            var row = original
+            if review.removed.contains(row.id) {
+                row.pulls = nil
+            } else if let lookup = review.lookups[row.id] {
+                row.pulls = lookup
+            }
+            return row
+        }
+    }
+
+    func reviewSelection(focused: Set<String>? = nil) -> Set<String> {
+        let available = Set(rows?.map(\.id) ?? [])
+        let selected = review?.selected.intersection(available) ?? available
+        return focused.map { selected.intersection($0) } ?? selected
+    }
+
+    func savingReview(_ proposed: [Evidence], selected: Set<String>) throws -> Self {
+        guard stage == .ready || stage == .paused, let rows, !rows.isEmpty,
+            rows.count <= 40, rows.count == proposed.count,
+            Set(rows.map(\.id)).count == rows.count, selected.isSubset(of: Set(rows.map(\.id)))
+        else { throw Problem.invalid }
+        var lookups = [String: PullReview]()
+        var removed = Set<String>()
+        for (original, edited) in zip(rows, proposed) {
+            var expected = original
+            expected.pulls = edited.pulls
+            guard edited == expected else { throw Problem.invalid }
+            guard edited.pulls != original.pulls else { continue }
+            if let pulls = edited.pulls {
+                guard pulls.items.count <= 10, Set(pulls.items.map(\.id)).count == pulls.items.count,
+                    pulls.items.allSatisfy({ item in
+                        item.id > 0 && ["open", "closed", "merged"].contains(item.status)
+                            && item.url.absoluteString == "https://github.com/\(repo)/pull/\(item.id)"
+                    })
+                else { throw Problem.invalid }
+                lookups[original.id] = pulls
+            } else {
+                removed.insert(original.id)
+            }
+        }
+        var updated = self
+        updated.review = Review(selected: selected, lookups: lookups, removed: removed)
+        return updated
+    }
+
     var missingSecondPage: Bool?
     var canResumeCommits: Bool {
         guard permission == nil, missingSecondPage == true, incomplete,

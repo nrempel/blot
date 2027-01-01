@@ -1978,3 +1978,9 @@ Reviewed in the local iPhone 17e Simulator (iOS 26.5) with Xcode's unsigned buil
 - Added `testReturnReviewAtLargestTextSize`, which opens the summary at the largest size and reaches the Needs you update. It and `testReturnToGroupedUpdates` passed locally.
 - At the largest size the sheet title shortens to “Since you l…” while VoiceOver reads the full title. The return banner and the signed-out Continue with ChatGPT button leave little of the thread visible until the banner is minimized. Left as native behavior.
 - Still unverified: the plan pause banner, which needs a signed-in eligible plan and cannot appear signed out; scoped retry dispatch and its review sheet; real notification delivery for weekly reminders; calendar import with real EventKit access; opening citation links in Safari; Reduce Motion, Increase Contrast and on-device VoiceOver focus order.
+
+## Put a commit review aside without attaching it
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53194020631) and the [unsigned iOS build](https://github.com/nrempel/blot/actions/runs/53194078185) passed on 1113f6a. A channel check now offers **Save for later** after changes to the proposed selection or linked pull requests. Keep those changes separate from original evidence, draft attachments and completed reviews. Alert entry intersects the saved choices with the matching commits. Recovering another page keeps new rows unchecked when a selection was saved.
+
+Local scripts/test.sh, strict Swift lint, parsing, project and diff checks passed. Covered empty and narrowed choices, removed and added lookups, wrong repository links, changed evidence, stale review and owner, channel switch, relaunch and explicit attachment. Check the bookmark and saved label at accessibility sizes and with VoiceOver in the next combined Apple review. No hosted Apple build or tour for this change.

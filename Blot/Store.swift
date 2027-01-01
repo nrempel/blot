@@ -2719,6 +2719,7 @@ final class Store: ObservableObject {
         var next = state
         check.questionID = replacing?.questionID
         check.remainingDates = replacing?.remainingDates
+        if resumePage || resumeLinks { check.review = replacing?.review }
         if resumePage {
             guard let replacing, replacing.canResumeCommits, replacing.repo == source.repo,
                 replacing.window == source.window, !resumeLinks, automatic == nil, command == nil,
@@ -2906,6 +2907,20 @@ final class Store: ObservableObject {
         #else
             false
         #endif
+    }
+
+    func saveCommitReview(_ rows: [Evidence], selected: Set<String>, to reviewed: SourceDestination) throws {
+        guard canChangeDraft, !away, channel.archived != true, channel.selection == nil,
+            reviewed == SourceDestination(channel, owner: state.owner), let check = reviewed.check,
+            let index = state.channels.firstIndex(where: { $0.id == reviewed.channel })
+        else { throw Problem("The draft or check changed. Open the latest review in this channel.") }
+        var next = state
+        next.channels[index].repositoryCheck = try check.savingReview(rows, selected: selected)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save your choices. Keep the review open and try again.")
+        }
+        state = next
     }
 
     /// Attach only after explicit review. Restoring a question and saving the

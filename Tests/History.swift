@@ -2739,3 +2739,73 @@ extension HistoryChecks {
         print("Recovered second commit page without repeating the first, total commits", rows.count)
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func saveCommitReview() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        let channel = store.channel.id
+        let source = try PublicHistory("example/project")
+        let rows = (1...3).map { index in
+            let sha = String(format: "%040x", index)
+            return Evidence(
+                id: sha, title: "Change",
+                url: URL(string: "https://github.com/example/project/commit/\(sha)")!,
+                pulls: index == 1 ? PullReview(items: [], limited: false) : nil)
+        }
+        let check = RepositoryCheck(
+            id: UUID(), repo: source.repo, window: source.window,
+            range: source.range, stage: .ready, rows: rows)
+        store.channel.repositoryCheck = check
+        store.channel.draft = "Keep my draft"
+        let first = SourceDestination(store.channel, owner: store.state.owner)
+        var edited = rows
+        edited[0].pulls = nil
+        edited[1].pulls = PullReview(
+            items: [
+                .init(
+                    id: 7, title: "Related", status: "merged",
+                    url: URL(string: "https://github.com/example/project/pull/7")!)
+            ], limited: false)
+        let picked: Set<String> = [rows[0].id, rows[1].id]
+        var wrong = edited
+        wrong[0].title = "Other"
+        rejects { try store.saveCommitReview(wrong, selected: picked, to: first) }
+        wrong = edited
+        wrong[1].pulls = PullReview(
+            items: [
+                .init(
+                    id: 7, title: "Related", status: "merged",
+                    url: URL(string: "https://github.com/other/project/pull/7")!)
+            ], limited: false)
+        rejects { try store.saveCommitReview(wrong, selected: picked, to: first) }
+        rejects { try store.saveCommitReview(edited, selected: ["unknown"], to: first) }
+        try store.saveCommitReview(edited, selected: [], to: first)
+        assert(store.channel.repositoryCheck?.reviewSelection().isEmpty == true)
+        rejects { try store.saveCommitReview(edited, selected: picked, to: first) }
+        let current = SourceDestination(store.channel, owner: store.state.owner)
+        store.state.owner = UUID()
+        rejects { try store.saveCommitReview(edited, selected: picked, to: current) }
+        store.state.owner = current.owner
+        try store.saveCommitReview(edited, selected: picked, to: current)
+        assert(store.createChannel(named: "Elsewhere"))
+        assert(store.channel.repositoryCheck == nil && store.channel.selection == nil)
+        let reopened = Store(localFolder: folder)
+        reopened.open(channel)
+        let review = SourceDestination(reopened.channel, owner: reopened.state.owner)
+        let saved = review.check!
+        assert(saved.rows == rows && saved.reviewRows == edited && saved.reviewSelection() == picked)
+        assert(saved.reviewSelection(focused: [rows[1].id, rows[2].id]) == [rows[1].id])
+        assert(reopened.channel.draft == first.draft && reopened.channel.selection == nil)
+        assert(reopened.channel.commitChecks == nil && reopened.channel.turns.isEmpty)
+        let attachment = try SourceSelection(
+            repo: saved.repo, rows: saved.reviewRows!,
+            selected: saved.reviewSelection(), range: saved.range, incomplete: saved.incomplete,
+            window: saved.window)
+        try reopened.attachSource(attachment, to: review, useQuestion: false)
+        assert(reopened.channel.selection?.items == Array(edited.prefix(2)) && attachment.limited)
+        assert(reopened.channel.draft == first.draft && reopened.channel.repositoryCheck == nil)
+        print("Saved commit choices, changed lookups, alert intersection and explicit attachment passed")
+    }
+}
