@@ -238,6 +238,7 @@ struct Conversation: View {
     @State private var selectionID: UUID?
     @State private var document: DocumentChoice?
     @State private var photo: PhotoChoice?
+    @State private var capturingPhoto = false
     @State private var preview = false
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
@@ -310,7 +311,8 @@ struct Conversation: View {
                                 ).lineLimit(
                                     1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
-                                    .secondary)
+                                    .secondary
+                                ).accessibilityHidden(true)
                             }
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
@@ -424,14 +426,40 @@ struct Conversation: View {
             ) {
                 if let voiceChannel { VoiceConversationSheet(channelID: voiceChannel) }
             }
+            .fullScreenCover(isPresented: $capturingPhoto) {
+                CameraCapture { bytes in
+                    capturingPhoto = false
+                    guard let id = selectionID else { return }
+                    selectionID = nil
+                    guard let bytes else {
+                        store.cancelFileSelection(id)
+                        return
+                    }
+                    Task {
+                        if await store.attachFile(id, read: { try await CameraImage.passage(from: bytes) }) {
+                            if channel.passage != nil { preview = true }
+                        }
+                    }
+                }
+                .ignoresSafeArea()
+                .onDisappear {
+                    if let id = selectionID {
+                        selectionID = nil
+                        store.cancelFileSelection(id)
+                    }
+                }
+            }
             .sheet(isPresented: $preview) {
                 if let passage = channel.passage {
                     NavigationStack {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
+                                let subject =
+                                    passage.cameraImage == nil
+                                    ? "this text"
+                                    : (passage.text.isEmpty ? "this photo" : "this photo and recognized text")
                                 Text(
-                                    "On send, this text goes to OpenAI with your message in " + channel.name
-                                        + "."
+                                    "On send, \(subject) goes to OpenAI with your message in \(channel.name)."
                                 )
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 Divider()
@@ -1012,7 +1040,7 @@ struct Conversation: View {
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(
                     horizontal: false, vertical: true
-                ).lineLimit(5)
+                ).lineLimit(typeSize.isAccessibilitySize ? nil : 5)
                 if let remit {
                     roleSummary(remit)
                 }
@@ -1061,7 +1089,9 @@ struct Conversation: View {
             .font(.subheadline.weight(.medium))
             .accessibilityIdentifier("channel-role-status")
             Text(role.text).font(.body).foregroundStyle(.secondary).lineSpacing(3)
-                .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 4).fixedSize(
+                    horizontal: false, vertical: true
+                )
                 .accessibilityIdentifier("channel-role")
         }
     }
@@ -1251,6 +1281,18 @@ struct Conversation: View {
                 }
                 if channel.passage == nil && !store.readingFile {
                     if !store.tour && !store.sourceTour {
+                        Button("Camera", systemImage: "camera") {
+                            focused = false
+                            let origin = channel.id
+                            Task {
+                                if let problem = await CameraAccess.request() {
+                                    store.issue = problem
+                                } else if store.channel.id == origin, let id = store.beginFileSelection() {
+                                    selectionID = id
+                                    capturingPhoto = true
+                                }
+                            }
+                        }
                         Button("Text from photo", systemImage: "text.viewfinder") {
                             focused = false
                             photo = PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner)
@@ -1551,7 +1593,7 @@ struct Conversation: View {
                                     : String(sources.count) + " earlier answers", systemImage: "text.quote")
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold())
+                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
                     }.lineLimit(2).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
                     .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
@@ -1627,7 +1669,7 @@ struct Conversation: View {
                         reviewSource = true
                     }
                     Spacer()
-                    Button("Later") { declined[channel.id] = "multiple" }
+                    Button("Later") { declined[channel.id] = "multiple" }.frame(minHeight: 44)
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
