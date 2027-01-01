@@ -21,19 +21,20 @@ enum WritingPreference {
         if let phrase = phrases.first(where: { lower.contains($0) }) {
             return phrase.trimmingCharacters(in: .whitespaces)
         }
-        // A verb only asks for an action when it leads a clause, as in “Email
-        // Pat” or “and send it”. “The email subject line” stays a format.
+        // Any of these words asks for an action unless a determiner makes it
+        // a noun, as in “the email subject line” or “each merge request”.
         for clause in lower.split(whereSeparator: { ".!;:,\n".contains($0) }) {
             var previous: String?
             for word in clause.split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init) {
-                if verbs.contains(word), previous.map(leads.contains) ?? true { return word }
+                if verbs.contains(word), !(previous.map(determiners.contains) ?? false) { return word }
                 previous = word
             }
         }
         return nil
     }
-    private static let leads: Set<String> = [
-        "and", "then", "also", "please", "always", "just", "to", "you", "should", "can", "or",
+    private static let determiners: Set<String> = [
+        "the", "a", "an", "this", "that", "these", "those", "each", "every", "any", "my", "your", "our",
+        "their", "its", "his", "her", "per",
     ]
 
     static func scope(_ channel: String) -> String {

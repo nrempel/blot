@@ -18,6 +18,7 @@ enum RoutineChecks {
             ("Use bullets, then go ahead and publish", "go ahead and"), ("Delete the old draft", "delete"),
             ("Put the screenshots first and email it to Pat", "email"),
             ("Always forward it to Sam", "forward"),
+            ("Start with a summary after you first email Pat the full report", "email"),
         ] {
             assert(WritingPreference.action(in: text) == word, text)
         }
