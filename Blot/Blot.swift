@@ -1341,7 +1341,10 @@ struct Conversation: View {
                 )
             }
             if let schedule {
-                if case .once = schedule.action {
+                if case .unavailable = schedule {
+                    return ("calendar.badge.exclamationmark", "See why this check can’t run here")
+                }
+                if case .once = schedule.proposal.action {
                     return ("calendar.badge.clock", "Review one-time public check")
                 }
                 return ("calendar.badge.clock", "Review automatic checks")

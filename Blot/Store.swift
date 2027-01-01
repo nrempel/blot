@@ -366,6 +366,12 @@ final class Store: ObservableObject {
 
         /// The repository to preview instead. Opening the commit review with it continues
         /// from the same reviewed boundary the refused check would have used.
+        var proposal: CheckTiming {
+            switch self {
+            case .review(let proposal), .unavailable(let proposal, _): return proposal
+            }
+        }
+
         var continuing: String? {
             if case .unavailable(let proposal, _) = self { return proposal.permission.repo }
             return nil
