@@ -417,6 +417,60 @@ extension InferenceChecks {
         print(
             "Stream stalls close, retries are bounded, continuation carries partial text without rerunning tools, and denials do not retry"
         )
+        try await checkPlanAdmission(service)
+    }
+
+    @MainActor private static func checkPlanAdmission(_ service: Inference) async throws {
+        let codes: [(Int, String, AccessFailure)] = [
+            (403, "subscription_sharing_user_not_eligible", .ineligible),
+            (429, "subscription_sharing_usage_limit_exceeded", .limit),
+            (503, "subscription_sharing_usage_unavailable", .unavailable),
+            (400, "subscription_sharing_unsupported_capability", .unsupported),
+            (403, "subscription_sharing_route_not_supported", .route),
+            (401, "subscription_sharing_invalid_user", .identity),
+            (403, "chatpass_v2_scope_not_authorized", .permission),
+            (403, "chatpass_v2_invalid_authorization_context", .permission),
+            (503, "subscription_sharing_user_unavailable", .unavailable),
+        ]
+        let limit = codes[1].1
+        let structured = codes.map { status, code, failure in
+            (
+                status, #"{"error":{"code":"\#(code)"}}"#, RequestDiagnostic.Shape.structured, failure,
+                code as String?
+            )
+        }
+        let admission: [(Int, String, RequestDiagnostic.Shape, AccessFailure, String?)] = [
+            (401, #"{"detail":"private diagnostic"}"#, .detail, .identity, nil),
+            (403, #"{"detail":"private diagnostic"}"#, .detail, .restricted, nil),
+            (503, #"{"detail":"private diagnostic"}"#, .detail, .unavailable, nil),
+            (
+                200, #"data: {"type":"response.failed","response":{"error":{"code":"\#(limit)"}}}"#, .stream,
+                .limit, limit
+            ),
+            (200, #"data: {"type":"error","code":"token_expired"}"#, .stream, .revoked, "token_expired"),
+        ]
+        for (status, body, shape, failure, code) in structured + admission {
+            var opened = 0
+            do {
+                try await service.stream(
+                    model: "Fixture", input: [], preference: "",
+                    open: { request in
+                        opened += 1
+                        return feed(request, [body], status: status)
+                    }, started: { fatalError("Admitted a denied request") },
+                    deliver: { _ in fatalError("Emitted an answer for a denied request") })
+                fatalError("Completed a denied request")
+            } catch let problem as Problem {
+                assert(opened == 1 && problem.streamInterruption == nil)
+                assert(
+                    problem.recovery == failure.problem.recovery && problem.message == failure.problem.message
+                )
+                assert(problem.diagnostic?.status == status && problem.diagnostic?.shape == shape)
+                assert(problem.diagnostic?.code == code && !problem.message.contains("private diagnostic"))
+            }
+        }
+        print(
+            "Documented ChatGPT plan errors and pre-stream admission denials stay distinct and do not retry")
     }
 
     @MainActor static func checkBrokenResponses() async throws {

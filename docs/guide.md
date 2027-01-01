@@ -123,6 +123,8 @@ A connection drop, a Wi-Fi or cellular path change, or 30 seconds with no incomi
 
 If the connection doesn't recover or you send Blot to the background during a stream, the worker shows **Paused** with the reason and time. Blot saves the partial text and doesn't resend on return. Open the worker thread and choose **Continue from here** when available. Check the partial answer, earlier instructions and any saved sources. For a long answer Blot includes only the ending, up to 6,000 characters including an omission notice. **Send and continue** starts a new request on your plan. The reply appears separately in the same thread, so you can check for gaps or repetition. Cancel to leave the original untouched.
 
+Blot doesn't currently offer to keep receiving an answer in the background. A future iPhone option could use iOS 26's system progress display and Stop control for a turn you already started. It would require your express consent before any background plan use.
+
 In a worker thread, expand **Continue from here** to read the instruction Blot sent. Blot skips that instruction when you edit a copy, reuse the task or choose instructions for a specialist. A correction you type yourself stays available, even if the wording is identical.
 
 Under **Other options** or directly in the thread, choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.
