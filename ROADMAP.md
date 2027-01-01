@@ -2,7 +2,7 @@
 
 Where Blot is going, in order. Items marked **in progress** or **unverified** are not shipped yet. See [PRODUCT.md](PRODUCT.md) for the experience contract and [ARCHITECTURE.md](ARCHITECTURE.md) for boundaries.
 
-Blot is free and open source first; primary distribution is self-install from GitHub (`Config/Local.xcconfig`, free-team switch, `scripts/doctor.sh`; see [Install it yourself](README.md#install-it-yourself)). The [D2 ink and Liquid Glass visual kit](docs/design.md#d2-ink-and-glass-the-visual-system), the accessibility pass across main screens, and camera attachments (in code; Simulator/device unverified) are merged.
+Blot is free and open source first; primary distribution is self-install from GitHub (`Config/Local.xcconfig`, free-team switch, `scripts/doctor.sh`; see [Install it yourself](README.md#install-it-yourself)). Merged in code (physical-device verification pending): the [D2 ink and Liquid Glass visual kit](docs/design.md#d2-ink-and-glass-the-visual-system), the accessibility pass across main screens, camera attachments, foreground two-way voice conversation, phone-side MCP OAuth sign-in and the local fake-responses test server.
 
 ## Now (in progress)
 
@@ -10,17 +10,13 @@ Blot is free and open source first; primary distribution is self-install from Gi
 - **Interface redesign foundation and core surfaces (D1, D3–D8, in progress).** Split monolithic views and add a single router ([D1](docs/design.md#d1-foundation-split-files-add-a-router-change-nothing-visible)), then land [D3](docs/design.md#d3-one-list-sidebar-return-and-conversation-frame)–[D8](docs/design.md#d8-settings-and-consent) in parallel.
 - **Hosted VM and browser via OpenAI Agents API (in progress, Milestone 3).** Optional user-owned OpenAI API key in device-local Keychain powering [OpenAI-hosted sandbox VMs](https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted), [hosted browser via `computer_use`](https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use) (per-origin approval, user-handled sign-in), background jobs and reconciliation on open/foreground/background refresh. See [PRODUCT.md](PRODUCT.md#two-accounts-one-app), [ARCHITECTURE.md](ARCHITECTURE.md#agents-api-path-in-progress) and [agent-browser UX research](docs/research/agent-browser-ux.md).
 - **Web page tool (in progress).** Read-only web page fetch and excerpt extraction for the on-phone agent loop. See [ARCHITECTURE.md](ARCHITECTURE.md#connect-and-invoke).
-- **MCP OAuth login (in progress, PR #46).** Public-client OAuth with PKCE for Blot-side MCP servers. See [ARCHITECTURE.md](ARCHITECTURE.md#connect-and-invoke).
 - **Approved write flows with exact preview (in progress, PR #40).** Inline destination, diff and payload preview with single-use approval rechecked at execution. See [PRODUCT.md](PRODUCT.md#review-and-act-on-a-result).
 - **Outlook / Microsoft 365 read-only connector (in progress, Phase 1).** Direct Microsoft Graph REST API v1.0 for Calendar and Mail. See [connectors plan](docs/connectors-plan.md#provider-1-microsoft-365--outlook-mail-and-calendar).
 - **Calendar & Reminders read-only agent tools (in progress, Phase 0).** Native EventKit read-only tools exposed to the on-phone agent loop. See [connectors plan](docs/connectors-plan.md#apple--icloud-calendar-already-solved).
 - **Opt-in private iCloud sync (in progress).** Non-secret SwiftData sync across a user's own devices while keeping credentials device-local. See [ARCHITECTURE.md](ARCHITECTURE.md#continuity-and-privacy).
 - **On-device dictation and read-aloud (in progress).** Voice-to-draft dictation via `SpeechAnalyzer` and answer playback. See [platform research](docs/research/platform-2027.md#25-speechanalyzer-on-device-transcription-ios-26).
-- **Live two-way voice conversation (in progress).** Full transcript saved in the channel with barge-in; consequential approvals still require a tap. See [Duet research](docs/research/duet.md) and [voice research](docs/research/voice-proactive.md).
-- **Camera attachments (merged in code; Simulator/device unverified).** Capture a photo from the composer with EXIF stripping, downscaling and optional on-device OCR; live camera ask verification remains unverified on device. See [Grok research](docs/research/grok.md).
 - **Widget, Live Activity and local notifications (in progress).** Honest 5-word status and **Needs you** entry points with lock-screen privacy redaction. See [platform research](docs/research/platform-2027.md#24-live-activities-updates-activitykit-ios-26--27).
 - **Automatic model and reasoning choice (in progress, PR #37).** Pick the right eligible model and reasoning effort per turn without settings sprawl. See [platform research](docs/research/platform-2027.md#3-top-10-concrete-opportunities-for-blot-ranked).
-- **Local fake-responses test server (in progress, PR #47).** Deterministic local server for offline end-to-end streaming and tool tests. See [device checks](docs/device-checks.md).
 
 ## Next
 

@@ -83,6 +83,10 @@ Since the hosted build, local checks cover the request loop, opt-in cross-channe
 
 The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
 
+## First-run research
+
+Documentation only. [The first-run proposal](research/first-run.md) compares how nine apps open, sign in, ask for permissions and reach a first task, then maps a flow to D3, D6 and D8. The four approved changes are in [the design plan](design.md#first-launch); none is built. Sources were read on 2027-01-01; no competing app was installed. Sign-in time and Safari session reuse on a real iPhone, and cited web search outside the private Simulator check, remain unverified.
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
@@ -666,6 +670,18 @@ Linux scripts/test.sh and strict formatting passed. Covered edited instructions,
 Verified the [OpenAI Docs endpoint](providers.md#public-openai-docs), MCP handshake, tools listing, search and page fetch. The first live Swift check rejected the 2.3 MB streaming reference. With the response limit moved to 4 MiB the same query returned ten distinct pages and a correctly flagged partial excerpt of 8,000 bytes. The picker requires separate search, page selection and attachment. It uses no ChatGPT account. The source and excerpt stay visible in history after sending.
 
 Linux scripts/test.sh, strict formatting and .build/check --live-docs passed. Controlled tests cover pagination, repeated cursors, missing tools, mismatched IDs, credentials in links, redirects, session replies, oversized responses, tool errors and archive round trips. The picker and iOS byte reader were added after the native build. Include them in the next batched review. Private connectors, general MCP discovery and live model synthesis remain unverified.
+
+## Sign in to a remote MCP server from the phone
+
+Channel details now has **Connections · Remote servers**. A person adds an HTTPS MCP server, reviews a consent card and signs in through the system sheet, with no Blot server and no secret. `Blot/ConnectorAuth.swift` implements [MCP authorization revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization): protected resource and authorization server discovery, a Client ID Metadata Document or Dynamic Client Registration, PKCE S256, resource indicators, state and issuer checks, shared refresh with rotation and revocation on disconnect. Tokens sit in one Keychain item per server and account. Only tools annotated read-only or marked by the person are callable, and the model is not offered them yet. See the [provider notes](providers.md#remote-mcp-servers-with-sign-in).
+
+Verified on macOS: `scripts/test.sh` with stub authorization and resource servers in `Tests/OAuthChecks.swift`, strict lint and an unsigned `build-for-testing`. The stubs cover the discovery chain, registration, PKCE, state and issuer mismatch, a token for another audience, rotation, twelve concurrent refreshes, a revoked grant asking for sign-in, two accounts and disconnect clearing the store.
+
+Discovery alone, with no credentials or registration, also completed against the real Linear, Notion and Sentry servers.
+
+After an independent security review, sign-in now: never requests a write or unclassifiable scope without a plain warning and a separate confirmation; requires the resource to equal the endpoint; binds reconnect to the same issuer and resource; revokes and discards a grant wider than requested; uses each attempt once; revokes tokens from a cancelled, unsaved or raced sign-in; refuses private and local hosts by name and by resolved address; parses `WWW-Authenticate` properly; keeps tokens out of view state; and gives each account its own tool namespace with marks bound to a schema fingerprint. Each finding has a stub test in `Tests/OAuthChecks.swift`. The resolved-address check uses Darwin name resolution and connection metrics and is unverified on a device.
+
+Unverified: registration, sign-in and tokens with any real authorization server, the sign-in sheet, the Keychain store and the new screens on an iPhone or Simulator. The Client ID Metadata Document is not hosted, so that path is off. Visual checks to add: the consent card and the server screen at large Dynamic Type and in dark mode.
 
 ## Read-only MCP client and curated directory
 
@@ -2130,6 +2146,12 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
+
+## Exercise inference flows without an account
+
+The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.
+
+Eight UI tests passed on the local iPhone 17 Simulator (iOS 27.0), covering streamed replies, a clock tool round trip, concurrent workers, steering, draft preservation after stopping and relaunching, plan-limit recovery, revocation and reviewed retry. Inspected all eleven exported screenshots. Real-account authorization and live plan behavior on a physical iPhone remain unverified.
 
 ## Prepare for TestFlight and App Store review
 

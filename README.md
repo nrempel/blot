@@ -32,7 +32,7 @@
 - **“Needs you” approvals before anything consequential.** Decisions and blocked tasks surface in one place so nothing acts behind your back.
 - **Siri and Shortcuts.** Jump into a channel, prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
 - **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
-- **Connectors via MCP.** Public GitHub commit and pull request reads work today; MCP OAuth sign-in and the Outlook read-only connector are in progress.
+- **Connectors via MCP.** Public GitHub commit and pull request reads work today; phone-side MCP OAuth sign-in is merged in code (device unverified) and the Outlook read-only connector is in progress.
 
 ## Two accounts, no Blot server
 
@@ -120,12 +120,12 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 ## Development status
 
-**Blot is in early development.** You can try the interface without an account or self-install from GitHub today. Camera attachments (in code; Simulator and physical-device unverified) and the accessibility pass across main screens are merged. The ChatGPT integration uses OpenAI’s open-source preview; physical-device sign-in and live inference still need end-to-end verification. Hosted VMs, browser automation, scheduled jobs, vault connectors, MCP OAuth, Outlook, Calendar & Reminders agent tools, the web page tool, iCloud sync and live voice are **in progress** — see the [roadmap](ROADMAP.md) for what is in progress, next and later.
+**Blot is in early development.** You can try the interface without an account or self-install from GitHub today. Camera attachments, foreground two-way voice, phone-side MCP OAuth sign-in, the local fake-responses test server and the accessibility pass across main screens are merged in code (physical-device unverified). The ChatGPT integration uses OpenAI’s open-source preview; physical-device sign-in and live inference still need end-to-end verification. Hosted VMs, browser automation, scheduled jobs, vault connectors, Outlook, Calendar & Reminders agent tools, the web page tool and iCloud sync are **in progress** — see the [roadmap](ROADMAP.md) for what is in progress, next and later.
 
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. |
 | **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
