@@ -24,6 +24,7 @@ func checkMembership() throws {
     for config in references(projectConfigs, "buildConfigurations") {
         let settings = config["buildSettings"] as! Record
         assert(settings["IPHONEOS_DEPLOYMENT_TARGET"] as? String == "26.0")
+        assert(settings["BLOT_APP_GROUP"] as? String == "group.$(BLOT_BUNDLE_ID)")
     }
     let share = references(root, "targets").first { $0["name"] as? String == "BlotShare" }!
     assert(membership(share, "PBXResourcesBuildPhase") == ["Share/Article.js"])
@@ -31,6 +32,22 @@ func checkMembership() throws {
         membership(share, "PBXSourcesBuildPhase") == [
             "Blot/ShareInbox.swift", "Share/ShareViewController.swift",
         ])
+    let widgets = references(root, "targets").filter { $0["name"] as? String == "BlotWidgets" }
+    assert(
+        widgets.count == 1 && widgets[0]["productType"] as? String == "com.apple.product-type.app-extension")
+    assert(
+        membership(widgets[0], "PBXSourcesBuildPhase") == [
+            "Blot/LiveSurface.swift", "Widgets/BlotWidgets.swift",
+        ])
+    let widgetConfig = objects[widgets[0]["buildConfigurationList"] as! String]!
+    for item in references(widgetConfig, "buildConfigurations") {
+        let settings = item["buildSettings"] as! Record
+        assert(
+            settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] as? String == "$(inherited) BLOT_WIDGET_EXTENSION"
+        )
+        assert(settings["INFOPLIST_FILE"] as? String == "Widgets/Info.plist")
+        assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "Widgets/BlotWidgets.entitlements")
+    }
     for name in ["Blot", "BlotUITests"] {
         let targets = references(root, "targets").filter { $0["name"] as? String == name }
         assert(targets.count == 1, "Missing or duplicate target \(name)")
@@ -40,7 +57,7 @@ func checkMembership() throws {
         let actual = membership(target, "PBXSourcesBuildPhase")
         assert(actual == expected, "Check \(name) sources. Expected \(expected), found \(actual)")
         guard name == "Blot" else { continue }
-        assert(membership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex"])
+        assert(membership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex", "BlotWidgets.appex"])
         let resources = membership(target, "PBXResourcesBuildPhase")
         for path in ["Blot/Assets.xcassets", "Blot/PrivacyInfo.xcprivacy"] {
             assert(resources.filter { $0 == path }.count == 1, "Missing or duplicate resource \(path)")

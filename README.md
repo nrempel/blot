@@ -39,6 +39,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 - **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
 - **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a follow-up. For a repeating responsibility, completing it adds the next date. [Set aside a draft](docs/guide.md#keep-several-drafts-in-a-channel) when something else needs attention.
 - **[Jump in from iPhone Search or Shortcuts](docs/guide.md#open-blot-from-shortcuts-or-search).** Open a channel, prepare a draft to review and send yourself, or go straight to **Needs you**.
+- **Glance at work.** When iOS allows Live Activities, Blot can show a running assignment on your Lock Screen and Dynamic Island. Add the **Needs you** Home Screen widget for pending items and your last saved answer. [See what the surfaces show](docs/guide.md#glance-at-work-from-ios).
 
 <details>
 <summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>
@@ -109,7 +110,7 @@ open Blot.xcodeproj
 
 **Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations. To check each Milestone 1 step with your own account, in the Simulator and then on a physical iPhone, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md).
 
-For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own reverse DNS identifier. Select the same development team for **Blot** and **BlotShare**. The extension adds `.share` to that identifier. Register [an App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups) named `group.<your bundle identifier>` for both targets and refresh their provisioning profiles. For local development without App Groups, clear **Code Signing Entitlements** on both targets. Sharing then stays unavailable. See [the share check](docs/device-checks.md#share-from-another-app).
+For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own reverse DNS identifier. Select the same development team for **Blot**, **BlotShare** and **BlotWidgets**. The extensions append `.share` and `.widgets` to that identifier. Register [an App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups) for all three targets and refresh their provisioning profiles. **BLOT_APP_GROUP** defaults to `group.<your bundle identifier>`; override it in the project if you registered a different group. For a build without App Groups, clear **Code Signing Entitlements** on all three targets. Blot still works, but the share extension and widget cannot exchange data with the app. See [the share check](docs/device-checks.md#share-from-another-app).
 
 ## Contribute
 

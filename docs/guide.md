@@ -380,3 +380,9 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+
+## Glance at work from iOS
+
+When Live Activities are enabled, the Lock Screen and Dynamic Island can show one running assignment with its channel, title and most recently observed status. Tap it to open the worker in Blot. Status updates come from this iPhone, not from a remote activity feed. When local work stops or is interrupted, Blot ends the activity. If updates go quiet, the activity directs you back to Blot to check.
+
+Add Blot’s **Needs you** widget from the Home Screen widget gallery. The small widget opens the leading pending item or, if everything is clear, the last answer. The medium widget offers separate taps for Needs you and the last answer. It shows a saved snapshot, not live worker progress. The widget can contain channel names, item titles and answer excerpts; remove it if you don’t want that content on your Home Screen.

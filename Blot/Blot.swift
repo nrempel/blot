@@ -9,6 +9,28 @@ struct BlotApp: App {
     @StateObject private var hub = IntentCoordinator.shared.hub
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
+    @State private var surfaces = LiveSurfaceController()
+
+    private var surfacePreview: Bool {
+        #if DEBUG
+            ProcessInfo.processInfo.arguments.contains("--widget-preview")
+        #else
+            false
+        #endif
+    }
+
+    private func syncSurfaces(_ store: Store, state: Workspace) {
+        guard UIApplication.shared.isProtectedDataAvailable else {
+            surfaces.endLiveActivities()
+            return
+        }
+        guard
+            surfacePreview
+                || (!store.tour && !store.sourceTour
+                    && ProcessInfo.processInfo.environment["BLOT_UI_TEST"] == nil)
+        else { return }
+        surfaces.sync(workspace: state, preview: surfacePreview)
+    }
 
     var body: some Scene {
         let workspace = hub
@@ -41,12 +63,16 @@ struct BlotApp: App {
                         .onChange(of: store.state.selected) { _, _ in
                             if phase == .active { store.checkOnReturn() }
                         }
+                        .onReceive(store.$state) { state in
+                            if presented { syncSurfaces(store, state: state) }
+                        }
                         .onReceive(
                             NotificationCenter.default.publisher(
                                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
                         ) { _ in
                             store.cancelPublicRefresh()
                             if store.responseWindow != nil { store.interrupt() }
+                            surfaces.endLiveActivities()
                         }
                         .onChange(of: phase, initial: true) { _, value in
                             if value == .active {
@@ -55,9 +81,11 @@ struct BlotApp: App {
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if presented { store.refreshShare() }
                                 presented = true
+                                syncSurfaces(store, state: store.state)
                             }
                             if value == .background && presented {
                                 store.enterBackground()
+                                if !surfacePreview { syncSurfaces(store, state: store.state) }
                                 PublicRefresh.schedule(store)
                             } else if value == .inactive && presented {
                                 store.save()
@@ -65,6 +93,7 @@ struct BlotApp: App {
                         }
                 } else {
                     HistoryRecovery(hub: hub)
+                        .onAppear { surfaces.endLiveActivities() }
                 }
             }
             .modifier(IntentScene(store: store))
@@ -610,6 +639,9 @@ struct Conversation: View {
                 channels = false
                 path = []
             }
+            .onOpenURL { url in
+                if let link = BlotLink(url: url) { openLink(link) }
+            }
             .sheet(
                 isPresented: $details,
                 onDismiss: {
@@ -791,6 +823,60 @@ struct Conversation: View {
             store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
         return id
+    }
+
+    private func openLink(_ link: BlotLink) {
+        let channelID: UUID
+        var turnID: UUID?
+        var route: WorkerRoute?
+        var itemID: UUID?
+        switch link {
+        case .needsYou:
+            focused = false
+            brief = false
+            accounts = false
+            details = false
+            channelsPresentation = UUID()
+            channelsNeeds = true
+            channels = true
+            return
+        case .channel(let id):
+            channelID = id
+        case .turn(let channel, let turn):
+            channelID = channel
+            turnID = turn
+        case .worker(let channel, let turn, let worker):
+            channelID = channel
+            turnID = turn
+            route = WorkerRoute(channel: channel, turn: turn, worker: worker)
+        case .followUp(let channel, let item):
+            channelID = channel
+            itemID = item
+        }
+        guard let origin = store.state.channels.first(where: { $0.id == channelID }),
+            turnID.map({ id in origin.turns.contains { $0.id == id } }) ?? true,
+            route.map({ $0.resolve(in: origin) != nil }) ?? true,
+            itemID.map({ id in origin.brief.contains { $0.id == id } }) ?? true
+        else { return }
+
+        focused = false
+        attentionTarget = nil
+        pageDestination = nil
+        channels = false
+        accounts = false
+        details = false
+        if itemID == nil { brief = false }
+        store.open(channelID)
+        path = route.map { [$0] } ?? []
+        if let turnID {
+            expanded.insert(turnID)
+            store.channel.anchor = turnID
+            destination = turnID
+        }
+        if let itemID {
+            reminderItem = itemID
+            brief = true
+        }
     }
 
     private func openReminder(_ tap: ReminderTap) {

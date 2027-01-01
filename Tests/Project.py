@@ -12,11 +12,16 @@ ElementTree.parse("Design/Blot.svg")
 info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+assert info["NSSupportsLiveActivities"] is True
+assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert [scheme for item in info["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]] == ["blot"]
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 1 and "name = Debug;" in camera[0] and "Blot/Info.plist" in camera[0]
-share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
+share_info = plistlib.loads(Path("Share/Info.plist").read_bytes())
+assert share_info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+share = share_info["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
 assert share["NSExtensionAttributes"]["NSExtensionJavaScriptPreprocessingFile"] == "Article"
@@ -26,7 +31,11 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
     "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
-assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
+assert entitlements == {"com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"]}
+widgets = plistlib.loads(Path("Widgets/Info.plist").read_bytes())
+assert widgets["NSExtension"] == {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
+assert widgets["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert plistlib.loads(Path("Widgets/BlotWidgets.entitlements").read_bytes()) == entitlements
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False
 assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
