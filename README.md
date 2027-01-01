@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#run-locally">Try the demo</a> ·
   <a href="docs/guide.md">User guide</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="#development-status">Project status</a> ·
   <a href="#contribute">Contribute</a>
 </p>

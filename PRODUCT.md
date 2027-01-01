@@ -2,13 +2,26 @@
 
 **Give it a task. Keep talking.**
 
-Blot is a free, open-source personal assistant. You talk to the same assistant across channels. You can leave a task, change its direction, and pick it up later without retelling the story.
+Blot is a free, open-source personal assistant for iPhone. Every channel is a proactive chief of a domain the user defines naturally, revealed through a simple Apple-native interface with progressive disclosure, Liquid Glass and a clean monochrome ink identity. You talk to the same assistant across channels, leave a task, change its direction and pick it up later without retelling the story.
 
-A channel can take on any role the user describes. Its name is for navigation. The user defines what to look after, the decisions to respect, when to take initiative and where to ask first. Carry these responsibilities across tasks without requiring a template or guessing a profession from a name. The role never grants access to an account or permission to act.
+A channel can take on any role the user describes. Its name is for navigation. The user defines what to look after, the decisions to respect, when to take initiative and where to ask first. Carry these responsibilities across tasks without requiring a template or guessing a profession from a name. Proactivity is opt-in after a first win, and the role never grants access to an account or permission to act.
 
-This is the intended experience. The [current build](README.md#development-status) implements part of this experience. See [verification notes](docs/progress.md). The [architecture](ARCHITECTURE.md) covers what still needs to be proven.
+This is the intended experience. The [current build](README.md#development-status) implements part of this experience. See the [roadmap](ROADMAP.md), [verification notes](docs/progress.md) and [architecture](ARCHITECTURE.md) for what still needs to be proven.
 
 See the [design plan](docs/design.md) for the target interface and the order of work, and the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
+
+## Two accounts, one app
+
+Blot uses two separate OpenAI authorizations with no Blot-operated server and no user-owned runner.
+
+| Authorization | Who pays | What it powers |
+| --- | --- | --- |
+| **Sign in with ChatGPT** (required) | Your eligible ChatGPT plan | Ordinary chat, the on-phone agent loop, workers, steering, local Apple tools, phone-side MCP and GitHub connectors, web search, voice, Siri, widgets and iCloud sync. OpenAI's [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) exclude background mode, hosted MCP, Code Interpreter, computer use and hosted sandboxes. |
+| **OpenAI API key** (optional, in progress) | Your own OpenAI API org | OpenAI Agents API capabilities: [OpenAI-hosted sandbox VM](https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted), [browser via `computer_use`](https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use) (per-origin approval, sign-in handed to the user), jobs that continue with the app closed or the phone off, [scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) and hosted tools. |
+
+- Enter the optional API key once; Blot keeps it in device-local Keychain and never syncs, logs, exports or sends it to models.
+- Ordinary chat never silently falls back to the API key.
+- ChatGPT Pro ($100/$200/$500 tiers) and Business include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits); ChatGPT Plus does not. No OpenAI flow lets an app obtain an API key automatically.
 
 ## Who am I talking to?
 
@@ -138,9 +151,9 @@ List finished results and real changes under **Since you left** in the sidebar, 
 
 ### Give a worker its own computer
 
-Remote delegation is a core product goal. When a task needs a computer, give the worker an isolated workspace and browser that can keep running after Blot closes. The person delegates from the channel without provisioning a VM, choosing an image or configuring a development environment. A paired Mac is an optional execution location. The ordinary hosted experience should work from an iPhone alone.
+Remote delegation is a core product goal (in progress, not yet shipped). When a task needs a computer, give the worker an isolated workspace and browser through the OpenAI Agents API (backed by the user's optional OpenAI API key) so it can keep running after Blot closes or the phone is off. The person delegates from the channel without provisioning a VM, choosing an image, running a local server or pairing a Mac. The experience works from an iPhone alone, with no Blot-operated server.
 
-Show where work runs, whose compute it uses and what access it needs before starting. Keep files, browser cookies and sessions isolated between jobs by default. Switching channels must leave the job running. Reopening the assignment should reconnect to that same job, show its last confirmed step and make returned files, findings and evidence available in the channel. If the host cannot be reached, show when it last checked in and verify the existing job before starting another.
+Show where work runs, whose API org pays and what access it needs before starting. Keep files, browser cookies and sessions isolated between jobs by default. Require per-origin approval for browser access and hand sign-in to the user. Switching channels must leave the job running. Reopening the assignment should reconnect to that same job, show its last confirmed step and make returned files, findings and evidence available in the channel. Because Blot runs no server or webhook receiver, it reconciles job state on open, foreground and iOS background refresh, so completion alerts may be late. If the host cannot be reached, show when it last checked in and verify the existing job before starting another.
 
 ### Let the user step in briefly
 
@@ -179,8 +192,8 @@ Interaction references include [Grok Bot onboarding](https://docs.grok.com/grok-
 
 1. **Conversation.** On a real iPhone, authorize an eligible ChatGPT plan, stream a response, interrupt it, switch channels and restore both drafts and history after relaunch. Prove that cancelling sign-in preserves the draft.
 2. **Connected investigation.** Complete the Studio scenario above with a real read-only source. GitHub is preferred. If blocked, prove the same interaction with a compatible provider and document the difference. Test denial, wrong account, missing data, rate limits and disconnection.
-3. **Delegation.** Run two remote workers with isolated computers and browsers. Verify that each can continue after termination of the iPhone app, return an artifact and reconnect without duplicate actions. Exercise private browser takeover and handback on one worker while the other continues. Until proven, describe the feature as foreground work with recovery. Exercise a separate approval scenario before enabling writes.
-4. **Continuity.** Add opt-in private sync, proactive updates, voice and optional Mac execution as each becomes reliable. Losing iCloud or a paired device must not erase local history.
+3. **Delegation (in progress).** With an optional user-owned OpenAI API key, run remote workers through the OpenAI Agents API using an [OpenAI-hosted sandbox VM](https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted) and [browser via `computer_use`](https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use) with per-origin approval and user-handled sign-in. Verify that jobs continue after the app is terminated or the phone is off, return artifacts and reconcile on open, foreground and iOS background refresh without duplicate actions (acknowledging that alerts may be late without a webhook receiver). Until verified on device, describe the feature as in progress and keep chat foreground-only on the ChatGPT plan route. Exercise a separate approval scenario before enabling writes.
+4. **Continuity and proactive chiefs.** Add [scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) on the Agents API path, [vault-backed connectors](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) for unattended jobs (explicit per-connection consent), opt-in proactive chiefs after a first win, opt-in private iCloud sync and on-device voice as each becomes reliable. Losing iCloud must not erase local history.
 
 ## Product questions to test
 
