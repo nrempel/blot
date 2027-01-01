@@ -73,6 +73,8 @@ To get one private notification while working in another channel, expand a runni
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
+If OpenAI says your account or workspace is ineligible, new ChatGPT requests pause across its channels. Your drafts and history stay here. Tap **Check access → Choose account** to switch workspaces. If your eligibility changes, use **Check access** to reload models. Blot won’t repeat the rejected message. Any separate usage limit still applies.
+
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
 
 If **ChatGPT accounts** says **Sign in again** after a connection loss, Blot couldn’t confirm that the renewed session was saved. For the current account, return to the conversation and choose **Continue with ChatGPT**. For another account, choose its saved row. Use the same account. Your drafts stay in their workspace. Nothing sends automatically. If you prefer to remove access, sign out from the account list and disconnect Blot in ChatGPT Settings.

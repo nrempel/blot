@@ -1434,7 +1434,55 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
+    private static func checkEligibilityRecovery() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fictional")
+        store.model = "Old"
+        let origin = store.channel.id
+        store.channel.draft = "Original"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Original"] != nil }
+        assert(store.createChannel(named: "Elsewhere"))
+        store.channel.draft = "Leave here"
+        Responses.calls.removeValue(forKey: "Original")!.continuation.resume(
+            throwing: AccessFailure.ineligible.problem)
+        try await Responses.waitFor { store.suspended }
+        assert(store.state.requestPause == .ineligible && store.model.isEmpty)
+        assert(store.state.channels[0].blocked?.canRetry == false)
+        store.submit()
+        assert(store.channel.draft == "Leave here" && Responses.calls.isEmpty)
+        let saved = Store(localFolder: folder)
+        await saved.loadAccount(afterSignIn: true) { _ in
+            fatalError("Sign-in retried an ineligible workspace")
+        }
+        assert(saved.label == "Fictional" && saved.state.requestPause == .ineligible)
+        saved.resumePlan { _ in throw AccessFailure.ineligible.problem }
+        try await Responses.waitFor { !saved.loading }
+        assert(saved.state.requestPause == .ineligible && !saved.canRequest)
+        saved.resumePlan { _ in [] }
+        try await Responses.waitFor { !saved.loading }
+        assert(saved.state.requestPause == .ineligible && saved.channel.draft == "Leave here")
+        let model = Model(slug: "Available", displayName: "Available", visibility: "list")
+        saved.resumePlan { _ in [model] }
+        try await Responses.waitFor { !saved.loading }
+        assert(saved.canRequest && saved.model == model.slug && saved.state.requestPause == nil)
+        saved.open(origin)
+        assert(saved.channel.blocked?.canRetry == false && Responses.calls.isEmpty)
+        saved.state.planPause = .limit
+        saved.state.planEligibilityDenied = true
+        saved.resumePlan { _ in [model] }
+        try await Responses.waitFor { !saved.loading }
+        let limited = Store(localFolder: folder)
+        assert(limited.state.requestPause == .limit && limited.state.planEligibilityDenied == nil)
+        print(
+            "Workspace eligibility pauses survive relaunch without repeating consent or clearing usage limits"
+        )
+    }
+
     static func checkAdmissionRecovery() async throws {
+        try await checkEligibilityRecovery()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = Store(localFolder: folder)

@@ -9,6 +9,9 @@ struct Workspace: Codable {
     var lastShare: UUID?
     var owner: UUID?
     var planPause: PlanPause?
+    // An eligibility check cannot clear a separate usage limit reported by a sibling.
+    var planEligibilityDenied: Bool?
+    var requestPause: PlanPause? { planEligibilityDenied == true ? .ineligible : planPause }
     var preferredModel: String?
     var channels: [Channel]
     var selected: UUID

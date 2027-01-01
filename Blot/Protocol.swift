@@ -5,13 +5,14 @@ import Foundation
 #endif
 
 enum PlanPause: String, Codable {
-    case limit, unavailable, access
+    case limit, unavailable, access, ineligible
 
     var problem: Problem {
         switch self {
         case .limit: return .limit
         case .unavailable: return AccessFailure.unavailable.problem
         case .access: return AccessFailure.identity.problem
+        case .ineligible: return AccessFailure.ineligible.problem
         }
     }
     static let usage = URL(string: "https://chatgpt.com/settings/usage")!
@@ -797,7 +798,8 @@ struct PublicHistory {
 }
 
 enum AccessFailure: Error, Equatable {
-    case revoked, limit, unavailable, restricted, unsupported, configuration, permission, identity, route
+    case revoked, limit, unavailable, restricted, ineligible, unsupported, configuration, permission,
+        identity, route
 
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
@@ -808,7 +810,7 @@ enum AccessFailure: Error, Equatable {
         case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable":
             return .unavailable
         case "subscription_sharing_unsupported_capability": return .unsupported
-        case "subscription_sharing_user_not_eligible": return .restricted
+        case "subscription_sharing_user_not_eligible": return .ineligible
         case "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
             return .permission
         case "subscription_sharing_invalid_user": return .identity
@@ -832,6 +834,10 @@ enum AccessFailure: Error, Equatable {
         case .unavailable:
             return Problem(
                 "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
+        case .ineligible:
+            return Problem(
+                "This ChatGPT account or workspace isn’t eligible for plan use in Blot. Choose another account or check your workspace policy.",
+                recovery: .pause(.ineligible))
         case .restricted: return Problem("This account, workspace or region doesn’t allow this request.")
         case .unsupported:
             return Problem(

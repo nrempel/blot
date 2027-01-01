@@ -203,9 +203,10 @@ struct Conversation: View {
     private var planWelcome: PlanWelcome { PlanWelcome(slot: store.account.slot) }
     private var canWelcome: Bool {
         !store.tour && !store.sourceTour && !store.loading && !store.identityMismatch
-            && !login.busy && !accounts && store.issue == nil && store.label != nil
+            && !login.busy && !accounts && store.issue == nil && store.label != nil && !store.suspended
     }
-    private var checkingAccess: Bool { store.state.planPause == .access }
+    private var ineligible: Bool { store.state.requestPause == .ineligible }
+    private var checkingAccess: Bool { store.state.requestPause == .access || ineligible }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -488,10 +489,15 @@ struct Conversation: View {
         }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
+            if ineligible {
+                Button("Choose account") { accounts = true }
+            }
             Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
-            if checkingAccess {
+            if store.state.requestPause == .access {
                 Button("Sign in again") {
-                    guard checkingAccess, store.label != nil, !store.identityMismatch, !store.loading else {
+                    guard store.state.requestPause == .access, store.label != nil, !store.identityMismatch,
+                        !store.loading
+                    else {
                         return
                     }
                     signIn()
@@ -499,11 +505,17 @@ struct Conversation: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
-                checkingAccess
-                    ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
-                    : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
-            )
+            if ineligible {
+                Text(
+                    "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
+                )
+            } else {
+                Text(
+                    checkingAccess
+                        ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
+                        : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+                )
+            }
         }
         .onChange(of: canWelcome, initial: true) { _, ready in
             if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
@@ -1122,7 +1134,7 @@ struct Conversation: View {
                             .background(Color(uiColor: .label), in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
                 } else {
-                    if let reason = store.state.planPause {
+                    if let reason = store.state.requestPause {
                         PlanNotice(reason: reason) { resume = true }
                     } else if store.needsModelChoice {
                         PlanModelMenu()
@@ -1536,20 +1548,24 @@ struct PlanNotice: View {
     let resume: () -> Void
     var body: some View {
         VStack(spacing: 6) {
-            Text(
-                reason == .access
-                    ? "Check your ChatGPT account"
-                    : (reason == .limit ? "ChatGPT plan limit reached" : "ChatGPT plan availability unknown")
-            )
-            .font(.subheadline.weight(.semibold))
+            Text(title)
+                .font(.subheadline.weight(.semibold))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 24) { actions }
                 VStack { actions }
             }.font(.subheadline)
         }.frame(maxWidth: .infinity)
     }
+    private var title: String {
+        switch reason {
+        case .access: "Check your ChatGPT account"
+        case .ineligible: "This workspace isn’t eligible for ChatGPT plan use"
+        case .limit: "ChatGPT plan limit reached"
+        case .unavailable: "ChatGPT plan availability unknown"
+        }
+    }
     @ViewBuilder private var actions: some View {
-        if reason == .access {
+        if reason == .access || reason == .ineligible {
             Button("Check access…", action: resume)
         } else {
             Link("Manage usage", destination: PlanPause.usage).buttonStyle(.borderedProminent)

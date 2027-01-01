@@ -270,7 +270,7 @@ struct WorkerThread: View {
             && (stop || (!store.loading && !store.needsModelChoice))
         return VStack(alignment: .leading, spacing: 8) {
             if !store.canRequest && !stop {
-                if let reason = store.state.planPause, store.label != nil {
+                if let reason = store.state.requestPause, store.label != nil {
                     PlanNotice(reason: reason, resume: connect)
                 } else if store.needsModelChoice {
                     PlanModelMenu()

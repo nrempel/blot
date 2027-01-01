@@ -229,6 +229,7 @@ struct InferenceChecks {
                 .structured, .route
             ),
             (403, #"{"detail":"private"}"#, .detail, .restricted),
+            (403, #"{"error":{"code":"subscription_sharing_user_not_eligible"}}"#, .structured, .ineligible),
             (403, #"{"error":{"code":"chatpass_v2_scope_not_authorized"}}"#, .structured, .permission),
         ] {
             do {
@@ -241,6 +242,11 @@ struct InferenceChecks {
                 fatalError()
             } catch let problem as Problem {
                 assert(problem.message == expected.problem.message)
+                assert(problem.recovery == expected.problem.recovery)
+                if expected == .ineligible {
+                    assert(problem.recovery == .pause(.ineligible))
+                    assert(problem.diagnostic?.code == "subscription_sharing_user_not_eligible")
+                }
                 let diagnostic = problem.diagnostic!
                 assert(
                     diagnostic.status == status && diagnostic.requestID == "req_1234"

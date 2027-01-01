@@ -220,7 +220,7 @@ final class Store: ObservableObject {
     var label: String? { accountStatus.planLabel }
     @Published var models = [Model]()
     @Published var model = ""
-    var suspended: Bool { state.planPause != nil }
+    var suspended: Bool { state.requestPause != nil }
     @Published private(set) var identityMismatch = false
     @Published var loading = false
     let account: Account
@@ -1533,7 +1533,7 @@ final class Store: ObservableObject {
             if label == nil {
                 models = []
                 model = ""
-            } else if afterSignIn && state.planPause == .access {
+            } else if afterSignIn && state.requestPause == .access {
                 // A fresh grant is not evidence that the selected workspace
                 // accepts requests. Only a successful catalog read lifts this pause.
                 loadCatalog(checkingAccess: true, loadModels: loadModels)
@@ -1556,7 +1556,7 @@ final class Store: ObservableObject {
         }
     ) {
         guard suspended, !loading, !identityMismatch, label != nil else { return }
-        if state.planPause == .access {
+        if state.requestPause == .access || state.requestPause == .ineligible {
             loadCatalog(checkingAccess: true, loadModels: loadModels)
             return
         }
@@ -1594,6 +1594,7 @@ final class Store: ObservableObject {
 
     private func loadCatalog(checkingAccess: Bool, loadModels: @escaping (Account) async throws -> [Model]) {
         catalogTask?.cancel()
+        let reviewedPause = state.requestPause
         loading = true
         catalogTask = Task {
             do {
@@ -1602,9 +1603,15 @@ final class Store: ObservableObject {
                 guard let first = list.first, !first.slug.isEmpty else {
                     throw Problem("No eligible models were listed for this account.")
                 }
-                if checkingAccess, state.planPause == .access, label != nil, !identityMismatch {
-                    state.planPause = nil
-                    if !save() { state.planPause = .access }
+                if checkingAccess, reviewedPause == state.requestPause, label != nil, !identityMismatch {
+                    var next = state
+                    next.planEligibilityDenied = nil
+                    if next.planPause != .limit { next.planPause = nil }
+                    if checkpointState(next) {
+                        state = next
+                    } else {
+                        issue = "Couldn’t save the access check. Requests are still paused."
+                    }
                 }
                 if !suspended, label != nil, !identityMismatch {
                     models = list
@@ -1632,11 +1639,16 @@ final class Store: ObservableObject {
         guard let failure = error as? Problem else { return }
         switch failure.recovery {
         case .pause(let reason):
-            if reason == .access {
+            if reason == .access || reason == .ineligible {
                 model = ""
                 models = []
             }
-            if reason == .limit || (state.planPause != .limit && state.planPause != .access) {
+            if reason == .ineligible {
+                // A catalog read already underway predates this denial.
+                catalogTask?.cancel()
+                loading = false
+                state.planEligibilityDenied = true
+            } else if reason == .limit || (state.planPause != .limit && state.planPause != .access) {
                 state.planPause = reason
             }
             save()
@@ -3302,7 +3314,7 @@ final class Store: ObservableObject {
                 let grant = CheckedGrant(account: account) { [weak self] in
                     guard let self else { throw CancellationError() }
                     guard !self.away else { throw Problem.interrupted }
-                    if let reason = self.state.planPause {
+                    if let reason = self.state.requestPause {
                         throw reason.problem
                     }
                     guard self.label != nil, !self.identityMismatch else { throw Problem.login }
