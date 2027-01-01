@@ -607,13 +607,16 @@ actor OAuthConnections {
     }
 
     /// Removes tokens the server refused, keeping the account’s record.
+    /// The refresh token may still be live upstream, so it is revoked too.
     func expire(_ id: UUID) async throws {
         _ = try? await refreshing[id]?.value
         guard var grant = try grant(id) else { return }
+        let held = grant
         grant.access = nil
         grant.refresh = nil
         grant.expires = nil
         try save(grant)
+        _ = await revoke(held)
     }
 
     /// Concurrent callers share one refresh, so a rotated refresh token is
@@ -716,6 +719,11 @@ actor OAuthConnections {
         {
             try? vault.remove(registrationKey(grant.issuer.issuer, grant.resource))
         }
+        return await revoke(grant)
+    }
+
+    /// Whether the server confirmed revoking every token this grant held.
+    private func revoke(_ grant: OAuthGrant) async -> Bool {
         guard let endpoint = grant.issuer.revocation else { return false }
         var confirmed = grant.refresh != nil || grant.access != nil
         for (secret, hint) in [(grant.refresh, "refresh_token"), (grant.access, "access_token")] {

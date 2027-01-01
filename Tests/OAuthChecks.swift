@@ -536,7 +536,9 @@ enum OAuthChecks {
         // A refused replacement can be cleared so sign-in is offered again.
         let spare = try await connect(world, connections)
         try await connections.mark(spare.id, tool: "list_tags", readOnly: true)
+        world.revoked = []
         try await connections.expire(spare.id)
+        check(world.revoked == [spare.refresh, spare.access].compactMap { $0 })
         let cleared = try await connections.grant(spare.id)!
         check(!cleared.connected && cleared.refresh == nil && cleared.marked == ["list_tags"])
         try await connections.disconnect(spare.id)
