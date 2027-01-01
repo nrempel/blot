@@ -268,8 +268,8 @@ extension ResultLink {
     static let limit = 4
 }
 
-/// Snapshot both answers in assignment order. Only the links and the user's
-/// editable question go into the channel draft.
+/// Snapshot both answers in assignment order. The shared source is available
+/// for explicit reuse only. Follow-up instructions stay in the local review.
 struct AnswerPair: Identifiable, Equatable {
     let id: UUID
     let channel: UUID
@@ -278,6 +278,8 @@ struct AnswerPair: Identifiable, Equatable {
     let question: String
     let answers: [ResultSummary]
     let titles: [String]
+    let corrections: [[String]]
+    let originalFile: Passage?
     let saving: DraftToSave?
 
     init?(_ turn: Turn, in origin: Channel, owner: UUID?) {
@@ -291,8 +293,13 @@ struct AnswerPair: Identifiable, Equatable {
         question = """
             Weigh Answer 1 and Answer 2. Recommend one next step and explain why. Identify any disagreement or missing evidence that could change the decision. Refer to each answer by number. Don’t take any actions.
 
+            If a source is attached, check both answers against it. Separate what the source supports from what the answers assume.
+
             Original question:
             """ + "\n" + turn.prompt
+        corrections = turn.workers.map { Array($0.instructions.dropFirst()) }
+        let file = turn.workers[0].passage
+        originalFile = file == turn.workers[1].passage ? file : nil
         titles = turn.workers.map(\.title)
         answers = turn.workers.map { ResultSummary(origin: origin, turn: turn, worker: $0, local: true) }
         saving = origin.draftToSave(owner: owner)

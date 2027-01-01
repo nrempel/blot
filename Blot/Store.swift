@@ -2906,14 +2906,15 @@ final class Store: ObservableObject {
         return AnswerPair(turn, in: channel, owner: state.owner)
     }
 
-    func prepareDecision(_ pair: AnswerPair, question: String) throws {
+    func prepareDecision(_ pair: AnswerPair, question: String, includeFile: Bool = false) throws {
         var next = state
         guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            answerPair(pair.id) == pair,
+            !includeFile || pair.originalFile != nil, answerPair(pair.id) == pair,
             let index = next.channels.firstIndex(where: { $0.id == pair.channel }),
             next.channels[index].makeRoom(saving: pair.saving, owner: state.owner)
         else { throw Problem("The answers or draft changed. Review both answers again.") }
         next.channels[index].references = pair.answers.map(\.link)
+        next.channels[index].passage = includeFile ? pair.originalFile : nil
         next.channels[index].draft = question
         guard checkpointState(next) else {
             scheduleSave()

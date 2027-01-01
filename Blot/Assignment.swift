@@ -1203,6 +1203,7 @@ private struct DecisionDraft: View {
     @Environment(\.dismiss) private var dismiss
     let pair: AnswerPair
     @State private var question: String
+    @State private var includeFile = false
     @State private var issue: String?
 
     init(pair: AnswerPair) {
@@ -1225,11 +1226,36 @@ private struct DecisionDraft: View {
                     Text("New draft in " + pair.name)
                 } footer: {
                     Text(
-                        "Sending shares the two excerpts and your question with OpenAI, along with enabled channel context. Original attachments stay behind."
+                        "Sending shares your question, both excerpts and enabled channel context with OpenAI."
                     )
+                }
+                if let file = pair.originalFile {
+                    Section {
+                        DisclosureGroup(file.name) { AttachmentContent(file: file) }
+                        Toggle("Include original attachment", isOn: $includeFile)
+                            .accessibilityIdentifier("decision-source")
+                    } footer: {
+                        if includeFile {
+                            Text(
+                                "Sending shares the saved text and source details again. Images stay on this iPhone."
+                            )
+                        } else {
+                            Text("The attachment stays out. Either answer may still quote it.")
+                        }
+                    }
                 }
                 ForEach(Array(pair.answers.enumerated()), id: \.element.id) { index, answer in
                     Section {
+                        if !pair.corrections[index].isEmpty {
+                            DisclosureGroup("Follow-up instructions") {
+                                Text(verbatim: pair.corrections[index].joined(separator: "\n\n"))
+                                    .textSelection(.enabled)
+                                Text(
+                                    "For your review only. Add any requirements you want to keep to your question."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                         Text(verbatim: answer.excerpt).textSelection(.enabled)
                     } header: {
                         Text(verbatim: "Answer " + String(index + 1) + " · " + pair.titles[index])
@@ -1247,7 +1273,7 @@ private struct DecisionDraft: View {
             .safeAreaBar(edge: .bottom) {
                 Button {
                     do {
-                        try store.prepareDecision(pair, question: question)
+                        try store.prepareDecision(pair, question: question, includeFile: includeFile)
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 } label: {

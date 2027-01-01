@@ -233,6 +233,42 @@ func checkSnapshots() async throws {
     rejects { try store.prepareDecision(empty, question: empty.question) }
     let pair = store.answerPair(id)!
     assert(pair.answers[1].truncated && pair.answers[1].excerpt.count == 6000)
+    assert(pair.originalFile?.text == "Private details")
+    do {
+        let folder = root.appendingPathComponent("source")
+        let local = Store(localFolder: folder)
+        local.state = store.state
+        local.channel.turns[1].workers[0].instructions.append("Only consider delays")
+        let corrected = local.answerPair(id)!
+        assert(corrected.corrections == [["Only consider delays"], []])
+        assert(!corrected.question.contains("Only consider delays"))
+        rejects { try local.prepareDecision(pair, question: "Check both", includeFile: true) }
+        local.channel.turns[1].workers[1].passage = nil
+        let missing = local.answerPair(id)!
+        assert(missing.originalFile == nil)
+        rejects { try local.prepareDecision(missing, question: "Check both", includeFile: true) }
+        local.channel.turns[1].workers[1].passage = try Passage(name: "Notes", bytes: Data("Updated".utf8))
+        assert(local.answerPair(id)?.originalFile == nil)
+        rejects { try local.prepareDecision(corrected, question: "Check both", includeFile: true) }
+        assert(local.channel.draft == "Keep this" && local.channel.passage == nil)
+        local.channel.turns[1].workers[1].passage = pair.originalFile
+        try local.prepareDecision(corrected, question: "Check both", includeFile: true)
+        let reopened = Store(localFolder: folder)
+        assert(reopened.channel.passage == pair.originalFile && reopened.channel.draft == "Check both")
+        assert(reopened.channel.savedDrafts?.first?.text == "Keep this")
+        assert(reopened.channel.turns.count == 2)
+        var preview = reopened.channel
+        let worker = preview.submit()!
+        let input = try reopened.state.input(for: worker, in: preview).compactMap { $0["content"] }
+        assert(input.filter { $0.contains("Private details") } == [pair.originalFile!.modelContent])
+        assert(!input.joined().contains("Only consider delays"))
+        assert(input.suffix(2).first!.hasSuffix("Take the train"))
+        assert(input.last!.hasSuffix(pair.answers[1].excerpt))
+        assert(reopened.removeAttachment(pair.originalFile!, from: reopened.channel.id))
+        assert(reopened.channel.references == pair.answers.map(\.link))
+        assert(reopened.channel.turns[1].workers[0].passage == pair.originalFile)
+        print("Paired source opt-in, local corrections, stale evidence, restoration and removal passed")
+    }
     let original = store.state
     store.channel.turns[1].workers[0].generation = UUID()
     rejects { try store.prepareDecision(pair, question: pair.question) }

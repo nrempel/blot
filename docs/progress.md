@@ -1826,3 +1826,9 @@ Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Tes
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53169317171) passed on 1448992. Rechecked OpenAI’s [session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) and [recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) guidance. When a registration has a saved renewal deadline, the channel and worker composers now display the time and hold new sends and retries. Previously the session stopped the network request after a new task had already replaced the draft. Local Stop remains available. Expiration changes the interface only.
 
 Local scripts/test.sh, strict Swift lint, parsing and project checks passed. Controlled renewal checks covered HTTP 429 and 503 with a delay, the exact saved deadline, a withheld first request, an untouched next draft, blocked retry, restoration, timer expiry without inference and a fresh sign-in. No live throttling or simulator run. Include both wait notices and an editable draft at accessibility sizes in the next private session walkthrough.
+
+## Check independent answers against the same source
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53170015101) passed on ef82393. Weigh both answers now shows each worker’s follow-up instructions locally. A shared saved attachment can be reviewed and included explicitly. A changed review invalidates preparation. Neither inspecting the attachment nor preparing the draft makes a model request.
+
+Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Checked omission, different and missing sources, stale instructions, relaunch with a previous draft, a single source copy before the ordered excerpts, and removal without losing either answer. Still to check on iPhone with VoiceOver and a live grant per the device walkthrough. No screenshot tour.
