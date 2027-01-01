@@ -1,11 +1,12 @@
 import BackgroundTasks
+import CoreSpotlight
 import SwiftUI
 import UniformTypeIdentifiers
 
 @main
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
-    @StateObject private var hub = WorkspaceHub()
+    @StateObject private var hub = IntentCoordinator.shared.hub
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
@@ -13,60 +14,113 @@ struct BlotApp: App {
         let workspace = hub
         return WindowGroup {
             let store = hub.current
-            if store.historyAvailable {
-                Conversation().id(store.account.slot)
-                    .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
-                        .primary
-                    )
-                    .preferredColorScheme(
-                        store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
-                    )
-                    .task(id: presented ? store.account.slot : nil) {
-                        // A cold system wake must never start a ChatGPT catalog request.
-                        guard presented else { return }
-                        if phase == .active { store.refreshShare() }
-                        await store.loadAccount()
-                        #if DEBUG || targetEnvironment(simulator)
-                            if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
-                                await BrowserTickets.shared.removeExpired()
+            Group {
+                if store.historyAvailable {
+                    Conversation().id(store.account.slot)
+                        .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
+                            .primary
+                        )
+                        .preferredColorScheme(
+                            store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
+                                ? .dark : nil
+                        )
+                        .task(id: presented ? store.account.slot : nil) {
+                            // A cold system wake must never start a ChatGPT catalog request.
+                            guard presented else { return }
+                            if phase == .active { store.refreshShare() }
+                            await store.loadAccount()
+                            #if DEBUG || targetEnvironment(simulator)
+                                if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                                    await BrowserTickets.shared.removeExpired()
+                                }
+                            #endif
+                            if !Task.isCancelled, phase == .active {
+                                store.checkOnReturn(includingOtherChannels: true)
                             }
-                        #endif
-                        if !Task.isCancelled, phase == .active {
-                            store.checkOnReturn(includingOtherChannels: true)
                         }
-                    }
-                    .onChange(of: store.state.selected) { _, _ in
-                        if phase == .active { store.checkOnReturn() }
-                    }
-                    .onReceive(
-                        NotificationCenter.default.publisher(
-                            for: UIApplication.protectedDataWillBecomeUnavailableNotification)
-                    ) { _ in
-                        store.cancelPublicRefresh()
-                        if store.responseWindow != nil { store.interrupt() }
-                    }
-                    .onChange(of: phase, initial: true) { _, value in
-                        if value == .active {
-                            let returning = store.wasInBackground
-                            store.enterForeground()
-                            if returning { store.checkOnReturn(includingOtherChannels: true) }
-                            if presented { store.refreshShare() }
-                            presented = true
+                        .onChange(of: store.state.selected) { _, _ in
+                            if phase == .active { store.checkOnReturn() }
                         }
-                        if value == .background && presented {
-                            store.enterBackground()
-                            PublicRefresh.schedule(store)
-                        } else if value == .inactive && presented {
-                            store.save()
+                        .onReceive(
+                            NotificationCenter.default.publisher(
+                                for: UIApplication.protectedDataWillBecomeUnavailableNotification)
+                        ) { _ in
+                            store.cancelPublicRefresh()
+                            if store.responseWindow != nil { store.interrupt() }
                         }
-                    }
-            } else {
-                HistoryRecovery(hub: hub)
+                        .onChange(of: phase, initial: true) { _, value in
+                            if value == .active {
+                                let returning = store.wasInBackground
+                                store.enterForeground()
+                                if returning { store.checkOnReturn(includingOtherChannels: true) }
+                                if presented { store.refreshShare() }
+                                presented = true
+                            }
+                            if value == .background && presented {
+                                store.enterBackground()
+                                PublicRefresh.schedule(store)
+                            } else if value == .inactive && presented {
+                                store.save()
+                            }
+                        }
+                } else {
+                    HistoryRecovery(hub: hub)
+                }
             }
+            .modifier(IntentScene(store: store))
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
             await PublicRefresh.run(workspace)
         }
+    }
+}
+
+private struct IntentScene: ViewModifier {
+    @ObservedObject var store: Store
+    @Environment(\.scenePhase) private var phase
+    @State private var protectedData = UIApplication.shared.isProtectedDataAvailable
+    private let coordinator = IntentCoordinator.shared
+
+    func body(content: Content) -> some View {
+        let donations = IntentRouting.spotlightDonations(
+            for: store.state,
+            allowed: protectedData && store.historyAvailable && !store.identityMismatch
+                && !store.usesFictionalIntentWorkspace)
+        content
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                    let id = SpotlightChannelDonation.channelID(from: identifier)
+                else { return }
+                _ = coordinator.perform(.openChannel(id))
+            }
+            .onChange(of: ObjectIdentifier(store), initial: true) { _, _ in
+                if phase == .active { coordinator.resumePendingRoute() }
+            }
+            .onChange(of: donations, initial: true) { _, items in
+                if !store.usesFictionalIntentWorkspace { coordinator.donateChannels(items) }
+            }
+            .onChange(of: phase, initial: true) { _, scene in
+                guard scene == .active else { return }
+                protectedData = UIApplication.shared.isProtectedDataAvailable
+                coordinator.resumePendingRoute()
+                if !store.usesFictionalIntentWorkspace { coordinator.donateChannels(donations) }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.protectedDataWillBecomeUnavailableNotification)
+            ) { _ in
+                protectedData = false
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.protectedDataDidBecomeAvailableNotification)
+            ) { _ in
+                protectedData = true
+                if phase == .active { coordinator.resumePendingRoute() }
+            }
+            #if DEBUG
+                .onAppear { coordinator.showTourRoute() }
+            #endif
     }
 }
 
@@ -135,7 +189,10 @@ struct Conversation: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
+    @ObservedObject private var intents = IntentCoordinator.shared
     @State private var channels = false
+    @State private var channelsNeeds = false
+    @State private var channelsPresentation = UUID()
     @State private var returnReview: ReturnReview?
     @State private var returnChoice: (ReturnReview, ReturnReview.Selection)?
     @State private var reviewingShare: SharedItem?
@@ -470,8 +527,17 @@ struct Conversation: View {
                     attentionTarget = target
                 }
             }
-            .sheet(isPresented: $channels, onDismiss: openAttention) {
-                Channels(selection: $attentionTarget, pageDestination: $pageDestination)
+            .sheet(
+                isPresented: $channels,
+                onDismiss: {
+                    channelsNeeds = false
+                    openAttention()
+                }
+            ) {
+                Channels(
+                    needs: $channelsNeeds, selection: $attentionTarget, pageDestination: $pageDestination
+                )
+                .id(channelsPresentation)
             }
             .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
                 ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
@@ -529,6 +595,21 @@ struct Conversation: View {
 
     var body: some View {
         planningSheets
+            .onChange(of: intents.openNeedsYou, initial: true) { _, show in
+                guard show else { return }
+                intents.openNeedsYou = false
+                dismissChannelPresentations()
+                channelsPresentation = UUID()
+                channelsNeeds = true
+                channels = true
+            }
+            .onChange(of: intents.openedChannel, initial: true) { _, opened in
+                guard opened else { return }
+                intents.openedChannel = false
+                dismissChannelPresentations()
+                channels = false
+                path = []
+            }
             .sheet(
                 isPresented: $details,
                 onDismiss: {
@@ -609,6 +690,57 @@ struct Conversation: View {
             } message: {
                 Text(store.issue ?? "")
             }
+    }
+
+    private func dismissChannelPresentations() {
+        focused = false
+        historyRequest = nil
+        enableAfterDetails = false
+        details = false
+        attentionTarget = nil
+        pageDestination = nil
+        returnChoice = nil
+        returnReview = nil
+        homeReview = nil
+        reminderItem = nil
+        brief = false
+        docsDestination = nil
+        capture = nil
+        roleReview = nil
+        planReview = nil
+        answerCapture = nil
+        formatReview = nil
+        weeklyReview = nil
+        recurringReview = nil
+        reminderRequest = nil
+        showingDrafts = false
+        movingDraft = nil
+        reviewingShare = nil
+        freshRepo = nil
+        sourceAlert = nil
+        revisit = nil
+        reviewSource = false
+        showDocumentation = false
+        pageReview = nil
+        photo = nil
+        document = nil
+        preview = false
+        selectionID = nil
+        importing = false
+        store.cancelFileSelection()
+        choosingResult = false
+        searchConsent = nil
+        timing = nil
+        questionReview = nil
+        addingToCheck = nil
+        selectedDirection = nil
+        selectedBrowser = nil
+        browserControls = nil
+        picker = nil
+        store.cancelDirection()
+        store.dismissReview()
+        store.dismissDraftReview()
+        consent = false
     }
 
     private func signIn() {
