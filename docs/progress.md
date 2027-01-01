@@ -2051,3 +2051,13 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
+
+## Prepare for TestFlight and App Store review
+
+Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.
+
+Local scripts/test.sh passed. The unsigned Debug simulator and Release device builds succeeded. Both built apps contain the encryption key, manifest and new calendar text. The Release app has no camera text and references no camera framework classes. A temporary UI test, not committed, confirmed the calendar prompt on an iOS 26.5 simulator. The fictional tour opened on an iOS 27.0 simulator.
+
+On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
+
+Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
