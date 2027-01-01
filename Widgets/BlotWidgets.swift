@@ -34,11 +34,22 @@ private struct SnapshotProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        completion(Timeline(entries: [entry()], policy: .never))
+        let current = entry()
+        var entries = [current]
+        if let snapshot = current.snapshot, let followUp = snapshot.upcomingFollowUp,
+            followUp.activationDate > current.date
+        {
+            entries.append(
+                SnapshotEntry(
+                    date: followUp.activationDate,
+                    snapshot: snapshot.includingDueFollowUp(at: followUp.activationDate)))
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 
     private func entry() -> SnapshotEntry {
-        SnapshotEntry(date: .now, snapshot: SurfaceStorage().read())
+        let now = Date.now
+        return SnapshotEntry(date: now, snapshot: SurfaceStorage().read()?.includingDueFollowUp(at: now))
     }
 }
 

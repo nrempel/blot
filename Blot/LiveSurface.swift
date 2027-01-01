@@ -58,6 +58,13 @@ struct LiveAssignmentState: Codable, Hashable {
 }
 
 struct WidgetSnapshot: Codable, Equatable {
+    struct UpcomingFollowUp: Codable, Equatable {
+        let activationDate: Date
+        let title: String
+        let channel: String
+        let link: URL
+    }
+
     struct LastAnswer: Codable, Equatable {
         let channelID: UUID
         let channelName: String
@@ -74,7 +81,18 @@ struct WidgetSnapshot: Codable, Equatable {
     let needsYouChannel: String?
     let needsYouLink: URL
     let lastAnswer: LastAnswer?
+    let upcomingFollowUp: UpcomingFollowUp?
     let updatedAt: Date
+
+    func includingDueFollowUp(at date: Date) -> Self {
+        guard let upcomingFollowUp, upcomingFollowUp.activationDate <= date else { return self }
+        return Self(
+            needsYouCount: needsYouCount + 1,
+            needsYouHeadline: needsYouCount == 0 ? upcomingFollowUp.title : needsYouHeadline,
+            needsYouChannel: needsYouCount == 0 ? upcomingFollowUp.channel : needsYouChannel,
+            needsYouLink: needsYouCount == 0 ? upcomingFollowUp.link : needsYouLink,
+            lastAnswer: lastAnswer, upcomingFollowUp: nil, updatedAt: updatedAt)
+    }
 }
 
 #if !BLOT_WIDGET_EXTENSION
@@ -131,7 +149,24 @@ struct WidgetSnapshot: Codable, Equatable {
             needsYouChannel = lead?.channel
             needsYouLink = lead.map { BlotLink.forTarget($0.id) }?.url ?? BlotLink.needsYou.url
             lastAnswer = Self.latestAnswer(in: workspace)
+            upcomingFollowUp = Self.nextFollowUp(in: workspace, now: now)
             updatedAt = now
+        }
+
+        private static func nextFollowUp(in workspace: Workspace, now: Date) -> UpcomingFollowUp? {
+            let horizon = FollowUpWindow.horizon(from: now)
+            var earliest: UpcomingFollowUp?
+            for channel in workspace.channels {
+                for item in channel.brief where !item.done {
+                    guard let due = item.due, due > horizon else { continue }
+                    let activationDate = due.addingTimeInterval(-horizon.timeIntervalSince(now))
+                    if let earliest, earliest.activationDate <= activationDate { continue }
+                    earliest = UpcomingFollowUp(
+                        activationDate: activationDate, title: item.text, channel: channel.name,
+                        link: BlotLink.followUp(channel: channel.id, item: item.id).url)
+                }
+            }
+            return earliest
         }
 
         private static func latestAnswer(in workspace: Workspace) -> LastAnswer? {
@@ -198,7 +233,7 @@ extension WidgetSnapshot {
                     channel: SurfacePreview.channel, turn: SurfacePreview.answer,
                     worker: SurfacePreview.worker
                 ).url),
-            updatedAt: SurfacePreview.date)
+            upcomingFollowUp: nil, updatedAt: SurfacePreview.date)
     }
 }
 

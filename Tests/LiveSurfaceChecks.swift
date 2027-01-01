@@ -8,6 +8,7 @@ enum LiveSurfaceChecks {
         checkAssignment()
         try checkStorage(checkWidget())
         checkStoppedCorrection()
+        checkUpcomingFollowUp()
         print("Live surface links, local assignment state, widget snapshot and storage checks passed")
     }
 
@@ -162,6 +163,35 @@ enum LiveSurfaceChecks {
             RevisionStamp(offset: 0, generation: UUID(), updated: finishedAt, phase: .partial)
         ]
         assert(WidgetSnapshot(workspace: workspace, now: now).lastAnswer == nil)
+    }
+
+    private static func checkUpcomingFollowUp() {
+        let horizon = FollowUpWindow.horizon(from: now)
+        let later = BriefItem(kind: .commitment, text: "Send notes", due: horizon.addingTimeInterval(120))
+        let next = BriefItem(kind: .commitment, text: "Review draft", due: horizon.addingTimeInterval(60))
+        let done = BriefItem(
+            kind: .commitment, text: "Done", due: horizon.addingTimeInterval(30), done: true)
+        var workspace = Workspace(Channel(name: "Studio"))
+        assert(WidgetSnapshot(workspace: workspace, now: now).upcomingFollowUp == nil)
+        workspace.channels[0].savedItems = [later, next, done]
+        let snapshot = WidgetSnapshot(workspace: workspace, now: now)
+        let activation = now.addingTimeInterval(60)
+        let link = BlotLink.followUp(channel: workspace.selected, item: next.id).url
+        assert(snapshot.needsYouCount == 0 && snapshot.upcomingFollowUp?.activationDate == activation)
+        assert(snapshot.includingDueFollowUp(at: now) == snapshot)
+        let activated = snapshot.includingDueFollowUp(at: activation)
+        assert(activated.needsYouCount == 1 && activated.needsYouHeadline == next.text)
+        assert(activated.needsYouChannel == "Studio" && activated.needsYouLink == link)
+        assert(
+            activated.upcomingFollowUp == nil && activated.includingDueFollowUp(at: activation) == activated)
+
+        let due = BriefItem(kind: .commitment, text: "Check the notes", due: horizon)
+        workspace.channels[0].savedItems?.append(due)
+        let pending = WidgetSnapshot(workspace: workspace, now: now)
+        let both = pending.includingDueFollowUp(at: activation)
+        assert(pending.needsYouCount == 1 && pending.needsYouHeadline == due.text)
+        assert(both.needsYouCount == 2 && both.needsYouHeadline == due.text)
+        assert(both.needsYouLink == pending.needsYouLink)
     }
 
     private static func checkStorage(_ snapshot: WidgetSnapshot) throws {
