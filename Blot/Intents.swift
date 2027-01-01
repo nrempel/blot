@@ -114,9 +114,11 @@
                                 let attributes = CSSearchableItemAttributeSet(contentType: .text)
                                 attributes.title = donation.title
                                 attributes.contentDescription = donation.contentDescription
-                                return CSSearchableItem(
+                                let item = CSSearchableItem(
                                     uniqueIdentifier: donation.identifier,
                                     domainIdentifier: donation.domainIdentifier, attributeSet: attributes)
+                                item.expirationDate = .distantFuture
+                                return item
                             }
                             try await index.indexSearchableItems(items)
                             indexedDonations = snapshot
