@@ -96,6 +96,29 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
+
+    static func postProactive(_ notice: ProactiveNotification) async throws {
+        let content = UNMutableNotificationContent()
+        content.body = notice.body
+        content.userInfo = notice.userInfo
+        let trigger: UNNotificationTrigger?
+        if let parts = notice.calendarComponents() {
+            let calendarTrigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            guard calendarTrigger.nextTriggerDate() != nil else { return }
+            trigger = calendarTrigger
+        } else {
+            trigger = nil
+        }
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger))
+    }
+
+    static func cancelProactive(_ identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
 }
 
 /// Dialogs owned by a row or a pushed screen are invisible to the root

@@ -314,6 +314,90 @@ final class Store: ObservableObject {
             try await ReminderDelegate.post(notice)
         #endif
     }
+    private var proactiveScheduler = ProactiveScheduler()
+    var postProactive: (ProactiveNotification) async throws -> Void = { notice in
+        #if os(iOS)
+            try await ReminderDelegate.postProactive(notice)
+        #endif
+    }
+    var cancelProactive: ([String]) -> Void = { identifiers in
+        #if os(iOS)
+            ReminderDelegate.cancelProactive(identifiers)
+        #endif
+    }
+    var proactiveAuthorization: () async -> Bool = {
+        #if os(iOS)
+            await ReminderDelegate.canPostCheck()
+        #else
+            true
+        #endif
+    }
+    var proactiveNow: () -> Date = { Date() }
+
+    func setChannelNotifications(
+        _ updated: ChannelNotifications, in channelID: UUID,
+        authorize: () async throws -> Bool
+    ) async throws {
+        guard !locked, !identityMismatch, !away, !Task.isCancelled,
+            let index = state.channels.firstIndex(where: { $0.id == channelID }),
+            state.channels[index].archived != true
+        else { throw Problem("Review this channel’s notification settings again.") }
+        if tour || sourceTour {
+            state.channels[index].notifications = updated.anyEnabled ? updated : nil
+            return
+        }
+        let previous = state.channels[index].notifications ?? ChannelNotifications()
+        let owner = state.owner
+        if updated.anyEnabled && !previous.anyEnabled {
+            guard try await authorize() else {
+                throw Problem("Allow notifications for Blot in Settings to receive proactive updates.")
+            }
+        }
+        guard !locked, !identityMismatch, !away, !Task.isCancelled, owner == state.owner,
+            let currentIndex = state.channels.firstIndex(where: { $0.id == channelID }),
+            state.channels[currentIndex].archived != true
+        else { throw Problem("This channel changed. Review notification settings again.") }
+        var next = state
+        next.channels[currentIndex].notifications = updated.anyEnabled ? updated : nil
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save your notification settings.")
+        }
+        state = next
+        if (updated.workFinished && !previous.workFinished)
+            || (updated.needsDecision && !previous.needsDecision)
+        {
+            proactiveScheduler.markExistingWorkSeen(in: state, channelID: channelID)
+        }
+        await reconcileProactiveUpdates()
+    }
+
+    func setQuietHours(_ quietHours: QuietHours) {
+        guard !locked, !identityMismatch else { return }
+        state.quietHours = quietHours.enabled ? quietHours : nil
+        if tour || sourceTour { return }
+        save()
+        Task { await reconcileProactiveUpdates() }
+    }
+
+    func reconcileProactiveUpdates(
+        inBackground: Bool = false, suppressedTurns: Set<UUID> = []
+    ) async {
+        guard !tour, !sourceTour, !locked, !identityMismatch else { return }
+        let plan = proactiveScheduler.evaluate(
+            workspace: state, now: proactiveNow(), inBackground: inBackground,
+            suppressedTurns: suppressedTurns)
+        if !plan.cancel.isEmpty { cancelProactive(plan.cancel) }
+        guard !plan.schedule.isEmpty else { return }
+        guard await proactiveAuthorization() else { return }
+        for notice in plan.schedule {
+            do {
+                try await postProactive(notice)
+            } catch {
+                issue = "Couldn’t schedule a proactive update. Check notification settings."
+            }
+        }
+    }
 
     func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
         let owner = state.owner
@@ -400,6 +484,7 @@ final class Store: ObservableObject {
             resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
         }
         save()
+        Task { await reconcileProactiveUpdates() }
     }
 
     private func cancelAttemptOptions(for workers: Set<UUID>) {
@@ -409,16 +494,23 @@ final class Store: ObservableObject {
     }
 
     private func checkAlert(after worker: Worker, saved: Bool) async {
-        guard let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation })
-        else { return }
-        let outcome = alert.outcome(in: state)
-        guard outcome != .waiting else { return }
-        resultAlerts[alert.id] = nil
-        guard saved, case .deliver(let notice) = outcome else { return }
-        do {
-            try await postResult(notice)
-        } catch {
-            issue = "Couldn’t deliver a result alert. Check Channels for updates."
+        var suppressed = Set<UUID>()
+        if let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation }) {
+            let outcome = alert.outcome(in: state)
+            if outcome != .waiting {
+                resultAlerts[alert.id] = nil
+                if saved, case .deliver(let notice) = outcome {
+                    suppressed.insert(alert.id)
+                    do {
+                        try await postResult(notice)
+                    } catch {
+                        issue = "Couldn’t deliver a result alert. Check Channels for updates."
+                    }
+                }
+            }
+        }
+        if saved {
+            await reconcileProactiveUpdates(inBackground: away, suppressedTurns: suppressed)
         }
     }
 
@@ -472,6 +564,7 @@ final class Store: ObservableObject {
             state = Workspace()
             locked = true
         }
+        proactiveScheduler.markExistingWorkSeen(in: state)
     }
 
     var channel: Channel {

@@ -17,6 +17,7 @@ struct Workspace: Codable {
     var planEligibilityDenied: Bool?
     var requestPause: PlanPause? { planEligibilityDenied == true ? .ineligible : planPause }
     var preferredModel: String?
+    var quietHours: QuietHours?
     var channels: [Channel]
     var selected: UUID
 
@@ -147,6 +148,7 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    var notifications: ChannelNotifications?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -2717,6 +2719,7 @@ extension Workspace {
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable {
     private(set) var publicCheck = false
+    private(set) var proactiveKind: ProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
@@ -2732,6 +2735,11 @@ struct ReminderTap: Equatable {
             id = reminder
             scheduled = true
             self.attempt = nil
+        } else if let proactive = ProactiveNotification.parse(identifier: identifier) {
+            id = proactive.id
+            scheduled = false
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+            proactiveKind = proactive.kind
         } else if identifier.hasPrefix("check."),
             let check = UUID(uuidString: String(identifier.dropFirst(6))),
             let attempt, let rule = UUID(uuidString: attempt)

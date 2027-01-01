@@ -795,6 +795,42 @@ struct Conversation: View {
 
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
+        if tap.proactiveKind != nil {
+            switch store.state.proactiveRoute(for: tap) {
+            case .workerThread(let route):
+                focused = false
+                store.open(route.channel)
+                store.channel.anchor = route.turn
+                expanded.insert(route.turn)
+                path = [route]
+            case .turn(let channelID, let turnID):
+                focused = false
+                path.removeAll()
+                store.open(channelID)
+                store.channel.anchor = turnID
+                destination = turnID
+            case .followUp(let channelID, let item):
+                focused = false
+                path.removeAll()
+                store.open(channelID)
+                reminderItem = item
+                brief = true
+            case .routine(let channelID):
+                focused = false
+                path.removeAll()
+                store.open(channelID)
+                if store.channel.repositoryCheck != nil {
+                    reviewSource = true
+                } else {
+                    details = true
+                }
+            case .resolved(let message):
+                store.issue = message
+            case .unavailable:
+                store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
+            }
+            return
+        }
         let id = tap.id
         if tap.publicCheck {
             guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {

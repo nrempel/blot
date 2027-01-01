@@ -914,6 +914,15 @@ struct Details: View {
                 "No new result badges, summaries or alerts. Unmuting leaves change alerts off. Decisions and scheduled reminders still appear."
             ).font(.footnote).foregroundStyle(.secondary)
         }
+        NavigationLink {
+            ProactiveUpdatesSettings(channelID: store.channel.id)
+        } label: {
+            LabeledContent(
+                "Proactive updates",
+                value: (store.channel.notifications ?? ChannelNotifications()).summaryLabel
+            )
+        }
+        .accessibilityIdentifier("proactive-updates-link")
     }
 
     @ViewBuilder private var preferenceSettings: some View {

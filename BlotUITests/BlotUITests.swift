@@ -520,6 +520,41 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(review.label.contains("Friends"))
         XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
     }
+    @MainActor func testProactiveUpdatesSettings() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--tour"]
+        app.launch()
+
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
+
+        let link = app.buttons["proactive-updates-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        link.tap()
+
+        let work = app.switches["proactive-work-finished"]
+        let decision = app.switches["proactive-needs-decision"]
+        let due = app.switches["proactive-due-reminders"]
+        let quiet = app.switches["proactive-quiet-hours"]
+        XCTAssertTrue(work.waitForExistence(timeout: 8))
+        XCTAssertTrue(decision.exists)
+        XCTAssertTrue(due.exists)
+        XCTAssertTrue(quiet.exists)
+
+        work.switches.firstMatch.tap()
+        decision.switches.firstMatch.tap()
+        quiet.switches.firstMatch.tap()
+
+        XCTAssertTrue(app.staticTexts["Starts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ends"].exists)
+
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "ProactiveUpdatesSettings"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }
 
 #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
