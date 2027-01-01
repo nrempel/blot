@@ -291,6 +291,43 @@ import Foundation
     store.channel.turns = [turn]
     let route = WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
     let capture = AnswerCapture(route: route, answer: worker.savedAnswers[0])!
+    var report = worker
+    report.answer =
+        "## What happened\nPrivate details\n````swift\n## Code\n```\n## Still code\n````\n**Next steps**"
+    func structure(_ text: String) -> BriefItem? {
+        var copy = report
+        copy.answer = text
+        return AnswerCapture(route: route, answer: copy.savedAnswers[0])?.outline
+    }
+    let selected = AnswerCapture(route: route, answer: report.savedAnswers[0])!
+    let outline = selected.outline!
+    assert(outline.valid && !outline.shared && outline.kind == .procedure && outline.answerCopy == true)
+    assert(outline.text == "Section titles for similar reports, in order\n• What happened\n• Next steps")
+    var later = report
+    later.generation = UUID()
+    later.previous = [report.answer]
+    later.instructions.append("Try a different structure")
+    later.revisions = [
+        RevisionStamp(offset: 0, generation: report.generation, updated: nil, phase: .finished)
+    ]
+    later.answer = "# Earlier\nSomething else\n# Later"
+    let previous = AnswerCapture(route: route, answer: later.savedAnswers[1])!
+    assert(previous.version == selected.version && previous.outline?.text == outline.text)
+    assert(AnswerCapture(route: route, answer: later.savedAnswers[0])?.outline?.text != outline.text)
+    assert(!outline.text.contains("Private") && !outline.text.lowercased().contains("code"))
+    assert(outline.source == turn.id && capture.outline == nil)
+    for invalid in [
+        "# One", "# One\n## [Link](https://example.org)", "# One\n## Two\n~~~",
+        "# One\n    # Indented", "# One\n# Hidden\u{202e}title", String(repeating: "# Heading\n", count: 11),
+    ] {
+        assert(structure(invalid) == nil)
+    }
+    assert(!store.reviseBrief(in: id, replacing: nil, with: outline, answer: selected))
+    store.channel.turns[0].workers[0] = report
+    assert(store.reviseBrief(in: id, replacing: nil, with: outline, answer: selected))
+    assert(store.channel.sharedBrief.isEmpty && store.channel.preference.isEmpty)
+    assert(store.reviseBrief(in: id, replacing: outline, with: nil))
+    store.channel.turns[0].workers[0] = worker
     let parts = capture.excerpts
     assert(parts.count == 5 && parts.first == parts[3])
     assert(AnswerCapture.matching("SAMPLES", in: parts) == [0, 3])

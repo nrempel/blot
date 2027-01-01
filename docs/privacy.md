@@ -136,6 +136,8 @@ After a targeted correction, expand the assignment to review the latest instruct
 
 ## Reviewing results
 
+**Keep this outline** suggests short Markdown headings from a selected finished version on this iPhone. Titles can contain private information. Review the exact wording. The brief stores the edited text and a local request link. Saving starts with **Use in replies** off. Enabling it sends this entry as quoted background with future requests in this channel. It grants no permissions. The original conversation may still be included separately as recent history.
+
 **Work and results** searches the current channel on this device. Select a version to see the exact text for Files or the system share sheet. Unfinished output carries a status label. Instructions, attachments, the channel brief and other answers are excluded from this export, though an answer may quote them. Turning on sources adds the evidence window, titles, links and pull request statuses. Review for sensitive content. Any saved or shared copies are outside Blot’s control. **Share transcript** is a separate action that includes channel prompts and current answers.
 
 ## Request details

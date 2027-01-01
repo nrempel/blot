@@ -284,3 +284,7 @@ Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the
 ## Compare two page copies
 
 Keep a finished snapshot for comparison. Relaunch with a draft and import a second copy of the same address. Verify both dates and the first difference with VoiceOver and large text. Try matching truncated excerpts, an older timestamp and a different URL. Check that only matching addresses show comparisons. Cancel replacement and verify the first stays under the channel title. Attach the second copy and check the first stays out of the request. Forget the comparison and verify the attached copy remains.
+
+## Reuse a report outline
+
+Open two different finished versions of a report with Markdown headings. Choose **Keep this outline** on the earlier version. Confirm the editor shows the earlier titles in order, the correct channel, no report paragraphs and **Use in replies** off. Edit a heading and save. Reopen the channel brief, check the wording, enable the entry and inspect **Review before sending**. Verify another channel stays unaffected. Forget the procedure and confirm the original report remains readable.

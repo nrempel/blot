@@ -748,3 +748,52 @@ struct BriefTransfer {
         try Self(data: Passage.readBytes(url, limit: limit, tooLarge: invalid.message))
     }
 }
+
+extension AnswerCapture {
+    /// Suggest only short, standalone section labels. Fail closed for ambiguous
+    /// markup, long outlines or fenced examples. Never copy the answer body.
+    var outline: BriefItem? {
+        var headings = [String]()
+        var fence: (character: Character, length: Int)?
+        for line in text.split(whereSeparator: { $0.isNewline }) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let active = fence {
+                let closing = trimmed.prefix { $0 == active.character }
+                if closing.count >= active.length && closing.count == trimmed.count { fence = nil }
+                continue
+            }
+            if let first = trimmed.first, first == "`" || first == "~" {
+                let width = trimmed.prefix { $0 == first }.count
+                if width >= 3 { fence = (first, width) }
+                continue
+            }
+            guard !line.hasPrefix("    "), !line.hasPrefix("\t") else { continue }
+            let label: String
+            if trimmed.hasPrefix("#") {
+                let level = trimmed.prefix { $0 == "#" }.count
+                let rest = trimmed.dropFirst(level)
+                guard level <= 6, rest.first == " " else { continue }
+                label = rest.trimmingCharacters(in: .whitespaces)
+            } else if trimmed.count > 4, trimmed.hasPrefix("**"), trimmed.hasSuffix("**") {
+                label = trimmed.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespaces)
+            } else {
+                continue
+            }
+            guard !label.isEmpty, label.count <= 80, headings.count < 10,
+                !label.contains(where: { "[]<>*`#".contains($0) || $0.isNewline }),
+                !label.contains("://"),
+                !label.unicodeScalars.contains(where: {
+                    $0.properties.isBidiControl || CharacterSet.controlCharacters.contains($0)
+                })
+            else { return nil }
+            headings.append(label)
+        }
+        guard fence == nil, headings.count > 1 else { return nil }
+        let labels = headings.map { "• " + $0 }.joined(separator: "\n")
+        let item = BriefItem(
+            kind: .procedure,
+            text: "Section titles for similar reports, in order\n" + labels,
+            source: route.turn, answerCopy: true)
+        return item.valid ? item : nil
+    }
+}

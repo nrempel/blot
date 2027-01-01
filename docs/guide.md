@@ -154,6 +154,8 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 ## Review or share a result
 
+**Reuse an outline.** In **Work and results**, open a finished answer and pick the version whose layout you liked. When Blot recognizes two or more short section headings, choose **Keep this outline**. Read the proposed list, remove names or dates and save it as a procedure. It starts private. To use it as a reference, enable **Use in replies** and ask for your next report in the saved format. The original report stays in conversation history.
+
 Open **Work and results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.
 
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. Search highlighting stays in Blot.
