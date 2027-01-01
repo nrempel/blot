@@ -27,9 +27,24 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
 assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
+assert info["ITSAppUsesNonExemptEncryption"] is False
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
-assert privacy["NSPrivacyTracking"] is False
-assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
+assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []
+assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
+        for row in privacy["NSPrivacyAccessedAPITypes"]} == {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"]}
+assert {row["NSPrivacyCollectedDataType"] for row in privacy["NSPrivacyCollectedDataTypes"]} == {
+    "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeDeviceID"}
+for row in privacy["NSPrivacyCollectedDataTypes"]:
+    assert row["NSPrivacyCollectedDataTypeLinked"] is True and row["NSPrivacyCollectedDataTypeTracking"] is False
+    assert row["NSPrivacyCollectedDataTypePurposes"] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+# Common names from Apple's required-reason list. A match needs a manifest entry and a docs/release.md update.
+undeclared = re.compile(
+    r"systemUptime|mach_absolute_time|activeInputModes|attributesOfItem|attributesOfFileSystem|"
+    r"(?:contentModification|fileModification|creation|modification)Date(?:Key)?\b|volumeAvailableCapacity|"
+    r"volumeTotalCapacity|systemFreeSize|systemSize|\b[fl]?stat(?:at|v?fs)?\(|\bf?getattrlist")
+for source in [*Path("Blot").glob("*.swift"), *Path("Share").glob("*.swift")]:
+    assert not undeclared.search(source.read_text()), f"Undeclared required-reason API in {source}"
+assert not any("UserDefaults" in source.read_text() for source in Path("Share").glob("*.swift"))
 for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
     for image in json.loads(catalog.read_text()).get("images", []):
         assert (catalog.parent / image["filename"]).is_file(), catalog
