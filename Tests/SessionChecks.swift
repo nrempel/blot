@@ -18,6 +18,7 @@ enum SessionChecks {
             client: "issued", subject: "profile", label: "Example", tokens: tokens("old"), scope: scope,
             hint: "hint")
         var saves = 0
+        var failWrite: Int?
         func make(
             refresh: @escaping (String, String) async throws -> Tokens,
             revoke: @escaping (String, String) async throws -> Void = { _, _ in fatalError() },
@@ -26,6 +27,7 @@ enum SessionChecks {
             Sessions(
                 load: { _ in self.record },
                 save: {
+                    if self.failWrite == self.saves + 1 { throw CocoaError(.fileWriteUnknown) }
                     self.record = $0
                     self.saves += 1
                 },
@@ -382,7 +384,96 @@ enum SessionChecks {
         print("First plan welcome, identity-only access and account switching passed")
     }
 
+    private static func checkInterruptedRotation() async throws {
+        let storage = Storage()
+        storage.record.owner = UUID()
+        let original = storage.record
+        storage.failWrite = 1
+        let blocked = storage.make(refresh: { _, _ in fatalError("Refresh without a checkpoint") })
+        do {
+            _ = try await blocked.access(.primary)
+            fatalError()
+        } catch is CocoaError {}
+        assert(storage.record.rotation == nil && storage.record.tokens == original.tokens)
+        storage.failWrite = 2
+        let rotating = storage.make(refresh: { _, _ in tokens("replacement") })
+        do {
+            _ = try await rotating.access(.primary)
+            fatalError("Returned an unsaved token")
+        } catch let problem as Problem { assert(problem.recovery == .login) }
+        assert(storage.record.rotation != nil && storage.record.tokens == original.tokens)
+        let lost = try JSONEncoder().encode(storage.record)
+        storage.record = try JSONDecoder().decode(Registration.self, from: lost)
+        storage.failWrite = nil
+        let reopened = storage.make(refresh: { _, _ in fatalError("Replayed a rotating credential") })
+        let status = try await reopened.status(.primary)
+        assert(status == .signedOut && SavedAccount(storage.record)?.requiresSignIn == true)
+        do {
+            _ = try await reopened.access(.primary)
+            fatalError()
+        } catch let problem as Problem { assert(problem.recovery == .login) }
+        let attempt = try await reopened.begin(.primary, redirect: "http://127.0.0.1:1455/auth/callback")
+        assert(attempt.registration == original.client && attempt.host == original.host)
+        let callback = try Callback(
+            "/auth/callback?state=\(attempt.state)&code=fixture",
+            state: attempt.state, registered: attempt.registration)
+        _ = try await reopened.finish(
+            .primary, attempt, callback,
+            exchange: { _ in
+                Tokens(
+                    accessToken: "fresh", refreshToken: "rotate-fresh", idToken: "identity",
+                    expiresIn: 3600, tokenType: "Bearer", scope: scope, saved: Date())
+            },
+            verify: { _, _, _ in ("profile", "Example") }, saved: { [storage.record] })
+        do {
+            try await reopened.disconnectInterrupted(
+                SavedAccount(try JSONDecoder().decode(Registration.self, from: lost))!)
+            fatalError("A stale confirmation signed out a renewed account")
+        } catch is Problem {}
+        let access = try await reopened.access(.primary)
+        assert(access == "fresh" && storage.record.rotation == nil && storage.record.owner == original.owner)
+
+        let signOut = Storage()
+        signOut.record = try JSONDecoder().decode(Registration.self, from: lost)
+        let revoking = signOut.make(
+            refresh: { _, _ in fatalError() },
+            revoke: { client, secret in
+                assert(client == "issued" && secret == "rotate-old")
+            })
+        let stale = SavedAccount(signOut.record)!
+        signOut.record.rotation = UUID()
+        do {
+            try await revoking.disconnectInterrupted(stale)
+            fatalError("A stale sign-out cannot clear a later rotation")
+        } catch is Problem {}
+        assert(signOut.saves == 0)
+        let reviewed = SavedAccount(signOut.record)!
+        do {
+            try await revoking.disconnectInterrupted(reviewed)
+            fatalError("Revoking an old token cannot confirm the lost replacement was revoked")
+        } catch let error as Problem { assert(error.message == Problem.unconfirmedSignOut.message) }
+        assert(signOut.record.rotation == nil && signOut.record.tokens == nil && signOut.record.hint == nil)
+
+        let offline = Storage()
+        let disconnected = offline.make(refresh: { _, _ in throw URLError(.notConnectedToInternet) })
+        do {
+            _ = try await disconnected.access(.primary)
+            fatalError()
+        } catch let error as URLError { assert(error.code == .notConnectedToInternet) }
+        assert(offline.record.rotation == nil && offline.record.status == .enabled("Example"))
+        let uncertain = offline.make(refresh: { _, _ in throw URLError(.networkConnectionLost) })
+        do {
+            _ = try await uncertain.access(.primary)
+            fatalError()
+        } catch let error as Problem { assert(error.recovery == .login) }
+        assert(offline.record.rotation != nil && offline.record.status == .signedOut)
+        print(
+            "Renewal checkpoints block stale replay after lost responses and failed writes, preserving the registration"
+        )
+    }
+
     static func run() async throws {
+        try await checkInterruptedRotation()
         checkPlanWelcome()
         try await checkInterruptedConsent()
         try await checkAuthorizationLifetime()
@@ -420,6 +511,8 @@ enum SessionChecks {
         let sessions = storage.make(refresh: gate.refresh)
         let workers = (0..<20).map { _ in Task { try await sessions.access(.primary) } }
         await gate.wait()
+        let during = try await sessions.status(.primary)
+        assert(during == .enabled("Example"))
         workers[0].cancel()
         await gate.release()
         do {
@@ -431,7 +524,7 @@ enum SessionChecks {
             assert(result == "new")
         }
         let count = await gate.requests
-        assert(count == 1 && storage.saves == 1 && storage.record.scope == scope)
+        assert(count == 1 && storage.saves == 2 && storage.record.scope == scope)
 
         let race = Storage()
         let second = Gate()
@@ -483,11 +576,11 @@ enum SessionChecks {
             assert(problem.recovery == .interrupted && problem.message.contains("later"))
         }
         assert(
-            outage.saves == 0 && outage.record.tokens == before && outage.record.status == .enabled("Example")
+            outage.saves == 2 && outage.record.tokens == before && outage.record.status == .enabled("Example")
         )
         let recovered = outage.make(refresh: { _, _ in tokens("renewed") })
         let resumedToken = try await recovered.access(.primary)
-        assert(resumedToken == "renewed" && outage.saves == 1)
+        assert(resumedToken == "renewed" && outage.saves == 4)
         print("Authorization outage preserves the registered session until successful renewal")
 
         let identityOnly = Storage()

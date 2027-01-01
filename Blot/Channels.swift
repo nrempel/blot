@@ -908,9 +908,16 @@ struct AccountPicker: View {
                 Button("Sign out of Account \(profile.number)", role: .destructive) { disconnect(profile) }
                 Button("Cancel", role: .cancel) {}
             } message: { profile in
-                Text(
-                    profile.label + " · Account " + String(profile.number)
-                        + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+                if profile.requiresSignIn {
+                    Text(
+                        profile.label + " · Account " + String(profile.number)
+                            + "\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
+                    )
+                } else {
+                    Text(
+                        profile.label + " · Account " + String(profile.number)
+                            + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+                }
             }
             .alert(
                 "Switch after sign-in?",
@@ -937,7 +944,9 @@ struct AccountPicker: View {
                     Text(profile.label).font(.headline)
                     Text(
                         "Account \(profile.number) · "
-                            + (profile.cleanupPending ? "Sign-out pending" : profile.status.summary)
+                            + (profile.cleanupPending
+                                ? "Sign-out pending"
+                                : (profile.requiresSignIn ? "Sign in again" : profile.status.summary))
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
                 }.multilineTextAlignment(.leading)
@@ -946,7 +955,11 @@ struct AccountPicker: View {
             }.buttonStyle(.plain).disabled(current)
             if current {
                 Image(systemName: "checkmark").accessibilityLabel("Current account")
-            } else if profile.status != .signedOut || profile.cleanupPending {
+            }
+            if current
+                ? canClearInterrupted(profile)
+                : (profile.status != .signedOut || profile.cleanupPending || profile.requiresSignIn)
+            {
                 Button {
                     signingOut = profile
                 } label: {
@@ -972,8 +985,15 @@ struct AccountPicker: View {
         }
     }
 
+    private func canClearInterrupted(_ profile: SavedAccount) -> Bool {
+        profile.requiresSignIn && !store.loading && store.accountStatus == .signedOut
+    }
+
     private func disconnect(_ profile: SavedAccount) {
-        guard !loading, !login.busy, profile.id != store.account.slot else { return }
+        guard !loading, !login.busy else { return }
+        if profile.id == store.account.slot {
+            guard canClearInterrupted(profile), store.interrupt() else { return }
+        }
         loading = true
         problem = nil
         Task {

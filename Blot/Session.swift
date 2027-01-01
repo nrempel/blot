@@ -86,9 +86,14 @@ struct Registration: Codable {
     // An interrupted sign-out may only resume revocation. This field can
     // never be used for authentication, refresh or account selection.
     var pendingRevocation: String?
+    // Persist before dispatch. A crash can lose a rotated response, so a
+    // later process must never submit the predecessor again for renewal.
+    var rotation: UUID?
 
     var status: AccountStatus {
-        guard pendingRevocation == nil, let label, subject != nil, client != nil else { return .signedOut }
+        guard rotation == nil, pendingRevocation == nil, let label, subject != nil, client != nil else {
+            return .signedOut
+        }
         if needsConsent == true, hint != nil { return .planOff(label) }
         guard needsConsent != true, tokens != nil, Grant.permitsInference(scope) else { return .signedOut }
         return .enabled(label)
@@ -101,6 +106,7 @@ struct Registration: Codable {
     var slot: AccountSlot { AccountSlot(id: partition) }
 
     mutating func clearSession() {
+        rotation = nil
         tokens = nil
         hint = nil
         revocationOnly = nil
@@ -116,6 +122,8 @@ struct SavedAccount: Identifiable, Equatable {
     let number: Int
     let status: AccountStatus
     let cleanupPending: Bool
+    private let interruptedRotation: UUID?
+    var requiresSignIn: Bool { interruptedRotation != nil }
     private let owner: UUID?
 
     init?(_ registration: Registration) {
@@ -126,6 +134,7 @@ struct SavedAccount: Identifiable, Equatable {
         status = registration.status
         owner = registration.owner
         cleanupPending = registration.pendingRevocation != nil
+        interruptedRotation = cleanupPending ? nil : registration.rotation
     }
 }
 
@@ -300,6 +309,7 @@ actor Sessions {
     func install(_ next: Tokens, into registration: Registration) throws {
         guard registration.pendingRevocation == nil else { throw Problem.login }
         var record = registration
+        record.rotation = nil
         record.scope = next.scope ?? record.scope
         let authorized = Grant.permitsInference(record.scope)
         record.needsConsent = !authorized
@@ -329,7 +339,8 @@ actor Sessions {
         if let existing = renewals[slot] {
             task = existing
         } else {
-            let record = try load(slot)
+            var record = try load(slot)
+            guard record.rotation == nil else { throw Problem.uncertainRenewal }
             guard record.status.planLabel != nil, let tokens = record.tokens,
                 let client = record.client, let secret = tokens.refreshToken, !secret.isEmpty
             else { throw Problem.login }
@@ -338,31 +349,53 @@ actor Sessions {
             {
                 return tokens.accessToken
             }
+            let rotation = UUID()
+            record.rotation = rotation
+            try save(record)
             task = Task {
                 defer { renewals[slot] = nil }
                 let next: Tokens
                 do {
                     next = try await refresh(client, secret)
-                } catch is AuthorizationUnavailable {
+                } catch {
+                    guard !signingOut.contains(slot) else { throw Problem.login }
+                    var current = try load(slot)
+                    guard current.rotation == rotation, current.client == client, current.tokens == tokens
+                    else { throw Problem.login }
+                    // A provider rejection or a connection that never opened
+                    // cannot have returned a replacement. A lost reply can.
+                    let offline =
+                        (error as? URLError).map {
+                            [
+                                .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed,
+                                .cannotConnectToHost,
+                                .dataNotAllowed, .internationalRoamingOff,
+                            ].contains($0.code)
+                        } ?? false
+                    guard offline || error is AuthorizationUnavailable || error is AccessFailure
+                    else { throw Problem.uncertainRenewal }
+                    current.rotation = nil
+                    if error as? AccessFailure == .revoked { current.clearSession() }
+                    try save(current)
+                    if let failure = error as? AccessFailure { throw failure.problem }
+                    if offline { throw error }
                     throw Problem(
                         "OpenAI couldn’t renew this session right now. Try again later.",
                         recovery: .interrupted)
-                } catch let failure as AccessFailure {
-                    if failure == .revoked {
-                        var current = try load(slot)
-                        if current.tokens == tokens && current.client == client {
-                            current.clearSession()
-                            try save(current)
-                        }
-                    }
-                    throw failure.problem
                 }
                 // A replacement issued after sign-out belongs only to the
                 // revocation path. Never reinstall it as an active session.
                 if signingOut.contains(slot) { return next.refreshToken }
-                let current = try load(slot)
-                guard current.tokens == tokens, current.client == client else { throw Problem.login }
-                try install(next, into: current)
+                do {
+                    let current = try load(slot)
+                    guard current.rotation == rotation, current.tokens == tokens, current.client == client
+                    else { throw Problem.login }
+                    try install(next, into: current)
+                } catch let error as Problem where error.recovery == .consent || error.recovery == .login {
+                    throw error
+                } catch {
+                    throw Problem.uncertainRenewal
+                }
                 #if targetEnvironment(simulator)
                     SessionMilestone.sessionRenewed.record()
                 #endif
@@ -372,8 +405,9 @@ actor Sessions {
         }
         _ = try await task.value
         try Task.checkCancellation()
-        guard generation == generations[slot], !signingOut.contains(slot),
-            let token = try load(slot).tokens
+        guard generation == generations[slot], !signingOut.contains(slot) else { throw Problem.login }
+        let current = try load(slot)
+        guard current.status.planLabel != nil, let token = current.tokens
         else { throw Problem.login }
         return token.accessToken
     }
@@ -383,17 +417,35 @@ actor Sessions {
         guard status == 200 else { throw Problem.invalid }
     }
 
+    // A rotation shared by live callers is still in progress. Only a
+    // checkpoint without its task requires the user to sign in again.
+    func displayRecord(_ stored: Registration) -> Registration {
+        var record = stored
+        if renewals[record.slot] != nil && !signingOut.contains(record.slot) { record.rotation = nil }
+        return record
+    }
+
     func status(_ slot: AccountSlot) async throws -> AccountStatus {
         guard !signingOut.contains(slot) else { return .signedOut }
         let record = try load(slot)
-        guard record.pendingRevocation != nil else { return record.status }
+        guard record.pendingRevocation != nil else { return displayRecord(record).status }
         try await disconnect(slot)
         return .signedOut
     }
 
-    func disconnectSaved(_ profile: SavedAccount, excluding active: AccountSlot) async throws {
-        guard profile.id != active, profile.status != .signedOut || profile.cleanupPending,
+    // An interrupted renewal leaves no usable session. Only the exact
+    // abandoned rotation shown in the picker can be cleared this way.
+    func disconnectInterrupted(_ profile: SavedAccount) async throws {
+        guard profile.requiresSignIn, renewals[profile.id] == nil,
             try SavedAccount(load(profile.id)) == profile
+        else { throw Problem("This account changed. Check the account list again.") }
+        try await disconnect(profile.id)
+    }
+
+    func disconnectSaved(_ profile: SavedAccount, excluding active: AccountSlot) async throws {
+        guard profile.id != active,
+            profile.status != .signedOut || profile.cleanupPending,
+            try SavedAccount(displayRecord(load(profile.id))) == profile
         else {
             throw Problem("This account changed. Check the account list again.")
         }
@@ -409,13 +461,16 @@ actor Sessions {
         var record = try load(slot)
         if record.pendingRevocation == nil {
             let secret = record.tokens?.refreshToken ?? record.revocationOnly
+            let uncertain = record.rotation
             record.clearSession()
+            record.rotation = uncertain
             record.pendingRevocation = secret
             try save(record)
         }
         if let task = renewals[slot], case .success(let replacement?) = await task.result,
             !replacement.isEmpty
         {
+            record.rotation = nil
             record.pendingRevocation = replacement
             // A temporary Keychain failure must not prevent remote revocation.
             // The final credential cleanup below still requires a successful write.
@@ -426,11 +481,13 @@ actor Sessions {
         do {
             guard let client = record.client else { throw Problem.invalid }
             try await endSession(client: client, secret: secret)
-            confirmed = true
+            // An already-invalid predecessor also returns HTTP 200.
+            confirmed = record.rotation == nil
         } catch {
             confirmed = false
         }
         record.pendingRevocation = nil
+        record.rotation = nil
         try save(record)
         if !confirmed { throw Problem.unconfirmedSignOut }
         #if targetEnvironment(simulator)

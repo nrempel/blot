@@ -93,7 +93,11 @@ struct Account: Sendable {
     func access() async throws -> String { try await Self.sessions.access(slot) }
     func disconnect() async throws { try await Self.sessions.disconnect(slot) }
     func disconnectSaved(_ profile: SavedAccount) async throws {
-        try await Self.sessions.disconnectSaved(profile, excluding: slot)
+        if profile.requiresSignIn {
+            try await Self.sessions.disconnectInterrupted(profile)
+        } else {
+            try await Self.sessions.disconnectSaved(profile, excluding: slot)
+        }
     }
     func profiles() async throws -> [SavedAccount] { try await Self.sessions.profiles() }
     func owner() async throws -> UUID? { try await Self.sessions.owner(slot) }
@@ -115,7 +119,9 @@ struct Account: Sendable {
 
 extension Sessions {
     fileprivate func profiles() throws -> [SavedAccount] {
-        try Registration.saved().compactMap(SavedAccount.init).sorted { $0.number < $1.number }
+        try Registration.saved().compactMap { SavedAccount(displayRecord($0)) }.sorted {
+            $0.number < $1.number
+        }
     }
 
     /// Match Keychain and history with a local random identifier, never email or OAuth data.
