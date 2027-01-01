@@ -1,0 +1,137 @@
+import Foundation
+
+@MainActor enum SecondMessageChecks {
+    static func run() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await checkComposerSend(in: folder.appendingPathComponent("Send"))
+        checkDraftContinuity(in: folder.appendingPathComponent("Drafts"))
+        try checkLabels()
+        checkExplicitRouting(in: folder.appendingPathComponent("Routing"))
+        print("Composer target, draft continuity, independent sends and explicit routing passed")
+    }
+
+    private static func checkComposerSend(in folder: URL) async throws {
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let assignment = "Investigate trial starts"
+        let correction = "Only look at iOS"
+        let question = "What does activation mean?"
+
+        store.channel.draft = assignment
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let original = store.channel.turns[0]
+        let first = original.workers[0]
+        let sibling = original.workers[1]
+
+        store.channel.draft = question
+        store.channel.address(first.id)
+        store.submit()
+        assert(store.channel.turns == [original] && store.channel.target == first.id)
+        assert(Responses.calls.count == 2)
+
+        store.channel.draft = correction
+        store.submit()
+        try await Responses.waitFor { Responses.calls[correction] != nil }
+        let revisedTurn = store.channel.turns[0]
+        let revised = revisedTurn.workers[0]
+        assert(revisedTurn.id == original.id && revisedTurn.prompt == assignment)
+        assert(revised.id == first.id && revised.generation != first.generation)
+        assert(revised.instructions == [assignment, correction] && revised.phase == .running)
+        assert(revisedTurn.workers[1] == sibling && sibling.phase == .running)
+        assert(store.channel.target == nil && store.channel.draft == question)
+
+        store.submit()
+        try await Responses.waitFor { Responses.calls[question] != nil }
+        assert(store.channel.turns.count == 2 && store.channel.turns[0] == revisedTurn)
+        assert(store.channel.turns[1].prompt == question && store.channel.target == nil)
+        assert(store.channel.turns[1].workers.map(\.instructions) == [[question]])
+        assert(Set(Responses.calls.keys) == Set([assignment, assignment + "-review", correction, question]))
+
+        Responses.finish(assignment, "Superseded response")
+        Responses.finish(assignment + "-review", "Independent result")
+        Responses.finish(correction, "iOS result")
+        Responses.finish(question, "Ordinary answer")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.turns[0].workers.map(\.answer) == ["iOS result", "Independent result"])
+    }
+
+    private static func checkDraftContinuity(in folder: URL) {
+        let store = Store(localFolder: folder)
+        let home = store.channel.id
+        let away = Channel(name: "Travel", draft: "Book the early train")
+        let worker = Worker(title: "Checkout review", instructions: ["Investigate"])
+        let general = "General question"
+        let reply = "Only look at iOS\nKeep the date range."
+        store.state.channels.append(away)
+        store.channel.turns = [Turn(prompt: "Investigate", workers: [worker])]
+        store.channel.draft = general
+        store.channel.address(worker.id)
+        assert(store.channel.draft.isEmpty)
+        store.channel.draft = reply
+
+        store.channel.address(nil)
+        assert(store.channel.target == nil && store.channel.draft == general)
+        store.channel.address(worker.id)
+        assert(store.channel.target == worker.id && store.channel.draft == reply)
+
+        store.open(away.id)
+        assert(store.channel.draft == away.draft && store.channel.target == nil)
+        store.open(home)
+        assert(store.channel.target == worker.id && store.channel.draft == reply)
+
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.id == home && restored.channel.target == worker.id)
+        assert(restored.channel.draft == reply)
+        restored.channel.address(nil)
+        assert(restored.channel.draft == general && restored.channel.reply(to: worker.id) == reply)
+    }
+
+    private static func checkLabels() throws {
+        let first = Worker(title: "Checkout review", instructions: ["Investigate"], repo: "sample/project")
+        let sibling = Worker(title: "Funnel comparison", instructions: ["Investigate"])
+        let file = try Passage(name: "trial notes.txt", bytes: Data("Notes".utf8))
+        let duplicate = Worker(title: "checkout review", instructions: ["Compare"], passage: file)
+        var channel = Channel(name: "Studio")
+        channel.turns = [Turn(prompt: "Investigate", workers: [first, sibling])]
+        assert(channel.recipientLabel == nil && channel.composerSendLabel == "Send")
+        channel.address(UUID())
+        assert(channel.recipientLabel == nil && channel.composerSendLabel == "Send")
+        channel.address(first.id)
+        assert(channel.recipientLabel == "Checkout review")
+        assert(channel.composerSendLabel == "Send to Checkout review")
+
+        channel.turns.append(Turn(prompt: "Compare", workers: [duplicate]))
+        assert(channel.recipientLabel == "Checkout review · #1.1 · sample/project")
+        assert(channel.composerSendLabel == "Send to Checkout review · #1.1 · sample/project")
+        channel.address(duplicate.id)
+        assert(channel.recipientLabel == "checkout review · #2 · trial notes.txt")
+        channel.turns[1].workers[0].passage = nil
+        assert(channel.recipientLabel == "checkout review · #2")
+    }
+
+    private static func checkExplicitRouting(in folder: URL) {
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let worker = Worker(title: "Checkout review", instructions: ["Investigate"])
+        let turn = Turn(prompt: "Investigate", workers: [worker])
+        store.channel.turns = [turn]
+        store.channel.draft = "Only look at iOS"
+        assert(store.channel.suggestsRevision)
+        store.submit()
+        assert(store.direction?.options.map(\.worker) == [worker.id])
+        assert(store.channel.target == nil && store.channel.turns == [turn] && Responses.calls.isEmpty)
+
+        store.cancelDirection()
+        store.channel.draft = "Stop the review"
+        assert(store.channel.asksWhichTaskToStop && store.channel.stopOptions.count == 1)
+        store.submit()
+        assert(store.issue == "Choose a task to stop.")
+        assert(store.channel.turns == [turn] && store.channel.draft == "Stop the review")
+        assert(Responses.calls.isEmpty)
+    }
+}

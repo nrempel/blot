@@ -300,6 +300,58 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
 
+    @MainActor func testComposerTargetAndDraftContinuity() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("General question")
+
+        let assignment = app.buttons["assignment"]
+        XCTAssertTrue(assignment.waitForExistence(timeout: 5))
+        assignment.tap()
+        let reply = app.buttons["reply-Checkout review"]
+        let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
+        let clear = app.buttons["clear-reply"]
+        let send = app.buttons["send"]
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.label, "Reply to Checkout review")
+        XCTAssertTrue(clear.exists)
+        XCTAssertEqual(clear.label, "Clear reply")
+        XCTAssertEqual(send.label, "Send to Checkout review")
+        XCTAssertFalse(send.isEnabled)
+
+        draft.tap()
+        draft.typeText("Only look at iOS")
+        let targeted = XCTAttachment(screenshot: app.screenshot())
+        targeted.name = "Composer targeting Checkout review"
+        targeted.lifetime = .keepAlways
+        add(targeted)
+        clear.tap()
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "General question")
+        XCTAssertEqual(send.label, "Send")
+        let cleared = XCTAttachment(screenshot: app.screenshot())
+        cleared.name = "Blot draft restored after clearing reply"
+        cleared.lifetime = .keepAlways
+        add(cleared)
+
+        if !reply.isHittable { app.swipeUp() }
+        reply.tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "Only look at iOS")
+        send.tap()
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "General question")
+    }
+
     @MainActor func testPublicReviewTour() {
         continueAfterFailure = false
         let app = XCUIApplication()
