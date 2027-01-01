@@ -393,7 +393,7 @@ struct Channel: Codable, Identifiable {
         return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
     }
 
-    mutating func pauseRunning(except allowed: Set<UUID> = []) {
+    mutating func pauseRunning(except allowed: Set<UUID> = [], background: Date? = nil) {
         if repositoryCheck?.active == true { repositoryCheck?.stage = .paused }
         for i in turns.indices {
             for j in turns[i].workers.indices
@@ -403,6 +403,9 @@ struct Channel: Codable, Identifiable {
                 let worker = turns[i].workers[j]
                 if worker.requestWithheld == true {
                     turns[i].workers[j].note = "Paused before sending. No automatic retry."
+                } else if let background, !worker.isWebSearch {
+                    turns[i].workers[j].retryable = true
+                    turns[i].workers[j].note = worker.pauseNote("Paused in background", at: background)
                 } else if worker.currentReading != nil {
                     turns[i].workers[j].note = worker.toolInterruption
                 } else if worker.responseStarted != nil && worker.answer.isEmpty {
@@ -535,6 +538,7 @@ struct Channel: Codable, Identifiable {
         revised.responseStarted = nil
         revised.updated = Date()
         revised.phase = .running
+        revised.networkPaused = nil
         revised.retryable = nil
         revised.requestWithheld = nil
         revised.note = "Revising with your instruction"
@@ -571,6 +575,7 @@ struct Channel: Codable, Identifiable {
         worker.generation = UUID()
         worker.responseStarted = nil
         worker.phase = .running
+        worker.networkPaused = nil
         worker.updated = Date()
         worker.answer = ""
         worker.note = "Preparing another attempt"
@@ -1177,6 +1182,8 @@ struct Worker: Codable, Identifiable, Equatable {
         webGeneration != nil || specialist != nil || passage?.timeOnlyPlan == true
     }
     var retryable: Bool?
+    var networkPaused: Bool?
+    var isNetworkPaused: Bool { phase == .paused && networkPaused == true }
     var requestWithheld: Bool?
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
@@ -1202,16 +1209,22 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     mutating func withholdChangedContext() {
-        if currentReading?.followUpStarted != nil {
-            note = "Channel context changed. Blot stopped before the next device check."
-        } else if currentReading != nil, let index = readings?.indices.last {
-            readings?[index].followUpWithheld = true
-            note = "Channel context changed. The device result stayed on this iPhone."
+        if let reading = currentReading {
+            if reading.followUpStarted != nil {
+                note = "Channel context changed. Blot stopped before the next device check."
+            } else if reading.followUpWithheld == true {
+                note = "Channel context changed. The device result stayed on this iPhone."
+            } else {
+                note =
+                    "Channel context changed. Blot didn’t send another request. Follow-up delivery is uncertain."
+            }
         } else if responseStarted != nil {
-            note = "Channel context changed. Blot stopped before running the device tool."
-        } else {
-            requestWithheld = true
+            note =
+                "Channel context changed. Blot stopped before running a device tool or sending another request."
+        } else if requestWithheld == true {
             note = "Channel context changed. Blot held this request for review."
+        } else {
+            note = "Channel context changed. Blot didn’t send another request. Earlier delivery is uncertain."
         }
     }
 
@@ -1239,6 +1252,17 @@ struct Worker: Codable, Identifiable, Equatable {
             && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && requestWithheld != true && currentReading == nil && pendingTool == nil
             && webGeneration == nil && references.isEmpty
+    }
+
+    func pauseNote(_ reason: String, at time: Date) -> String {
+        let stamp = time.formatted(date: .omitted, time: .shortened)
+        let title = reason + " at " + stamp
+        if currentReading != nil { return title + " — " + toolInterruption }
+        if canContinueAnswer { return title + " — tap to continue" }
+        if responseStarted != nil && answer.isEmpty {
+            return title + " — OpenAI started responding. No text saved."
+        }
+        return canRetry ? title + " — review retry" : title
     }
 
     var canRetry: Bool {
@@ -1286,6 +1310,14 @@ struct Worker: Codable, Identifiable, Equatable {
     var phase = Phase.running
     var note = "Preparing request"
     var answer = ""
+    private static let writingNote = "Writing"
+    var isWriting: Bool { phase == .running && note == Self.writingNote }
+
+    mutating func appendStreamText(_ text: String) {
+        note = Self.writingNote
+        answer += text
+    }
+
     var previous: [String] = []
     var isConversationContext: Bool { specialist == nil && phase == .finished && !answer.isEmpty }
     var contextRequest: String { instructions.joined(separator: "\n") }
@@ -2844,7 +2876,7 @@ extension Channel {
     func resultThread(for tap: ReminderTap) -> WorkerRoute? {
         guard let attempt = tap.attempt, let turn = turns.first(where: { $0.id == tap.id }),
             let worker = turn.workers.first(where: { $0.generation == attempt }),
-            [.finished, .partial, .blocked].contains(worker.phase)
+            [.finished, .partial, .blocked].contains(worker.phase) || worker.isNetworkPaused
         else { return nil }
         return WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
     }
@@ -2935,10 +2967,13 @@ struct ResultAlert: Identifiable, Equatable {
         else { return .quiet }
         let workers = turn.workers.filter { attempts[$0.id] == $0.generation }
         guard workers.count == attempts.count,
-            !workers.contains(where: { [.stopped, .paused, .closed].contains($0.phase) })
+            !workers.contains(where: {
+                $0.phase == .stopped || $0.phase == .closed || ($0.phase == .paused && !$0.isNetworkPaused)
+            })
         else { return .quiet }
         let problem =
             workers.first(where: { $0.phase == .blocked })
+            ?? workers.first(where: \.isNetworkPaused)
             ?? workers.first(where: { $0.phase == .partial })
         // A decision can arrive while a sibling keeps working. Consume the
         // one-shot choice even if the user is already looking at the channel.

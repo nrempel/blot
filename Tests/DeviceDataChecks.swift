@@ -1,6 +1,6 @@
 import Foundation
 
-private actor GrantFixture: PlanGrant {
+private actor DeviceGrantFixture: PlanGrant {
     func access() async throws -> String { "fictional" }
 }
 
@@ -261,7 +261,7 @@ enum DeviceDataChecks {
     /// The model-facing loop: tools appear only with a gate, the gate runs before
     /// any read, and the labeled result is the only thing sent back.
     @MainActor private static func loop() async throws {
-        let service = Inference(account: GrantFixture())
+        let service = Inference(account: DeviceGrantFixture())
         func completed(_ name: String, _ arguments: String, id: String) -> String {
             let item: [String: Any] = [
                 "type": "function_call", "namespace": "blot", "name": name, "arguments": arguments,
