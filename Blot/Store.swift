@@ -415,11 +415,13 @@ final class Store: ObservableObject {
         save()
         guard !allowed else { return }
         // A read in progress ends with a receipt for what it contacted.
-        for worker in channel.workers { pageJobs[worker.id]?.cancel() }
+        // Only loaded history can hold running work.
+        let live = channel.liveTurns.flatMap(\.workers)
+        for worker in live { pageJobs[worker.id]?.cancel() }
         // A running request resends page text it already read with every
         // later round, so it stops here.
         stopReceiving(
-            channel.workers.filter {
+            live.filter {
                 $0.phase == .running
                     && $0.readings?.contains { $0.page?.failure == nil && $0.page != nil } == true
             })
