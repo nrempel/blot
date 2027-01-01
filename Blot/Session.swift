@@ -638,6 +638,9 @@ struct SignInPresentation {
             arguments: [String] = ProcessInfo.processInfo.arguments,
             root: URL = FileManager.default.temporaryDirectory
         ) {
+            #if DEBUG
+                guard !arguments.contains("--fake-responses") else { return }
+            #endif
             guard let flag = arguments.firstIndex(of: "--verify-session"), flag + 1 < arguments.count,
                 let run = UUID(uuidString: arguments[flag + 1])
             else { return }

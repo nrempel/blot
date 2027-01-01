@@ -27,6 +27,26 @@ struct CheckedGrant: PlanGrant {
     }
 }
 
+#if DEBUG
+    struct FakeResponses {
+        let baseURL: URL
+
+        init?(_ arguments: [String]) {
+            let flags = arguments.indices.filter { arguments[$0] == "--fake-responses" }
+            guard flags.count == 1, let index = flags.first, index + 1 < arguments.count,
+                let address = arguments[index + 1].wholeMatch(
+                    of: #/http:\/\/127\.0\.0\.1:([0-9]{1,5})(\/s\/[a-z0-9-]+)?\/?/#),
+                let port = Int(address.1), (1...65535).contains(port)
+            else { return nil }
+            baseURL = URL(string: "http://127.0.0.1:\(port)\(address.2 ?? "")")!
+        }
+    }
+
+    struct FakeResponsesGrant: PlanGrant {
+        func access() async throws -> String { "blot-test-server-token" }
+    }
+#endif
+
 struct Model: Decodable, Identifiable {
     let slug, displayName, visibility: String
     enum CodingKeys: String, CodingKey {
@@ -43,12 +63,39 @@ struct Inference {
     // can see either the initial request or a tool result.
     var beforeOpen: (@MainActor @Sendable () throws -> Void)? = nil
 
+    init(
+        account: any PlanGrant, allowSecondTool: Bool = false,
+        beforeOpen: (@MainActor @Sendable () throws -> Void)? = nil
+    ) {
+        self.account = account
+        self.allowSecondTool = allowSecondTool
+        self.beforeOpen = beforeOpen
+    }
+
+    #if DEBUG
+        private var testBaseURL: URL?
+
+        init(
+            testServer: FakeResponses, check: @escaping @MainActor @Sendable () throws -> Void = {},
+            allowSecondTool: Bool = false, beforeOpen: (@MainActor @Sendable () throws -> Void)? = nil
+        ) {
+            self.init(
+                account: CheckedGrant(account: FakeResponsesGrant(), check: check),
+                allowSecondTool: allowSecondTool, beforeOpen: beforeOpen)
+            testBaseURL = testServer.baseURL
+        }
+    #endif
+
     private func request(_ path: String) async throws -> URLRequest {
         try Task.checkCancellation()
         let token = try await account.access()
         guard !token.isEmpty else { throw Problem.login }
         try Task.checkCancellation()
-        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/" + path)!)
+        var url = URL(string: "https://api.openai.com/v1/" + path)!
+        #if DEBUG
+            if let testBaseURL { url = testBaseURL.appending(path: "v1").appending(path: path) }
+        #endif
+        var request = URLRequest(url: url)
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         return request
     }
@@ -59,7 +106,10 @@ struct Inference {
         let envelope = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
         let detail = envelope?["error"] as? [String: Any]
         let code = detail?["code"] as? String
-        let failure = AccessFailure.classify(code: code, status: status)
+        var failure = AccessFailure.classify(code: code, status: status)
+        #if DEBUG
+            if testBaseURL != nil && status == 401 { failure = .revoked }
+        #endif
         var problem =
             failure?.problem
             ?? (status == 500
@@ -67,6 +117,11 @@ struct Inference {
                     "OpenAI encountered a server error. Check the request before trying again later.",
                     recovery: .interrupted)
                 : Problem("OpenAI couldn’t accept the request. Check access before sending again."))
+        #if DEBUG
+            if testBaseURL != nil && failure == .revoked {
+                problem = Problem("Test server access was revoked.", recovery: .login)
+            }
+        #endif
         let shape: RequestDiagnostic.Shape
         if truncated {
             shape = .truncated

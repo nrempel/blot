@@ -577,6 +577,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 // Registered suites — one call per line, sorted alphabetically by symbol.
 try await ConnectorChecks.run()
 try await DocsChecks.run()
+try await FakeResponsesChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.checkContinuation()

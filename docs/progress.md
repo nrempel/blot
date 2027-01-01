@@ -2066,6 +2066,12 @@ Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and 
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
 
+## Exercise inference flows without an account
+
+The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.
+
+Eight UI tests passed on the local iPhone 17 Simulator (iOS 27.0), covering streamed replies, a clock tool round trip, concurrent workers, steering, draft preservation after stopping and relaunching, plan-limit recovery, revocation and reviewed retry. Inspected all eleven exported screenshots. Real-account authorization and live plan behavior on a physical iPhone remain unverified.
+
 ## Prepare for TestFlight and App Store review
 
 Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.

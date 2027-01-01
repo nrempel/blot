@@ -30,7 +30,9 @@ struct BlotApp: App {
                             if phase == .active { store.refreshShare() }
                             await store.loadAccount()
                             #if DEBUG || targetEnvironment(simulator)
-                                if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                                if !store.testServerMode,
+                                    ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
+                                {
                                     await BrowserTickets.shared.removeExpired()
                                 }
                             #endif
@@ -267,6 +269,20 @@ struct Conversation: View {
     }
     private var ineligible: Bool { store.state.requestPause == .ineligible }
     private var checkingAccess: Bool { store.state.requestPause == .access || ineligible }
+    private var resumeMessage: String {
+        #if DEBUG
+            if store.testServerMode {
+                return "The next request goes to the test server. Nothing will be sent now."
+            }
+        #endif
+        if ineligible {
+            return
+                "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
+        }
+        return checkingAccess
+            ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
+            : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+    }
 
     private var conversationNavigation: some View {
         NavigationStack(path: $path) {
@@ -276,7 +292,7 @@ struct Conversation: View {
                         if store.identityMismatch {
                             accounts = true
                         } else if store.label == nil {
-                            consent = true
+                            connect()
                         } else if store.suspended {
                             resume = true
                         } else {
@@ -321,7 +337,8 @@ struct Conversation: View {
                                     accounts = true
                                 }
                             }
-                            if store.label != nil && !store.tour && !store.sourceTour {
+                            if store.label != nil && !store.tour && !store.sourceTour && !store.testServerMode
+                            {
                                 Section("Using ChatGPT plan") {
                                     if !store.models.isEmpty {
                                         PlanModelMenu()
@@ -330,6 +347,8 @@ struct Conversation: View {
                                         Label("Manage usage", systemImage: "arrow.up.right")
                                     }
                                 }
+                            } else if store.testServerMode && !store.models.isEmpty {
+                                PlanModelMenu()
                             } else if !store.models.isEmpty {
                                 Picker("Model", selection: $store.model) {
                                     ForEach(store.models) { Text($0.displayName).tag($0.slug) }
@@ -341,6 +360,9 @@ struct Conversation: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
+                    #if DEBUG
+                        if store.testServerMode { TestServerBadge().padding(.vertical, 4) }
+                    #endif
                     if !channel.turns.isEmpty {
                         TimelineView(.everyMinute) { timeline in
                             let changes = channel.changes
@@ -515,7 +537,9 @@ struct Conversation: View {
 
     private var channelSheets: some View {
         sourceSheets
-            .sheet(isPresented: $accounts) { AccountPicker() }
+            .sheet(isPresented: $accounts) {
+                if !store.testServerMode { AccountPicker() }
+            }
             .sheet(item: $returnReview, onDismiss: finishReturnReview) { snapshot in
                 ReturnReviewSheet(review: snapshot) { choice in
                     returnChoice = (snapshot, choice)
@@ -635,11 +659,11 @@ struct Conversation: View {
                 if store.state.waitingToResume { resume = false }
             }
             .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
-                if ineligible {
+                if ineligible && !store.testServerMode {
                     Button("Choose account") { accounts = true }
                 }
                 Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
-                if store.state.requestPause == .access {
+                if store.state.requestPause == .access && !store.testServerMode {
                     Button("Sign in again") {
                         guard store.state.requestPause == .access, store.label != nil,
                             !store.identityMismatch,
@@ -652,17 +676,7 @@ struct Conversation: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                if ineligible {
-                    Text(
-                        "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
-                    )
-                } else {
-                    Text(
-                        checkingAccess
-                            ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
-                            : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
-                    )
-                }
+                Text(resumeMessage)
             }
             .onChange(of: canWelcome, initial: true) { _, ready in
                 if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
@@ -743,7 +757,19 @@ struct Conversation: View {
         consent = false
     }
 
+    private func connect() {
+        focused = false
+        #if DEBUG
+            if store.testServerMode {
+                Task { await store.loadAccount() }
+                return
+            }
+        #endif
+        consent = true
+    }
+
     private func signIn() {
+        guard !store.testServerMode else { return }
         focused = false
         guard store.save() else { return }
         #if targetEnvironment(simulator)
@@ -1015,7 +1041,7 @@ struct Conversation: View {
                         roleSummary(remit)
                     } else {
                         Text(
-                            store.accountStatus == .signedOut && !store.tour
+                            store.accountStatus == .signedOut && !store.tour && !store.testServerMode
                                 ? "Draft a question or a plan. Signing in won’t send it."
                                 : "Bring me a question, a loose end or the beginning of a plan."
                         )
@@ -1358,21 +1384,24 @@ struct Conversation: View {
                 } else if store.identityMismatch {
                     Button("Choose another account") { accounts = true }
                 } else if store.label == nil {
-                    Button {
-                        focused = false
-                        consent = true
-                    } label: {
-                        Text(store.accountStatus.action).font(.headline)
+                    Button(action: connect) {
+                        Text(store.connectTitle)
+                            .font(.headline)
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .background(Color(uiColor: .label), in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
-                        .accessibilityHint("Review plan access. Your draft stays unsent.")
+                        .accessibilityHint(
+                            store.testServerMode
+                                ? "Your draft stays unsent." : "Review plan access. Your draft stays unsent.")
                 } else {
                     if let deadline = store.renewalDeadline {
                         RenewalNotice(deadline: deadline)
                     } else if let reason = store.state.requestPause {
-                        PlanNotice(reason: reason, retryAfter: store.state.planRetryAfter) { resume = true }
+                        PlanNotice(
+                            reason: reason, retryAfter: store.state.planRetryAfter,
+                            testServer: store.testServerMode
+                        ) { resume = true }
                     } else if store.needsModelChoice {
                         PlanModelMenu()
                     } else {
@@ -1381,7 +1410,9 @@ struct Conversation: View {
                 }
             }
             #if DEBUG || targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                if !store.testServerMode,
+                    ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
+                {
                     // Preserve the in-memory grant and status task for each pending job.
                     // Only the selected channel can present controls or start a read.
                     ForEach(
@@ -1888,9 +1919,21 @@ struct RenewalNotice: View {
     }
 }
 
+#if DEBUG
+    struct TestServerBadge: View {
+        var body: some View {
+            Text("Test server").font(.caption.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.primary.opacity(0.08), in: Capsule())
+                .accessibilityIdentifier("test-server-badge")
+        }
+    }
+#endif
+
 struct PlanNotice: View {
     let reason: PlanPause
     let retryAfter: Date?
+    var testServer = false
     let resume: () -> Void
     var body: some View {
         VStack(spacing: 6) {
@@ -1910,7 +1953,7 @@ struct PlanNotice: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("plan-retry-wait")
-                        if reason == .limit {
+                        if reason == .limit && !testServer {
                             Link("Manage usage", destination: PlanPause.usage)
                                 .font(.subheadline).frame(minHeight: 44)
                         }
@@ -1924,7 +1967,16 @@ struct PlanNotice: View {
         }.frame(maxWidth: .infinity)
     }
     private var title: String {
-        switch reason {
+        #if DEBUG
+            if testServer {
+                switch reason {
+                case .access, .ineligible: return "Check test server access"
+                case .limit: return "Test server usage limit reached"
+                case .unavailable: return "Test server availability unknown"
+                }
+            }
+        #endif
+        return switch reason {
         case .access: "Check your ChatGPT account"
         case .ineligible: "This workspace isn’t eligible for ChatGPT plan use"
         case .limit: "ChatGPT plan limit reached"
@@ -1941,7 +1993,9 @@ struct PlanNotice: View {
         if reason == .access || reason == .ineligible {
             Button("Check access…", action: resume)
         } else {
-            Link("Manage usage", destination: PlanPause.usage).buttonStyle(.borderedProminent)
+            if !testServer {
+                Link("Manage usage", destination: PlanPause.usage).buttonStyle(.borderedProminent)
+            }
             Button("Resume requests…", action: resume)
         }
     }
