@@ -35,6 +35,7 @@ final class Archive: @unchecked Sendable {
     }
 
     typealias Writer = @Sendable (Data, URL, Data.WritingOptions) throws -> Void
+    typealias Reader = @Sendable (URL) throws -> Data
 
     let file: URL
     let backupFile: URL
@@ -42,6 +43,7 @@ final class Archive: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Blot.storage", qos: .userInitiated)
     private let pageSize = 32
     private let writeData: Writer
+    private let readData: Reader
     // Only touched on queue. The cache always describes a committed index.
     private var committed: [UUID: [UUID]] = [:]
     private var committedTurns: [UUID: [Turn]] = [:]
@@ -53,12 +55,14 @@ final class Archive: @unchecked Sendable {
         file: URL,
         writeData: @escaping Writer = { data, destination, options in
             try data.write(to: destination, options: options)
-        }
+        },
+        readData: @escaping Reader = { try Data(contentsOf: $0) }
     ) {
         self.file = file
         backupFile = file.appendingPathExtension("backup")
         directory = file.appendingPathExtension("pages")
         self.writeData = writeData
+        self.readData = readData
     }
 
     var hasUnloadedChannels: Bool {
@@ -180,7 +184,7 @@ final class Archive: @unchecked Sendable {
         // and no surviving history pages.
         let data: Data
         do {
-            data = try Data(contentsOf: file)
+            data = try readData(file)
         } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
             guard allowNew else { throw CocoaError(.fileReadNoSuchFile) }
             do {
@@ -242,7 +246,7 @@ final class Archive: @unchecked Sendable {
     private func loadWithRecovery(allowNew: Bool, lazyThreshold: Int?) throws -> LoadResult {
         let data: Data
         do {
-            data = try Data(contentsOf: file)
+            data = try readData(file)
         } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
             guard allowNew else { throw CocoaError(.fileReadNoSuchFile) }
             let hasPages: Bool = {
@@ -662,7 +666,7 @@ final class Archive: @unchecked Sendable {
         if ids.count <= 4 {
             let decoder = JSONDecoder()
             return ids.map { id in
-                (id, Result { try decoder.decode(Page.self, from: Data(contentsOf: url(id))) })
+                (id, Result { try decoder.decode(Page.self, from: readData(url(id))) })
             }
         }
         let count = ids.count
@@ -674,11 +678,12 @@ final class Archive: @unchecked Sendable {
         }
         guard let base = slots.baseAddress else { return [] }
         let dir = directory
+        let readData = readData
         DispatchQueue.concurrentPerform(iterations: count) { index in
             let id = ids[index]
             let pageURL = dir.appendingPathComponent(id.uuidString).appendingPathExtension("json")
             let decoder = JSONDecoder()
-            let result = Result { try decoder.decode(Page.self, from: Data(contentsOf: pageURL)) }
+            let result = Result { try decoder.decode(Page.self, from: readData(pageURL)) }
             base.advanced(by: index).pointee = (id, result)
         }
         return slots.compactMap { $0 }
