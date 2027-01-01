@@ -8,6 +8,7 @@ private final class ScriptedDictation: DictationService {
     var requested = [DictationPermission]()
     var whileRequesting: () -> Void = {}
     var fails = false
+    var downloads = false
     var starts = 0
     var cancels = 0
     var finalWords: String?
@@ -26,7 +27,7 @@ private final class ScriptedDictation: DictationService {
         starts += 1
         if fails { throw CocoaError(.featureUnsupported) }
         self.report = report
-        report(.listening)
+        report(downloads ? .downloading(0.5) : .listening)
     }
     func finish() async {
         if hangs { try? await Task.sleep(for: .seconds(5)) }
@@ -167,6 +168,35 @@ func checkDictation() async {
         assert(dictation.issue == nil)
         await settle { dictation.issue != nil }
         assert(!dictation.active && desk.spot.text == "Keep" && desk.writes == 0)
+    }
+
+    // A language download can outlast a channel switch. Typing meanwhile is kept.
+    for observed in [true, false] {
+        let (service, desk, dictation) = make("Here")
+        service.downloads = true
+        dictation.toggle(desk.composer)
+        await settle { dictation.phase == .downloading(0.5) }
+        desk.spot.text = "Here now"
+        dictation.composerChanged(to: desk.spot)
+        assert(dictation.active)
+        desk.spot.channel = UUID()
+        if observed {
+            dictation.composerChanged(to: desk.spot)
+            assert(!dictation.active)
+        }
+        service.report?(.listening)
+        service.report?(.heard("elsewhere", final: true))
+        assert(!dictation.active && service.cancels == 1 && desk.writes == 0)
+        let (ready, other, started) = make("Here")
+        ready.downloads = true
+        started.toggle(other.composer)
+        await settle { started.phase == .downloading(0.5) }
+        other.spot.text = "Here now"
+        started.composerChanged(to: other.spot)
+        ready.report?(.listening)
+        ready.report?(.heard("and more", final: true))
+        assert(other.spot.text == "Here now and more")
+        started.cancel()
     }
 
     // Speech follows the draft. Stopping waits for the final words.

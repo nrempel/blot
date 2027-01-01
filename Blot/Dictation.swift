@@ -47,6 +47,10 @@ struct DictationSpot: Equatable {
     var channel: UUID
     var target: UUID?
     var text: String
+
+    func sameDestination(as other: DictationSpot) -> Bool {
+        owner == other.owner && channel == other.channel && target == other.target
+    }
 }
 
 /// Adds speech after the existing draft. Typing, sending or changing the
@@ -61,8 +65,7 @@ struct DictationDraft {
     }
 
     func accepts(_ spot: DictationSpot) -> Bool {
-        spot.owner == original.owner && spot.channel == original.channel && spot.target == original.target
-            && spot.text == written
+        spot.sameDestination(as: original) && spot.text == written
     }
 
     mutating func adding(_ transcript: DictationTranscript, to spot: DictationSpot) -> String? {
@@ -128,6 +131,8 @@ final class Dictation: ObservableObject {
     private var run: UUID?
     private var composer: Composer?
     private var draft: DictationDraft?
+    /// Where dictation was requested. Downloads can outlast a channel switch.
+    private var origin: DictationSpot?
     private var transcript = DictationTranscript()
     private var startsAfterPage = false
 
@@ -180,6 +185,7 @@ final class Dictation: ObservableObject {
         let id = UUID()
         let spot = composer.read()
         run = id
+        origin = spot
         phase = .preparing
         transcript = DictationTranscript()
         draft = nil
@@ -199,9 +205,7 @@ final class Dictation: ObservableObject {
                     return
                 }
             }
-            let current = composer.read()
-            guard current.owner == spot.owner, current.channel == spot.channel, current.target == spot.target
-            else { return cancel() }
+            guard composer.read().sameDestination(as: spot) else { return cancel() }
             do {
                 try await service.start { [weak self] event in self?.receive(event, in: id) }
             } catch is CancellationError {
@@ -218,7 +222,9 @@ final class Dictation: ObservableObject {
         case .downloading(let fraction):
             phase = .downloading(min(1, max(0, fraction)))
         case .listening:
-            draft = DictationDraft(composer.read())
+            let spot = composer.read()
+            guard let origin, spot.sameDestination(as: origin) else { return cancel() }
+            draft = DictationDraft(spot)
             phase = .listening
         case .heard(let words, let final):
             guard phase == .listening || phase == .finishing else { return }
@@ -250,7 +256,8 @@ final class Dictation: ObservableObject {
 
     /// Check after every composer change, including Send and a channel switch.
     func composerChanged(to spot: DictationSpot) {
-        guard let draft, !draft.accepts(spot) else { return }
+        // Typing is fine until listening starts. Changing the destination isn’t.
+        guard let origin, !(draft?.accepts(spot) ?? spot.sameDestination(as: origin)) else { return }
         cancel()
     }
 
@@ -270,6 +277,7 @@ final class Dictation: ObservableObject {
     private func end() {
         run = nil
         draft = nil
+        origin = nil
         transcript = DictationTranscript()
         phase = .idle
     }
