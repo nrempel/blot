@@ -357,6 +357,7 @@ struct ComputerSetupSheet: View {
                         LabeledContent(
                             "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
                         Button("Delete key from this iPhone", role: .destructive) { confirmingDelete = true }
+                        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
                     }
                     Section {
                         Button("Start on OpenAI’s computer") {
