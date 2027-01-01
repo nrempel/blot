@@ -36,6 +36,34 @@ For a plan limit or temporary availability failure returned with HTTP 429 or 503
 
 After an unconfirmed identity rejection, **Check access** reads the account catalog. **Sign in again** starts an explicit browser flow using the saved registration, fresh state, nonce and PKCE values. The original subject and client must still match. Only a usable model list after a plan grant lifts the access pause. Neither a renewed session nor a model listing proves remaining usage. Usage pauses still require explicit resumption.
 
+### OpenAI error and refresh contract
+
+Rechecked against OpenAI’s pages on 2027-01-01. `Tests/RecoveryChecks.swift` and `Tests/SessionChecks.swift` cover every row.
+
+**Callback flow.** The [open-source sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) registers a dynamic public client with `client_id=dynamic_agent_client`, `agent_name_hint`, a stable `ext_agent_host_id` and an HTTP redirect to `127.0.0.1` (not `localhost`). Later sign-ins reuse the issued client and host ID with the same scheme, host and path. The port may change. The [native mobile guide](https://developers.openai.com/siwc/native-mobile) describes `ASWebAuthenticationSession` with an HTTPS Universal Link for clients registered with OpenAI. Nothing in the open-source guide requires it, and a dynamic client has no registered Universal Link. Blot therefore keeps the loopback flow. Neither guide permits an embedded web view.
+
+**Responses and model list errors** ([errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)). Each stops the request. None becomes a finished answer and none is resent automatically.
+
+| Code | Status | State in Blot |
+| --- | --- | --- |
+| `subscription_sharing_usage_limit_exceeded` | 429 | **Usage limit reached**. New requests pause, the draft stays, **Manage usage** opens [ChatGPT usage settings](https://chatgpt.com/settings/usage). No reset time is inferred. |
+| `subscription_sharing_user_not_eligible` | 403 | Not eligible. Pauses across launches, keeps credentials, offers another account. No sign-in loop. |
+| `subscription_sharing_invalid_user` | 401 | **Check your ChatGPT account**. Credentials stay. The person can check access or explicitly sign in again. |
+| `subscription_sharing_usage_unavailable`, `subscription_sharing_user_unavailable` | 503 | Temporary. Credentials stay and the person resumes manually, after any valid `Retry-After`. |
+| `subscription_sharing_unsupported_capability` | 400 | Unsupported option. `error.param` is kept as a diagnostic. The same request is not retried. |
+| `subscription_sharing_route_not_supported` | 403 | Unsupported route. No other route is substituted. |
+| `chatpass_v2_scope_not_authorized`, `chatpass_v2_invalid_authorization_context` | 403 | Not authorized for this operation. No retry and no change of who pays. |
+| `{"detail": "…"}` before the stream | 401, 403, 503 | The text is diagnostic only and is never shown or parsed. The status selects the state: 401 check account, 403 not allowed, 503 temporary. |
+| HTTP 429 without the documented code | 429 | Temporary throttling. It is not reported as a usage limit. |
+
+**Refresh** ([token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference), [profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)). `invalid_grant`, `invalid_refresh_token`, `token_expired`, `refresh_token_expired`, `refresh_token_invalidated` and `refresh_token_reused` are terminal. Blot clears the tokens, keeps the issued client, host ID and retained ID token as `id_token_hint`, and shows **Continue with ChatGPT**. Drafts, history and interrupted tasks stay. `invalid_client` is an app registration failure and keeps the credentials. Network and 5xx failures keep them too.
+
+The token response includes `earliest_refresh_at`. OpenAI lists the field without a type or further rules. Blot accepts Unix seconds, milliseconds or an ISO 8601 date, stores it with the tokens and sends no refresh before it. A token that is still valid keeps being used. An expired one shows the wait. A value that is unreadable, not after the issue time or beyond the 30-day refresh lifetime is ignored. Unverified: the field’s real format and whether OpenAI ever returns a time later than the access token’s expiry.
+
+**Consent.** If the person signed in without `chatgpt.tokens.use.direct`, **Enable ChatGPT plan** repeats authorization with the saved client, the full scope list and `prompt=consent`, as the [sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) specifies. Ordinary sign-ins never send it. Blot does not send `force_reconsent`.
+
+**Disclosures** ([UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines)). The sign-in action reads **Continue with ChatGPT**. The first sign-in with plan use shows **You’re using your ChatGPT plan** once per account with **Got it**. The model menu is headed **Using ChatGPT plan** with a **Manage usage** link. At a usage limit **Manage usage** is the primary action and the banner says the limit may be the plan’s or one set for Blot. [Profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) says the five-hour limit for Plus is shared by every app using the plan and does not apply to Pro, so the banner names Plus.
+
 The remaining gate is a [physical-device walkthrough](verify-sign-in.md) from authorization to a streamed, interrupted and resumed conversation, including refresh and revocation. Runtime model availability, namespace round trips and usage limits have not been verified with a subscription.
 
 ## Public history during Background App Refresh
