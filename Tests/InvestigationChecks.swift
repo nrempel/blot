@@ -156,6 +156,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await recoverModel()
             try await recoverSourceDuringPlanPause()
             try await stopDuringSynthesis()
+            try await stopAfterCorrection()
             try await emptyAndUnavailable()
             try await connectedSource()
         }
@@ -454,6 +455,50 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
                 assert(stopped.phase == (background ? .paused : .stopped) && stopped.answer == answer)
                 assert(stopped.investigation?.failedPart == .modelSynthesis)
             }
+        }
+    }
+
+    private static func stopAfterCorrection() async throws {
+        try await fixture { store, question, folder in
+            let github = InvestigationGitHub(1)
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let (progress, ready) = AsyncStream<Void>.makeStream()
+            let (replacement, replacing) = AsyncStream<Void>.makeStream()
+            let (resume, release) = AsyncStream<Void>.makeStream()
+            let (end, finish) = AsyncStream<Void>.makeStream()
+            let prior = "Checkout changed."
+            let correction = "Only include confirmation changes."
+            var requests = 0
+            let task = try store.investigate(question, source: source) { _, _, _, started, deliver in
+                requests += 1
+                if requests == 1 {
+                    started()
+                    deliver(prior)
+                    ready.finish()
+                    for await _ in resume {}
+                    deliver(" Late text from the replaced answer.")
+                } else {
+                    replacing.finish()
+                    for await _ in end {}
+                }
+            }
+            for await _ in progress {}
+            let route = route(store.channel)
+            let running = route.resolve(in: store.channel)!
+            store.channel.setReply(correction, for: route.worker)
+            store.submitReply(route, generation: running.generation)
+            assert(route.resolve(in: store.channel)?.answer == "")
+            release.finish()
+            for await _ in replacement {}
+            store.stop(route.resolve(in: store.channel)!)
+            finish.finish()
+            await task.value
+            let reopened = Store(localFolder: folder)
+            let stopped = route.resolve(in: reopened.channel)!
+            assert(stopped.phase == .stopped && stopped.answer.isEmpty)
+            assert(stopped.instructions.last == correction && stopped.previous == [prior])
+            assert(stopped.savedAnswers.map(\.text) == [prior])
+            assert(stopped.priorContextAnswer?.position == 0)
         }
     }
 

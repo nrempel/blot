@@ -2738,11 +2738,26 @@ final class Store: ObservableObject {
             next.update(
                 worker.id, generation: worker.generation,
                 {
+                    if !$0.answer.isEmpty {
+                        let stamp = RevisionStamp(
+                            offset: $0.previous.count, generation: UUID(), updated: $0.updated,
+                            phase: .stopped, requestModel: $0.requestModel,
+                            responseStarted: $0.responseStarted)
+                        $0.revisions = ($0.revisions ?? []) + [stamp]
+                        $0.answerPositions =
+                            ($0.answerPositions ?? $0.legacyPositions)
+                            + [$0.instructions.count - 1]
+                        $0.previous.append($0.answer)
+                        $0.answer = ""
+                        $0.investigation?.answerEvidence = nil
+                    }
                     $0.instructions.append(text)
                     $0.note =
                         $0.requestWithheld == true
                         ? "Correction saved for the answer"
                         : "Correction saved. ChatGPT will answer again using it."
+                    $0.responseStarted = nil
+                    $0.requestWithheld = true
                 })
         else { return }
         next.channels[index].setReply("", for: worker.id)
@@ -2805,7 +2820,6 @@ final class Store: ObservableObject {
                 }
             }
 
-            var instructions = [String]()
             var modelPhase = false
             defer { investigationGenerations.remove(worker.generation) }
             let saved: Bool
@@ -2821,9 +2835,11 @@ final class Store: ObservableObject {
                             metadata, evidence: worker.evidence, save: saveEvidence)
                     }
                 var info = gathered
-                var answer = worker.answer
                 let sourceRetry = retry != nil && retry != .modelSynthesis
-                if sourceRetry && (rows != worker.evidence || info != metadata) {
+                if sourceRetry
+                    && (rows != worker.evidence || info != metadata
+                        || (try current().instructions) != worker.instructions)
+                {
                     info.modelPending = true
                     info.modelAttempted = false
                 } else if !sourceRetry && info.modelPending && !info.modelRetryDenied {
@@ -2835,9 +2851,8 @@ final class Store: ObservableObject {
                         if let reason = self.state.requestPause { throw reason.problem }
                         guard self.label != nil else { throw Problem.login }
                     }
-                    repeat {
+                    while true {
                         let live = try current()
-                        instructions = live.instructions
                         var hasDelivered = false
                         try record { $0.note = "Waiting for ChatGPT" }
                         let inference = Inference(
@@ -2853,9 +2868,12 @@ final class Store: ObservableObject {
                             try await synthesis(
                                 inference, selectedModel,
                                 ReadOnlyInvestigation.input(for: live, metadata: info),
-                                { try? record { $0.recordResponseStart(.now) } },
+                                {
+                                    guard (try? current().instructions) == live.instructions else { return }
+                                    try? record { $0.recordResponseStart(.now) }
+                                },
                                 { text in
-                                    guard (try? current().instructions) == instructions else { return }
+                                    guard (try? current().instructions) == live.instructions else { return }
                                     if self.state.update(
                                         worker.id, generation: worker.generation, reading: self.reading,
                                         reviewingUpdates: self.reviewingUpdates,
@@ -2872,17 +2890,19 @@ final class Store: ObservableObject {
                                         self.scheduleSave()
                                     }
                                 })
-                        } catch is InvestigationCorrection {
-                            continue
+                        } catch {
+                            if try current().instructions != live.instructions { continue }
+                            throw error
                         }
-                        answer = hasDelivered ? try current().answer : ""
-                    } while try current().instructions != instructions
+                        if try current().instructions != live.instructions { continue }
+                        if !hasDelivered { try record { $0.answer = "" } }
+                        break
+                    }
                     info.modelPending = false
                     info.answerEvidence = nil
                 }
                 let finalInfo = info
                 try record {
-                    $0.answer = answer
                     $0.investigation = finalInfo
                     $0.coverage = finalInfo.coverage(for: rows)
                     let report = ReadOnlyInvestigation.report(for: $0, metadata: finalInfo)
