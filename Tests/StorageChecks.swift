@@ -291,7 +291,7 @@ struct StorageChecks {
         assert(lazyLoaded.recovery == nil && lazyLoaded.workspace.channels.count == 2)
         assert(lazyLoaded.workspace.channels[0].turns.count == 1)
 
-        // 3. Unsupported future schema version is rejected without overwriting.
+        // 3. Unsupported future schema version is rejected without overwriting (both strict and recovering).
         let futureFile = root.appendingPathComponent("future.json")
         let futureData = try JSONSerialization.data(withJSONObject: [
             "format": 99,
@@ -299,9 +299,15 @@ struct StorageChecks {
             "pages": [[], []],
         ])
         try futureData.write(to: futureFile)
+        // Even if a readable format-2 backup exists alongside the newer archive, recovery must NOT overwrite it.
+        try Data(contentsOf: file).write(to: Archive(file: futureFile).backupFile)
         do {
             _ = try Archive(file: futureFile).load()
-            fatalError("Future format was accepted")
+            fatalError("Future format was accepted by load()")
+        } catch CocoaError.fileReadCorruptFile {}
+        do {
+            _ = try Archive(file: futureFile).loadRecovering()
+            fatalError("Future format was accepted by loadRecovering()")
         } catch CocoaError.fileReadCorruptFile {}
         let preservedFuture = try Data(contentsOf: futureFile)
         assert(preservedFuture == futureData)
@@ -407,7 +413,13 @@ struct StorageChecks {
         let file = root.appendingPathComponent("workspace.json")
         var ws = Workspace(makeChannel(name: "General", turnCount: 64, draft: "Home"))
         for i in 1..<20 {
-            ws.channels.append(makeChannel(name: "Room \(i)", turnCount: 64))
+            var ch = makeChannel(name: "Room \(i)", turnCount: 64)
+            // Room 3 has a saved reply target: lazy launch must eagerly load it so Workspace.restore() succeeds.
+            if i == 3 {
+                ch.address(ch.turns[0].workers[0].id)
+                ch.draft = "Reply to worker"
+            }
+            ws.channels.append(ch)
         }
         try Archive(file: file).save(ws)
 
@@ -416,34 +428,73 @@ struct StorageChecks {
         assert(loaded.recovery == nil)
         assert(lazyArchive.hasUnloadedChannels)
         assert(loaded.workspace.channels[0].turns.count == 64)
+        assert(loaded.workspace.channels[3].turns.count == 64)  // eagerly loaded due to saved reply target
         assert(loaded.workspace.channels[5].turns.isEmpty)
         assert(loaded.workspace.channels[5].preview == "Room 5 answer 63")
 
-        // Saving while channels are unloaded must preserve unloaded channels' pages intact.
+        // Saving a draft-only edit while channels are unloaded must preserve unloaded pages
+        // AND keep workspace.json.backup in sync with the latest draft.
         var edited = loaded.workspace
         edited.channels[0].draft = "Edited while others unloaded"
         try lazyArchive.save(edited)
+        let backupData = try Data(contentsOf: lazyArchive.backupFile)
+        assert(String(data: backupData, encoding: .utf8)?.contains("Edited while others unloaded") == true)
 
-        // Hydrate a single channel on demand.
-        guard let (room5Turns, room5Report) = lazyArchive.loadTurns(for: edited.channels[5].id) else {
+        // Appending a turn to an unloaded channel (Room 6) must preserve its existing 64 turns.
+        var appended = edited
+        var newWorker = Worker(title: "Blot", instructions: ["New task"])
+        newWorker.phase = .finished
+        newWorker.answer = "New answer"
+        appended.channels[6].turns.append(Turn(prompt: "New task", workers: [newWorker]))
+        try lazyArchive.save(appended)
+        let afterAppend = try Archive(file: file).load()
+        assert(afterAppend.channels[6].turns.count == 65)
+        assert(Array(afterAppend.channels[6].turns.prefix(64)) == ws.channels[6].turns)
+
+        // Duplicate page IDs in a corrupt index must not trap in load() or loadRecovering().
+        var dupIndex = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        var dupPages = dupIndex["pages"] as! [[String]]
+        dupPages[0].append(dupPages[0][0])
+        dupIndex["pages"] = dupPages
+        try JSONSerialization.data(withJSONObject: dupIndex).write(to: file)
+        do {
+            _ = try Archive(file: file).load()
+            fatalError("Duplicate page ID was accepted by load()")
+        } catch CocoaError.fileReadCorruptFile {}
+        let recoveredDup = try Archive(file: file).loadRecovering()
+        assert(recoveredDup.recovery?.droppedPages == 1)
+        assert(recoveredDup.workspace.channels[0].turns == ws.channels[0].turns)
+        assert(recoveredDup.workspace.channels[6].turns.count == 65)
+
+        // Hydrate a single channel on demand from a fresh lazy load.
+        let lazyArchive2 = Archive(file: file)
+        let loaded2 = try lazyArchive2.loadRecovering(lazyThreshold: 10)
+        guard let (room5Turns, room5Report) = lazyArchive2.loadTurns(for: loaded2.workspace.channels[5].id)
+        else {
             fatalError("Expected Room 5 to be lazily loaded")
         }
         assert(room5Report == nil && room5Turns == ws.channels[5].turns)
-        assert(lazyArchive.loadTurns(for: edited.channels[5].id) == nil)
+        assert(lazyArchive2.loadTurns(for: loaded2.workspace.channels[5].id) == nil)
 
         // Hydrate all remaining channels and verify full equality.
-        let (rest, restReport) = lazyArchive.loadAllUnloaded()
-        assert(restReport == nil && rest.count == 18 && !lazyArchive.hasUnloadedChannels)
-        for i in 1..<20 where i != 5 {
-            assert(rest[ws.channels[i].id] == ws.channels[i].turns)
+        let (rest, restReport) = lazyArchive2.loadAllUnloaded()
+        assert(restReport == nil && rest.count == 17 && !lazyArchive2.hasUnloadedChannels)
+        for i in 1..<20 where i != 3 && i != 5 {
+            if i == 6 {
+                assert(rest[ws.channels[i].id]?.count == 65)
+            } else {
+                assert(rest[ws.channels[i].id] == ws.channels[i].turns)
+            }
         }
 
         // Full strict reload verifies nothing was lost.
         let full = try Archive(file: file).load()
         assert(full.channels[0].draft == "Edited while others unloaded")
-        for i in 0..<20 {
+        for i in 0..<20 where i != 6 {
             assert(full.channels[i].turns == ws.channels[i].turns)
         }
-        print("Lazy channel loading, preview preservation and partial-load saves passed")
+        print(
+            "Lazy channel loading, preview preservation, backup sync, duplicate-page recovery and partial-load saves passed"
+        )
     }
 }
