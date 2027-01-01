@@ -1900,7 +1900,8 @@ struct PlanNotice: View {
     var body: some View {
         VStack(spacing: 6) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             if reason == .limit {
                 // The code alone says neither which limit applies nor when it resets.
                 Text(
@@ -1908,6 +1909,8 @@ struct PlanNotice: View {
                 )
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                // The banner sits above the composer. Keep it from covering the conversation.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .accessibilityIdentifier("plan-limit-detail")
             }
             if let retryAfter, retryAfter > Date.now {
@@ -1955,7 +1958,9 @@ struct PlanNotice: View {
         if reason == .access || reason == .ineligible {
             Button("Check access…", action: resume)
         } else {
-            Link("Manage usage", destination: PlanPause.usage).buttonStyle(.borderedProminent)
+            Link(destination: PlanPause.usage) {
+                Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
+            }.buttonStyle(.borderedProminent)
             Button("Resume requests…", action: resume)
         }
     }
