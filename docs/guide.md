@@ -194,6 +194,8 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 ## Review or share a result
 
+**Ask again from a specific version.** Tap the channel title, open **Work and results** and choose a finished answer. Pick a version and tap **Reuse instructions**. Check the numbered result and edit the proposed draft. It includes your original instructions and corrections up to that version. Later corrections, other workers’ instructions, answers and attachments stay out of the draft. If there’s already a plain draft, you can save it in the same step. For a connected public repository, **Review fresh commits** opens the date picker. Review the channel context and any new sources before sending.
+
 **Reuse an outline.** In **Work and results**, open a finished answer and pick the version whose layout you liked. When Blot recognizes two or more short section headings, choose **Keep this outline**. Read the proposed list, remove names or dates and save it as a procedure. It starts private. To use it as a reference, enable **Use in replies** and ask for your next report in the saved format. The original report stays in conversation history.
 
 Open **Work and results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.

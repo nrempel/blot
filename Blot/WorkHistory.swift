@@ -18,6 +18,7 @@ struct WorkHistory: View {
     @EnvironmentObject private var store: Store
     @State private var query = ""
     @State private var matches: [WorkMatch]?
+    let reuse: (Revisit) -> Void
     let open: (UUID) -> Void
 
     private struct Search: Equatable {
@@ -35,7 +36,8 @@ struct WorkHistory: View {
                 ForEach(matches) { row in
                     if let key = row.answerID {
                         NavigationLink {
-                            AnswerReview(route: row.route, initial: key, open: open, search: row.search)
+                            AnswerReview(
+                                route: row.route, initial: key, open: open, search: row.search, reuse: reuse)
                         } label: {
                             summary(row)
                         }.accessibilityIdentifier("saved-answer")
@@ -92,6 +94,7 @@ struct AnswerReview: View {
     let initial: SavedAnswer.Key?
     let open: ((UUID) -> Void)?
     var search = ""
+    var reuse: ((Revisit) -> Void)? = nil
     @State private var selected: SavedAnswer.Key?
     @State private var sources = false
     @State private var exporting = false
@@ -178,6 +181,16 @@ struct AnswerReview: View {
                 }
                 if !store.tour, !store.sourceTour, let selection = AnswerCapture(route: route, answer: answer)
                 {
+                    if let reuse, store.channel.archived != true,
+                        let proposal = store.revisit(
+                            route.turn, choice: .init(route: route, version: answer.id))
+                    {
+                        Button("Reuse instructions", systemImage: "doc.on.doc") { reuse(proposal) }
+                            .accessibilityHint(
+                                "Review a new draft using your instructions through this version."
+                            )
+                            .accessibilityIdentifier("reuse-answer-instructions")
+                    }
                     Button("Make a follow-up", systemImage: "calendar.badge.plus") { capture = selection }
                     if selection.outline != nil {
                         Button("Keep this outline", systemImage: "list.bullet.indent") {

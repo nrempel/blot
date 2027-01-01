@@ -156,6 +156,7 @@ struct Conversation: View {
     @State private var reminderRequest: Turn?
     @State private var weeklyReview: WeeklyRevisit?
     @State private var revisit: Revisit?
+    @State private var historyRequest: Revisit?
     @State private var freshRepo: String?
     @State private var consent = false
     @State private var welcomingPlan = false
@@ -439,13 +440,21 @@ struct Conversation: View {
         .sheet(
             isPresented: $details,
             onDismiss: {
-                if enableAfterDetails {
+                if let proposal = historyRequest {
+                    historyRequest = nil
+                    if store.revisit(proposal.id, choice: proposal.choice) == proposal {
+                        revisit = proposal
+                    } else {
+                        store.issue = "This request changed. Open the answer again."
+                    }
+                } else if enableAfterDetails {
                     enableAfterDetails = false
                     consent = true
                 }
             }
         ) {
-            Details(destination: $destination, enablePlan: $enableAfterDetails)
+            Details(
+                destination: $destination, enablePlan: $enableAfterDetails, historyRequest: $historyRequest)
         }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
@@ -527,7 +536,8 @@ struct Conversation: View {
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
-            reminderRequest == nil, weeklyReview == nil, revisit == nil, freshRepo == nil, !choosingResult,
+            reminderRequest == nil, weeklyReview == nil, revisit == nil, historyRequest == nil,
+            freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
             !reviewSource, !showDocumentation, searchConsent == nil,
             !importing, !store.readingFile, !login.busy, !consent, !welcomingPlan, !resume, picker == nil,

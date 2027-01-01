@@ -26,6 +26,7 @@ struct SavedAnswer: Identifiable {
     let phase: Worker.Phase?
     let text: String
     let instruction: String?
+    let instructionIndex: Int
 
     var label: String {
         switch phase {
@@ -121,7 +122,8 @@ extension Worker {
             guard !text.isEmpty else { return }
             let answer = SavedAnswer(
                 id: key, date: updated, phase: phase, text: text,
-                instruction: instructions.indices.contains(index) ? instructions[index] : nil)
+                instruction: instructions.indices.contains(index) ? instructions[index] : nil,
+                instructionIndex: index)
             answers.append((index, answers.count, answer))
         }
         for attempt in attempts ?? [] {

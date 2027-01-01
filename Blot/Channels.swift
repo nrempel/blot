@@ -545,6 +545,7 @@ private struct ReturnCheckSettings: View {
 struct Details: View {
     @Binding var destination: UUID?
     @Binding var enablePlan: Bool
+    @Binding var historyRequest: Revisit?
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
@@ -657,7 +658,10 @@ struct Details: View {
             Section {
                 if !store.channel.turns.isEmpty {
                     NavigationLink("Work and results") {
-                        WorkHistory { id in
+                        WorkHistory(reuse: { proposal in
+                            historyRequest = proposal
+                            dismiss()
+                        }) { id in
                             destination = id
                             dismiss()
                         }

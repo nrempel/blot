@@ -2284,20 +2284,44 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
     }
 }
 
-/// A notification opens a local proposal. It conveys no model or tool authority.
+/// A local proposal from a reminder or a specific answer in history.
 struct Revisit: Identifiable, Equatable {
+    struct Choice: Equatable {
+        let route: WorkerRoute
+        let version: SavedAnswer.Key
+    }
+    var choice: Choice? = nil
     let owner: UUID?
     let channel: UUID
     let name: String
     let turn: Turn
     var id: UUID { turn.id }
 
+    // Instruction text can repeat. Resolve the saved generation and its
+    // recorded position, never search for a matching sentence.
+    var selectedVersion: (worker: Worker, answer: SavedAnswer, number: Int)? {
+        guard let choice, choice.route.channel == channel, choice.route.turn == turn.id,
+            let worker = turn.workers.first(where: { $0.id == choice.route.worker })
+        else { return nil }
+        let versions = worker.savedAnswers
+        guard let index = versions.firstIndex(where: { $0.id == choice.version }),
+            versions[index].phase == .finished, versions[index].instruction != nil
+        else { return nil }
+        return (worker, versions[index], versions.count - index)
+    }
+
     var options: [Worker] {
-        turn.workers.filter { $0.phase == .finished && !$0.instructions.isEmpty }
+        if choice != nil { return selectedVersion.map { [$0.worker] } ?? [] }
+        return turn.workers.filter { $0.phase == .finished && !$0.instructions.isEmpty }
     }
 
     func text(for worker: Worker) -> String {
-        worker.instructions.joined(separator: "\n\n")
+        if choice != nil {
+            guard let selectedVersion, selectedVersion.worker == worker else { return "" }
+            return worker.instructions.prefix(through: selectedVersion.answer.instructionIndex)
+                .joined(separator: "\n\n")
+        }
+        return worker.instructions.joined(separator: "\n\n")
     }
 }
 

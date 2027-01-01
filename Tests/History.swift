@@ -1357,3 +1357,67 @@ extension HistoryChecks {
         print("Failed and partial checks preserve the missed window and alert only with separate consent")
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func revisitVersion() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        var report = Worker(
+            title: "Report", instructions: ["Summarize", "Use a table", "Summarize", "Shorter"],
+            phase: .finished, answer: "Current output")
+        report.passage = try Passage(name: "Earlier", bytes: Data("Private attachment".utf8))
+        report.previous = ["First output", "Selected output", "Incomplete output"]
+        report.answerPositions = [0, 2, 3]
+        let selected = UUID()
+        report.revisions = [
+            RevisionStamp(offset: 0, generation: UUID(), updated: nil, phase: .finished),
+            RevisionStamp(offset: 1, generation: selected, updated: nil, phase: .finished),
+            RevisionStamp(offset: 2, generation: UUID(), updated: nil, phase: .partial),
+        ]
+        let sibling = Worker(
+            title: "Other", instructions: ["Separate"], phase: .finished, answer: "Other output")
+        let turn = Turn(prompt: "Original", workers: [report, sibling])
+        store.channel.turns = [turn]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: report.id)
+        func version(_ key: SavedAnswer.Key) -> Revisit? {
+            store.revisit(turn.id, choice: .init(route: route, version: key))
+        }
+        let review = version(.generation(selected))!
+        let text = review.text(for: report)
+        assert(text == "Summarize\n\nUse a table\n\nSummarize")
+        assert(
+            review.selectedVersion?.number == 2 && review.selectedVersion?.answer.text == "Selected output")
+        assert(review.options == [report] && review.text(for: sibling).isEmpty)
+        assert(version(.generation(report.generation))?.text(for: report) == text + "\n\nShorter")
+        assert(version(.generation(sibling.generation)) == nil && version(.generation(UUID())) == nil)
+        assert(version(.generation(report.revisions![2].generation)) == nil)
+        store.channel.turns[0].workers[0].answerPositions = [0, -1, 3]
+        assert(version(.generation(selected)) == nil)
+        store.channel.turns = [turn]
+        store.channel.draft = "Another draft"
+        let saving = store.draftToSave(in: route.channel)!
+        func prepare(_ worker: Worker) throws {
+            try store.prepareAgain(review, worker: worker, text: text + " today", saving: saving)
+        }
+        rejects { try prepare(sibling) }
+        store.channel.archived = true
+        rejects { try prepare(report) }
+        store.channel.archived = nil
+        store.channel.turns[0].workers[0].previous[1] = "Replaced"
+        rejects { try prepare(report) }
+        store.channel.turns = [turn]
+        store.channel.draft = "Newer"
+        rejects { try prepare(report) }
+        store.channel.draft = saving.text
+        try prepare(report)
+        let reopened = Store(localFolder: folder)
+        assert(reopened.channel.draft == text + " today")
+        assert(reopened.channel.turns == [turn] && reopened.channel.savedDrafts?.first?.text == saving.text)
+        assert(
+            reopened.channel.passage == nil && reopened.channel.selection == nil
+                && reopened.channel.target == nil)
+        print(
+            "Reused a selected version’s instructions without newer corrections, sibling work or attachments")
+    }
+}

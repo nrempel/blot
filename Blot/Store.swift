@@ -528,12 +528,13 @@ final class Store: ObservableObject {
         #endif
     }
 
-    func revisit(_ id: UUID) -> Revisit? {
+    func revisit(_ id: UUID, choice: Revisit.Choice? = nil) -> Revisit? {
         guard !tour, !sourceTour, !locked, !identityMismatch,
             let turn = channel.turns.first(where: { $0.id == id }),
             !turn.workers.contains(where: { $0.phase == .running }), turn.needsDecision == nil
         else { return nil }
-        let review = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: turn)
+        let review = Revisit(
+            choice: choice, owner: state.owner, channel: channel.id, name: channel.name, turn: turn)
         return review.options.isEmpty ? nil : review
     }
 
@@ -568,7 +569,8 @@ final class Store: ObservableObject {
     }
 
     func prepareAgain(_ review: Revisit, worker: Worker, text: String, saving: DraftToSave? = nil) throws {
-        guard revisit(review.id) == review, review.options.contains(worker),
+        guard channel.archived != true, revisit(review.id, choice: review.choice) == review,
+            review.options.contains(worker),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             let index = state.channels.firstIndex(where: { $0.id == review.channel })
         else { throw Problem("This request changed. Review it again.") }

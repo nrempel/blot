@@ -344,6 +344,10 @@ Repeat with two different snapshots and a plain draft. Choose **Ask about change
 
 After an authorized send, search for the source address in **Work and results** and **Channel files**. Check the comparison disclosure matches the text that was sent. Confirm the export omits the additional source link by default. Include it and verify the export adds the URL and an unverified label without appending any attachment text.
 
+## Reuse instructions from an earlier version
+
+Finish a request, correct it twice and leave an unrelated plain draft. Open **Work and results** under the channel title, select the middle version and tap **Reuse instructions**. Verify the version number, sample answer and corrections through that version. Close without saving and check the old draft. Repeat, edit the new instructions, then save the old draft and prepare the new one. Relaunch and check both drafts, prior versions and the absence of new requests. Verify that no answer text, attachment or other worker’s instructions were copied. Try a second channel, an archived channel, a partial version and an attachment already in the composer. Check VoiceOver and accessibility text sizes. For an attached repository, confirm **Review fresh commits** requires reviewing dates before a new read.
+
 ## Reuse a report outline
 
 Open two different finished versions of a report with Markdown headings. Choose **Keep this outline** on the earlier version. Confirm the editor shows the earlier titles in order, the correct channel, no report paragraphs and **Use in replies** off. Edit a heading and save. Reopen the channel brief, check the wording, enable the entry and inspect **Review before sending**. Verify another channel stays unaffected. Forget the procedure and confirm the original report remains readable.

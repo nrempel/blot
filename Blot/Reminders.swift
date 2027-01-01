@@ -472,7 +472,7 @@ struct ResultAlertButton: View {
     }
 }
 
-/// Opened by a scheduled reminder, never by a worker completion notification.
+/// Opened by a scheduled reminder or from a selected version in work history.
 struct RevisitSheet: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -504,11 +504,17 @@ struct RevisitSheet: View {
                 ) {
                     let text = drafts[worker.id] ?? review.text(for: worker)
                     let repo = worker.repo.flatMap { $0 == store.channel.repo ? $0 : nil }
+                    let version = review.selectedVersion
                     Section {
-                        Text(worker.answer).lineLimit(5).foregroundStyle(.secondary)
-                        Button("Open original request") { dismiss() }
+                        Text(verbatim: version?.answer.text ?? worker.answer).lineLimit(5).foregroundStyle(
+                            .secondary)
+                        if version == nil { Button("Open original request") { dismiss() } }
                     } header: {
-                        Text("Last result · " + review.name)
+                        if let version {
+                            Text("Version \(version.number) · " + review.name)
+                        } else {
+                            Text("Last result · " + review.name)
+                        }
                     }
                     Section {
                         TextField(
