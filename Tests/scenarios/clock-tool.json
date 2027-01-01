@@ -1,0 +1,32 @@
+{
+  "rules": [
+    {
+      "match": "Check the clock",
+      "has_tool_output": false,
+      "steps": [
+        {
+          "tool_call": {
+            "type": "function_call",
+            "namespace": "blot",
+            "name": "utc_now",
+            "arguments": "{}",
+            "call_id": "call_blot_clock"
+          }
+        }
+      ]
+    },
+    {
+      "match": "Check the clock",
+      "has_tool_output": true,
+      "tool_call_id": "call_blot_clock",
+      "steps": [
+        {
+          "chunks": [
+            "The device clock ",
+            "returned a UTC reading."
+          ]
+        }
+      ]
+    }
+  ]
+}
