@@ -618,6 +618,82 @@ private struct CheckFrequency: View {
     }
 }
 
+struct WeeklyStartReview: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let proposal: WeeklyStart
+    let skip: () -> Void
+    @State private var issue: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Label(proposal.repo, systemImage: "point.3.connected.trianglepath.dotted")
+                    if let sample = proposal.sample, let worker = sample.options.first {
+                        DisclosureGroup("Last answer") {
+                            Text(verbatim: sample.text(for: worker))
+                            Text(verbatim: worker.answer).textSelection(.enabled)
+                        }
+                    }
+                    Label(proposal.weekly.summary, systemImage: "calendar")
+                    LabeledContent(
+                        "First eligible",
+                        value: proposal.weekly.first.formatted(
+                            .dateTime.weekday().month().day().hour().minute().timeZone()))
+                } header: {
+                    Text(verbatim: proposal.name).textCase(nil)
+                } footer: {
+                    Text(
+                        "Your iPhone checks when you visit this channel after the scheduled time. A missed week catches up on your next visit."
+                    )
+                }
+                Section {
+                    LabeledContent(
+                        "Continue from",
+                        value: proposal.prior.through.formatted(
+                            .dateTime.month().day().year().hour().minute().timeZone()))
+                    if let end = proposal.prior.nextReviewedStart {
+                        LabeledContent(
+                            "Fill gap through",
+                            value: end.formatted(
+                                .dateTime.month().day().year().hour().minute().timeZone()))
+                    }
+                    Text(
+                        "GitHub receives this public repository and dates for up to 40 default branch commits per check. Blot shows new commits and incomplete checks here. Unchanged results go quietly to Saved checks."
+                    )
+                } footer: {
+                    Text(
+                        "This checks commits only. No ChatGPT request, background access or notifications. Existing reminders stay separate."
+                    )
+                }
+                Section {
+                    Button("Start weekly checks") {
+                        do {
+                            try store.startWeekly(proposal)
+                            dismiss()
+                        } catch { issue = error.localizedDescription }
+                    }
+                    Button(proposal.sample == nil ? "Use chat instead" : "Switch to reminder") {
+                        skip()
+                        dismiss()
+                    }
+                } footer: {
+                    Text(
+                        "Change or stop checks under the channel title. To edit the time now, cancel and change your message."
+                    )
+                }
+                if let issue { Text(issue) }
+            }
+            .privacySensitive()
+            .navigationTitle("Weekly changes").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+}
+
 private struct ReturnCheckSettings: View {
     @EnvironmentObject private var store: Store
     let channel: UUID

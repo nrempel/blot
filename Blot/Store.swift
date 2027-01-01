@@ -1980,6 +1980,29 @@ final class Store: ObservableObject {
         return true
     }
 
+    func weeklyStart(now: Date = .now, calendar: Calendar = .current) -> WeeklyStart? {
+        guard canChangeDraft, !testingDrafts, !away, !loading, channel.onReturn == nil,
+            channel.repo != nil, !channel.draft.isEmpty
+        else { return nil }
+        return WeeklyStart(
+            channel, owner: state.owner, sample: recurringRevisit, now: now, calendar: calendar)
+    }
+
+    func startWeekly(_ proposal: WeeklyStart, now: Date = .now, calendar: Calendar = .current) throws {
+        guard weeklyStart(now: now, calendar: calendar) == proposal,
+            let index = state.channels.firstIndex(where: { $0.id == proposal.id })
+        else { throw Problem("The source, draft or time changed. Review the schedule again.") }
+        var next = state
+        next.channels[index].onReturn = ReturnCheck(
+            repo: proposal.repo, owner: state.owner, weekly: proposal.weekly)
+        next.channels[index].draft = ""
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the schedule. Your message is still here.")
+        }
+        state = next
+    }
+
     func setCheckOnReturn(_ enabled: Bool, repo: String, in id: UUID, now: Date = .now) {
         guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch,
             channel.id == id, channel.repo == repo,

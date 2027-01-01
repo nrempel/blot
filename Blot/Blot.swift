@@ -160,6 +160,8 @@ struct Conversation: View {
     @State private var separateQuestions = [QuestionAddition]()
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
+    @State private var weeklyReview: WeeklyStart?
+    @State private var skippedWeekly: WeeklyStart?
     @State private var recurringReview: RecurringRevisit?
     @State private var formatReview: FormatRequest?
     @State private var homeReview: HomeRequest?
@@ -449,6 +451,9 @@ struct Conversation: View {
         .sheet(item: $formatReview) { request in
             FormatReviewSheet(request: request) { skippedFormat = request }
         }
+        .sheet(item: $weeklyReview) { proposal in
+            WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }
+        }
         .sheet(item: $recurringReview) { proposal in
             ReminderSheet(
                 id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
@@ -583,7 +588,8 @@ struct Conversation: View {
             movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
-            reminderRequest == nil, recurringReview == nil, formatReview == nil, revisit == nil,
+            reminderRequest == nil, weeklyReview == nil, recurringReview == nil, formatReview == nil,
+            revisit == nil,
             historyRequest == nil,
             freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
@@ -1111,13 +1117,21 @@ struct Conversation: View {
         let routeCorrection = !additions.isEmpty && separateQuestions != additions
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
-        let reviewing = role != nil || proposal != nil || format != nil || routeCorrection || home != nil
+        let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
+        let reviewing =
+            weekly != nil || role != nil || proposal != nil || format != nil || routeCorrection || home != nil
         let enabled = reviewing ? !login.busy && !store.loading : canSend
-        let icon = role != nil ? "pencil" : home?.icon ?? (reviewing ? "doc.text.magnifyingglass" : sendIcon)
+        let icon =
+            weekly != nil
+            ? "calendar.badge.clock"
+            : role != nil ? "pencil" : home?.icon ?? (reviewing ? "doc.text.magnifyingglass" : sendIcon)
         let reviewLabel =
             routeCorrection
             ? "Review correction" : (format != nil ? "Review format example" : "Review public changes")
-        let label = role != nil ? "Review channel role" : home?.label ?? (reviewing ? reviewLabel : sendLabel)
+        let label =
+            weekly != nil
+            ? "Review weekly public check"
+            : role != nil ? "Review channel role" : home?.label ?? (reviewing ? reviewLabel : sendLabel)
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
@@ -1190,6 +1204,11 @@ struct Conversation: View {
                 Button("Review channel role", systemImage: "pencil") {
                     focused = false
                     roleReview = role
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            } else if let weekly {
+                Button("Review weekly check", systemImage: "calendar.badge.clock") {
+                    focused = false
+                    weeklyReview = weekly
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             } else if store.recurringRevisit == nil, let item = channel.capture {
                 Button(
@@ -1397,6 +1416,9 @@ struct Conversation: View {
                     } else if let format {
                         focused = false
                         formatReview = format
+                    } else if let weekly {
+                        focused = false
+                        weeklyReview = weekly
                     } else if let proposal = store.recurringRevisit {
                         focused = false
                         recurringReview = proposal
@@ -1471,12 +1493,14 @@ struct Conversation: View {
                 separateQuestions = []
                 skippedHome = nil
                 skippedRole = nil
+                skippedWeekly = nil
             }
             .onChange(of: channel.draft) { _, _ in
                 declined[channel.id] = nil
                 skippedFormat = nil
                 skippedHome = nil
                 skippedRole = nil
+                skippedWeekly = nil
                 separateQuestions = []
             }
         }.padding(.horizontal, 16).padding(.vertical, 8)

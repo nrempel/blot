@@ -1204,6 +1204,61 @@ extension HistoryChecks {
                         sourceWindow: history.window)
                 ])
         ]
+        do {
+            let path = root.appendingPathComponent("first-week")
+            let app = Store(localFolder: path)
+            app.state = store.state
+            for text in [
+                "Do this every Friday", "Check every Friday at 5", "Check every Friday and email it",
+                "Check every Friday. Only bother me if sales changed.", "Check every day",
+            ] {
+                app.channel.draft = text
+                assert(app.weeklyStart(now: saturday, calendar: calendar) == nil)
+            }
+            app.channel.draft = "Do this every Monday at 9 AM. Only bother me if something changed."
+            let start = app.weeklyStart(now: saturday, calendar: calendar)!
+            assert(start.sample?.id == app.channel.turns.last?.id && app.channel.onReturn == nil)
+            assert(start.weekly.first == monday.addingTimeInterval(9 * 3600))
+            app.channel.turns[0].workers[0].limitedCoverage = true
+            rejects { try app.startWeekly(start, now: saturday, calendar: calendar) }
+            app.channel.turns[0].workers[0].limitedCoverage = false
+            app.channel.turns[0].workers[0].answer = "Updated"
+            rejects { try app.startWeekly(start, now: saturday, calendar: calendar) }
+            app.channel.turns[0].workers[0].answer = "Complete"
+            app.state.owner = UUID()
+            rejects { try app.startWeekly(start, now: saturday, calendar: calendar) }
+            app.state.owner = start.draft.owner
+            rejects { try app.startWeekly(start, now: start.weekly.first, calendar: calendar) }
+            assert(app.channel.onReturn == nil && app.channel.draft == start.draft.text)
+            try app.startWeekly(start, now: saturday, calendar: calendar)
+            let saved = Store(localFolder: path)
+            let permission = saved.channel.onReturn!
+            assert(saved.channel.draft.isEmpty && permission.weekly == start.weekly)
+            assert(permission.alert == nil && permission.onAppReturn == nil && permission.background == nil)
+            assert(saved.nextPublicRefresh(at: saturday) == nil && permission.attempted == nil)
+            rejects { try app.startWeekly(start, now: saturday, calendar: calendar) }
+            saved.checkOnReturn(now: start.weekly.first.addingTimeInterval(-1), read: { _ in fatalError() })
+            saved.channel.draft = "Still editing"
+            saved.checkOnReturn(
+                now: start.weekly.first,
+                read: { request in
+                    (
+                        Data("[]".utf8),
+                        HTTPURLResponse(
+                            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                    )
+                })
+            while saved.channel.repositoryCheck?.active == true {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            assert(
+                saved.channel.repositoryCheck == nil
+                    && saved.channel.commitChecks?.first?.result == .unchanged)
+            assert(saved.channel.draft == "Still editing" && saved.channel.turns.count == 1)
+            print(
+                "Weekly proposal from a complete answer waits for this channel, files no changes quietly and keeps the new draft"
+            )
+        }
         store.setCheckOnReturn(true, repo: repo, in: id, now: saturday)
         store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: id)
         store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: id)
@@ -2281,6 +2336,36 @@ extension HistoryChecks {
         try store.markCommitsReviewed(
             SourceDestination(store.channel, owner: store.state.owner),
             selected: Set(baseline.rows.map(\.id)))
+        if live {
+            let path = root.appendingPathComponent("first-live-week")
+            let app = Store(localFolder: path)
+            app.state = store.state
+            let clock = now.addingTimeInterval(-1800)
+            let day = Calendar(identifier: .gregorian)
+            let weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][
+                day.component(.weekday, from: now) - 1]
+            let time = String(
+                format: "%02d:%02d", day.component(.hour, from: now), day.component(.minute, from: now))
+            app.channel.draft = "Check every " + weekday + " at " + time
+            guard let start = app.weeklyStart(now: clock, calendar: day), start.sample == nil,
+                start.weekly.first <= now
+            else { throw Problem.invalid }
+            try app.startWeekly(start, now: clock, calendar: day)
+            let restored = Store(localFolder: path)
+            restored.checkOnReturn(now: now, read: read)
+            let stop = Date().addingTimeInterval(90)
+            while restored.channel.repositoryCheck?.active == true {
+                guard Date() < stop else { throw Problem.invalid }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            guard restored.channel.onReturn?.attempted == now, restored.channel.turns.isEmpty,
+                restored.channel.repositoryCheck?.stage == .ready
+                    || restored.channel.commitChecks?.first?.result == .unchanged
+            else { throw Problem("Weekly status could not be verified.") }
+            print(
+                "Live weekly check with controlled setup time:",
+                restored.channel.repositoryCheck?.rows?.count ?? 0, "public commits returned")
+        }
         let records = store.channel.commitChecks
         let proposal = store.publicQuestion!
         assert(proposal.prior?.through == source.window.end)

@@ -3209,6 +3209,56 @@ struct WeeklyCheck: Codable, Equatable {
     }
 }
 
+/// A first schedule grants only a public read on a visit to this channel.
+/// The exact reviewed boundary and optional sample are checked again on save.
+struct WeeklyStart: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let draft: DraftToSave
+    let repo: String
+    let prior: Channel.ReviewContinuation
+    let weekly: WeeklyCheck
+    let sample: Revisit?
+
+    init?(_ channel: Channel, owner: UUID?, sample: RecurringRevisit?, now: Date, calendar: Calendar) {
+        guard channel.onReturn == nil, channel.repositoryCheck == nil, channel.archived != true,
+            channel.draft.utf8.count <= 120, let repo = channel.repo,
+            let draft = channel.draftToSave(owner: owner), draft.followUps == nil
+        else { return nil }
+        var text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
+        let qualifier = ". only bother me if something changed"
+        let conditional = text.hasSuffix(qualifier)
+        if conditional { text.removeLast(qualifier.count) }
+        if text.hasPrefix("check every ") {
+            text.removeFirst("check ".count)
+            self.sample = nil
+        } else {
+            guard conditional, let sample, sample.draft == draft.text,
+                let worker = sample.sample.options.first, worker.repo == repo,
+                worker.limitedCoverage == false, !worker.coverage.isEmpty,
+                let window = worker.sourceWindow, window.duration > 0, window.end <= now,
+                let prefix = ["do this ", "run this "].first(where: { text.hasPrefix($0) })
+            else { return nil }
+            text.removeFirst(prefix.count)
+            self.sample = sample.sample
+        }
+        guard let time = RecurringTime(text), let day = time.weekday,
+            let weekly = WeeklyCheck(
+                weekday: day, hour: time.hour, minute: time.minute,
+                zone: time.timeZone ?? calendar.timeZone, after: now),
+            let prior = channel.nextReview(for: repo, now: now),
+            (try? prior.history(repo, now: now)) != nil
+        else { return nil }
+        id = channel.id
+        name = channel.name
+        self.draft = draft
+        self.repo = repo
+        self.prior = prior
+        self.weekly = weekly
+    }
+}
+
 struct ReturnCheck: Codable, Equatable {
     var id = UUID()
     let repo: String
