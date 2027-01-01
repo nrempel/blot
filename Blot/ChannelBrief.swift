@@ -552,7 +552,7 @@ struct ChannelBrief: View {
         return VStack(alignment: .leading, spacing: 10) {
             entry(item)
             actions {
-                Button(saving == nil ? "Prepare" : "Save draft and prepare", systemImage: "text.badge.plus") {
+                Button {
                     guard store.prepare(item, saving: saving) else {
                         if !store.channel.emptyComposer || store.readingFile {
                             busy = true
@@ -562,13 +562,20 @@ struct ChannelBrief: View {
                         return
                     }
                     dismiss()
+                } label: {
+                    Label(
+                        saving == nil ? "Prepare" : "Save draft and prepare",
+                        systemImage: "text.badge.plus"
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityIdentifier("prepare")
                 HStack(spacing: 6) {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     if !store.tour && !store.sourceTour, item.calendarCopy != true,
                         item.calendarReceipt == nil, let due = item.due, due > .now
                     {
-                        Button("Review in Calendar", systemImage: "calendar.badge.plus") {
+                        Button {
                             guard calendarDraft == nil,
                                 let draft = CalendarDraft(channel: channel.id, item: item),
                                 store.beginCalendarDraft(draft)
@@ -577,22 +584,29 @@ struct ChannelBrief: View {
                                 return
                             }
                             calendarDraft = draft
-                        }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                            .accessibilityHint(
-                                "Review the title, time and destination before adding an event.")
+                        } label: {
+                            Image(systemName: "calendar.badge.plus")
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Review in Calendar")
+                        .accessibilityHint(
+                            "Review the title, time and destination before adding an event.")
                     }
-                    Button("Set alert", systemImage: "bell") { alert = item }.labelStyle(
-                        .iconOnly
-                    ).frame(minWidth: 44, minHeight: 44)
-                    Button(
-                        item.recurrence == nil ? "Complete" : "Complete and repeat",
-                        systemImage: "checkmark.circle"
-                    ) {
+                    Button {
+                        alert = item
+                    } label: {
+                        Image(systemName: "bell")
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Set alert")
+                    Button {
                         var updated = item
                         updated.done = true
                         failed = !store.reviseBrief(
                             in: channel.id, replacing: item, with: updated)
-                    }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                    } label: {
+                        Image(systemName: "checkmark.circle")
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel(item.recurrence == nil ? "Complete" : "Complete and repeat")
                 }
             }.font(.subheadline.weight(.medium))
         }.padding(.vertical, 4).id(item.id)
@@ -620,7 +634,7 @@ struct ChannelBrief: View {
                         if item.shared && !item.done && !typeSize.isAccessibilitySize {
                             Label("In replies", systemImage: "bubble.left")
                         }
-                        Image(systemName: "chevron.right").font(.caption2.bold())
+                        Image(systemName: "chevron.right").font(.caption2.bold()).accessibilityHidden(true)
                     }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     if typeSize.isAccessibilitySize && item.shared && !item.done {
                         Label("In replies", systemImage: "bubble.left")
@@ -667,7 +681,7 @@ struct ChannelBrief: View {
                 Button("Original request", systemImage: "arrow.up.left") {
                     destination = id
                     dismiss()
-                }.font(.caption)
+                }.font(.caption).frame(minHeight: 44)
             }
         }
     }

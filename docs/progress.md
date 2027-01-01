@@ -79,6 +79,14 @@ Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug c
 
 Since the hosted build, local checks cover the request loop, opt-in cross-channel selection, source-linked preferences, concurrent store cancellation, and stale Stop commands. Preference text is sent as user context. A stale Stop no longer cancels the replacement task. No further runner was dispatched for these changes. Recheck them on the next substantial native milestone. First unresolved release gate remains the real-device test in [device checks](device-checks.md).
 
+## D2 ink gallery
+
+The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
+
+## First-run research
+
+Documentation only. [The first-run proposal](research/first-run.md) compares how nine apps open, sign in, ask for permissions and reach a first task, then maps a flow to D3, D6 and D8. The four approved changes are in [the design plan](design.md#first-launch); none is built. Sources were read on 2027-01-01; no competing app was installed. Sign-in time and Safari session reuse on a real iPhone, and cited web search outside the private Simulator check, remain unverified.
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
@@ -207,6 +215,10 @@ Added an isolated Debug UI check that opens SFSafariViewController, follows an H
 
 The portable suite now reads the OpenStep project via Foundation and resolves actual source and resource membership. Verified the app and UI test targets, privacy manifest, asset catalog and Calendar usage descriptions on Linux. Manual Debug type checking also passed for portable sources. The new Linux workflow uses the offline test path on pull requests and main without Apple signing, provider credentials or live calls. Workflow execution remains unverified until a matching event.
 
+## Parser property and fuzz checks
+
+Added `Tests/PropertyChecks.swift`, a deterministic seeded pure-Swift property suite covering untrusted input parsers: SSE and Responses stream decoding (`StreamEvent.Reader`, `StreamCompletion`, `WebAnswer`, `Inference`, `LocalBrowserGrant`, `DeviceCall`/`Calculation`), `Protocol.swift` helpers (`Untrusted.visible`/`line`/`publicHost`, `BrowserRequest`, `Callback`, `Retry-After`, discovery), GitHub commit and pull request decoding, portable document/PDF/photo/snapshot import helpers, MCP connector JSON-RPC/SSE decoding and evidence sanitization, and `Workspace`/`Archive` JSON decoding. Exercises arbitrary bytes, invalid UTF-8, truncated JSON, huge numbers, deep nesting, split multi-byte UTF-8 across chunk boundaries, round-trips and hidden-Unicode invariants while keeping runtime under a few seconds. Fixed three bugs found by the suite: `StreamCompletion` now verifies the `data:` prefix and `response.completed` event type, `Connector` evidence sanitization now strips hidden Unicode tag characters via `Untrusted.visible`, and untrusted JSON entry points now reject deeply nested payloads via `Untrusted.withinDepth` before recursive Foundation decoders can overflow the stack on Apple ARM64 cooperative threads.
+
 ## Simulator build recovery
 
 [Run 52950459585](https://github.com/nrempel/blot/actions/runs/52950459585) stopped in compilation at the channel settings form on 6111237. No UI tests ran. Split the view builder by purpose and moved work history above context controls. Start simulator boot alongside compilation, preserve named captures on late failures and check both artifact filters for double-digit steps. No change to Xcode Cloud dispatch or distribution.
@@ -214,6 +226,12 @@ The portable suite now reads the OpenStep project via Foundation and resolves ac
 ## Connection recovery
 
 Checked the official [error contract](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery). Distinguish invalid user context, unsupported routes, unsupported options and grant restrictions. Retain filtered diagnostics only for the latest model failure in memory. Portable transport tests cover structured errors, admission detail, streaming errors, parameter allowlisting and request ID validation. Native disclosure presentation remains unverified.
+
+## Match OpenAI’s 2027 error, refresh and disclosure rules
+
+Reread OpenAI’s [sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery), [token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference), [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), [UX guidelines](https://developers.openai.com/siwc/ui-ux-guidelines) and [native mobile](https://developers.openai.com/siwc/native-mobile) pages against the [platform research](research/platform-2027.md). Most listed gaps were already closed in code. Changed: store `earliest_refresh_at` and never refresh before it; keep the ID token hint when a terminal refresh code ends the session; treat an HTTP 429 without the documented code as throttling instead of a usage limit; title the pause **Usage limit reached** and say the limit may be the plan’s or Blot’s and that the Plus five-hour limit is shared. Open-source clients keep the loopback flow. The [contract table](providers.md#openai-error-and-refresh-contract) records each mapping.
+
+Portable tests cover all nine Responses codes before and during a stream, admission `detail` bodies, the six terminal refresh codes, `invalid_client` and the refresh floor. Synthetic `--tour --plan-limit-tour` and `--tour --plan-welcome-tour` arguments show the banner and confirmation in a Debug Simulator. Visual check: banner and confirmation in the iPhone 17 Simulator at default size in light mode and at the largest accessibility size in dark mode. The banner detail stops growing at the first accessibility size so it cannot cover the conversation, and **Manage usage** is now legible in dark mode. Unverified: the real format of `earliest_refresh_at` and any of these responses from OpenAI with a real account.
 
 ## Retry an expired first authorization
 
@@ -653,6 +671,18 @@ Verified the [OpenAI Docs endpoint](providers.md#public-openai-docs), MCP handsh
 
 Linux scripts/test.sh, strict formatting and .build/check --live-docs passed. Controlled tests cover pagination, repeated cursors, missing tools, mismatched IDs, credentials in links, redirects, session replies, oversized responses, tool errors and archive round trips. The picker and iOS byte reader were added after the native build. Include them in the next batched review. Private connectors, general MCP discovery and live model synthesis remain unverified.
 
+## Sign in to a remote MCP server from the phone
+
+Channel details now has **Connections · Remote servers**. A person adds an HTTPS MCP server, reviews a consent card and signs in through the system sheet, with no Blot server and no secret. `Blot/ConnectorAuth.swift` implements [MCP authorization revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization): protected resource and authorization server discovery, a Client ID Metadata Document or Dynamic Client Registration, PKCE S256, resource indicators, state and issuer checks, shared refresh with rotation and revocation on disconnect. Tokens sit in one Keychain item per server and account. Only tools annotated read-only or marked by the person are callable, and the model is not offered them yet. See the [provider notes](providers.md#remote-mcp-servers-with-sign-in).
+
+Verified on macOS: `scripts/test.sh` with stub authorization and resource servers in `Tests/OAuthChecks.swift`, strict lint and an unsigned `build-for-testing`. The stubs cover the discovery chain, registration, PKCE, state and issuer mismatch, a token for another audience, rotation, twelve concurrent refreshes, a revoked grant asking for sign-in, two accounts and disconnect clearing the store.
+
+Discovery alone, with no credentials or registration, also completed against the real Linear, Notion and Sentry servers.
+
+After an independent security review, sign-in now: never requests a write or unclassifiable scope without a plain warning and a separate confirmation; requires the resource to equal the endpoint; binds reconnect to the same issuer and resource; revokes and discards a grant wider than requested; uses each attempt once; revokes tokens from a cancelled, unsaved or raced sign-in; refuses private and local hosts by name and by resolved address; parses `WWW-Authenticate` properly; keeps tokens out of view state; and gives each account its own tool namespace with marks bound to a schema fingerprint. Each finding has a stub test in `Tests/OAuthChecks.swift`. The resolved-address check uses Darwin name resolution and connection metrics and is unverified on a device.
+
+Unverified: registration, sign-in and tokens with any real authorization server, the sign-in sheet, the Keychain store and the new screens on an iPhone or Simulator. The Client ID Metadata Document is not hosted, so that path is off. Visual checks to add: the consent card and the server screen at large Dynamic Type and in dark mode.
+
 ## Read-only MCP client and curated directory
 
 Added `Blot/Connector.swift`: a Streamable HTTP MCP client behind a `ToolServer` protocol, allowlist permission filtering, bounded and labelled untrusted output, public-client authorization hooks and a curated directory that is off by default and invisible to ordinary chat. See the [provider notes](providers.md#connector-client-and-directory). Nothing in the app calls it yet, so there is no interface change and no visual check.
@@ -660,6 +690,14 @@ Added `Blot/Connector.swift`: a Streamable HTTP MCP client behind a `ToolServer`
 Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP server covered discovery across pages, write and duplicate tools, lying annotations, poisoned descriptions, argument validation, hostile and oversized output, secret redaction, session expiry, disconnect during a read, redirects, rate limits, refused and renewed tokens and two accounts. `.build/check --live-connector` discovered both OpenAI Docs tools and completed one anonymous search.
 
 Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
+
+## Curated remote MCP directory research
+
+Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.
+
+Verified against primary vendor documentation and unauthenticated RFC 9728 / RFC 8414 metadata probes on 2027-01-01. Recommended first 10 entries: Microsoft Learn, Cloudflare Docs (anonymous Wave 1); Linear (`/readonly`), Notion, Vercel, Sentry, PostHog (CIMD public-client Wave 2); Atlassian Rovo, Google Calendar, and GitHub (`/x/repos/readonly` via Device Flow) (Wave 3). Slack, Asana V2, HubSpot, and Box require confidential client secrets (`none` omitted) and Figma restricts access to catalog-allowlisted clients.
+
+Still unverified: every authenticated OAuth handshake, `ASWebAuthenticationSession` redirect handling, CIMD custom-domain trust acceptance, token refresh/revocation, and authenticated tool discovery on a physical iPhone.
 
 ## Delivery confirmation while steering
 
@@ -823,6 +861,14 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Talk in the current channel
+
+The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
+
+Apple’s [play-and-record documentation](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playandrecord) permits active audio while locked with the `audio` background mode. Blot’s existing unlocked-only Keychain credentials and complete file protection are required to authorize and save a new turn. This first version pauses when backgrounded or locked instead of weakening those protections or claiming locked-screen support.
+
+The portable checks cover sentence streaming, barge-in, pause and resume, and archive round trips. The debug Simulator-only `--tour --voice-tour` test injects synthetic text and does not exercise the microphone, acoustic echo cancellation, speech synthesis or live plan access. Check real turn timing, lock/unlock, calls, AirPods, denied access, offline recovery, VoiceOver and large text on an iPhone. CarPlay is follow-up work.
+
 ## Combined build and signed-out ChatGPT handoff
 
 At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) and the [combined Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53022121569) passed, including Mac checks. Xcode printed an exit-code-zero diagnostic copying XCTestCore.framework, and the build step succeeded. This covers the article picker, return settings and speech player at compile time. Rechecked existing phone-size captures of the thread, home, suggestion, selection, brief, channel landing and sidebar. The earlier thread has little horizontal room. Check long titles next to playback and export, accessibility sizes and the player on the next combined visual pass. No new screenshot tour.
@@ -898,6 +944,10 @@ The full portable suite, strict formatting, project checks and Swift parsing pas
 Added a single [Photos picker](https://developer.apple.com/documentation/photosui/photospickeritem) import, bounded file read and orientation-aware thumbnail for [Vision](https://developer.apple.com/documentation/vision/recognizetextrequest). Review is editable before attachment. Only confirmed text enters the existing channel attachment flow. Context marks the text untrusted and warns that the image is unavailable. Added portable privacy and persistence checks plus a macOS Vision test using generated text. The [picker walkthrough](device-checks.md#review-text-from-a-photo) still needs iOS.
 
 At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nrempel/blot/actions/runs/53068127605) and [Xcode 26.6 with macOS checks](https://github.com/nrempel/blot/actions/runs/53068126992) passed. Confirmed the Vision recognition assertion ran on macOS. The app and UI tests compiled without launching a simulator. No photo library, user data or model call was involved.
+
+## Point the camera and ask
+
+Verified against [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) that image inputs are supported for ChatGPT plan requests on `/v1/responses` when the selected model accepts them (inline `input_image` data URLs; the Files upload API is unsupported). Added **Camera** to the composer’s attach menu using the system camera (`UIImagePickerController`) with graceful permission-denial handling, no new screens, and no auto-send. Captured JPEGs are downscaled to at most 1568 px and 1 MB, stripped of APP1..APP15 (EXIF/GPS/XMP/IPTC) and COM metadata, optionally scanned for text on device with Vision, and attached as a `Passage` for review before sending. Updated `INFOPLIST_KEY_NSCameraUsageDescription` across Debug and Release to cover both camera capture and browser pairing honestly. Portable tests cover JPEG metadata stripping, dimension/byte limits, passage persistence, and `input_image` request serialization; macOS CI adds an `ImageIO` GPS/EXIF downscale check. Physical iPhone camera capture and live model image acceptance remain unverified.
 
 ## Keep a follow-up directly from the composer
 
@@ -1433,6 +1483,12 @@ Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cove
 
 Converted `Blot`, `Share` and `BlotUITests` to Xcode buildable folders (`objectVersion 77`), moved the portable source list to `scripts/portable-files.txt`, and sorted suite registration in `Tests/main.swift` one call per line with matching membership checks. Verified locally on macOS with `scripts/test.sh`, strict `swift-format lint`, unsigned `xcodebuild build-for-testing` and `--tour` launch in an iPhone Simulator; no app behavior changed.
 
+## Self-install on iPhone
+
+Local signing settings now derive the app and extension IDs and the App Group from one bundle ID. The Personal Team switch removes the App Group entitlement and makes the Share extension report that sharing is unavailable. Widgets, iCloud sync and remote push aren't implemented.
+
+On macOS with Xcode 26.6, the doctor setup checks, portable suite, strict Swift lint, unsigned build-for-testing and free-team simulator build with a placeholder Team ID passed. The fictional chat rendered and its composer routing and draft-continuity UI test passed on an iPhone 17 simulator running iOS 26.5. Physical-device installation, signing, the system Share sheet and live ChatGPT remain unverified.
+
 ## Keep concurrent answers out of a correction
 
 [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120826092) and [portable checks](https://github.com/nrempel/blot/actions/runs/53120826922) passed on 471222a after the Sources.swift change.
@@ -1913,6 +1969,12 @@ Local scripts/test.sh, strict formatting, parsing and project checks passed. Tes
 
 Local scripts/test.sh, strict Swift formatting, parsing and project checks passed. Controlled interruption with an independent worker still running proved that the reviewed ending matched the sent input, cancellation and relaunch sent nothing, a new draft prevented confirmation and duplicate approval produced just one request. Both results and the unrelated draft survived reload. Still check actual answer continuity, plan usage, VoiceOver and large text with a private account. Batch the planner, source review, browser excerpt and continuation for an unsigned Xcode compile without a screenshot tour.
 
+### Recover a stalled or disconnected stream
+
+Foreground answers now detect a 30-second byte timeout and iOS network path loss or interface changes. A transient interruption can trigger at most two delayed attempts with capped exponential backoff and jitter. A retry sends a new HTTP request with the partial ending as context when available. OpenAI’s [ChatGPT-plan preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) require `store: false` and omit `previous_response_id` on HTTP. The same docs describe continuation only within a single authenticated WebSocket connection, not after that connection is lost. Blot uses no WebSocket and does not rely on that mechanism. Already executed read-only tools are not rerun; an attempted tool with side effects disables automatic retry for the entire turn. Documented plan errors and pre-stream admission denials remain distinct from network loss. Exhaustion or backgrounding saves the partial text and shows a timestamped **Paused** state instead of a completed answer.
+
+The iPhone app stays foreground-only by default because the ChatGPT-plan route excludes Responses `background`. As a follow-up, evaluate iOS 26’s [BGContinuedProcessingTask](https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask) for a turn the user already started, with system progress, Stop and express consent under [Sign in with ChatGPT Terms §3.1](https://openai.com/policies/sign-in-with-chatgpt-terms/). Verify network lifetime, cancellation and expiration on a physical iPhone before offering it. This change does not enable it.
+
 ## Review continued answers as one export
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53181448152) and the batched [unsigned Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53181447092) passed on 5dd3fd9. A new continuation now marks the exact saved partial answer. In Work and results, a finished version can include the preceding parts in its Files or share preview, with visible breaks. Joining starts off and resets on version selection. It leaves model context unchanged. Keep generated continuation prompts visible in the thread but skip them for editing copies, reminders, reusable instructions, preference suggestions and specialist creation. Older archives have no link and retain their existing behavior.
@@ -1987,6 +2049,12 @@ Save the first page of a manual channel check before fetching page two. On inter
 
 Local scripts/test.sh, strict lint, Swift parsing, project and diff checks passed. Controlled tests covered interruption, timeout, a changed draft, stale and duplicate approvals, overlap and reopening. The live `--live-page` check recovered 40 public commits from nrempel/blot with one request per page across a local workspace reload. Test real suspension, large text and VoiceOver on the recovery action in the next combined Apple review. No hosted Apple run.
 
+## Spend fewer requests on public GitHub history
+
+Revalidate repeated commit and linked pull request reads with ETags and reuse the minimized previews from a bounded, protected on-device cache on a 304. Stop paging once the date window is covered and check each linked commit SHA at most once per batch. Preserve partial results and show GitHub’s next available check time when supplied. Public reads stay anonymous.
+
+Portable stubs cover cache revalidation, date-window pagination, duplicate lookups, both forms of rate limiting and a saved partial investigation. Native presentation and iOS file protection still need an Apple device check.
+
 ## Batched local simulator review of portable-only features
 
 Reviewed in the local iPhone 17e Simulator (iOS 26.5) with Xcode's unsigned build, signed out, using `--tour` and an isolated fictional workspace behind the UI-test launch state. No hosted tour, account, credential or model request. Each screen was checked at default size in light mode and at the largest accessibility size in dark mode, and its VoiceOver labels were read from the accessibility tree.
@@ -2012,11 +2080,19 @@ Documentation only. No app code, capability or provider was added or enabled.
 - `Tests/Delegation.py` checks the link, required sections, official sources and that no app source names a hosted provider. `scripts/test.sh` passed on Linux.
 - Still unverified: every provider capability and cost in practice, a phone-suitable provider authorization flow, lightweight VM isolation on a Mac, function-tool browser control on the plan route, transferring a ChatGPT credential to a person-controlled runtime, and OpenAI's position on remote runtimes. No account, key or paid service was used. No macOS build or simulator run was needed because no app file changed.
 
+## Agent-browser UX research for hosted VM and browser jobs
+
+Documentation only. Added [agent-browser UX research](research/agent-browser-ux.md) studying ChatGPT agent / Work and Operator history, Perplexity Comet (desktop and iOS), Claude computer use / Claude in Chrome, Manus (web and iOS), Google Project Mariner / Gemini Agent / Chrome auto browse, Opera Neon, and Devin-style async agents across remote visibility, approvals, takeover/handback, interruption/resume, notifications, failure honesty, cost display, and mobile surfaces. Ends with 12 iPhone UI recommendations aligned with [the design plan](design.md). Verified via official docs, release notes, App Store listings, issue trackers, and published reviews on 2027-01-01; direct on-device competitor testing, OpenAI Agents API mobile takeover transport, zero-server iOS push delivery, and live sandbox bot-block/cost rates remain unverified.
+
 ## Hands-on sign-in runbook and grouped device walkthrough
 
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.
 
 Tests/DeviceChecks.py checks four things. Every earlier check is still present. The results table matches the walkthrough. Links into both pages resolve. The runbook names only milestones and options the launcher supports. This change is documentation only and used no account, so nothing in the runbook has been verified yet.
+
+## Keep Stop reachable while an answer streams
+The composer keeps **Stop answer** in reach while Blot writes, preserves the unsent draft and stops auto-following when you scroll up.
+The fictional streaming UI tests cover the stop action and draft preservation at default text size, the largest text size and in dark mode. No account or plan request is needed.
 
 ## Check the experience review stress cases
 
@@ -2047,6 +2123,12 @@ Added CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1), SECURITY.m
 
 Local scripts/test.sh, including the Markdown link check, and strict swift-format lint passed on Linux. The issue forms parse as YAML. Not verified: how GitHub renders the issue forms and template chooser until merged to main. Private vulnerability reporting is currently disabled in the repository settings, so SECURITY.md falls back to a detail-free contact request issue until a maintainer enables it. No app change, so no simulator review.
 
+## Static landing site and GitHub Pages workflow
+
+Added a static landing site under `site/` (`index.html`, `privacy.html`, `style.css`, `.nojekyll`, and copied `Design/Blot.svg` and tour screenshots under `site/assets/`) with no JavaScript, trackers, analytics, or external fonts, monochrome ink light and dark mode via `prefers-color-scheme`, and a draft privacy policy rendered from `docs/privacy-policy.md`. Added `.github/workflows/pages.yml` with pinned action SHAs (`pages:write` and `id-token:write`, triggered only on `main` pushes touching `site/**`, `docs/oauth/client-metadata.json`, or the workflow itself and `workflow_dispatch`), staging `docs/oauth/client-metadata.json` to `oauth/client-metadata.json` when present alongside `.nojekyll`. Updated `README.md`, `CONTRIBUTING.md`, and `docs/release.md` with setup instructions for enabling Pages (single GitHub Actions source) and room for a future `site/.well-known/` OAuth client metadata file.
+
+Verified locally on Linux with `python3 -m http.server -d site`, headless Chrome screenshots at phone (390×844) and desktop (1280×900) widths in light and dark mode, `Tests/Project.py`, `Tests/DeviceChecks.py`, `Tests/Delegation.py`, and `Host/test_jobs.py`. Unverified: live GitHub Pages deployment until the maintainer enables **Settings → Pages → Source: GitHub Actions** and merges to `main`. No app change, so no simulator review.
+
 ## Security audit and hardening
 
 [docs/security.md](security.md) records the threat model, controls and residual risks. Three gaps were fixed. Attachments, calendar copies and quoted answers now reach the model without Unicode tag characters or direction overrides, which a review cannot show. Commit, pull request and documentation titles also lose control and zero-width characters. A web citation is refused unless its label names the public host that opens, which rejects percent-encoded separators, IP addresses and local names.
@@ -2063,6 +2145,33 @@ Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and 
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
 
+## Persistence reliability and large-workspace performance
+
+Hardened local archive recovery in `Blot/Storage.swift` and optimized large-workspace launch, channel switching, scrolling and typing latency across `Blot/Storage.swift`, `Blot/Workspace.swift`, `Blot/Store.swift`, `Blot/Blot.swift` and `Blot/Channels.swift`.
+
+- **Corruption recovery & backups:** `Archive.loadRecovering` recovers intact channels when a page file or `workspace.json` is truncated or contains invalid JSON, falling back to `workspace.json.backup`, rebuilding channels from surviving `.pages/*.json` files, or salvaging complete channel objects from truncated legacy single-file archives. Every file that recovery is about to replace (a damaged page, the index that still named it, a damaged backup index) is first copied to a `.corrupt` file beside the index. If that copy cannot be written, the load fails and nothing is replaced. Identical bytes are kept once, so repeated launches cannot fill the disk. Recovery removes only what `Workspace.restore()` would reject and never sweeps unreferenced pages; only a clean load does.
+- **Unreadable is not damaged:** Only a page that fails to decode counts as damage. Any other failed read of an existing file, for example a protected file while the device is locked, fails the load and changes nothing. If it happens later while reading deferred history, the channel shows what could be read, a save that would replace the unread pages fails, and the next save merges with the pages on disk once they can be read.
+- **Schema migration, atomic writes & low disk space:** Legacy v0/v1 archives omitting newer optional or default fields (including `Turn` and `Worker` defaults) migrate cleanly. A newer index, workspace version or backup index is refused before recovery can write. Index and page writes use `.atomic` and `.completeFileProtection`, clean up newly staged pages on failure, and keep the last committed index and pages intact under simulated `CocoaError.fileWriteOutOfSpace`.
+- **Large-workspace performance:** Added per-channel index summaries and deferred history. When the index names more than 64 pages (2,048 turns), a channel whose summary proves it quiet keeps its turns on disk. `Channel.turns` is a `History` property wrapper: reading deferred turns loads them, so search, reminders, export, delete and every other reader see the whole channel, and a save keeps the committed pages of any channel that is still deferred. The selected channel and any channel with unread results, working, blocked or paused tasks, a reply target, follow-ups, a repository check or a browser job load at launch, as does every channel of an index written before summaries existed. Launch, the sidebar, previews and streaming updates use `liveTurns` and never load deferred history. The cached preview holds only the last line of history, so a draft or notice that no longer exists is never shown. Also cached the `Store` selected-index lookup, added a direct `$store.draft` binding, an `Equatable` transcript view (`TranscriptTurns`), and a fast prefix check before recurring-reminder parsing on each keystroke.
+- **Cut characters and taken-back requests:** an index cut inside a multi-byte character is recovered from the backup instead of locking the workspace, and text nested too deeply is still refused without writing. A request added to a partly read channel, saved and then removed stays removed.
+- **Storage checks alone:** after `scripts/test.sh` has built `.build/check`, `.build/check --storage` reruns only the storage suites.
+- **Local macOS benchmark (`./scripts/benchmark.sh --channels 200 --turns 2500`, 1,000,000 messages):**
+  - Cold launch (`Store.init`): 9,950.36 ms → 57.93 ms (~172x faster)
+  - Cold launch (`Archive.load`, eager): 10,773.56 ms → 3,001.63 ms (~3.6x faster)
+  - Sidebar + 200 previews: avg 416.05 ms → 1.49 ms (~279x faster)
+  - Channel switch (`Store.open`): avg 61.46 ms → 24.00 ms (~2.6x faster)
+  - Scroll anchor update: avg 0.31 ms → 0.04 ms (~7.8x faster)
+  - Composer keystroke: avg 4.18 ms → 0.46 ms (~9.1x faster)
+  - Draft autosave checkpoint: avg 62.36 ms → 12.07 ms (~5.2x faster)
+- **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
+- **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.
+
+## Exercise inference flows without an account
+
+The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.
+
+Eight UI tests passed on the local iPhone 17 Simulator (iOS 27.0), covering streamed replies, a clock tool round trip, concurrent workers, steering, draft preservation after stopping and relaunching, plan-limit recovery, revocation and reviewed retry. Inspected all eleven exported screenshots. Real-account authorization and live plan behavior on a physical iPhone remain unverified.
+
 ## Prepare for TestFlight and App Store review
 
 Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.
@@ -2072,3 +2181,25 @@ Local scripts/test.sh passed. The unsigned Debug simulator and Release device bu
 On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
+
+## Review a write before it is sent (gated, stubbed only)
+
+Added a generic decision record for actions outside Blot, an inline card and two GitHub adapters: open a pull request and post an issue or pull request comment. The capability is off in every build. No write-capable connection, registration or credential exists, nothing in the app creates a decision, and investigations remain read-only. A Debug-only stand-in behind `--tour --write-tour` answers from memory for review. Its completed card says nothing was created and offers no link.
+
+- Verified with `scripts/test.sh` against stubbed HTTP: approve, decline, edit then approve with the stale approval ignored, access revoked between approval and the request, another account or repository offered instead, a timeout followed by reconciliation that finds the result or confirms its absence without a second `POST`, three simultaneous taps plus one during flight, relaunch after approval and relaunch during flight from the saved archive, a failed save before sending, refusals, ambiguous success answers, a correction withdrawing its decision, the gate being off and the credential staying out of the saved workspace.
+- Verified locally in the iPhone 17 Simulator with Xcode’s unsigned build, signed out, fictional data: `xcodebuild build-for-testing`, and `testWriteApproval`, `testUnconfirmedWriteIsChecked`, `testWriteIsOffWithoutConnection` and `testWriteApprovalAtLargestTextSize`, which reaches all three actions at the largest accessibility size. Looked at the card pending, edited, completed, unconfirmed and gated off in light mode, pending in dark mode and at the largest accessibility size. No hosted tour.
+- Unverified: any real GitHub request or response, real authorization, revocation and organization policy, Keychain storage for a write grant, two devices acting on one decision, VoiceOver focus order on a device, Reduce Motion and Increase Contrast. Nothing yet proposes a decision from a model response. That needs its own tool definition and review.
+
+## Accessibility pass on main screens
+
+Audited the conversation, channel brief, sidebar/channels, Needs you, settings/details, Work and results, and sign-in screens in the iPhone 17e Simulator (iOS 26.5) with `XCUIApplication.performAccessibilityAudit` and visual inspection under Increase Contrast and largest accessibility Dynamic Type (`AX5`). Kept PR #4’s four large-text layouts untouched.
+
+Fixed:
+- Expanded `Prepare`, `Set alert`, `Complete`, `Review in Calendar`, `Original request`, `Later`, and `Delete request` tap targets to at least 44pt inside their button labels, eliminating the hit-region audit failures in the channel brief.
+- Excluded the decorative `ChannelSeal` monogram text and decorative chevrons/checkmarks/status icons from the accessibility tree so VoiceOver does not read stray glyphs, and added `.isSelected` to the active account row.
+- Removed fixed line limits on opening follow-up and channel-role text at accessibility Dynamic Type sizes.
+- Added `@Environment(\.colorSchemeContrast)` support for `WritingSurface`, disabled `ComposerKey`, prompt bubbles, task cards, and `BrowserImage` borders, and raised worker-row chevron contrast from `.tertiary` to `.secondary`.
+
+Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsigned generic iOS Simulator `xcodebuild build-for-testing`, and the new deterministic `BlotUITests/AccessibilityTests.swift` suite (`testAuditMainTourScreens` and `testAuditSignInAndEmptyConversation`) passing with zero hit-region, description, detection, or trait audit failures on the iPhone 17e Simulator (iOS 26.5). Visually verified `--tour` captures at `AX5` + Increase Contrast (light and dark) and default size + Increase Contrast.
+
+Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.

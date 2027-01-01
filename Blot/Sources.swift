@@ -112,6 +112,7 @@ struct SourceReview: View {
             let focused = alert.flatMap { channel.alertSelection(for: $0, owner: owner) }
             _selection = State(initialValue: pending.reviewSelection(focused: focused))
             if let rows = pending.reviewRows {
+                _problem = State(initialValue: pending.message)
                 _preview = State(
                     initialValue: Preview(
                         rows: rows, range: pending.range, window: pending.window,
@@ -220,7 +221,7 @@ struct SourceReview: View {
                     Section {
                         if request != nil {
                             HStack {
-                                ProgressView()
+                                ProgressView().accessibilityHidden(true)
                                 Text("Reading public commits…")
                             }
                             Button("Stop") { request = nil }
@@ -351,6 +352,7 @@ struct SourceReview: View {
                     preview = Preview(
                         rows: rows, range: current.range, window: current.window,
                         incomplete: result.incomplete)
+                    problem = result.incomplete ? result.rateLimit?.message : nil
                 } catch {
                     guard !Task.isCancelled, request?.until == current.until else { return }
                     if let continuingFrom {
@@ -367,6 +369,7 @@ struct SourceReview: View {
                 defer { if lookup?.id == current.id { lookup = nil } }
                 lookupWarning = nil
                 await current.run(
+                    using: store.publicGitHubTransport(),
                     current: { commit in
                         lookup?.id == current.id && store.channel.id == channelID
                             && store.state.owner == destination.owner && !store.identityMismatch
@@ -384,7 +387,7 @@ struct SourceReview: View {
                         } else {
                             preview?.rows[index].pulls = result
                         }
-                    })
+                    }, limited: { lookupWarning = $0 })
             }
             .onChange(of: dates) { _, _ in
                 defaultDates = false
@@ -1013,7 +1016,7 @@ struct SourceReview: View {
                     }, incomplete: false)
             }
         #endif
-        return try await source.read()
+        return try await source.read(using: store.publicGitHubTransport())
     }
 
     private func attach(_ preview: Preview) {

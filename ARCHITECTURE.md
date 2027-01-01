@@ -25,7 +25,11 @@ Keep these responsibilities separate as features evolve. Introduce shared model-
 
 ## Sign-in and funding
 
-Implement [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) on the user’s device. Validate the documented loopback callback on a physical iPhone before treating mobile sign-in as solved. Separate account identity, workspace, plan consent and available models. Keep each host's registration and tokens in device-local Keychain. Serialize refreshes and replace rotated credentials together. Follow the [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Implement [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) on the user’s device. Validate the documented loopback callback on a physical iPhone before treating mobile sign-in as solved. Separate account identity, workspace, plan consent and available models. Keep each host's registration and tokens in device-local Keychain. Serialize refreshes and replace rotated credentials together. Never refresh before the `earliest_refresh_at` returned with the tokens ([token reference](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)). Follow the [terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+
+Blot is an open-source client, so it uses the [dynamic registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in): `client_id=dynamic_agent_client`, a stable host ID and an HTTP callback on `127.0.0.1`. The [native mobile guide](https://developers.openai.com/siwc/native-mobile) describes HTTPS Universal Links for clients OpenAI has registered. It does not apply to dynamic registration, so don’t switch flows unless OpenAI documents it for open-source clients.
+
+Map every code in [errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) to one honest state. A usage limit pauses new requests, keeps the draft and links to ChatGPT usage settings without naming a reset time. A pre-stream `{"detail"}` body is diagnostic text. Only its HTTP status selects the state. The six terminal refresh codes clear the unusable tokens, keep the registration and account hint, and ask the person to sign in again. No failed request is resent automatically. Re-enable declined plan access with `prompt=consent` and the saved client. Keep the [required disclosures](https://developers.openai.com/siwc/ui-ux-guidelines): **Continue with ChatGPT**, one first-sign-in confirmation, **Using ChatGPT plan** and **Manage usage**. See [provider compatibility](docs/providers.md#openai-error-and-refresh-contract).
 
 Never assume access to ChatGPT history, memory, connected services, API project credits or managed computers. Verify authentication, billing, lifetime and recovery independently for each execution path. Never embed keys, repurpose first-party sessions or silently change who pays.
 
@@ -47,7 +51,7 @@ Never assume access to ChatGPT history, memory, connected services, API project 
 
 ### Connector foundation
 
-`Blot/Connector.swift` holds the first pieces of this design. Nothing in the app uses them yet, and no connection appears in the interface.
+`Blot/Connector.swift` holds the first pieces of this design. No model request uses them yet. `Blot/ConnectorAuth.swift` and `Blot/Connections.swift` add sign-in to a remote server the person adds by address.
 
 | Piece | Role |
 | --- | --- |
@@ -55,9 +59,10 @@ Never assume access to ChatGPT history, memory, connected services, API project 
 | `ConnectorSettings` | The person’s choices. Empty by default. Ordinary chat states no purpose and sees no entries or tools. A task that needs a kind of read gets matching suggestions to offer inline. |
 | `ToolServer` | The small Swift interface in front of the protocol. `MCPServer` implements it with Streamable HTTP, using Foundation only. |
 | `ConnectorAuthorizer` | Supplies a token for one resource and handles one refusal. Implementations are public OAuth clients with PKCE and keep credentials in Keychain. Blot bundles no client secret or client ID. |
+| `OAuthConnections` and `GrantAuthorizer` | [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for a public client: discovery, registration, PKCE, resource indicators, refresh with rotation and revocation. One Keychain item per server and account. |
 | `Connector` | The only path to a server. It filters tools, validates arguments, rechecks the setting before and after each request and turns results into labelled `ConnectorEvidence`. |
 
-A tool reaches the model only when the entry lists it by name and the server offers exactly one tool of that name with a flat schema. A server’s read-only hint can remove a tool and can never add one. Server descriptions, instructions and nested schemas are dropped. Custom servers, writes, a Connections screen, workspace storage and model-initiated calls are later work. See [provider notes](docs/providers.md#connector-client-and-directory).
+A tool reaches the model only when the entry lists it by name and the server offers exactly one tool of that name with a flat schema. A server’s read-only hint can remove a tool and can never add one. Server descriptions, instructions and nested schemas are dropped. A server the person adds has no reviewed list, so only tools it annotates read-only, or the person marks, are callable. Writes, workspace storage and model-initiated calls are later work. See [provider notes](docs/providers.md#connector-client-and-directory).
 
 ## Continuity and privacy
 

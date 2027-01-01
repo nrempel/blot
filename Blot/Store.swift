@@ -270,7 +270,7 @@ final class Store: ObservableObject {
     @Published var model = ""
     @Published private(set) var modelCheckIssue: Problem?
     var checkingModels: Bool { loading && catalogTask != nil }
-    var planReady: Bool { canRequest && !models.isEmpty && !tour && !sourceTour }
+    var planReady: Bool { canRequest && !models.isEmpty && !tour && !sourceTour && !testServerMode }
 
     // The session owns the persisted deadline. Wake only the interface when
     // the wait ends. Never start a request from the timer.
@@ -299,9 +299,26 @@ final class Store: ObservableObject {
     @Published var loading = false
     let account: Account
     let tour: Bool
+    #if DEBUG
+        private let testServer: FakeResponses?
+        private let testFolderID: UUID?
+    #endif
+    var testServerMode: Bool {
+        #if DEBUG
+            return testFolderID != nil
+        #else
+            return false
+        #endif
+    }
+    var connectTitle: String {
+        #if DEBUG
+            if testServerMode { return "Reconnect test server" }
+        #endif
+        return accountStatus.action
+    }
     private let archive: Archive?
     private var testingDrafts = false
-    var usesFictionalIntentWorkspace: Bool { tour || testingDrafts }
+    var usesFictionalIntentWorkspace: Bool { tour || testingDrafts || testServerMode }
     var sourceTour: Bool {
         #if DEBUG
             return testingDrafts && ProcessInfo.processInfo.arguments.contains("--source-tour")
@@ -424,6 +441,20 @@ final class Store: ObservableObject {
     }
 
     private(set) var returnPass: Task<Void, Never>?
+    private var publicHistoryRetryAt: Date?
+
+    func publicGitHubTransport(
+        using read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) -> PublicHistory.Read {
+        { [self] request in
+            let (data, response) = try await read(request)
+            if let http = response as? HTTPURLResponse, let reset = PublicHistory.RateLimit(http)?.reset {
+                publicHistoryRetryAt = max(publicHistoryRetryAt ?? .distantPast, reset)
+            }
+            return (data, response)
+        }
+    }
+
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     @Published private(set) var responseWindow: ResponseWindow?
@@ -431,6 +462,17 @@ final class Store: ObservableObject {
     private var endWindow: (@MainActor () -> Void)?
     private var away = false
     var wasInBackground: Bool { away }
+    /// Decisions about actions outside Blot. No build has a write-capable connection, so the capability stays off.
+    private(set) lazy var writes: WriteDesk = {
+        var capability: WriteCapability?
+        #if DEBUG
+            capability = .tour(tour)
+        #endif
+        return WriteDesk(
+            capability: capability, read: { [weak self] in self?.state ?? Workspace() },
+            change: { [weak self] id, change in self?.state.changeWrite(id, change) },
+            persist: { [weak self] in self?.save() ?? false })
+    }()
     private var pendingSave: Task<Void, Never>?
     private var writing = false
     private var dirty = false
@@ -440,6 +482,8 @@ final class Store: ObservableObject {
     #endif
     private var catalogTask: Task<Void, Never>?
     private var locked = false
+    private(set) var recoveryReport: Archive.RecoveryReport?
+    private var selectedIndex = 0
     #if DEBUG || targetEnvironment(simulator) || !os(iOS)
         private var browserSession = UUID()
         @Published private var statusOnlyConnections = Set<UUID>()
@@ -448,10 +492,19 @@ final class Store: ObservableObject {
     init(localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false) {
         self.account = account
         #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--tour") {
+            let arguments = ProcessInfo.processInfo.arguments
+            let testID = ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:))
+            testServer = FakeResponses(arguments)
+            testFolderID = arguments.contains("--fake-responses") ? (testID ?? Self.anonymousTestFolder) : nil
+            if testFolderID == nil && arguments.contains("--tour") {
                 tour = true
                 archive = nil
                 state = .example
+                if ProcessInfo.processInfo.arguments.contains("--plan-limit-tour") {
+                    // Synthetic pause for visual checks. No account or request exists.
+                    state.planPause = .limit
+                    accountStatus = .enabled("Tour")
+                }
                 return
             }
         #endif
@@ -461,26 +514,117 @@ final class Store: ObservableObject {
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Local")
         #if DEBUG
-            if let key = ProcessInfo.processInfo.environment["BLOT_UI_TEST"], let id = UUID(uuidString: key) {
-                folder = FileManager.default.temporaryDirectory.appending(path: id.uuidString)
+            if let testFolderID {
+                folder = FileManager.default.temporaryDirectory.appending(path: "Blot-Test-Server")
+                    .appending(path: testFolderID.uuidString)
+            } else if let testID {
+                folder = FileManager.default.temporaryDirectory.appending(path: testID.uuidString)
                 testingDrafts = true
             }
+            if testFolderID == nil { folder = account.slot.folder(in: folder) }
+        #else
+            folder = account.slot.folder(in: folder)
         #endif
-        folder = account.slot.folder(in: folder)
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
-        do { state = try disk.load(allowNew: !recovering) } catch {
+        do {
+            let loaded = try disk.loadRecovering(allowNew: !recovering, lazyThreshold: 64)
+            state = loaded.workspace
+            recoveryReport = loaded.recovery
+            if let report = loaded.recovery, report.droppedPages > 0 || report.salvagedLegacy {
+                issue = "Recovered your workspace after a storage error. A backup of the bad file was kept."
+            }
+        } catch {
             state = Workspace()
             locked = true
         }
+        #if DEBUG && targetEnvironment(simulator)
+            if !testServerMode && StreamFixture.enabled {
+                accountStatus = .enabled("Synthetic stream test")
+                model = "Synthetic model"
+            }
+        #endif
     }
 
+    private func resolvedSelectedIndex() -> Int {
+        if selectedIndex < state.channels.count && state.channels[selectedIndex].id == state.selected {
+            return selectedIndex
+        }
+        if let found = state.channels.firstIndex(where: { $0.id == state.selected }) {
+            selectedIndex = found
+            return found
+        }
+        selectedIndex = 0
+        return 0
+    }
+
+    #if DEBUG
+        private static let anonymousTestFolder = UUID()
+    #endif
+
     var channel: Channel {
-        get { state.channels.first { $0.id == state.selected } ?? state.channels[0] }
+        get { state.channels[resolvedSelectedIndex()] }
         set {
-            guard let i = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
-            state.channels[i] = newValue
+            let i = resolvedSelectedIndex()
+            if state.channels[i].id == newValue.id {
+                state.channels[i] = newValue
+                scheduleSave()
+                return
+            }
+            guard let found = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
+            state.channels[found] = newValue
             scheduleSave()
+        }
+    }
+
+    var draft: String {
+        get { state.channels[resolvedSelectedIndex()].draft }
+        set {
+            let i = resolvedSelectedIndex()
+            guard state.channels[i].draft != newValue else { return }
+            state.channels[i].draft = newValue
+            scheduleSave()
+        }
+    }
+
+    func setAnchor(_ id: UUID) {
+        let i = resolvedSelectedIndex()
+        guard state.channels[i].anchor != id else { return }
+        state.channels[i].anchor = id
+        scheduleSave()
+    }
+
+    /// Reading deferred history loads it. Do that where a pause is expected, such as
+    /// opening a channel, and report damage or a failed read found on the way.
+    func ensureChannelLoaded(_ id: UUID) {
+        guard let channel = state.channels.first(where: { $0.id == id }), channel.turnsDeferred else {
+            return
+        }
+        _ = channel.turns
+        reportStorageNotices(channelOnly: true)
+    }
+
+    func ensureChannelsLoaded(where included: (Channel) -> Bool) {
+        let pending = state.channels.filter { $0.turnsDeferred && included($0) }
+        guard !pending.isEmpty else { return }
+        for channel in pending { _ = channel.turns }
+        reportStorageNotices(channelOnly: false)
+    }
+
+    /// How many channels had deferred history read from disk since launch.
+    var deferredLoads: Int { archive?.deferredLoads ?? 0 }
+
+    private func reportStorageNotices(channelOnly: Bool) {
+        guard let notices = archive?.drainNotices() else { return }
+        if let report = notices.recovery {
+            recoveryReport = report
+            issue =
+                channelOnly
+                ? "Recovered this channel after a storage error. A backup of the bad file was kept."
+                : "Recovered your workspace after a storage error. A backup of the bad file was kept."
+        } else if notices.unreadable {
+            issue =
+                "Some earlier messages couldn’t be read right now. They are still saved. Try again after unlocking."
         }
     }
 
@@ -643,7 +787,8 @@ final class Store: ObservableObject {
 
     func revisit(_ id: UUID, choice: Revisit.Choice? = nil) -> Revisit? {
         guard !tour, !sourceTour, !locked, !identityMismatch,
-            let turn = channel.turns.first(where: { $0.id == id }),
+            let turn = (channel.turns.last?.id == id ? channel.turns.last : nil)
+                ?? channel.turns.first(where: { $0.id == id }),
             !turn.workers.contains(where: { $0.phase == .running }), turn.needsDecision == nil
         else { return nil }
         let review = Revisit(
@@ -684,7 +829,7 @@ final class Store: ObservableObject {
     }
 
     var recurringRevisit: RecurringRevisit? {
-        guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
+        guard canChangeDraft, RecurringRevisit.mightMatch(channel.draft),
             channel.archived != true, channel.target == nil, channel.reference == nil,
             channel.additionalReferences?.isEmpty != false, channel.passage == nil,
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
@@ -1586,7 +1731,9 @@ final class Store: ObservableObject {
 
     func open(_ id: UUID) {
         prepareToOpen(id)
+        ensureChannelLoaded(id)
         state.open(id)
+        _ = resolvedSelectedIndex()
         save()
     }
 
@@ -1604,6 +1751,8 @@ final class Store: ObservableObject {
         }
         prepareToOpen(destination.id)
         state = next
+        ensureChannelLoaded(destination.id)
+        _ = resolvedSelectedIndex()
         return true
     }
 
@@ -1617,7 +1766,7 @@ final class Store: ObservableObject {
 
     func refreshShare(in inbox: ShareInbox? = .shared) {
         incoming = nil
-        guard !locked, !testingDrafts, !tour, !identityMismatch, let inbox,
+        guard !locked, !testingDrafts, !testServerMode, !tour, !identityMismatch, let inbox,
             let home = state.channels.first?.id
         else { return }
         do {
@@ -1680,7 +1829,7 @@ final class Store: ObservableObject {
         }
     }
 
-    var canSwitch: Bool { !locked && !tour && !testingDrafts && !loading }
+    var canSwitch: Bool { !locked && !tour && !testingDrafts && !testServerMode && !loading }
     var historyAvailable: Bool { !locked }
 
     func retire() -> Bool {
@@ -1695,6 +1844,7 @@ final class Store: ObservableObject {
     }
 
     func validateOwner() async throws {
+        guard !testServerMode else { return }
         let owner = try await account.owner()
         guard state.owner == nil || state.owner == owner else {
             identityMismatch = true
@@ -1720,6 +1870,20 @@ final class Store: ObservableObject {
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
+        #if DEBUG
+            if testServerMode {
+                guard testServer != nil else {
+                    issue = "Invalid test server address. Relaunch with a loopback HTTP URL and port."
+                    return
+                }
+                guard !loading else { return }
+                accountStatus = .enabled("Test server")
+                if !suspended || state.requestPause == .access || state.requestPause == .ineligible {
+                    loadCatalog(checkingAccess: suspended, loadModels: loadModels)
+                }
+                return
+            }
+        #endif
         let afterSignIn = signedInHere || (activationOwner != nil && activationOwner == state.owner)
         activationOwner = nil
         cancelCatalog()
@@ -1756,8 +1920,8 @@ final class Store: ObservableObject {
             try await Inference(account: $0).catalog()
         }
     ) {
-        guard suspended, !state.waitingToResume, renewalDeadline == nil, !loading, !identityMismatch,
-            label != nil
+        guard suspended, !tour, !state.waitingToResume, renewalDeadline == nil, !loading,
+            !identityMismatch, label != nil
         else { return }
         if state.requestPause == .access || state.requestPause == .ineligible {
             loadCatalog(checkingAccess: true, loadModels: loadModels)
@@ -1826,7 +1990,17 @@ final class Store: ObservableObject {
         loading = true
         catalogTask = Task {
             do {
-                let list = try await loadModels(account)
+                let list: [Model]
+                #if DEBUG
+                    if let testServer {
+                        list = try await Inference(testServer: testServer).catalog()
+                    } else {
+                        guard !testServerMode else { throw Problem.invalid }
+                        list = try await loadModels(account)
+                    }
+                #else
+                    list = try await loadModels(account)
+                #endif
                 try Task.checkCancellation()
                 guard let first = list.first, !first.slug.isEmpty else {
                     throw Problem("No eligible models were listed for this account.", recovery: .catalog)
@@ -1933,11 +2107,12 @@ final class Store: ObservableObject {
     func disconnect() {
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
-        let running = Set(state.channels.flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
+        let running = Set(
+            state.channels.flatMap(\.liveTurns).flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
         interrupt()
         if !running.isEmpty {
             var next = state
-            for i in next.channels.indices {
+            for i in next.channels.indices where !next.channels[i].turnsDeferred {
                 for j in next.channels[i].turns.indices {
                     for k in next.channels[i].turns[j].workers.indices
                     where running.contains(next.channels[i].turns[j].workers[k].id)
@@ -1954,6 +2129,13 @@ final class Store: ObservableObject {
         cancelCatalog()
         models = []
         model = ""
+        #if DEBUG
+            if testServerMode {
+                accountStatus = .signedOut
+                loading = false
+                return
+            }
+        #endif
         loading = true
         Task {
             do {
@@ -2088,7 +2270,10 @@ final class Store: ObservableObject {
         for task in repositoryJobs.values { task.cancel() }
         repositoryJobs.removeAll()
         for id in Array(jobs.keys) where !allowed.contains(id) { jobs.removeValue(forKey: id)?.cancel() }
-        for i in state.channels.indices { state.channels[i].pauseRunning(except: allowed) }
+        let background = away ? Date() : nil
+        for i in state.channels.indices {
+            state.channels[i].pauseRunning(except: allowed, background: background)
+        }
         return save()
     }
 
@@ -2108,13 +2293,19 @@ final class Store: ObservableObject {
         stopReceiving(remaining)
     }
 
-    private func stopReceiving(_ workers: [Worker]) {
+    func interruptVoice(_ route: WorkerRoute, generation: UUID) {
+        guard let worker = route.resolve(in: channel), worker.generation == generation else { return }
+        stopReceiving([worker], keepVoiceContext: true)
+    }
+
+    private func stopReceiving(_ workers: [Worker], keepVoiceContext: Bool = false) {
         var next = state
         var cancelled = [UUID]()
         for worker in workers {
             let current = next.update(worker.id, generation: worker.generation) {
                 $0.phase = .stopped
                 $0.note = $0.stoppedNotice
+                $0.voiceInterruptedContext = keepVoiceContext ? true : nil
             }
             if current { cancelled.append(worker.id) }
         }
@@ -2161,7 +2352,7 @@ final class Store: ObservableObject {
         var cancelled = Set(removed.flatMap(\.workers).map(\.id))
         // A draft reference must stay visibly invalid. Removing it silently
         // would allow an unrelated send without the user's chosen evidence.
-        let dependents = next.channels.flatMap(\.workers).filter { worker in
+        let dependents = next.channels.flatMap(\.liveTurns).flatMap(\.workers).filter { worker in
             worker.phase == .running
                 && worker.references.contains {
                     $0.channel == channelID && deleted.contains($0.turn)
@@ -2388,7 +2579,7 @@ final class Store: ObservableObject {
 
     func nextPublicRefresh(at now: Date = .now) -> Date? {
         guard let candidate = refreshCandidate(at: now) else { return nil }
-        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now)
+        return max(now.addingTimeInterval(900), candidate.onReturn?.next ?? now, publicHistoryRetryAt ?? now)
     }
 
     func cancelPublicRefresh() {
@@ -2404,7 +2595,8 @@ final class Store: ObservableObject {
         now: Date = .now, available: @MainActor () -> Bool,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) async {
-        guard !Task.isCancelled, available(), let candidate = refreshCandidate(at: now),
+        guard !testServerMode, !Task.isCancelled, available(),
+            publicHistoryRetryAt.map({ $0 <= now }) ?? true, let candidate = refreshCandidate(at: now),
             let permission = candidate.onReturn, permission.next.map({ $0 <= now }) ?? true
         else { return }
         let owner: UUID?
@@ -2576,13 +2768,9 @@ final class Store: ObservableObject {
             : []
         var halt = false
         let checked: PublicHistory.Read = { request in
-            guard !halt else { throw Problem("GitHub limited access. Try later or paste changes.") }
             do {
                 let (data, response) = try await read(request)
-                if let http = response as? HTTPURLResponse,
-                    [403, 429].contains(http.statusCode)
-                        || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
-                {
+                if let http = response as? HTTPURLResponse, PublicHistory.RateLimit(http) != nil {
                     halt = true
                 }
                 return (data, response)
@@ -2611,7 +2799,8 @@ final class Store: ObservableObject {
     )
         -> Task<Void, Never>?
     {
-        guard let permission = origin.onReturn, permission.owner == state.owner,
+        guard publicHistoryRetryAt.map({ $0 <= now }) ?? true,
+            let permission = origin.onReturn, permission.owner == state.owner,
             permission.repo == origin.repo, permission.next.map({ $0 <= now }) ?? true,
             let previous = origin.nextReview(for: permission.repo, now: now, watching: permission.alert),
             let source = try? previous.history(permission.repo, now: now),
@@ -2818,6 +3007,7 @@ final class Store: ObservableObject {
         let id = check.id
         repositoryJobs[id] = Task {
             defer { repositoryJobs[id] = nil }
+            let checked = publicGitHubTransport(using: read)
             @MainActor func update() -> Bool {
                 guard !Task.isCancelled, !locked, !away || background, !identityMismatch,
                     owner == state.owner,
@@ -2878,8 +3068,9 @@ final class Store: ObservableObject {
                     })
                 else { return }
                 let checkLinks = resumeLinks || (automatic == nil && replacing == nil && command == nil)
+                var limit: PublicHistory.RateLimit?
                 if !resumeLinks {
-                    let result = try await source.readPages(after: check.rows ?? [], using: read) { rows in
+                    let result = try await source.readPages(after: check.rows ?? [], using: checked) { rows in
                         guard automatic == nil else { return true }
                         check.rows = rows
                         check.incomplete = true
@@ -2889,6 +3080,8 @@ final class Store: ObservableObject {
                     check.rows = result.rows
                     check.incomplete = result.incomplete
                     check.missingSecondPage = automatic == nil && result.missingSecondPage ? true : nil
+                    limit = result.rateLimit
+                    if result.incomplete { check.message = limit?.message }
                     if (!checkLinks && !resumePage) || comparePrior {
                         guard let origin = state.channels.first(where: { $0.id == destination }) else {
                             return
@@ -2899,16 +3092,26 @@ final class Store: ObservableObject {
                 }
                 // A partial commit read can be caused by rate limiting. Stop there.
                 if checkLinks, !check.incomplete, let rows = check.rows {
-                    for (index, commit) in rows.prefix(5).enumerated() {
-                        guard commit.pulls == nil || commit.pulls?.unavailable == true else { continue }
+                    let batch = PullLookup(repo: source.repo, selected: Array(rows.prefix(5)))
+                    let pending = resumeLinks ? Set(replacing?.unfinishedPulls.map(\.id) ?? []) : nil
+                    for commit in batch.commits {
+                        guard pending?.contains(commit.id) ?? true else { continue }
+                        if let limit {
+                            check.message = limit.message
+                            break
+                        }
+                        guard let index = rows.firstIndex(of: commit) else { continue }
                         check.stage = .linking
                         guard update() else { return }
                         do {
-                            let pulls = try await source.pulls(for: commit, using: read)
-                            check.rows?[index].pulls = pulls
+                            let result = try await source.linkedPulls(
+                                for: commit, cache: .shared, using: checked)
+                            check.rows?[index].pulls = result.review
+                            limit = result.rateLimit
                         } catch {
                             try Task.checkCancellation()
                             check.rows?[index].pulls = PullReview(items: [], limited: true, unavailable: true)
+                            check.message = (error as? PublicHistory.RateLimit)?.message
                             break
                         }
                     }
@@ -3424,9 +3627,31 @@ final class Store: ObservableObject {
 
     var canRequest: Bool {
         !away
-            && (tour
+            && ((tour && !suspended)
                 || (!suspended && renewalDeadline == nil && !identityMismatch && !loading && !model.isEmpty
                     && label != nil))
+    }
+
+    var voicePause: VoicePauseReason? {
+        if channel.archived == true { return .unavailable("Unarchive this channel to start voice.") }
+        if tour { return nil }
+        if label == nil || identityMismatch || locked { return .signedOut }
+        if suspended || renewalDeadline != nil { return .planPaused }
+        if model.isEmpty || loading { return .unavailable("Choose an available ChatGPT model first.") }
+        return nil
+    }
+
+    func sendVoice(_ transcript: String, in channelID: UUID) -> (route: WorkerRoute, generation: UUID)? {
+        guard state.selected == channelID, channel.id == channelID, !sourceTour, canRequest,
+            voicePause == nil,
+            pendingReview == nil, draftReview == nil, direction == nil
+        else { return nil }
+        var next = channel
+        guard let route = next.appendVoiceTurn(transcript), let worker = route.resolve(in: next) else {
+            return nil
+        }
+        dispatch([worker], in: next)
+        return route.resolve(in: channel) == nil ? nil : (route, worker.generation)
     }
 
     // Commit the unsent draft and its recipient before a review can interrupt
@@ -3997,6 +4222,7 @@ final class Store: ObservableObject {
         else {
             throw Problem("The message, account or specialist changed. Review the request again.")
         }
+        ensureChannelLoaded(home.channel)
         var worker = Worker(title: profile.name, specialist: profile, instructions: [request.message])
         worker.requestModel = model
         worker.requestWithheld = true
@@ -4058,7 +4284,11 @@ final class Store: ObservableObject {
         failures[worker.id] = nil
         #if DEBUG
             if tour {
-                finishExample(worker)
+                if ProcessInfo.processInfo.arguments.contains("--stream-tour") {
+                    streamExample(worker)
+                } else {
+                    finishExample(worker)
+                }
                 return
             }
         #endif
@@ -4095,8 +4325,14 @@ final class Store: ObservableObject {
                 let input =
                     worker.isWebSearch
                     ? [] : try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
-                change { $0.note = "Waiting for ChatGPT" }
-                let grant = CheckedGrant(account: account) { [weak self] in
+                #if DEBUG
+                    change {
+                        $0.note = self.testServerMode ? "Waiting for test server" : "Waiting for ChatGPT"
+                    }
+                #else
+                    change { $0.note = "Waiting for ChatGPT" }
+                #endif
+                let check: @MainActor @Sendable () throws -> Void = { [weak self] in
                     guard let self else { throw CancellationError() }
                     guard !self.away else { throw Problem.interrupted }
                     if let reason = self.state.requestPause {
@@ -4109,34 +4345,57 @@ final class Store: ObservableObject {
                         try self.state.checkContext(for: worker, from: scope)
                     }
                 }
-                let inference = Inference(
-                    account: grant, allowSecondTool: allowSecondTool,
-                    beforeOpen: { [weak self] in
-                        guard let self else { throw CancellationError() }
-                        try Task.checkCancellation()
-                        try grant.check()
-                        var sending = self.state
-                        guard
-                            sending.update(
-                                worker.id, generation: worker.generation,
-                                { current in
-                                    if current.currentReading != nil,
-                                        let index = current.readings?.indices.last
-                                    {
-                                        current.readings?[index].followUpWithheld = nil
-                                    } else {
-                                        current.requestWithheld = nil
-                                    }
-                                })
-                        else { throw CancellationError() }
-                        guard self.checkpointState(sending) else {
-                            self.scheduleSave()
-                            throw Problem(
-                                "Couldn’t save delivery status. Blot held the request on this iPhone.")
-                        }
-                        self.state = sending
-                    })
+                let beforeOpen: @MainActor @Sendable () throws -> Void = { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    try Task.checkCancellation()
+                    try check()
+                    var sending = self.state
+                    guard
+                        sending.update(
+                            worker.id, generation: worker.generation,
+                            { current in
+                                if current.currentReading != nil,
+                                    let index = current.readings?.indices.last
+                                {
+                                    current.readings?[index].followUpWithheld = nil
+                                } else {
+                                    current.requestWithheld = nil
+                                }
+                            })
+                    else { throw CancellationError() }
+                    guard self.checkpointState(sending) else {
+                        self.scheduleSave()
+                        throw Problem(
+                            "Couldn’t save delivery status. Blot held the request on this iPhone.")
+                    }
+                    self.state = sending
+                }
+                var plan: any PlanGrant = account
+                #if DEBUG && targetEnvironment(simulator)
+                    if !testServerMode && StreamFixture.enabled { plan = StreamFixture() }
+                #endif
+                var inference: Inference
+                #if DEBUG
+                    if let testServer {
+                        inference = Inference(
+                            testServer: testServer, check: check, allowSecondTool: allowSecondTool,
+                            beforeOpen: beforeOpen)
+                    } else {
+                        guard !testServerMode else { throw Problem.invalid }
+                        inference = Inference(
+                            account: CheckedGrant(account: plan, check: check),
+                            allowSecondTool: allowSecondTool, beforeOpen: beforeOpen)
+                    }
+                #else
+                    inference = Inference(
+                        account: CheckedGrant(account: plan, check: check),
+                        allowSecondTool: allowSecondTool, beforeOpen: beforeOpen)
+                #endif
+                inference.mayRetryStream = { [weak self] in self?.away == false }
                 if worker.isWebSearch {
+                    #if DEBUG && targetEnvironment(simulator)
+                        guard testServerMode || !StreamFixture.enabled else { throw Problem.invalid }
+                    #endif
                     guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
                     let result = try await inference.lookup(
                         model: selectedModel, question: worker.instructions[0])
@@ -4151,6 +4410,7 @@ final class Store: ObservableObject {
                     try await inference.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
+                        image: requestWorker.passage?.cameraImage,
                         started: {
                             // Save the start receipt before consuming more events. Text
                             // deltas still use the normal coalesced background writer.
@@ -4173,7 +4433,7 @@ final class Store: ObservableObject {
                                 if let pending = call.pending { throw pending }
                                 throw call.needsForeground
                             }
-                            try grant.check()
+                            try check()
                             let calculation = try call.calculate()
                             if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
                             guard
@@ -4193,10 +4453,7 @@ final class Store: ObservableObject {
                             return calculation
                         },
                         deliver: { text in
-                            change {
-                                $0.note = "Writing"
-                                $0.answer += text
-                            }
+                            change { $0.appendStreamText(text) }
                         })
                     change {
                         $0.completeToolResponse()
@@ -4225,6 +4482,15 @@ final class Store: ObservableObject {
                         return
                     }
                     let recovery = problem?.recovery
+                    if !worker.isWebSearch, let reason = problem?.streamInterruption,
+                        recovery == .interrupted, problem?.retryDenied != true
+                    {
+                        $0.phase = .paused
+                        $0.networkPaused = true
+                        $0.retryable = true
+                        $0.note = $0.pauseNote(reason.rawValue, at: .now)
+                        return
+                    }
                     // Only offer a review. Login or consent clears the model
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
@@ -4268,6 +4534,7 @@ final class Store: ObservableObject {
                     let result = state.channels[i].workers.first(where: { $0.id == worker.id }),
                     result.generation == worker.generation,
                     state.channels[i].muteResults != true || result.phase == .blocked
+                        || result.phase == .paused
                 {
                     state.channels[i].recordUpdate(worker.id)
                     state.channels[i].unread = state.selected != window.route.channel
@@ -4302,6 +4569,7 @@ final class Store: ObservableObject {
 #if DEBUG
     extension Workspace {
         static var example: Workspace {
+            if ProcessInfo.processInfo.arguments.contains("--stream-tour") { return Workspace() }
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
             let funnel = Worker(
@@ -4332,6 +4600,7 @@ final class Store: ObservableObject {
                 result.open(studio.id)
                 return result
             }
+            if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }
             if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
                 var plan = Workspace()
                 plan.channels[0].draft = "Where do these plans overlap?"
@@ -4431,6 +4700,29 @@ final class Store: ObservableObject {
     }
 
     extension Store {
+        private func streamExample(_ worker: Worker) {
+            jobs[worker.id] = Task {
+                for line in 1...240 {
+                    guard !Task.isCancelled,
+                        state.update(
+                            worker.id, generation: worker.generation,
+                            { current in
+                                current.requestWithheld = true
+                                current.appendStreamText(
+                                    "Field note \(line): The tide was low when the shorebird survey began.\n\n"
+                                )
+                            })
+                    else { return }
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                }
+                state.update(worker.id, generation: worker.generation) {
+                    $0.phase = .finished
+                    $0.note = "Example complete"
+                }
+                jobs[worker.id] = nil
+            }
+        }
+
         func finishExample(_ worker: Worker) {
             state.update(worker.id, generation: worker.generation) {
                 $0.phase = .finished
