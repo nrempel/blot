@@ -89,6 +89,8 @@ Tap **Open thread** for the original conversation. For a combined update, select
 
 Tap **Remove** to discard the attachment and keep the message.
 
+**Compare two snapshots.** Choose **Keep for comparison** on a reviewed page. Open another Blot snapshot of the same address in this channel. Check the reported times, title and first text difference. Expand **Read saved copy** to see the original. A match only covers the captured title and text. Blot keeps one comparison copy per channel. Tap the channel title and open **Saved page for comparison** to read it or forget it.
+
 **Reuse a file.** Tap the channel title and choose **Channel files**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
 
 **Public GitHub.** Paste a public link or choose **+ → Public GitHub**. If you paste several links, choose one repository. Review **From** and **Through** in your local time zone. Blot suggests dates for phrases at the end of a question such as “since Friday”, “yesterday”, “since yesterday” and “on 2027-01-15”. A weekday after “since” means the preceding occurrence, even on that same weekday. Today ends at the time of the read. If no dates are recognized, the default starts seven calendar days ago.

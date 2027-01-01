@@ -743,7 +743,20 @@ final class Store: ObservableObject {
         state = next
     }
 
-    enum SnapshotChoice { case attach, discard }
+    enum SnapshotChoice: Equatable {
+        case attach, discard
+        case keep(replacing: Passage?)
+    }
+
+    func forgetComparison(_ saved: Passage, in id: UUID, owner: UUID?) throws {
+        guard !locked, !identityMismatch, !tour, state.owner == owner,
+            channel.id == id, channel.comparisonPage == saved,
+            let index = state.channels.firstIndex(where: { $0.id == id })
+        else { throw Problem("Reopen the saved page in its original channel.") }
+        var next = state
+        next.channels[index].comparisonPage = nil
+        try saveSnapshot(next)
+    }
 
     var pageReview: PageReview? { pageReview(in: channel) }
 
@@ -778,6 +791,11 @@ final class Store: ObservableObject {
             guard canAttachPage
             else { throw Problem("Finish the current draft before adding this page.") }
             next.channels[index].passage = review.file
+        } else if case .keep(let previous) = choice {
+            guard channel.comparisonPage == previous else {
+                throw Problem("Your saved page changed. Review it again before replacing it.")
+            }
+            next.channels[index].comparisonPage = review.file
         }
         next.channels[index].importedPage = nil
         next.channels[index].snapshotJob = nil

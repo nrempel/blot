@@ -552,12 +552,58 @@ struct AttachmentContent: View {
     }
 }
 
+private struct SnapshotComparisonView: View {
+    let saved: Passage
+    let incoming: Passage
+    let comparison: PageComparison
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(comparison.summary, systemImage: "doc.on.doc").font(.headline)
+            if let previous = saved.source, let current = incoming.source {
+                Text("Saved copy · " + previous.fetched.formatted())
+                Text("Incoming copy · " + current.fetched.formatted())
+                if previous.fetched >= current.fetched {
+                    Text("The incoming copy has the same or an earlier timestamp.")
+                        .font(.subheadline.weight(.medium))
+                }
+            }
+            if let title = comparison.title { difference(title, label: "Title") }
+            if let body = comparison.body { difference(body, label: "First text difference") }
+            Text(
+                comparison.partial
+                    ? "At least one copy was cut short. Only the captured title and text are compared."
+                    : "Compared the captured title and text on this iPhone. Images and live content are excluded."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+            DisclosureGroup("Read saved copy") {
+                AttachmentContent(file: saved).padding(.top, 10)
+            }
+        }
+        .font(.subheadline)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func difference(_ change: PageComparison.Change, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.subheadline.weight(.semibold))
+            Text("Saved").font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: change.before.isEmpty ? "Empty" : change.before)
+            Text("Incoming").font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: change.after.isEmpty ? "Empty" : change.after)
+        }.textSelection(.enabled)
+    }
+}
+
 struct PageReviewSheet: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let review: PageReview
     @State private var problem: String?
     @State private var discarding = false
+    @State private var keeping = false
+    @State private var replacing: Passage?
 
     var body: some View {
         NavigationStack {
@@ -568,6 +614,37 @@ struct PageReviewSheet: View {
                             + ". Attach to include the source and page text when you send your message to OpenAI."
                     )
                     .font(.subheadline).foregroundStyle(.secondary)
+                    if let saved = store.channel.comparisonPage, store.pageReview == review,
+                        let comparison = PageComparison(saved: saved, incoming: review.file)
+                    {
+                        SnapshotComparisonView(saved: saved, incoming: review.file, comparison: comparison)
+                    }
+                    Button("Keep for comparison", systemImage: "bookmark") {
+                        replacing = store.channel.comparisonPage
+                        keeping = true
+                    }
+                    .disabled(store.pageReview != review)
+                    .accessibilityIdentifier("keep-page-comparison")
+                    .confirmationDialog(
+                        "Keep this page in this channel?", isPresented: $keeping,
+                        titleVisibility: .visible
+                    ) {
+                        Button(replacing == nil ? "Keep page" : "Replace saved page") {
+                            finish(.keep(replacing: replacing))
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        if let previous = replacing?.source {
+                            Text(
+                                "This replaces the saved copy of " + previous.address + " from "
+                                    + previous.fetched.formatted() + ". Nothing is attached or sent.")
+                        } else {
+                            Text(
+                                "Save the text, source and any image on this iPhone. Blot compares the next copy of this address here. Nothing is attached or sent."
+                            )
+                        }
+                    }
+                    Divider()
                     AttachmentContent(file: review.file)
 
                 }.padding()

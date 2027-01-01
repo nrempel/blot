@@ -280,3 +280,7 @@ Repeat with reconnection off and confirm there is no automatic retrieval. A save
 With the [private host](../Host/README.md#schedule-one-public-read), pair once without the scheduling flag. Verify there is no time picker. Pair with the flag and schedule one public page for a few minutes ahead. Check VoiceOver, large text and time zone. Close Blot before the read and confirm no page has been fetched yet. Return after the chosen time. Check the timestamp and review the page before attaching. The original draft and other channels should stay untouched.
 
 Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the same job ID after expiry. Stop before the chosen time and verify there is no fetch. On another job suspend the computer until more than a minute past the due time. Confirm the missed read is visible and no replacement starts.
+
+## Compare two page copies
+
+Keep a finished snapshot for comparison. Relaunch with a draft and import a second copy of the same address. Verify both dates and the first difference with VoiceOver and large text. Try matching truncated excerpts, an older timestamp and a different URL. Check that only matching addresses show comparisons. Cancel replacement and verify the first stays under the channel title. Attach the second copy and check the first stays out of the request. Forget the comparison and verify the attached copy remains.

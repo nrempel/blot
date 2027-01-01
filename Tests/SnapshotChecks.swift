@@ -253,6 +253,45 @@ import Foundation
     assert(staged && restored.channel.passage == nil && restored.pageReview?.job == nil)
     let local = Store(localFolder: root)
     let page = local.pageReview!
+    let comparisonFolder = root.appendingPathComponent("comparisons")
+    let first = Store(localFolder: comparisonFolder)
+    first.channel.draft = "Keep"
+    first.channel.importedPage = file
+    let initial = first.pageReview!
+    try first.finishSnapshot(initial, choice: .keep(replacing: nil))
+    let saved = Store(localFolder: comparisonFolder)
+    assert(saved.channel.comparisonPage == file && saved.channel.draft == "Keep")
+    assert(saved.channel.passage == nil && saved.channel.turns.isEmpty && saved.pageReview == nil)
+    let changed = try Passage(snapshot: replacement)
+    let comparison = PageComparison(saved: file, incoming: changed)!
+    assert(
+        comparison.title == nil && comparison.body?.before == "Evidence"
+            && comparison.body?.after == "Changed")
+    assert(PageComparison(saved: file, incoming: file)?.body == nil)
+    let partial = try Passage(
+        snapshot: Data(
+            String(decoding: data, as: UTF8.self)
+                .replacingOccurrences(of: "false", with: "true").utf8))
+    assert(PageComparison(saved: file, incoming: partial)?.summary == "Captured excerpts match")
+    let otherPage = try Passage(snapshot: receipt("finished", address: BrowserSource.pages[1]))
+    assert(PageComparison(saved: file, incoming: otherPage) == nil)
+    let prefix = String(repeating: "🌍", count: 7900)
+    let excerpt = PageComparison.Change(prefix, prefix + "late")!
+    assert(excerpt.before.count <= 38 && excerpt.after.hasSuffix("late"))
+    saved.channel.importedPage = changed
+    let newReview = saved.pageReview!
+    assert(saved.channel.preview == "Page text differs")
+    rejects { try saved.finishSnapshot(newReview, choice: .keep(replacing: nil)) }
+    var independent = saved.channel
+    let question = independent.submit()!
+    assert(question.passage == nil && !independent.context(for: question).description.contains(job.address))
+    assert(saved.createChannel(named: "Unrelated") && saved.channel.comparisonPage == nil)
+    rejects { try saved.finishSnapshot(newReview, choice: .keep(replacing: file)) }
+    saved.open(initial.id)
+    try saved.finishSnapshot(newReview, choice: .keep(replacing: file))
+    rejects { try saved.forgetComparison(file, in: initial.id, owner: nil) }
+    try saved.forgetComparison(changed, in: initial.id, owner: nil)
+    assert(Store(localFolder: comparisonFolder).channel.comparisonPage == nil)
     assert(page.file == file && local.channel.draft == "Original")
     var unrelated = local.channel
     unrelated.parallelReview = true

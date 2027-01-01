@@ -142,6 +142,10 @@ After a targeted correction, expand the assignment to review the latest instruct
 
 Each failed model request can show its own HTTP status, response category, recognized error code, supported parameter name and validated request ID in the worker thread. These details stay in memory. A new attempt clears just that worker’s details. Erasing a request clears its details. Interrupting the workspace clears them all. A catalog error can show similar details in an alert. Blot does not append arbitrary server messages, request IDs or diagnostic bodies to chat history. Keep support information out of public issues.
 
+## Compare public snapshots
+
+**Keep for comparison** retains a separate local copy of one snapshot per channel, including its reported address, title, time, text and any viewport. Keeping a page clears the pending review and leaves the composer untouched. Only the same channel and address can show a comparison. No fetch, model request or ongoing permission is involved. Choosing **Attach** on a later review includes only that incoming page. Replace the saved copy explicitly or open **Saved page for comparison** under the channel title to forget it. Clearing the channel also removes this copy. Previously attached copies, exports and originals elsewhere remain.
+
 ## Private browser experiment
 
 An operator can separately enable [one scheduled public read](../Host/README.md#schedule-one-public-read). Choosing **Schedule one read** sends the page and requested time to the paired computer. That host records the reservation, then fetches at the approved time while the scheduling process stays open. The host can do this after Blot closes and access expires. Signing out, clearing a channel and removing saved access leave the host job in place. Keep its ID or stop it first. Reconnecting grants status and stop access only. No repeating read, model request or automatic attachment is authorized.

@@ -474,6 +474,13 @@ struct Details: View {
     }
 
     @ViewBuilder private var history: some View {
+        if let saved = store.channel.comparisonPage {
+            Section {
+                NavigationLink("Saved page for comparison") {
+                    SavedComparisonPage(file: saved, channel: store.channel.id, owner: store.state.owner)
+                }
+            }
+        }
         if store.channel.savedDrafts != nil {
             Section {
                 NavigationLink("Saved drafts") {
@@ -1440,5 +1447,39 @@ private struct SavedCheckRow: View {
             Text("Saved " + entry.date.formatted())
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
+    }
+}
+
+private struct SavedComparisonPage: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let file: Passage
+    let channel: UUID
+    let owner: UUID?
+    @State private var deleting = false
+    @State private var issue: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Only used to compare copies of this address in this channel.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Forget saved copy", role: .destructive) { deleting = true }
+                    .confirmationDialog(
+                        "Remove this comparison copy from your iPhone?",
+                        isPresented: $deleting, titleVisibility: .visible
+                    ) {
+                        Button("Forget saved copy", role: .destructive) {
+                            do {
+                                try store.forgetComparison(file, in: channel, owner: owner)
+                                dismiss()
+                            } catch { issue = error.localizedDescription }
+                        }
+                    }
+                if let issue { Text(issue) }
+                AttachmentContent(file: file)
+            }.padding()
+        }
+        .navigationTitle("Saved page").navigationBarTitleDisplayMode(.inline)
     }
 }

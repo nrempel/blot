@@ -119,6 +119,7 @@ struct Channel: Codable, Identifiable {
     var snapshotFailure: SnapshotFailure?
     var snapshotStopPending: UUID?
     var importedPage: Passage?
+    var comparisonPage: Passage?
     var sharingGrant: UUID?
     var recentMessages: Bool?
     var usesRecentMessages: Bool { recentMessages ?? true }
@@ -354,6 +355,10 @@ struct Channel: Codable, Identifiable {
     var preview: String {
         if let blocked { return blocked.note }
         if let repositoryCheck { return repositoryCheck.summary }
+        if let page = snapshotProgress?.preview ?? importedPage, let source = page.source {
+            return PageComparison(saved: comparisonPage, incoming: page)?.summary
+                ?? "Review page · " + (source.title.isEmpty ? source.address : source.title)
+        }
         if unread, let result = changes.first, !result.summary.isEmpty { return result.summary }
         if !draft.isEmpty { return "Draft · " + draft }
         if let passage { return "Draft · " + passage.name }
@@ -1807,6 +1812,45 @@ struct ResultAlert: Identifiable, Equatable {
                 ?? workers.first(where: { $0.phase == .partial }) ?? workers.first
         else { return .quiet }
         return .deliver(Notice(turn: id, attempt: lead.generation, needsReview: lead.phase != .finished))
+    }
+}
+
+/// Compare only the reported title and captured text. A matching excerpt
+/// cannot establish that a live page stayed unchanged.
+struct PageComparison: Equatable {
+    struct Change: Equatable {
+        let before: String
+        let after: String
+
+        init?(_ original: String, _ current: String) {
+            guard original != current else { return nil }
+            let prefix = zip(original, current).prefix(while: { $0 == $1 }).count
+            let start = max(0, prefix - 36)
+            func excerpt(_ text: String) -> String {
+                let slice = text.dropFirst(start).prefix(180)
+                return (start > 0 ? "…" : "") + String(slice) + (slice.endIndex < text.endIndex ? "…" : "")
+            }
+            before = excerpt(original)
+            after = excerpt(current)
+        }
+    }
+
+    let title: Change?
+    let body: Change?
+    let partial: Bool
+    var summary: String {
+        if body != nil { return partial ? "Page excerpts differ" : "Page text differs" }
+        if title != nil { return "Page titles differ" }
+        return partial ? "Captured excerpts match" : "Captured title and text match"
+    }
+
+    init?(saved: Passage?, incoming: Passage) {
+        guard let saved, let old = saved.source, let new = incoming.source, old.link != nil,
+            old.address == new.address
+        else { return nil }
+        title = Change(old.title, new.title)
+        body = Change(saved.text, incoming.text)
+        partial = old.truncated || new.truncated
     }
 }
 
