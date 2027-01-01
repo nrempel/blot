@@ -1,0 +1,15 @@
+{
+  "rules": [
+    {
+      "match": "Check revoked access",
+      "steps": [
+        {
+          "error": {
+            "status": 401,
+            "code": "invalid_grant"
+          }
+        }
+      ]
+    }
+  ]
+}
