@@ -1060,7 +1060,7 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
-            if let identity = store.accountStatus.identity {
+            if !store.testServerMode, let identity = store.accountStatus.identity {
                 Section("ChatGPT") {
                     Text(identity)
                     if case .planOff = store.accountStatus {
@@ -1121,6 +1121,15 @@ struct Details: View {
 
     private var settingsForm: some View {
         Form {
+            #if DEBUG
+                if store.testServerMode {
+                    Section {
+                        TestServerBadge()
+                        Text(store.label == nil ? "Signed out" : "No ChatGPT account is used.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            #endif
             Section("Channel") {
                 channelSettings
                 notifications
@@ -1321,6 +1330,7 @@ struct AccountPicker: View {
     }
 
     private func reloadProfiles() async {
+        guard !store.testServerMode else { return }
         do {
             saved = try await store.account.profiles()
             if saved.contains(where: { $0.id == newAccount }) {
@@ -1340,7 +1350,7 @@ struct AccountPicker: View {
     }
 
     private func disconnect(_ profile: SavedAccount) {
-        guard !loading, !login.busy else { return }
+        guard !store.testServerMode, !loading, !login.busy else { return }
         if profile.id == store.account.slot {
             guard canClearInterrupted(profile), store.interrupt() else { return }
         }
@@ -1358,7 +1368,7 @@ struct AccountPicker: View {
     }
 
     private func start(_ slot: AccountSlot) {
-        guard !login.busy, !loading else { return }
+        guard !store.testServerMode, !login.busy, !loading else { return }
         problem = nil
         guard store.save() else {
             problem = "Couldn’t save the workspace before sign-in. Check available storage."

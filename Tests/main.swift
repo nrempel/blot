@@ -577,6 +577,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 // Registered suites — one call per line, sorted alphabetically by symbol.
 try await ConnectorChecks.run()
 try await DocsChecks.run()
+try await FakeResponsesChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.checkContinuation()
@@ -681,6 +682,7 @@ try await checkSnapshots()
 try checkSoloPlan()
 try await checkSuccessorAlerts()
 try checkTextComparison()
+try await checkVoiceConversation()
 
 // Optional remote checks run last so a network outage cannot mask local failures.
 do {
