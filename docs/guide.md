@@ -50,6 +50,8 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 
 **Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. The list shows the original request, the latest correction and the attached file or repository when present. Blot never picks the latest task on your behalf.
 
+If another answer finishes while you choose, **Send as new question** uses the recent messages available when you opened the picker. Tap **Review with new answers** to see what the new question would include and choose what to share. A correction still uses the selected task’s latest available text.
+
 **Already have a reply in that thread?** Tap **Review both drafts**. You’ll see the existing reply followed by your channel message. Go back to keep them separate, or tap **Combine in thread** to move the channel text into that reply. Both workers can keep working while you edit. Nothing sends until you tap Send.
 
 Blot saves the message before opening the task chooser or a send review. If Blot closes before you confirm, the text stays with the last recipient you chose. Open the review again to select what to include. Nothing sends on relaunch.

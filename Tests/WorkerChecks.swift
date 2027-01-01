@@ -2861,3 +2861,66 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    @MainActor
+    static func checkDirectionScope() async throws {
+        enum Action { case question, revision, refresh, withdraw, withdrawRevision }
+        for action in [Action.question, .revision, .refresh, .withdraw, .withdrawRevision] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let store = Store(localFolder: folder)
+            store.accountStatus = .enabled("Fixture")
+            store.model = "Current"
+            let prior = Worker(title: "Earlier", instructions: ["Prior"], phase: .finished, answer: "Known")
+            store.channel.turns = [Turn(prompt: "Prior", workers: [prior])]
+            for question in ["Other", "Target"] {
+                store.channel.draft = question
+                store.submit()
+            }
+            try await Responses.waitFor { Responses.calls.count == 2 }
+            let correction = "Only include totals"
+            store.channel.draft = correction
+            store.submit()
+            let picker = store.direction!
+            let target = picker.options.first { $0.prompt == "Target" }!
+            assert(!picker.hasNewAnswers(in: store.channel))
+            Responses.finish("Other", "Private late text")
+            try await Responses.waitFor { store.channel.runningCount == 1 }
+            assert(picker.hasNewAnswers(in: store.channel))
+            Responses.calls["Target"]!.deliver("Current stream")
+            switch action {
+            case .question: store.directDraft(picker.id, to: nil)
+            case .revision: store.directDraft(picker.id, to: target)
+            case .refresh:
+                store.reviewNewAnswers(picker.id)
+                let review = store.draftReview!
+                assert(
+                    Responses.calls.count == 1
+                        && review.history.map(\.answer) == ["Known", "Private late text"])
+                Responses.finish("Target", "Later still")
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                store.confirmDraft(review.id, choices: .init())
+            case .withdraw, .withdrawRevision:
+                store.channel.turns[0].omitFromContext = true
+                store.directDraft(picker.id, to: action == .withdraw ? nil : target)
+                assert(store.issue != nil && store.channel.runningTasks.contains(target))
+                assert(
+                    store.channel.draft == correction || store.channel.reply(to: target.worker) == correction)
+                Responses.finish("Target", "Uninterrupted")
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                assert(Responses.calls.isEmpty)
+                continue
+            }
+            try await Responses.waitFor { Responses.calls[correction] != nil }
+            let sent = Responses.calls[correction]!.input.compactMap { $0["content"] }.joined(separator: " ")
+            assert(sent.contains("Known") && !sent.contains("Later still"))
+            assert(sent.contains("Private late text") == (action == .refresh))
+            assert(sent.contains("Current stream") == (action == .revision))
+            if action != .refresh { Responses.finish("Target", "Final") }
+            Responses.finish(correction, "Result")
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            assert(Responses.calls.isEmpty && store.channel.turns[1].workers[0].answer == "Private late text")
+        }
+    }
+}

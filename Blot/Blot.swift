@@ -620,6 +620,7 @@ struct Conversation: View {
         selectedDirection = nil
         switch action {
         case .newQuestion: store.directDraft(id, to: nil)
+        case .reviewNewAnswers: store.reviewNewAnswers(id)
         case .task(let task):
             if let turn = store.directDraft(id, to: task) {
                 withAnimation(reduceMotion ? nil : .snappy) { position = turn }

@@ -745,7 +745,7 @@ struct DraftReviewSheet: View {
 
 struct TaskChoice: Identifiable {
     enum Action {
-        case newQuestion
+        case newQuestion, reviewNewAnswers
         case task(RunningTask)
         case moveDraft(RunningTask)
         case combine(ThreadDraftPair)
@@ -769,10 +769,23 @@ struct RunningTaskPicker: View {
         NavigationStack {
             List {
                 if !stopping {
+                    let hasNewAnswers =
+                        store.direction.map {
+                            $0.id == choice.direction && $0.hasNewAnswers(in: store.channel)
+                        } ?? false
                     Section {
                         Text(verbatim: choice.message).lineLimit(4)
                         Button("Send as new question", systemImage: "arrow.up.circle") {
                             select(.newQuestion)
+                        }
+                        if hasNewAnswers {
+                            Button("Review with new answers", systemImage: "text.magnifyingglass") {
+                                select(.reviewNewAnswers)
+                            }.accessibilityIdentifier("review-new-answers")
+                        }
+                    } footer: {
+                        if hasNewAnswers {
+                            Text("New answers stay out of your question unless you review them.")
                         }
                     }
                 }

@@ -1414,3 +1414,11 @@ Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cove
 ## Apple compiler follow-up
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53120427627) passed on 63d2619. [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120426278) timed out type-checking the concatenated confirmation text for the remaining date range in Sources.swift. Moved that message to a typed String helper and used verbatim Text. No permission or range changes.
+
+## Keep concurrent answers out of a correction
+
+[Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120826092) and [portable checks](https://github.com/nrempel/blot/actions/runs/53120826922) passed on 471222a after the Sources.swift change.
+
+The task picker now freezes automatic history and shared background when opened. A correction uses the selected worker’s latest text. If another eligible answer finishes, **Review with new answers** opens a fresh review for a new question. Withdrawing previously included context prevents dispatch before cancellation of an active worker.
+
+Local Swift checks inspected outgoing messages for a new question, a correction and an explicit refresh followed by a second completion. Both withdrawal paths preserved the draft and kept the target running. All 19 host checks, lint, parsing and project checks passed. Pending native checks include VoiceOver focus, large text and the transition to review. No live inference or screenshot tour.

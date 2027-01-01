@@ -184,10 +184,14 @@ struct SearchConsent: Identifiable {
 struct DraftDirection: Identifiable {
     let id = UUID()
     let draft: ChannelDraft
-    let owner: UUID?
-    let account: String
-    let model: String
+    let review: DraftReview
     let options: [RunningTask]
+
+    func hasNewAnswers(in channel: Channel) -> Bool {
+        guard review.matches(channel) else { return false }
+        let attempts = Set(options.map(\.generation))
+        return channel.recentExchanges().contains { attempts.contains($0.generation) }
+    }
 }
 
 @MainActor
@@ -2495,6 +2499,10 @@ final class Store: ObservableObject {
     }
 
     func submitReply(_ route: WorkerRoute, generation: UUID) {
+        submitReply(route, generation: generation, directionScope: nil)
+    }
+
+    private func submitReply(_ route: WorkerRoute, generation: UUID, directionScope: Channel?) {
         guard let current = route.resolve(in: channel), current.generation == generation else {
             issue = "This task changed. Review the latest answer before replying."
             return
@@ -2522,9 +2530,9 @@ final class Store: ObservableObject {
                 excerpts: current.references.compactMap { state.reviewed($0, in: channel.id) },
                 message: channel.reply(to: current.id),
                 account: label, owner: state.owner, model: model,
-                snapshot: channel.requestScope(for: planned), planned: planned)
+                snapshot: (directionScope ?? channel).requestScope(for: planned), planned: planned)
         } else {
-            dispatchRevision(current.id)
+            dispatchRevision(current.id, directionScope: directionScope)
         }
     }
 
@@ -2604,10 +2612,18 @@ final class Store: ObservableObject {
         }
     }
 
-    private func dispatchRevision(_ id: UUID, review: ReplyReview? = nil) {
+    private func dispatchRevision(_ id: UUID, review: ReplyReview? = nil, directionScope: Channel? = nil) {
         var next = channel
         guard let revised = next.revise(id) else { return }
-        dispatch([revised], in: next, review: review)
+        if let directionScope {
+            do {
+                try state.checkContext(for: revised, from: directionScope.requestScope(for: revised))
+            } catch {
+                issue = "Context changed. Review your reply again. Nothing was sent."
+                return
+            }
+        }
+        dispatch([revised], in: next, review: review, draftScope: directionScope)
     }
 
     var canReviewDraft: Bool {
@@ -2680,15 +2696,16 @@ final class Store: ObservableObject {
     }
 
     var canDirectDraft: Bool {
-        canReviewDraft && direction == nil && channel.movableDraft != nil && channel.runningCount > 0
+        canReviewDraft && direction == nil
+            && channel.movableDraft != nil && channel.validReferences && channel.runningCount > 0
     }
 
     func chooseDirection() {
         guard canDirectDraft, let draft = channel.movableDraft, let label, preserveBeforeReview()
         else { return }
-        direction = DraftDirection(
-            draft: draft, owner: state.owner, account: label,
-            model: model, options: channel.runningTasks)
+        let review = DraftReview(
+            snapshot: channel, account: label, owner: state.owner, model: model, excerpts: [])
+        direction = DraftDirection(draft: draft, review: review, options: channel.runningTasks)
     }
 
     func cancelDirection() { direction = nil }
@@ -2698,8 +2715,10 @@ final class Store: ObservableObject {
     private func takeDirection(_ id: UUID) -> DraftDirection? {
         guard let choice = direction, choice.id == id else { return nil }
         direction = nil
-        guard canReviewDraft, choice.draft == channel.movableDraft, choice.owner == state.owner,
-            choice.account == label, choice.model == model
+        guard canReviewDraft, choice.draft == channel.movableDraft, choice.review.owner == state.owner,
+            choice.review.matches(channel),
+            choice.review.snapshot.preparedFollowUps == channel.preparedFollowUps,
+            choice.review.account == label, choice.review.model == model
         else {
             issue = "The draft or account changed. Check your message again. Nothing was sent."
             return nil
@@ -2742,10 +2761,19 @@ final class Store: ObservableObject {
         return route
     }
 
+    func reviewNewAnswers(_ id: UUID) {
+        guard let choice = takeDirection(id) else { return }
+        guard choice.hasNewAnswers(in: channel) else {
+            issue = "Those answers changed. Review your draft again. Nothing was sent."
+            return
+        }
+        reviewDraft()
+    }
+
     @discardableResult func directDraft(_ id: UUID, to task: RunningTask?) -> UUID? {
         guard let choice = takeDirection(id) else { return nil }
         guard let task else {
-            sendDraft()
+            sendDraft(review: choice.review)
             return nil
         }
         guard choice.options.contains(task), channel.runningTasks.contains(task) else {
@@ -2763,7 +2791,11 @@ final class Store: ObservableObject {
         guard next.target == task.worker else { return nil }
         channel = next
         let route = WorkerRoute(channel: task.channel, turn: task.turn, worker: task.worker)
-        submitReply(route, generation: task.generation)
+        // Keep the selected thread live but freeze the other exchanges and
+        // shared background at the moment the picker opened.
+        var scope = choice.review.snapshot
+        scope.setReply(choice.draft.text, for: task.worker)
+        submitReply(route, generation: task.generation, directionScope: scope)
         guard let current = route.resolve(in: channel), current.generation != task.generation else {
             return nil
         }

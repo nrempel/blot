@@ -136,6 +136,8 @@ Each assignment retains the profile it started with, even after edits or removal
 
 ## Recent context
 
+The running task picker takes a snapshot of recent messages, shared brief entries and writing preferences when it opens. A new question or immediate correction uses that snapshot. The selected worker’s own answer can continue to update until you choose it. **Review with new answers** takes a fresh snapshot for a new question and waits for confirmation. Moving text to a thread for later editing leaves it unsent.
+
 **+ → Review before sending** lets you withhold recent messages, individual enabled brief entries or the writing preference from a new question. Changes affect this send only, including its second worker if selected. They leave the standing settings alone. Follow-up replies, retries and later questions use the channel settings again. The message and answer are still saved in the channel and can become part of recent history. Check attachments and messages for copies of omitted text.
 
 Open the channel title and choose **Review recent context** to inspect the instructions and answer excerpts available for a new question. Exclude an exchange to leave it out of automatic history without deleting the transcript. The six-request window stays fixed when you exclude something. Each included answer is limited to its first 6,000 characters. For replies and retries, automatic history is limited to requests in that preview that precede the selected task. An older task outside the preview gets no automatic history. Other answers may still quote earlier material.
