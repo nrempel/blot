@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
 import shutil
 import ssl
 import subprocess
@@ -15,8 +16,8 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from jobs import WIKIPEDIA, page_arg, read_source, supported, scheduled, INSPECTION_IMAGE
-from loopback import ScheduledReturns, restore_returns, sessions
+from jobs import start_detached, WIKIPEDIA, page_arg, read_source, supported, scheduled, INSPECTION_IMAGE
+from loopback import ScheduledReturns, restore_returns, saved_return, sessions
 
 
 def device(status):
@@ -73,6 +74,40 @@ def render_qr(payload, columns):
     )
 
 
+def keep_access(root, host, address, identifiers):
+    command = [str(Path(__file__).resolve().with_name("return_window.py"))]
+    return start_detached(root, command, [host, address, identifiers], stop_if_unconfirmed=True)
+
+
+def close_access(root, identifier):
+    (root / str(UUID(identifier)) / "return.json").unlink(missing_ok=True)
+
+
+def pairing_window(grants, returns, root, host):
+    """Require an explicit terminal handoff after all scheduled jobs have opted in."""
+    deadline = grants[0]["expires"]
+    identifiers = [grant["id"] for grant in grants]
+    while time.time() < max(deadline, returns.deadline()):
+        if not select.select([sys.stdin], [], [], 1)[0]:
+            continue
+        line = sys.stdin.readline()
+        if not line:
+            return []
+        if line.strip() != "keep":
+            print("Type keep after scheduling, or Control-C to close access.")
+            continue
+        try:
+            for key in identifiers:
+                if not returns.deadline(key):
+                    raise ValueError("No approved return")
+                saved_return(root, host, key)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            print("Each invitation needs a confirmed independent read with Reconnect after closing.")
+            continue
+        return identifiers
+    return []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -82,6 +117,8 @@ def main():
     mode.add_argument("--resume", type=UUID, action="append", help="One job ID per option, up to two")
     mode.add_argument("--restore-return", type=UUID, action="append",
                       help="Reopen read-only access for one approved independent job per option, up to two")
+    mode.add_argument("--end-return", type=UUID,
+                      help="Remove a job’s verifier to end background read-only access")
     timing = parser.add_mutually_exclusive_group()
     timing.add_argument("--independent", action="store_true",
                         help="Allow one scheduled read to continue after this terminal closes")
@@ -94,9 +131,9 @@ def main():
     parser.add_argument("--qr", action="store_true",
                         help="Show an optional scannable code in this private terminal (requires qrcode)")
     args = parser.parse_args()
-    if args.restore_return and (args.allow_later or args.independent or args.allow_inspection
-                                or args.allow_return or args.qr):
-        parser.error("Restoring read-only access never offers pairing or controls.")
+    if (args.restore_return or args.end_return) and (
+            args.allow_later or args.independent or args.allow_inspection or args.allow_return or args.qr):
+        parser.error("Read-only windows never offer pairing or controls.")
     if args.allow_return and not (args.allow_later or args.independent):
         parser.error("Use --allow-return with --allow-later or --independent.")
     if (args.allow_later or args.independent) and args.resume:
@@ -106,16 +143,20 @@ def main():
     if not sys.stdout.isatty() or os.getenv("CI"):
         raise SystemExit("Use a private terminal.")
     os.umask(0o077)
-    host, address = device(json.loads(subprocess.check_output(["tailscale", "status", "--json"])))
     folder = Path.home() / ".blot-jobs"
+    if args.end_return:
+        close_access(folder, str(args.end_return))
+        print("Background access ended for this job. Any original pairing terminal must be closed separately.")
+        return
+    host, address = device(json.loads(subprocess.check_output(["tailscale", "status", "--json"])))
     folder.mkdir(mode=0o700, exist_ok=True)
     context = tls(folder / (host + ".crt"), folder / (host + ".key"))
     if args.restore_return:
         identifiers = [str(key) for key in args.restore_return]
         try:
-            with restore_returns(folder, identifiers, (host, address, context)) as deadline:
+            with restore_returns(folder, identifiers, (host, address, context)) as windows:
                 print("Read-only access restored until the original expirations. Control-C ends access.")
-                while time.time() < deadline:
+                while windows.active():
                     time.sleep(1)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise SystemExit("Check the saved jobs, their deadlines and port 8443. Use --resume for a new invitation.") from error
@@ -148,6 +189,7 @@ def main():
     returns = ScheduledReturns() if args.allow_return else None
     with ThreadPoolExecutor(max_workers=2) as pool:
         watchers = []
+        handoff = []
         def queue(reservation):
             watchers.append(pool.submit(watch, folder, reservation, cancel))
 
@@ -174,19 +216,33 @@ def main():
                             print("QR unavailable. Use manual entry or install qrcode and use a UTF-8 terminal.")
                 print("Pairing and browser control expire in ten minutes.")
                 if returns:
-                    print("Keep this listener open for phone recovery until one hour after an opted-in read.")
+                    print("Read-only recovery expires one hour after an opted-in read.")
                 if args.independent and returns:
                     print("Opted-in jobs save a status key verifier. Reopen with --restore-return JOB_ID.")
                 if args.independent:
                     print("Scheduled reads continue after Control-C. Stop one with python3 Host/jobs.py stop JOB_ID.")
                 if args.allow_later:
                     print("Keep this terminal open for scheduled reads. Control-C cancels waiting jobs.")
-                while time.time() < grants[0]["expires"]:
-                    time.sleep(1)
-                if returns and time.time() < returns.deadline():
-                    print("Pairing closed. Keeping read-only access open for approved jobs.")
-                    while time.time() < returns.deadline():
+                if args.independent and returns and sys.stdin.isatty():
+                    print("After all reads are scheduled with recovery, type keep to close pairing and leave"
+                          " status access running in the background until expiry. Control-C closes access.")
+                    handoff = pairing_window(grants, returns, folder, host)
+                else:
+                    while time.time() < grants[0]["expires"]:
                         time.sleep(1)
+                    if returns and time.time() < returns.deadline():
+                        print("Pairing closed. Keeping read-only access open for approved jobs.")
+                        while time.time() < returns.deadline():
+                            time.sleep(1)
+            if handoff:
+                try:
+                    keep_access(folder, host, address, handoff)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    raise SystemExit("Could not confirm background access. Check the original job. "
+                                     "Use --restore-return JOB_ID if needed.") from error
+                print("Pairing closed. You can close this terminal. End background access per job with:")
+                for key in handoff:
+                    print("python3 Host/private_phone.py --end-return", key)
             if watchers:
                 print("Access closed. Waiting for any scheduled reads. Use --resume to reconnect.")
             for watcher in watchers:

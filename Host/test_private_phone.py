@@ -21,7 +21,7 @@ from unittest.mock import patch
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile, restore_waiter, start_waiter
 from live_client import CHECK, client
 from loopback import ScheduledReturns, restore_returns, saved_return, session, sessions
-from private_phone import device, pairing_text, render_qr, tls, watch
+from private_phone import close_access, keep_access, pairing_window, device, pairing_text, render_qr, tls, watch
 
 HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
@@ -314,6 +314,48 @@ class Pairing(unittest.TestCase):
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
+    @unittest.skipUnless(LIVE, "Pass --live for a read after pairing closes")
+    def test_keep_live(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        folder = self.root / self.job
+        child = None
+        try:
+            with sessions(self.root, [(self.job, PAGES[0])], private=self.private,
+                          independent=True, returns=ScheduledReturns()):
+                grant = self.request()[1]
+                due = int(time.time()) + 8
+                path, ticket = self.reserve_with_ticket(archive, due=due, independent=True, recoverAfterClose=True)
+                control = "Bearer " + grant["secret"]
+                self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=control)[0], 202)
+            child = self.keep([self.job])
+            self.assertLess(time.time(), due)
+            self.assertFalse((folder / "claimed.json").exists())
+            for _ in range(155):
+                if (folder / "evidence.json").exists():
+                    break
+                time.sleep(1)
+            receipt = json.loads((folder / "evidence.json").read_text())
+            self.assertEqual(receipt["status"], "finished")
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=control)[0], 403)
+            read = "Bearer " + json.loads(ticket)["key"]
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=read), (200, receipt))
+            self.assertEqual(client("private-read", archive, {
+                "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
+            }), "recovered read-only")
+            self.assertEqual(client("attach", archive, self.job), "attached " + PAGES[0])
+            print("Background listener returned a real Chromium read after pairing closed before dispatch")
+        finally:
+            close_access(self.root, self.job)
+            if child:
+                child.wait(timeout=6)
+            if (folder / "schedule.json").exists():
+                reconcile(self.root, self.job, "stop")
+            if (folder / "source.json").exists():
+                container, state = inspect(folder)
+                if state["Status"] == "exited":
+                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+
     def test_optional_verifier(self):
         windows = ScheduledReturns()
         second = str(uuid4())
@@ -340,6 +382,56 @@ class Pairing(unittest.TestCase):
                 if (self.root / key / "schedule.json").exists():
                     reconcile(self.root, key, "stop")
 
+    def keep(self, keys):
+        for suffix in [".crt", ".key"]:
+            (self.root / (HOST + suffix)).symlink_to(self.root / ("test" + suffix))
+        return keep_access(self.root, HOST, "127.0.0.1", keys)
+
+    def test_keep_both(self):
+        keys = [self.job, str(uuid4())]
+        jobs = list(zip(keys, PAGES))
+        windows = ScheduledReturns()
+        due = int(time.time()) + 120
+        child = None
+
+        def terminal(grants, command):
+            with patch("private_phone.select.select", return_value=([1], [], [])), patch(
+                    "private_phone.sys.stdin.readline", side_effect=[command, ""]), patch("builtins.print"):
+                return pairing_window(grants, windows, self.root, HOST)
+
+        try:
+            with sessions(self.root, jobs, private=(*self.private, "87654321"),
+                          independent=True, returns=windows) as grants:
+                for index, code in enumerate(["01234567", "87654321"]):
+                    self.assertEqual(terminal(grants, "keep"), [])
+                    grant = self.request(body=code)[1]
+                    key, url = jobs[index]
+                    path = "/v1/snapshots/" + key + "/at/" + str(due) + "/independent/return"
+                    self.assertEqual(self.request(path, "PUT", url, Authorization="Bearer " + grant["secret"])[0], 202)
+                self.assertEqual(terminal(grants, ""), [])
+                self.assertEqual(terminal(grants, "no"), [])
+                handoff = terminal(grants, "keep")
+                self.assertEqual(handoff, keys)
+            child = self.keep(handoff)
+            self.assertEqual(os.getsid(child.pid), child.pid)
+            self.assertEqual(self.request()[0], 403)
+            close_access(self.root, keys[0])
+            for index, grant in enumerate(grants):
+                path = "/v1/snapshots/" + grant["id"]
+                read = "Bearer " + grant["readSecret"]
+                self.assertEqual(self.request(path, "GET", None, Authorization=read)[0], 200 if index else 403)
+                self.assertEqual(self.request(path, "DELETE", None, Authorization="Bearer " + grant["secret"])[0], 403)
+                self.assertEqual(reconcile(self.root, grant["id"])["status"], "scheduled")
+            close_access(self.root, keys[1])
+            self.assertEqual(child.wait(timeout=6), 0)
+        finally:
+            for key in keys:
+                close_access(self.root, key)
+                if (self.root / key / "schedule.json").exists():
+                    reconcile(self.root, key, "stop")
+            if child:
+                child.wait(timeout=6)
+
     def test_restore_windows(self):
         second = str(uuid4())
         jobs = [(self.job, PAGES[0]), (second, PAGES[1])]
@@ -359,8 +451,8 @@ class Pairing(unittest.TestCase):
                     for field in ("secret", "readSecret"):
                         self.assertNotIn(grant[field], saved.read_text())
                     keys.append(("Bearer " + grant["readSecret"], path))
-            with restore_returns(self.root, [self.job, second], self.private[:3]) as deadline:
-                self.assertEqual(deadline, due + 3660)
+            with restore_returns(self.root, [self.job, second], self.private[:3]) as windows:
+                self.assertEqual(windows.deadline, due + 3660)
                 self.assertEqual(self.request()[0], 403)
                 for index, (read, path) in enumerate(keys):
                     self.assertEqual(self.request(path, "GET", None, Authorization=read)[1]["status"], "scheduled")

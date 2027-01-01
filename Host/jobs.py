@@ -156,22 +156,33 @@ def restore_waiter(root, identifier, url, due):
 
 def start_waiter(root, record):
     """Pass one immutable approval over a pipe. No listener, token or terminal."""
+    return start_detached(root, [str(Path(__file__).resolve()), "--wait-for-read"], record)
+
+
+def start_detached(root, command, record, *, stop_if_unconfirmed=False):
+    """A private startup pipe and a bounded acknowledgement, independent of the terminal."""
     allowed = {"PATH", "HOME", "TMPDIR", "LANG", "DOCKER_HOST", "DOCKER_CONTEXT",
                "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR",
                "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"}
     child = subprocess.Popen(
-        [sys.executable, "-I", str(Path(__file__).resolve()), "--wait-for-read"],
+        [sys.executable, "-I", *command],
         cwd=root, env={k: v for k, v in os.environ.items() if k in allowed},
         start_new_session=True, close_fds=True, stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     # Reap completed jobs while the listener is open, without holding it
     # open after the phone and terminal disconnect.
     Thread(target=child.wait, daemon=True).start()
-    with child.stdout:
-        with child.stdin:
-            child.stdin.write(json.dumps(record).encode())
-        if not select.select([child.stdout], [], [], 5)[0] or child.stdout.readline(16) != b"ready\n":
-            raise ValueError("Scheduled worker did not confirm readiness")
+    try:
+        with child.stdout:
+            with child.stdin:
+                child.stdin.write(json.dumps(record).encode())
+            if not select.select([child.stdout], [], [], 5)[0] or child.stdout.readline(16) != b"ready\n":
+                raise ValueError("Detached process did not confirm readiness")
+    except BaseException:
+        if stop_if_unconfirmed and child.poll() is None:
+            child.terminate()
+            child.wait(timeout=5)
+        raise
     return child
 
 

@@ -157,9 +157,23 @@ For automatic recovery after the ten-minute pairing window, use both options whe
 python3 Host/private_phone.py --independent --allow-return --page https://www.iana.org/help/example-domains
 ```
 
-Choose **Read later** and **Reconnect after closing** before scheduling. You can close Blot and return in any channel until one hour past the chosen time. The phone can check only that job with its saved key. Pairing and control still close after ten minutes. Leave the pairing terminal open for automatic recovery.
+Choose **Read later** and **Reconnect after closing** before scheduling. You can close Blot and return in any channel until one hour past the chosen time. The phone can check only that job with its saved key. Pairing and control still close after ten minutes. Leave the pairing terminal open for automatic recovery or use the background option below.
 
-Closing that terminal ends access but leaves the approved read running. Ordinary scheduled reads with `--allow-later` still depend on the original terminal.
+Closing the terminal normally ends access but leaves the approved read running. Ordinary scheduled reads with `--allow-later` still depend on the original terminal.
+
+### Leave results available after closing the terminal
+
+With `--independent --allow-return`, wait for the phone to confirm each scheduled read with **Reconnect after closing** enabled. In the original private terminal, type `keep` and press Return. Wait for **Pairing closed** before closing the terminal. You can now quit Blot, return later and check the result without a new code or another trip to your computer.
+
+This ends pairing and phone controls immediately, even within the first ten minutes. A separate process accepts only status reads on the same private port. Each job keeps its original deadline. With two invitations, both must be scheduled with recovery before handoff. If either is missing, the original listener stays open. No service is installed. Keep the computer awake and logged in. After a restart, check the original schedule and reopen access manually if needed.
+
+To end background access early for one job, use the exact command printed after handoff.
+
+```sh
+python3 Host/private_phone.py --end-return JOB_ID
+```
+
+This removes the saved verifier for that job. Its phone key can no longer retrieve the result from the background listener. The listener exits when all its windows expire or close. Ending access preserves the read and its evidence. To cancel the work itself, use `python3 Host/jobs.py stop JOB_ID`. Neither command issues a new invitation. If the original pairing terminal is still open, close it with Control-C to end its grants.
 
 ### Reopen a read-only window
 

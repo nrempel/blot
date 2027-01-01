@@ -173,6 +173,11 @@ import Foundation
     rejects { _ = try independentGrant.request(.start, job: later) }
     let scheduledRead = try independentGrant.request(.start, job: detached)
     assert(scheduledRead.url!.path == laterRequest.url!.path + "/independent")
+    let liveStatus = try independentGrant.request(.check, job: detached)
+    let stop = try independentGrant.request(.stop, job: detached)
+    assert(liveStatus.value(forHTTPHeaderField: "Authorization") == "Bearer " + recovery)
+    assert(stop.value(forHTTPHeaderField: "Authorization") == "Bearer " + token)
+    assert(scheduledRead.value(forHTTPHeaderField: "Authorization") == "Bearer " + token)
     independentGrant.allowReturn = true
     do {
         let approved = try independentGrant.request(.start, job: detached, recoverAfterClose: true)

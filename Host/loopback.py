@@ -120,6 +120,20 @@ def restore_returns(root, identifiers, private):
     locks = {path: Lock() for path in records}
     Listener, Request = transport(private)
 
+    class Windows:
+        deadline = max(item["reservation"]["scheduledFor"] + 3600 for item in records.values())
+
+        @staticmethod
+        def current(record):
+            try:
+                return saved_return(root, host, record["reservation"]["id"]) == record
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return False
+
+        @classmethod
+        def active(cls):
+            return any(cls.current(item) for item in records.values())
+
     class Status(Request):
         def reject(self):
             self.reply(403)
@@ -136,10 +150,12 @@ def restore_returns(root, identifiers, private):
             if not secrets.compare_digest(record["digest"], expected):
                 return self.reject()
             with locks[self.path]:
-                if self.server.closing or time.time() >= reservation["scheduledFor"] + 3600:
+                if self.server.closing or not Windows.current(record):
                     return self.reject()
                 try:
                     result = reconcile(root, reservation["id"])
+                    if not Windows.current(record):
+                        return self.reject()
                     if result["id"] != reservation["id"] or result["url"] != reservation["url"]:
                         return self.reply(409)
                     return self.reply(200, result)
@@ -148,7 +164,7 @@ def restore_returns(root, identifiers, private):
 
     with Listener((address, 8443), Status) as listener:
         with serving(listener):
-            yield max(item["reservation"]["scheduledFor"] + 3600 for item in records.values())
+            yield Windows
 
 
 @contextmanager

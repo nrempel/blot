@@ -717,16 +717,20 @@ extension Inference {
                 if job.independent == true { suffix += "/independent" }
                 if recoverAfterClose, returnDeadline(for: due) != nil { suffix += "/return" }
             }
+            // A detached status listener never accepts the pairing credential.
+            // Use the scoped read key even before the original grant expires.
+            let credential =
+                action == .check && job.independent == true && host != nil ? (readSecret ?? secret) : secret
             guard now < expires, job.id == id, job.address == url,
                 job.computer == host,
                 BrowserSource.supports(url), port > 1023, action != .start || canStart,
-                secret.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
-                secret.utf8.count == 43,
+                credential.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
+                credential.utf8.count == 43,
                 let endpoint = URL(
                     string: "\(base):\(port)/v1/snapshots/" + id.uuidString.lowercased() + suffix)
             else { throw Problem("Reconnect the browser on your Mac for this page.") }
             var request = URLRequest(url: endpoint, timeoutInterval: 125)
-            request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
             request.httpMethod = action.rawValue
             if action == .start { request.httpBody = Data(url.utf8) }
             return request

@@ -2057,7 +2057,7 @@ struct PlanNotice: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     if later && grant.independent == true {
                         Text(
-                            "Keep the pairing terminal open to reconnect automatically. If it closes, the read continues. Reopen access on your computer or pair again."
+                            "Leave the pairing terminal open or choose “keep” if offered there. With background access, use your computer to stop the read."
                         )
                         .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -2167,7 +2167,7 @@ struct PlanNotice: View {
                                     }
                                     Text(
                                         job.independent == true
-                                            ? "Keep your computer awake. Closing the terminal ends pairing but leaves this read scheduled. Pair again with this job ID to collect the result."
+                                            ? "Keep your computer awake. The read continues after pairing closes. If you can’t reconnect, use this job ID on your computer."
                                             : "Keep the computer awake and the host open. Check back after the scheduled time."
                                     )
                                     .font(.footnote).foregroundStyle(.secondary)
