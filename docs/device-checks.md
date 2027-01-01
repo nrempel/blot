@@ -226,6 +226,12 @@ Use a signed install with matching App Group entitlements, outside the tour. Use
 3. Share selected text from Notes including a line break and the word “Stop”. Check that it remains inert evidence. Test Discard, then a new share. Check a long address at accessibility text sizes, VoiceOver focus, dark appearance and the keyboard. Confirm no extension access to channel history.
 4. With two local workspaces, verify that switching hides a pending share and returning restores it. Check that sharing before first launch explains how to start. Repeat without the group entitlement and verify ordinary drafting still works.
 
+### Retry a comparison reply
+
+Interrupt the correction after text arrives. Relaunch and open the same task. Leave a separate draft in the channel. Choose **Review retry** and verify that the previous response and numbered excerpts all start off. Expand the partial answer and check that it stays out of **Messages in this request**. Select only the second excerpt. Cancel, reopen and verify the choices reset. Confirm once. Check that the first excerpt remains unavailable, the draft survives and the interrupted text appears only under **Earlier attempt**.
+
+Repeat with both sources unavailable. Check the warning about quotations and compare **Review text** to the message preview with **Include previous response** on and off. Test VoiceOver and accessibility text sizes. Verify that a retry of the original comparison still requires all source excerpts.
+
 ## Public read across a channel switch
 
 Use a normal build with no tour arguments. A public read requires no account.

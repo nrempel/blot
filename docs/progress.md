@@ -1098,3 +1098,11 @@ The portable listener uses POSIX sockets. Safari, the app’s NWListener, Keycha
 Sidebar search now includes requests, corrections and the latest finished answers in channels that allow result selection. Muted and archived channels contribute no answers. Search is local, cancellable and limited to 30 displayed matches. A tap rechecks the workspace, sharing grant, channel and result generation before opening the source thread. The original drafts and other outstanding decisions remain in place.
 
 The portable suite passed with a match beyond 6,000 characters, accent-insensitive search, corrected requests, privacy exclusions, revision changes, stale routes, drafts and a blocked sibling. Formatting, parsing and project checks passed. Extended the existing combined answers UI test after its last capture. Run it with the next combined [device review](device-checks.md#search-across-channels) to check navigation, match emphasis and Dynamic Type. No new tour was launched.
+
+## Retry a correction to a comparison
+
+[Native build and macOS tests](https://github.com/nrempel/blot/actions/runs/53086715167) and [portable CI](https://github.com/nrempel/blot/actions/runs/53086715778) passed at 75a844c. The sidebar UI test compiled and awaits the combined simulator pass.
+
+A correction to a comparison previously had no retry action. The user can now retry just the interrupted correction. The previous response may quote unavailable sources, so it starts off alongside the optional numbered excerpts. The review shows the exact text available to include. Retrying the initial comparison still requires every original excerpt. Retries remain explicit and subject to provider restrictions.
+
+Portable tests inspected the input after an interruption and relaunch, fresh selection of only Answer 2, revoked access during review, an explicit previous response with no available excerpts, cancelled and duplicate confirmations, local attempt history and separate channel and thread drafts. Controlled responses, strict lint, parsing and project checks passed. Include [comparison reply recovery](device-checks.md#retry-a-comparison-reply) in the next combined native build and accessibility review. No live grant or simulator tour was used.

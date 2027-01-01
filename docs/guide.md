@@ -62,6 +62,8 @@ When usage is limited, Blot pauses new requests across the account. Check [ChatG
 
 If a connection drops, Blot keeps the text that arrived. Choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.
 
+**Retry a correction to a comparison.** If your reply was interrupted, open its thread and choose **Review retry**. Your instructions are already there. Select any numbered excerpts you still want. Use **Include previous response** if the correction needs the answer you were revising. Both choices start off. Check **Messages in this request** and the separate excerpt list before retrying. The unfinished reply stays under **Earlier attempt**.
+
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
 
 ## Listen to an answer

@@ -877,15 +877,87 @@ extension WorkerChecks {
         let saved = Store(localFolder: root)
         let replay = try saved.state.input(for: saved.channel.workers[0], in: saved.channel)
         assert(!replay.description.contains("Version 2") && saved.pendingReview == nil)
-        Responses.finish(key, "Revised")
+        // The correction streamed some text, then lost its connection. Its
+        // selected quote and the prior comparison need separate fresh consent.
+        let pending = Responses.calls.removeValue(forKey: key)!
+        pending.deliver("Unfinished correction")
+        pending.continuation.resume(throwing: Problem.interrupted)
         try await Responses.waitFor { store.channel.runningCount == 0 }
-        let unquoted = correction("Shorten it")
-        store.confirmReview(unquoted.id)
+        let resumed = Store(localFolder: root)
+        resumed.model = "Fixture"
+        resumed.accountStatus = .enabled("Fictional")
+        let failed = route.resolve(in: resumed.channel)!
+        assert(failed.canRetry && failed.answer == "Unfinished correction")
+        resumed.channel.setReply("A different correction", for: failed.id)
+        func retryCorrection() -> ReplyReview {
+            resumed.reviewRetry(failed, in: turn.id)
+            return resumed.pendingReview!
+        }
+        let review = retryCorrection()
+        assert(review.retriesComparisonReply && review.comparisonAnswer == "Combined")
+        assert(review.accepts([]) && review.accepts([links[1].id]) && !review.accepts([links[0].id]))
+        assert(review.excerpts.map(\.link) == [links[1]])
+        assert(review.scoped(.init()).conversation.compactMap { $0["content"] } == failed.instructions)
+        let including = RequestChoices(includeComparisonAnswer: true)
+        assert(
+            review.scoped(including).conversation.compactMap { $0["content"] } == [
+                "Compare", "Combined", secondOnly.message,
+            ])
+        resumed.dismissReview()
+        resumed.confirmReview(review.id, selected: [links[1].id])
+        assert(Responses.calls.isEmpty)
+        let withdrawn = retryCorrection()
+        resumed.state.channels[2].sharingGrant = nil
+        resumed.confirmReview(withdrawn.id, selected: [links[1].id])
+        assert(Responses.calls.isEmpty && route.resolve(in: resumed.channel) == failed)
+        let withoutSources = retryCorrection()
+        assert(withoutSources.excerpts.isEmpty && withoutSources.accepts([]))
+        resumed.state.channels[2] = granted
+        resumed.confirmReview(withoutSources.id, selected: [links[1].id])
+        assert(Responses.calls.isEmpty)
+        let reviewed = retryCorrection()
+        resumed.confirmReview(reviewed.id, selected: [links[1].id])
+        resumed.confirmReview(reviewed.id, selected: [links[1].id])
+        try await Responses.waitFor { Responses.calls[key] != nil }
+        let repeated = Responses.calls[key]!.input.compactMap { $0["content"] }
+        assert(repeated == failed.instructions + [key])
+        assert(resumed.channel.reply(to: failed.id) == "A different correction")
+        assert(resumed.channel.draft == "Other question")
+        Responses.finish(key, "Revised")
+        try await Responses.waitFor { resumed.channel.runningCount == 0 }
+        let after = Store(localFolder: root)
+        let recovered = route.resolve(in: after.channel)!
+        assert(recovered.previous.last == "Combined" && recovered.answer == "Revised")
+        assert(recovered.attempts?.last?.answer == "Unfinished correction")
+        assert(recovered.references == links && after.pendingReview == nil)
+        print(
+            "Interrupted comparison replies require fresh selection after relaunch and retain local history")
+        resumed.channel.setReply("Shorten it", for: failed.id)
+        resumed.submitReply(route, generation: recovered.generation)
+        let unquoted = resumed.pendingReview!
+        resumed.confirmReview(unquoted.id)
         try await Responses.waitFor { Responses.calls.count == 1 }
         assert(Responses.calls["Shorten it"]?.input.description.contains("Version 2") == false)
+        let disconnected = Responses.calls.removeValue(forKey: "Shorten it")!
+        disconnected.continuation.resume(throwing: Problem.interrupted)
+        try await Responses.waitFor { resumed.channel.runningCount == 0 }
+        resumed.state.channels[2].sharingGrant = nil
+        let latest = route.resolve(in: resumed.channel)!
+        resumed.reviewRetry(latest, in: turn.id)
+        let responseOnly = resumed.pendingReview!
+        assert(responseOnly.excerpts.isEmpty && responseOnly.comparisonAnswer == "Revised")
+        assert(!responseOnly.scoped(.init()).conversation.description.contains("Revised"))
+        resumed.confirmReview(responseOnly.id, choices: including)
+        try await Responses.waitFor { Responses.calls["Shorten it"] != nil }
+        let request = Responses.calls["Shorten it"]!
+        assert(request.input == responseOnly.scoped(including).conversation)
+        assert(
+            request.input.compactMap { $0["content"] } == [
+                "Compare", secondOnly.message, "Revised", "Shorten it",
+            ])
         Responses.finish("Shorten it", "Short")
-        try await Responses.waitFor { store.channel.runningCount == 0 }
-        assert(store.channel.draft == "Other question")
+        try await Responses.waitFor { resumed.channel.runningCount == 0 }
+        assert(resumed.channel.draft == "Other question")
         print("Correction excerpts require fresh consent, preserve numbering and expire after one send")
         print(
             "Comparison retry requires exact, current, individually reselected excerpts and a single confirmation"

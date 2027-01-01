@@ -12,6 +12,7 @@ struct RequestChoices {
     var omitHistory = false
     var omitPreference = false
     var excluded = Set<UUID>()
+    var includeComparisonAnswer = false
 }
 
 extension RequestChoices {
@@ -33,9 +34,22 @@ struct ReplyReview: Identifiable {
     let retry: Bool
     private(set) var excerpts: [ResultSummary]
 
+    var retriesComparisonReply: Bool {
+        retry && original.instructions.count > 1 && !original.references.isEmpty
+    }
+
+    var comparisonAnswer: String? {
+        guard retriesComparisonReply,
+            let position = (planned.answerPositions ?? planned.legacyPositions).last,
+            planned.instructions.indices.contains(position), let text = planned.previous.last,
+            !text.isEmpty
+        else { return nil }
+        return String(text.prefix(6000))
+    }
+
     func accepts(_ selected: Set<UUID>) -> Bool {
         let available = Set(excerpts.map(\.id))
-        return retry ? selected == available : selected.isSubset(of: available)
+        return retry && !retriesComparisonReply ? selected == available : selected.isSubset(of: available)
     }
 
     func selecting(_ selected: Set<UUID>) -> Self? {
@@ -100,6 +114,12 @@ struct ReplyReview: Identifiable {
     func scoped(_ choices: RequestChoices) -> Self {
         var copy = self
         copy.snapshot = choices.applying(to: snapshot)
+        // A comparison may quote even a now-unavailable source. Suppress
+        // only the outgoing copy. The user keeps the full local transcript.
+        if retriesComparisonReply && (!choices.includeComparisonAnswer || comparisonAnswer == nil) {
+            copy.planned.previous = []
+            copy.planned.answerPositions = []
+        }
         return copy
     }
 
@@ -2231,7 +2251,14 @@ final class Store: ObservableObject {
         guard !tour, canRequest, let label, worker.canRetry,
             route.resolve(in: channel) == worker
         else { return }
-        guard let excerpts = try? state.quotes(for: worker, in: route.channel) else {
+        let excerpts: [ResultSummary]
+        if worker.instructions.count > 1 {
+            // A correction can proceed without the original sources. No
+            // selection from the interrupted attempt carries over.
+            excerpts = worker.references.compactMap { state.reviewed($0, in: route.channel) }
+        } else if let current = try? state.quotes(for: worker, in: route.channel) {
+            excerpts = current
+        } else {
             issue = "An earlier answer changed or is no longer shared. Use Edit copy to choose answers again."
             return
         }

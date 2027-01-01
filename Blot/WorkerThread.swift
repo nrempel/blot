@@ -390,6 +390,21 @@ struct ReplyReviewSheet: View {
         }
     }
 
+    @ViewBuilder private var comparisonContext: some View {
+        if let answer = review.comparisonAnswer {
+            Section {
+                Toggle("Include previous response", isOn: $choices.includeComparisonAnswer)
+                DisclosureGroup("Review text") {
+                    Text(verbatim: answer).textSelection(.enabled).padding(.vertical, 4)
+                }
+            } footer: {
+                Text(
+                    "This response may quote sources that are no longer shared. Only the text shown here can be included."
+                )
+            }
+        }
+    }
+
     private var answerReview: some View {
         Section {
             ForEach(Array(review.original.references.enumerated()), id: \.element.id) { index, link in
@@ -421,11 +436,19 @@ struct ReplyReviewSheet: View {
         } header: {
             Text("Earlier answers")
         } footer: {
-            Text(
-                review.retry
-                    ? "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy."
-                    : "Only selected excerpts are attached again. Earlier messages may still quote them. The original answer numbers stay the same."
-            )
+            if review.retriesComparisonReply {
+                Text(
+                    "Choose any excerpts to send again with your correction. Leave them off to retry without attachments. Earlier messages may still quote them."
+                )
+            } else if review.retry {
+                Text(
+                    "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy."
+                )
+            } else {
+                Text(
+                    "Only selected excerpts are attached again. Earlier messages may still quote them. The original answer numbers stay the same."
+                )
+            }
         }
     }
 
@@ -458,6 +481,7 @@ struct ReplyReviewSheet: View {
                 ContextChoicesSection(
                     channel: review.snapshot, history: review.snapshot.automaticHistory(for: review.planned),
                     choices: $choices)
+                comparisonContext
                 contextReview
                 if !review.original.references.isEmpty { answerReview }
                 if let file = review.original.passage {
