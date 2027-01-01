@@ -103,6 +103,8 @@ For repeat checks, **Since last complete review** picks up where you stopped. **
 
 ### Check for changes when you return
 
+You can start without ChatGPT. Choose **Check in channel** or **Save question and check**. Open the finished check, read the commit list and leave every title selected. Choose **Mark as reviewed** and confirm. The repository stays in this channel. Open **Saved checks** under the channel title to revisit the links. Your question stays in Saved drafts if you saved it. A partial commit list can’t start a return check.
+
 After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. The app must be open. It waits if you already have commits to review or attach.
 
 Turn on **Also when another channel is open** to include this repository when you bring Blot back to the foreground anywhere in the same workspace. You can enable this separately for each channel. Blot checks the current channel first, then checks the other approved sources one at a time. If GitHub limits access or a connection fails, the remaining sources wait for a later visit. Open Channels to see which repositories have changes. Your current draft stays open.

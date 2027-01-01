@@ -546,16 +546,24 @@ extension HistoryChecks {
     @MainActor static func checkLiveReturn(store: Store) async throws {
         let now = Date()
         let repo = "nrempel/blot"
-        let history = try PublicHistory(repo, until: now.addingTimeInterval(-3600))
-        let worker = Worker(
-            title: "Local test", instructions: ["Test checkpoint"], repo: repo,
-            phase: .finished, answer: "Test checkpoint", coverage: history.range,
-            limitedCoverage: false, sourceWindow: history.window)
+        let history = try PublicHistory(
+            repo, since: now.addingTimeInterval(-7200), until: now.addingTimeInterval(-3600))
         guard store.createChannel(named: "Return check") else { throw Problem.invalid }
         let origin = store.channel.id
-        store.channel.turns = [Turn(prompt: "Local test", workers: [worker])]
-        store.channel.repo = repo
         store.channel.draft = "Unsent"
+        try store.checkRepository(history, in: origin)
+        let timeout = Date().addingTimeInterval(120)
+        while store.channel.repositoryCheck?.active == true {
+            guard Date() < timeout else { throw Problem.invalid }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let review = SourceDestination(store.channel, owner: store.state.owner)
+        guard let rows = review.reviewableCommits(at: now) else { throw Problem.invalid }
+        try store.markCommitsReviewed(review, selected: Set(rows.map(\.id)))
+        guard store.channel.turns.isEmpty, store.channel.onReturn == nil,
+            store.channel.nextReview(for: repo, now: now)?.through == history.window.end
+        else { throw Problem.invalid }
+        print("Local review saved", rows.count, "live commits without a model response")
         store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
         guard let permission = store.channel.onReturn else { throw Problem.invalid }
         store.setWorkspaceReturn(true, permission: permission, in: origin)
@@ -567,7 +575,7 @@ extension HistoryChecks {
         let deadline = Date().addingTimeInterval(120)
         while let channel = store.state.channels.first(where: { $0.id == origin }) {
             guard Date() < deadline, channel.selection == nil, channel.draft == "Unsent",
-                channel.turns.count == 1
+                channel.turns.isEmpty
             else { throw Problem.invalid }
             if let result = channel.repositoryCheck {
                 if result.active {
@@ -585,6 +593,75 @@ extension HistoryChecks {
             return
         }
         throw Problem.invalid
+    }
+
+    @MainActor static func personalReview() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let now = Date()
+        let history = try PublicHistory("example/project", until: now.addingTimeInterval(-600))
+        let repo = history.repo
+        let sha = String(repeating: "a", count: 40)
+        let row = Evidence(
+            id: sha, title: "Before", url: URL(string: "https://github.com/\(repo)/commit/\(sha)")!,
+            pulls: PullReview(items: [], limited: true, unavailable: true))
+        var check = RepositoryCheck(
+            id: UUID(), repo: repo, window: history.window, range: history.range,
+            stage: .ready, rows: [row])
+        store.channel.draft = "Keep this"
+        func destination() -> SourceDestination { SourceDestination(store.channel, owner: store.state.owner) }
+        func mark(_ review: SourceDestination) throws {
+            try store.markCommitsReviewed(review, selected: [sha])
+        }
+        store.channel.repositoryCheck = check
+        let initial = destination()
+        rejects { try store.markCommitsReviewed(initial, selected: []) }
+        store.channel.draft = "Changed"
+        rejects { try mark(initial) }
+        store.channel.draft = initial.draft
+        store.state.owner = UUID()
+        rejects { try mark(initial) }
+        store.state.owner = initial.owner
+        store.channel.repo = "other/project"
+        rejects { try mark(destination()) }
+        store.channel.repo = nil
+        store.channel.repositoryCheck?.stage = .paused
+        rejects { try mark(destination()) }
+        store.channel.repositoryCheck = check
+        store.channel.repositoryCheck?.incomplete = true
+        rejects { try mark(destination()) }
+        store.channel.repositoryCheck = check
+        store.channel.repositoryCheck?.rows?[0].url = URL(string: "https://example.org")!
+        rejects { try mark(destination()) }
+        assert(store.channel.commitChecks == nil)
+        store.channel.repositoryCheck = check
+        try mark(initial)
+        rejects { try mark(initial) }
+        let saved = Store(localFolder: root)
+        assert(saved.channel.repositoryCheck == nil && saved.channel.onReturn == nil)
+        assert(
+            saved.channel.turns.isEmpty && saved.channel.selection == nil
+                && saved.channel.draft == initial.draft)
+        assert(saved.channel.commitChecks?.first?.commits?.first?.pulls == nil)
+        let prior = saved.channel.nextReview(for: repo, now: now)!
+        assert(prior.through == history.window.end)
+        let follow = try prior.history(repo, now: now)
+        var fresh = row
+        fresh.title = "After"
+        let compared = saved.channel.comparingCommits([fresh], for: repo, now: now)
+        assert(compared.first?.title == "After" && compared.first?.reviewedBefore == true)
+        assert(
+            saved.channel.comparingCommits([fresh], for: "other/project", now: now).first?.reviewedBefore
+                == nil)
+        check = RepositoryCheck(
+            id: UUID(), repo: repo, window: follow.window, range: follow.range, stage: .ready, rows: [])
+        saved.channel.repositoryCheck = check
+        try saved.markCommitsReviewed(
+            SourceDestination(saved.channel, owner: saved.state.owner), selected: [])
+        assert(saved.channel.nextReview(for: repo, now: now)?.through == follow.window.end)
+        saved.detachSource()
+        assert(saved.channel.nextReview(for: repo, now: now) == nil)
     }
 
     @MainActor static func checkReturns() async throws {

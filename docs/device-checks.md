@@ -216,6 +216,8 @@ With two or more overdue or upcoming follow-ups across active, unmuted channels,
 
 ## Check a public source on return
 
+While signed out, run **Check in channel** and open a complete list. Deselect one title and verify **Mark as reviewed** disappears. Select all, cancel confirmation, then confirm. Reopen Blot and find the titles and links under **Saved checks**. Verify drafts stayed unchanged, no turn appeared and return checks remain off. Repeat with an interrupted and a partial commit list. Neither should offer this action.
+
 1. Finish a complete public GitHub review. Choose **Check when I return** under the channel title and confirm it starts off. Turn it on, leave an unsent draft and switch channels.
 2. Return and change channels again while the check runs. Confirm an unchanged result goes to **Saved checks** quietly. A new result stays in the original channel until reviewed. Neither case should attach data, notify the lock screen or send a message.
 3. Reopen Blot within 24 hours and verify the attempt time stays the same. Check Dynamic Type and VoiceOver for the dates and permission. On separate runs try disabling during a read, disconnecting, archiving and returning offline. Confirm queued work stops and the next complete review still includes any missed dates.

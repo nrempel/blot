@@ -229,11 +229,20 @@ struct Channel: Codable, Identifiable {
         }
     }
 
+    private func personalReviews(for project: String, now: Date) -> [CommitCheck] {
+        guard repo?.caseInsensitiveCompare(project) == .orderedSame else { return [] }
+        return (commitChecks ?? []).filter {
+            $0.result == .reviewed && $0.commits != nil && $0.window.end <= now
+                && $0.repo.caseInsensitiveCompare(project) == .orderedSame
+        }
+    }
+
     /// Compare only full commit IDs within the selected repository. Earlier
     /// titles, answers and pull request states never replace fresh evidence.
     func comparingCommits(_ rows: [Evidence], for project: String, now: Date) -> [Evidence] {
         let prior = completeReviews(for: project, now: now, comparing: true)
-        let known = Set(prior.flatMap(\.evidence).map { $0.id.lowercased() })
+        let personal = personalReviews(for: project, now: now).flatMap { $0.commits ?? [] }
+        let known = Set((personal + prior.flatMap(\.evidence)).map { $0.id.lowercased() })
         return rows.map { row in
             var copy = row
             copy.reviewedBefore = row.id.utf8.count == 40 && known.contains(row.id.lowercased()) ? true : nil
@@ -245,6 +254,7 @@ struct Channel: Codable, Identifiable {
     // Join complete intervals in time order, even when workers finished out of order.
     func nextReview(for project: String, now: Date) -> ReviewContinuation? {
         var windows = completeReviews(for: project, now: now, comparing: false).compactMap(\.sourceWindow)
+        windows += personalReviews(for: project, now: now).map(\.window)
         guard !windows.isEmpty else { return nil }
         for check in commitChecks ?? []
         where check.result == .unchanged && check.repo.caseInsensitiveCompare(project) == .orderedSame
@@ -956,6 +966,21 @@ struct SourceDestination: Equatable {
         repo = channel.repo
         check = channel.repositoryCheck
         question = channel.savedDrafts?.first { $0.id == channel.repositoryCheck?.questionID }
+    }
+
+    func reviewableCommits(at date: Date) -> [Evidence]? {
+        guard existing == nil, let check, check.stage == .ready, !check.incomplete,
+            repo == nil || repo?.caseInsensitiveCompare(check.repo) == .orderedSame,
+            check.window.end <= date, check.window.duration > 0,
+            let source = try? PublicHistory(check.repo, since: check.window.start, until: check.window.end),
+            source.window == check.window, let rows = check.rows, rows.count <= 40,
+            Set(rows.map(\.id)).count == rows.count,
+            rows.allSatisfy({ row in
+                row.id.utf8.count == 40 && row.id.allSatisfy { $0.isASCII && $0.isHexDigit }
+                    && row.url.absoluteString == "https://github.com/\(check.repo)/commit/\(row.id)"
+            })
+        else { return nil }
+        return rows.map { Evidence(id: $0.id, title: $0.title, url: $0.url, committed: $0.committed) }
     }
 
     var canRestoreQuestion: Bool { file == nil && answers.isEmpty && question != nil }
@@ -1887,6 +1912,7 @@ struct ReturnCheck: Codable, Equatable {
 
 struct CommitCheck: Codable, Equatable, Identifiable {
     enum Result: String, Codable {
+        case reviewed = "Reviewed by you"
         case unchanged = "No new commits"
         case incomplete = "Partial check"
         case failed = "Couldn’t check"
@@ -1897,6 +1923,7 @@ struct CommitCheck: Codable, Equatable, Identifiable {
     let window: DateInterval
     let result: Result
     let date: Date
+    var commits: [Evidence]?
 }
 
 extension Channel {

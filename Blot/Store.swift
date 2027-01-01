@@ -454,6 +454,27 @@ final class Store: ObservableObject {
         state = next
     }
 
+    func markCommitsReviewed(_ reviewed: SourceDestination, selected: Set<String>, now: Date = .now) throws {
+        guard !tour, !sourceTour, !locked, !away, !identityMismatch, channel.archived != true,
+            reviewed == SourceDestination(channel, owner: state.owner),
+            let check = reviewed.check, let rows = reviewed.reviewableCommits(at: now),
+            Set(rows.map(\.id)) == selected,
+            let index = state.channels.firstIndex(where: { $0.id == reviewed.channel })
+        else { throw Problem("Open the latest complete commit list in this channel and select all commits.") }
+        var next = state
+        let record = CommitCheck(
+            id: check.id, repo: check.repo, window: check.window,
+            result: .reviewed, date: now, commits: rows)
+        next.channels[index].commitChecks = [record] + (channel.commitChecks ?? [])
+        if channel.repo == nil { next.channels[index].repo = check.repo }
+        next.channels[index].repositoryCheck = nil
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save your review. The commit list is still here.")
+        }
+        state = next
+    }
+
     func keepCheck(
         _ history: PublicHistory, from previous: Channel.ReviewContinuation,
         response: PublicHistory.Result?, in id: UUID, owner: UUID?, now: Date = .now

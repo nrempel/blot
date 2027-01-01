@@ -51,6 +51,7 @@ struct SourceReview: View {
     @State private var choosingTitles = false
     @State private var changingWindow = false
     @State private var destination: SourceDestination
+    @State private var confirmingReview = false
     @State private var useSaved = true
     @State private var preview: Preview?
     @State private var problem: String?
@@ -141,6 +142,7 @@ struct SourceReview: View {
                     }
                     attachmentDestination
                     evidence(preview).disabled(request != nil)
+                    personalReview(preview)
                     checkAction
                     if !store.sourceTour && !preview.rows.isEmpty {
                         pullRequests(preview).disabled(request != nil)
@@ -466,6 +468,42 @@ struct SourceReview: View {
             Text(
                 "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review."
             )
+        }
+    }
+
+    @ViewBuilder private func personalReview(_ preview: Preview) -> some View {
+        if let savedCheck, savedCheck.repo == repo, savedCheck.window == preview.window,
+            request == nil, lookup == nil, !choosingTitles, !preview.incomplete,
+            !store.tour, !store.sourceTour, let rows = destination.reviewableCommits(at: .now),
+            rows.map(\.id) == preview.rows.map(\.id), Set(rows.map(\.id)) == selection
+        {
+            Section {
+                Button("Mark as reviewed", systemImage: "checkmark.circle") {
+                    confirmingReview = true
+                }
+                .accessibilityIdentifier("mark-commits-reviewed")
+                .confirmationDialog(
+                    "Mark this period as reviewed?", isPresented: $confirmingReview,
+                    titleVisibility: .visible
+                ) {
+                    Button("Mark as reviewed") {
+                        do {
+                            try store.markCommitsReviewed(destination, selected: selection)
+                            dismiss()
+                        } catch { problem = error.localizedDescription }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(
+                        repo + " · " + preview.range
+                            + "\nKeep this repository and the complete commit list in Saved checks. Pull request details won’t be saved. Your drafts stay as they are."
+                    )
+                }
+            } footer: {
+                Text(
+                    "Save your place without sending to ChatGPT. You can turn on return checks from the channel title."
+                )
+            }
         }
     }
 
