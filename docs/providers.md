@@ -146,11 +146,11 @@ Unverified: the iOS build of this file, any authenticated server, a real OAuth g
 
 | Tool | Graph request | Fields |
 | --- | --- | --- |
-| `outlook__list_events` | `GET /me/calendarView`, at most 31 days, UTC | subject, start, end, all-day, location, organizer, link |
+| `outlook__list_events` | `GET /me/calendarView` (default calendar only), at most 31 days, UTC | subject, start, end, all-day, location, organizer, link |
 | `outlook__search_mail` | `GET /me/messages?$search=` | subject, sender, received time, preview, link, ID |
 | `outlook__read_message` | `GET /me/messages/{id}` as text | the same plus the body |
 
-Each list reads at most two pages of ten and reports **partial** when more remained or a later page failed, distinct from **empty**. A next-page link must stay on `graph.microsoft.com/v1.0`. Source links are kept only on Outlook’s web hosts. One request can make at most three reads. 403 is reported as no access, 429 reports a bounded `Retry-After` and is never retried automatically, and a disconnect or unbinding during a read discards the reply. No attachments, shared mailboxes, other users, sending or changes.
+Each list reads at most two pages of ten and reports **partial** when more remained or a later page failed, distinct from **empty**. A next-page link must stay on `graph.microsoft.com/v1.0`. Source links are kept only on Outlook’s web hosts. One request can make at most three reads. 403 is reported as no access, 429 reports a bounded `Retry-After` and is never retried automatically, and a disconnect or unbinding during a read discards the reply. No other or shared calendars, attachments, shared mailboxes, other users, sending or changes.
 
 **Test server.** A Debug Simulator build launched with `--microsoft-test-server` and a `BLOT_UI_TEST` identifier replaces Microsoft with an in-process stand-in that holds fictional mail, keeps its sign-in in memory and is labelled **Test server · Not Microsoft**. Portable checks use the same stand-in. It proves nothing about a real account.
 

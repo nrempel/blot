@@ -288,6 +288,7 @@ struct Inference {
         var recovery = StreamRetryPolicy.State()
         var checks = 0
         var reads = 0
+        var unsent = false
         let readLimit = connectors == nil ? 0 : ConnectorToolbox.limit
         for _ in 0...(budget + readLimit) {
             var partial = ""
@@ -366,6 +367,15 @@ struct Inference {
                 request.httpBody = payload
                 try await beforeOpen?()
                 try Task.checkCancellation()
+                // Access withdrawn after a read: its content is not uploaded.
+                if unsent, let connectors {
+                    guard await connectors.bound() else {
+                        throw Problem(
+                            "The connected account was turned off before its result was sent. Nothing more was sent."
+                        )
+                    }
+                }
+                unsent = false
                 var received = ""
                 do {
                     output = try await receive(
@@ -393,7 +403,8 @@ struct Inference {
                 let result = try await connectors.read(call.name, call.arguments, reading)
                 try Task.checkCancellation()
                 history = sent + output
-                history.append(["type": "function_call_output", "call_id": call.id, "output": result])
+                history.append(["type": "function_call_output", "call_id": call.id, "output": result.output])
+                unsent = result.evidence
                 continue
             }
             let round = checks

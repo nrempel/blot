@@ -184,7 +184,9 @@ enum MicrosoftChecks {
         func connector(_ id: UUID, gate: ConnectorGate = ConnectorGate()) -> Connector {
             Connector(
                 entry: .microsoft,
-                server: MicrosoftGraph(account: id, accounts: accounts, send: { try await server.send($0) }),
+                server: MicrosoftGraph(
+                    account: id, accounts: accounts, send: { try await server.send($0) },
+                    allowed: { gate.isOpen }),
                 allowed: { gate.isOpen })
         }
         assert(ConnectorDirectory.curated.entries.allSatisfy { $0.id != "outlook" })
@@ -351,6 +353,22 @@ enum MicrosoftChecks {
         vault.failSaves = false
         let held12 = try vault.all().count == 2
         assert(held12)
+
+        // A literal plus sign reaches Graph encoded, not as a space.
+        _ = try await reader.read("outlook__search_mail", arguments: ["query": "a+b"], for: .mail)
+        assert(server.requests.contains { $0.url!.absoluteString.contains("a%2Bb") })
+
+        // Unbinding the channel during the first page stops before the second.
+        let stop = ConnectorGate()
+        let paging = connector(first.id, gate: stop)
+        _ = try await paging.tools(for: .mail)
+        server.beforeGraph = { stop.close() }
+        graphCalls = server.requests.count
+        await refuses(.disabled) {
+            try await paging.read("outlook__search_mail", arguments: ["query": "fixture"], for: .mail)
+        }
+        assert(server.requests.count == graphCalls + 1)
+        server.beforeGraph = nil
 
         // Disconnect while a read is in flight: the reply is dropped and Keychain is cleared.
         let gate = ConnectorGate()

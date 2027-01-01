@@ -509,7 +509,13 @@ final class Store: ObservableObject {
     let microsoft: MicrosoftAccounts
     @Published private(set) var microsoftAccounts = [MicrosoftAccount]()
     @Published private(set) var microsoftBusy = false
-    private var microsoftGates = [(account: UUID, channel: UUID, gate: ConnectorGate)]()
+    private struct MicrosoftGate {
+        let account: UUID
+        let channel: UUID
+        /// Held by the request’s connector, so it ends with the request.
+        weak var gate: ConnectorGate?
+    }
+    private var microsoftGates = [MicrosoftGate]()
     var microsoftConfigured: Bool { microsoft.client != nil }
     var microsoftTestServer: Bool { microsoft.testServer != nil }
 
@@ -595,8 +601,8 @@ final class Store: ObservableObject {
     }
 
     private func closeMicrosoftGates(where match: ((account: UUID, channel: UUID)) -> Bool) {
-        for entry in microsoftGates where match((entry.account, entry.channel)) { entry.gate.close() }
-        microsoftGates.removeAll { !$0.gate.isOpen }
+        for entry in microsoftGates where match((entry.account, entry.channel)) { entry.gate?.close() }
+        microsoftGates.removeAll { $0.gate?.isOpen != true }
     }
 
     /// The reads one request may use: only the account bound to its channel.
@@ -607,10 +613,12 @@ final class Store: ObservableObject {
             (try? await microsoft.account(account, owner: state.owner))?.connected == true
         else { return nil }
         let gate = ConnectorGate()
-        microsoftGates.append((account, channel, gate))
+        microsoftGates.removeAll { $0.gate == nil }
+        microsoftGates.append(MicrosoftGate(account: account, channel: channel, gate: gate))
         let connector = Connector(
             entry: .microsoft,
-            server: MicrosoftGraph(account: account, accounts: microsoft, send: microsoft.graph),
+            server: MicrosoftGraph(
+                account: account, accounts: microsoft, send: microsoft.graph, allowed: { gate.isOpen }),
             allowed: { gate.isOpen })
         return await ConnectorToolbox.microsoft(
             connector,
