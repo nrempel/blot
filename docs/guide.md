@@ -251,9 +251,11 @@ If you edit, reschedule, complete or delete a follow-up after using **Prepare** 
 
 ## Bring a selection into a channel
 
-Open your workspace once. From another app, share one HTTPS address or a plain-text selection to **Blot**. Check the preview for private details, then tap **Save**. Return to Blot and tap **Review shared link** or **Review shared text** above the composer. Pick an empty channel draft or one with a question in progress and tap **Attach**. Check the question before sending. An address alone gives Blot no page contents.
+Open your workspace once. From another app, share one HTTPS address or a plain-text selection to **Blot**. Check the preview for private details. Optionally write a question, then tap **Save**. Return to Blot and tap **Review shared link** or **Review shared text** above the composer. Pick an empty channel draft or one with a question in progress and tap **Attach**. Check the question before sending. An address alone gives Blot no page contents.
 
-In Safari on a page with one article, Blot may offer **Include article excerpt**. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
+If you wrote a question in the share sheet, it becomes your editable draft. When the destination has different text, **Save & Attach** moves that earlier message into Saved Drafts in the same channel. If you leave the question blank, Blot keeps the existing draft with your attachment. Neither action sends a message.
+
+In Safari on a page with one article, Blot may offer **Include article excerpt**. When Safari supplies a highlight within a single paragraph or section heading, choose **Include selected passage** for just those words. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
 
 **Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
 

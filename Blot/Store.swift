@@ -1409,7 +1409,9 @@ final class Store: ObservableObject {
         }
     }
 
-    func reviewShare(_ item: SharedItem, destination: Channel?, in inbox: ShareInbox? = .shared) throws {
+    func reviewShare(
+        _ item: SharedItem, destination: Channel?, saving: DraftToSave? = nil, in inbox: ShareInbox? = .shared
+    ) throws {
         guard let inbox, !locked, !testingDrafts, !tour, !identityMismatch,
             incoming == item, state.lastShare != item.id, state.channels.first?.id == item.workspace,
             inbox.active == item.workspace, try inbox.pending(item.workspace) == item
@@ -1421,7 +1423,8 @@ final class Store: ObservableObject {
                 let index = state.channels.firstIndex(where: {
                     $0.id == destination.id && $0.name == destination.name
                 }),
-                state.channels[index].acceptsShare, state.channels[index].draft == destination.draft,
+                state.channels[index].accepts(item, owner: state.owner),
+                state.channels[index].draft == destination.draft,
                 fileSelection == nil
             else {
                 throw Problem("The draft changed. Choose the channel again.")
@@ -1429,6 +1432,14 @@ final class Store: ObservableObject {
             var passage = try Passage(name: item.title, bytes: Data(item.text.utf8))
             passage.sharedKind = item.kind
             var next = state
+            if let question = item.question, question != destination.draft {
+                guard next.channels[index].makeRoom(saving: saving, owner: state.owner) else {
+                    throw Problem("Review the existing draft before attaching this question.")
+                }
+                next.channels[index].draft = question
+            } else if saving != nil {
+                throw Problem("Review this share again.")
+            }
             next.lastShare = item.id
             next.channels[index].passage = passage
             next.open(destination.id)

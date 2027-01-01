@@ -443,8 +443,15 @@ struct Channel: Codable, Identifiable {
 
     // Restore text for review only. A new send must be deliberate and must never silently
     // renew source access, discard a draft or redirect another pending reply.
+    func accepts(_ share: SharedItem, owner: UUID?) -> Bool {
+        guard acceptsShare else { return false }
+        return share.question == nil || draft.isEmpty || draft == share.question
+            || draftToSave(owner: owner) != nil
+    }
+
     var acceptsShare: Bool {
-        target == nil && reference == nil && !includeSource && passage == nil
+        target == nil && reference == nil && additionalReferences?.isEmpty != false && !includeSource
+            && passage == nil
             && parallelReview != true && preparedFollowUps == nil && archived != true
     }
 

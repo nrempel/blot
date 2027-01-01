@@ -29,6 +29,8 @@ private struct SharePreview: View {
     @State private var original: SharedItem?
     @State private var excerpt: SharedItem?
     @State private var includeExcerpt = false
+    @State private var selectedPassage = false
+    @State private var question = ""
     private var item: SharedItem? { includeExcerpt ? excerpt : original }
     @State private var problem: String?
 
@@ -38,14 +40,25 @@ private struct SharePreview: View {
                 if let problem {
                     Text(problem)
                 } else if let item {
+                    Section {
+                        TextField("What should Blot do? (optional)", text: $question, axis: .vertical)
+                            .lineLimit(2...6).privacySensitive().accessibilityIdentifier("share-question")
+                        if item.asking(question) == nil {
+                            Text("Shorten your question to 4 KB or less.").font(.footnote)
+                        }
+                    } footer: {
+                        Text("You can edit this draft in Blot before sending.")
+                    }
                     if excerpt != nil {
                         Section {
-                            Toggle("Include article excerpt", isOn: $includeExcerpt)
+                            Toggle(
+                                selectedPassage ? "Include selected passage" : "Include article excerpt",
+                                isOn: $includeExcerpt)
                         } footer: {
                             Text(
                                 includeExcerpt
                                     ? "Review the excerpt for private details. The address omits everything after ? or #."
-                                    : "Only the address below will be saved.")
+                                    : "The page text will stay out of your draft.")
                         }
                     }
                     Section {
@@ -65,7 +78,7 @@ private struct SharePreview: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(false) } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let item, let inbox = ShareInbox.shared else { return }
+                        guard let item = item?.asking(question), let inbox = ShareInbox.shared else { return }
                         do {
                             try inbox.save(item)
                             finish(true)
@@ -74,7 +87,7 @@ private struct SharePreview: View {
                         } catch {
                             problem = "Couldn’t save this selection. Open Blot and try again."
                         }
-                    }.disabled(item == nil || problem != nil)
+                    }.disabled(item?.asking(question) == nil || problem != nil)
                 }
             }
         }.task {
@@ -106,7 +119,8 @@ private struct SharePreview: View {
                             url.absoluteString == address
                         else { throw ShareInbox.Failure.invalid }
                     }
-                    excerpt = page["excerpt"].flatMap { link.includingExcerpt($0) }
+                    selectedPassage = page["selection"] != nil
+                    excerpt = (page["selection"] ?? page["excerpt"]).flatMap { link.includingExcerpt($0) }
                     original = link
                     return
                 }

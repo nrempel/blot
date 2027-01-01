@@ -7,6 +7,16 @@ struct SharedItem: Codable, Identifiable, Equatable {
     let created: Date
     let kind: Kind
     let text: String
+    // Only the person in the extension can supply this. Never derive an
+    // instruction from the shared page, link or selected text.
+    var question: String?
+
+    func asking(_ input: String) -> SharedItem? {
+        var copy = self
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.question = trimmed.isEmpty ? nil : trimmed
+        return copy.valid ? copy : nil
+    }
 
     var title: String {
         switch kind {
@@ -25,11 +35,16 @@ struct SharedItem: Codable, Identifiable, Equatable {
         guard let address = url.string else { return nil }
         let item = SharedItem(
             id: id, workspace: workspace, created: created, kind: .excerpt,
-            text: address + "\n\n" + body)
+            text: address + "\n\n" + body, question: question)
         return item.valid ? item : nil
     }
 
     var valid: Bool {
+        if let question {
+            guard question.utf8.count <= 4096, !question.contains("\0"),
+                !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return false }
+        }
         guard text.utf8.count <= 32768, !text.contains("\0"),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return false }

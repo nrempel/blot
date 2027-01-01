@@ -8,9 +8,19 @@ struct ShareReview: View {
     @State private var discard = false
     @State private var problem: String?
 
+    private var saving: DraftToSave? {
+        guard let destination, let question = item.question, destination.draft != question else { return nil }
+        return destination.draftToSave(owner: store.state.owner)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if let question = item.question {
+                    Section("Your question") {
+                        Text(verbatim: question).privacySensitive()
+                    }
+                }
                 Section("Attach to a draft") {
                     ForEach(store.state.channels.filter { $0.archived != true }) { channel in
                         Button {
@@ -19,7 +29,7 @@ struct ShareReview: View {
                             HStack {
                                 Text(verbatim: channel.name)
                                 Spacer()
-                                if !channel.acceptsShare {
+                                if !channel.accepts(item, owner: store.state.owner) {
                                     Text("Draft in use").foregroundStyle(.secondary).font(.footnote)
                                 } else {
                                     if !channel.draft.isEmpty {
@@ -30,11 +40,20 @@ struct ShareReview: View {
                                     Image(systemName: "checkmark").accessibilityHidden(true)
                                 }
                             }.contentShape(Rectangle())
-                        }.disabled(!channel.acceptsShare)
+                        }.disabled(!channel.accepts(item, owner: store.state.owner))
                             .accessibilityAddTraits(channel.id == destination?.id ? .isSelected : [])
                     }
                 }
-                if let destination, !destination.draft.isEmpty {
+                if let saving {
+                    Section {
+                        Text(verbatim: saving.text).privacySensitive()
+                    } header: {
+                        Text("Move to Saved Drafts")
+                    } footer: {
+                        Text(
+                            "Keep this draft separately in the same channel. Your new question stays unsent.")
+                    }
+                } else if let destination, !destination.draft.isEmpty, item.question == nil {
                     Section("Keep this draft") {
                         Text(verbatim: destination.draft).privacySensitive()
                     }
@@ -59,7 +78,9 @@ struct ShareReview: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Later") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Attach") { if let destination { finish(destination) } }.disabled(
+                    Button(saving == nil ? "Attach" : "Save & Attach") {
+                        if let destination { finish(destination) }
+                    }.disabled(
                         destination == nil)
                 }
             }
@@ -68,7 +89,7 @@ struct ShareReview: View {
 
     private func finish(_ channel: Channel?) {
         do {
-            try store.reviewShare(item, destination: channel)
+            try store.reviewShare(item, destination: channel, saving: channel == nil ? nil : saving)
             dismiss()
         } catch { problem = error.localizedDescription }
     }
