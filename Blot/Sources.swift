@@ -969,11 +969,38 @@ struct SourceReview: View {
     }
 }
 
+struct AnswerPortion: View {
+    let id: UUID
+    @Binding var endings: Set<UUID>
+    var number: Int? = nil
+
+    var body: some View {
+        LabeledContent("Part to use") {
+            Picker(
+                "Part to use",
+                selection: Binding(
+                    get: { endings.contains(id) },
+                    set: { ending in
+                        if ending { endings.insert(id) } else { endings.remove(id) }
+                    })
+            ) {
+                Text("Beginning").tag(false)
+                Text("End").tag(true)
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .accessibilityLabel(number.map { "Part to use for Answer " + String($0) } ?? "Part to use")
+            .frame(minHeight: 44)
+        }
+    }
+}
+
 struct ResultPicker: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var matches: [ResultLink]?
+    @State private var endings = Set<UUID>()
     @State private var failure = false
     let channelID: UUID
 
@@ -1077,23 +1104,33 @@ struct ResultPicker: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
-                .navigationDestination(for: ResultLink.self) { link in
+                .navigationDestination(for: ResultLink.self) { original in
+                    let included = selected.contains(original)
+                    let link = selection(original, included: included)
                     if let result = store.state.reviewed(link, in: channelID) {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 heading(result)
                                 Text(result.title).font(.title2.bold())
+                                if result.truncated && !included {
+                                    AnswerPortion(id: link.id, endings: $endings)
+                                        .accessibilityIdentifier("answer-portion")
+                                }
                                 Divider()
-                                Text(result.excerpt).lineSpacing(3).textSelection(.enabled)
+                                Text(verbatim: result.excerpt).lineSpacing(3).textSelection(.enabled)
                                 if result.truncated {
-                                    Text("Only the first 6,000 characters are included.").font(.footnote)
+                                    Text(
+                                        link.ending == true
+                                            ? "Ending · Earlier text omitted"
+                                            : "Beginning · Later text omitted"
+                                    )
+                                    .font(.footnote).foregroundStyle(.secondary)
                                 }
                             }.padding(20)
                         }
                         .navigationTitle("Review answer").navigationBarTitleDisplayMode(.inline)
                         .safeAreaInset(edge: .bottom) {
                             VStack(spacing: 12) {
-                                let included = selected.contains(link)
                                 Text(
                                     "When you send in " + store.channel.name
                                         + ", OpenAI receives the selected answer text. This selection only includes the excerpt above."
@@ -1130,6 +1167,13 @@ struct ResultPicker: View {
             Text("Check access to the answer and available storage. Your draft is unchanged.")
         }
         .onChange(of: store.channel.id) { _, id in if id != channelID { dismiss() } }
+    }
+
+    private func selection(_ original: ResultLink, included: Bool) -> ResultLink {
+        guard !included, endings.contains(original.id) else { return original }
+        var link = original
+        link.ending = true
+        return link
     }
 
     private func heading(_ result: ResultSummary) -> some View {

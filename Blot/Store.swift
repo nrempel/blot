@@ -51,8 +51,7 @@ struct ReplyReview: Identifiable {
     func answerExcerpt(ending: Bool) -> String? {
         guard let text = priorAnswer else { return nil }
         if ending && hasLongAnswer {
-            let label = "[Earlier text omitted]\n"
-            return label + text.suffix(6000 - label.count)
+            return ResultSummary.endingExcerpt(text)
         }
         return String(text.prefix(6000))
     }
@@ -3157,14 +3156,16 @@ final class Store: ObservableObject {
         return AnswerPair(turn, in: channel, owner: state.owner)
     }
 
-    func prepareDecision(_ pair: AnswerPair, question: String, includeFile: Bool = false) throws {
+    func prepareDecision(
+        _ pair: AnswerPair, question: String, includeFile: Bool = false, endings: Set<UUID> = []
+    ) throws {
         var next = state
         guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             !includeFile || pair.originalFile != nil, answerPair(pair.id) == pair,
             let index = next.channels.firstIndex(where: { $0.id == pair.channel }),
             next.channels[index].makeRoom(saving: pair.saving, owner: state.owner)
         else { throw Problem("The answers or draft changed. Review both answers again.") }
-        next.channels[index].references = pair.answers.map(\.link)
+        next.channels[index].references = try pair.selected(endings).map(\.link)
         next.channels[index].passage = includeFile ? pair.originalFile : nil
         next.channels[index].draft = question
         guard checkpointState(next) else {

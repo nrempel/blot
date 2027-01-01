@@ -235,6 +235,51 @@ func checkSnapshots() async throws {
     assert(pair.answers[1].truncated && pair.answers[1].excerpt.count == 6000)
     assert(pair.originalFile?.text == "Private details")
     do {
+        let folder = root.appendingPathComponent("endings")
+        let local = Store(localFolder: folder)
+        local.state = store.state
+        let right = pair.answers[1].id
+        rejects { try local.prepareDecision(pair, question: "Weigh", endings: [pair.answers[0].id]) }
+        assert(local.channel.draft == "Keep this" && local.channel.savedDrafts == nil)
+        let chosen = try pair.selected([right])
+        assert(chosen.first == pair.answers.first && chosen[1].excerpt.count == 6000)
+        assert(chosen[1].excerpt.hasPrefix("[Earlier text omitted]") && chosen[1].excerpt.hasSuffix("End"))
+        try local.prepareDecision(pair, question: "Weigh", endings: [right])
+        let reopened = Store(localFolder: folder)
+        assert(reopened.channel.references == chosen.map(\.link))
+        var preview = reopened.channel
+        let request = preview.submit()!
+        let input = try reopened.state.input(for: request, in: preview).compactMap { $0["content"] }
+        assert(input.last!.hasSuffix(chosen[1].excerpt) && !input.joined().contains(pair.answers[1].excerpt))
+        assert(reopened.selectAnswer(chosen[1].link, in: preview.id, adding: false))
+        assert(reopened.channel.references == [chosen[0].link])
+        reopened.channel.turns[1].workers[1].generation = UUID()
+        assert(!reopened.selectAnswer(chosen[1].link, in: preview.id, adding: true))
+
+        let origin = local.channel.id
+        local.channel.turns[0].workers[0].answer =
+            "Private opening" + String(repeating: "🧭", count: 6100) + "Conclusion"
+        var end = local.state.results(in: origin, matching: "Private opening")[0].link
+        end.ending = true
+        local.channel.references = [end]
+        var single = local.channel
+        let worker = single.submit()!
+        let quoted = try local.state.input(for: worker, in: single).compactMap { $0["content"] }
+        assert(!quoted.joined().contains("Private opening") && !quoted.joined().contains("Earlier question"))
+        assert(quoted.last!.hasSuffix("Conclusion"))
+        local.channel.sharingGrant = UUID()
+        assert(local.createChannel(named: "Second"))
+        var shared = local.state.results(in: local.channel.id, matching: "Private opening")[0].link
+        shared.ending = true
+        assert(local.selectAnswer(shared, in: local.channel.id, adding: true))
+        assert(local.state.reviewed(shared, in: local.channel.id)?.excerpt.count == 6000)
+        local.state.channels[0].sharingGrant = UUID()
+        assert(local.state.reviewed(shared, in: local.channel.id) == nil)
+        print(
+            "Answer endings preserved paired ordering, single-source privacy, restoration and grant withdrawal"
+        )
+    }
+    do {
         let folder = root.appendingPathComponent("source")
         let local = Store(localFolder: folder)
         local.state = store.state

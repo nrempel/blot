@@ -344,6 +344,18 @@ struct AnswerPair: Identifiable, Equatable {
     let answers: [ResultSummary]
     let titles: [String]
     let corrections: [[String]]
+    let endings: [UUID: ResultSummary]
+
+    func selected(_ ids: Set<UUID>) throws -> [ResultSummary] {
+        guard ids.isSubset(of: endings.keys) else {
+            throw Problem("Check the selected answer endings again.")
+        }
+        return try answers.map { answer in
+            guard ids.contains(answer.id) else { return answer }
+            guard let ending = endings[answer.id] else { throw Problem.invalid }
+            return ending
+        }
+    }
     let originalFile: Passage?
     let saving: DraftToSave?
 
@@ -367,6 +379,12 @@ struct AnswerPair: Identifiable, Equatable {
         originalFile = file == turn.workers[1].passage ? file : nil
         titles = turn.workers.map(\.title)
         answers = turn.workers.map { ResultSummary(origin: origin, turn: turn, worker: $0, local: true) }
+        var alternatives = [UUID: ResultSummary]()
+        for (worker, answer) in zip(turn.workers, answers) where answer.truncated {
+            alternatives[answer.id] = ResultSummary(
+                origin: origin, turn: turn, worker: worker, local: true, ending: true)
+        }
+        endings = alternatives
         saving = origin.draftToSave(owner: owner)
     }
 }

@@ -639,7 +639,7 @@ struct Channel: Codable, Identifiable {
             turn.omitFromContext != true
                 && !links.contains {
                     $0.channel == id && $0.turn == turn.id
-                        && ($0.formatSample == true || turn.workers.count == 2)
+                        && ($0.formatSample == true || $0.ending == true || turn.workers.count == 2)
                 }
         }.flatMap(\.workers).filter(\.isConversationContext)
     }
@@ -1910,6 +1910,7 @@ struct ResultLink: Codable, Hashable, Identifiable {
     let generation: UUID
     let grant: UUID?
     var formatSample: Bool?
+    var ending: Bool?
     var id: UUID { generation }
 
     func label(at index: Int) -> String {
@@ -1926,7 +1927,15 @@ struct ResultSummary: Identifiable, Equatable {
     let truncated: Bool
     var id: UUID { link.id }
 
-    init(origin: Channel, turn: Turn, worker: Worker, local: Bool, sample: SavedAnswer? = nil) {
+    static func endingExcerpt(_ text: String) -> String {
+        let label = "[Earlier text omitted]\n"
+        return label + text.suffix(6000 - label.count)
+    }
+
+    init(
+        origin: Channel, turn: Turn, worker: Worker, local: Bool, sample: SavedAnswer? = nil,
+        ending: Bool = false
+    ) {
         let generation: UUID
         if case .generation(let saved) = sample?.id {
             generation = saved
@@ -1935,15 +1944,16 @@ struct ResultSummary: Identifiable, Equatable {
         }
         link = ResultLink(
             channel: origin.id, turn: turn.id, worker: worker.id, generation: generation,
-            grant: local ? nil : origin.sharingGrant, formatSample: sample == nil ? nil : true)
+            grant: local ? nil : origin.sharingGrant, formatSample: sample == nil ? nil : true,
+            ending: ending ? true : nil)
         channelName = origin.name
         date = sample?.date ?? (sample == nil ? worker.updated : nil) ?? turn.date
         title =
             worker.role == nil && worker.specialist == nil ? turn.prompt : worker.title + " · " + turn.prompt
         let text = sample?.text ?? worker.answer
         let prefix = text.prefix(6000)
-        excerpt = String(prefix)
         truncated = prefix.endIndex != text.endIndex
+        excerpt = ending && truncated ? Self.endingExcerpt(text) : String(prefix)
     }
 }
 
@@ -2003,7 +2013,7 @@ extension Workspace {
             let worker = turn.workers.first(where: { $0.id == link.worker })
         else { return nil }
         if link.formatSample == true {
-            guard origin.id == destination, link.grant == nil else { return nil }
+            guard origin.id == destination, link.grant == nil, link.ending != true else { return nil }
             let matches = worker.savedAnswers.filter { $0.id == .generation(link.generation) }
             guard matches.count == 1, let answer = matches.first, answer.phase == .finished,
                 answer.instruction != nil
@@ -2012,7 +2022,11 @@ extension Workspace {
         }
         guard worker.generation == link.generation, worker.phase == .finished, !worker.answer.isEmpty
         else { return nil }
-        return ResultSummary(origin: origin, turn: turn, worker: worker, local: origin.id == destination)
+        let summary = ResultSummary(
+            origin: origin, turn: turn, worker: worker, local: origin.id == destination,
+            ending: link.ending == true)
+        guard link.ending != true || summary.truncated else { return nil }
+        return summary
     }
 
     func results(in destination: UUID, matching query: String, limit: Int = 60) -> [ResultSummary] {

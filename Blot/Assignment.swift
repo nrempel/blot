@@ -1259,6 +1259,7 @@ private struct DecisionDraft: View {
     let pair: AnswerPair
     @State private var question: String
     @State private var includeFile = false
+    @State private var endings = Set<UUID>()
     @State private var issue: String?
 
     init(pair: AnswerPair) {
@@ -1311,11 +1312,18 @@ private struct DecisionDraft: View {
                                 .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
-                        Text(verbatim: answer.excerpt).textSelection(.enabled)
+                        if let ending = pair.endings[answer.id] {
+                            AnswerPortion(id: answer.id, endings: $endings, number: index + 1)
+                                .accessibilityIdentifier("decision-portion-" + String(index + 1))
+                            Text(verbatim: endings.contains(answer.id) ? ending.excerpt : answer.excerpt)
+                                .textSelection(.enabled)
+                        } else {
+                            Text(verbatim: answer.excerpt).textSelection(.enabled)
+                        }
                     } header: {
                         Text(verbatim: "Answer " + String(index + 1) + " · " + pair.titles[index])
                     } footer: {
-                        if answer.truncated { Text("Only the first 6,000 characters are included.") }
+                        if answer.truncated { Text("Only the excerpt shown here is included.") }
                     }
                 }
             }
@@ -1328,7 +1336,8 @@ private struct DecisionDraft: View {
             .safeAreaBar(edge: .bottom) {
                 Button {
                     do {
-                        try store.prepareDecision(pair, question: question, includeFile: includeFile)
+                        try store.prepareDecision(
+                            pair, question: question, includeFile: includeFile, endings: endings)
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 } label: {
