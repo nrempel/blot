@@ -367,6 +367,22 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 **Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
 
+## Review before anything is published
+
+**This is off in every build today.** Blot has no connection that can change anything in another service, so you won’t see this card yet. Investigations only read. Asking Blot to look into something never lets it publish.
+
+When a later build can open a pull request or post a comment on GitHub, the decision appears as a card under the request that asked for it. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
+
+| Choice | What happens |
+| --- | --- |
+| **Open PR** or **Post comment** | Approves the text on screen once. Blot checks access again, then sends one request. |
+| **Edit** | Changes the title or text. The destination and account are fixed. An edited card needs its own decision. |
+| **Decline** | Closes the decision. Nothing is sent. |
+
+Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
+
+If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
+
 ## Review or share a result
 
 **See what changed.** In **Work and results**, open a finished answer and choose **Compare answers**. Pick another version from the same thread or search finished answers in this channel. **Reference** is the answer you picked for comparison. **Selected** is the one you opened first. Blot groups changed lines together and skips unchanged passages. Expand either answer to read it in full. For answers over 256 lines or 64 KiB, Blot shows an excerpt around the first difference. The comparison runs locally, uses no ChatGPT requests and leaves your draft and export unchanged.

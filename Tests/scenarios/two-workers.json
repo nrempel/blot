@@ -1,0 +1,30 @@
+{
+  "rules": [
+    {
+      "match": "Compare the launch plan",
+      "role_match": "Answer the user's question directly",
+      "steps": [
+        {
+          "chunks": [
+            "Main worker started. ",
+            "Main worker finished."
+          ],
+          "stall_ms": 10000
+        }
+      ]
+    },
+    {
+      "match": "Compare the launch plan",
+      "role_match": "Independently check the request",
+      "steps": [
+        {
+          "chunks": [
+            "Review worker started. ",
+            "Review worker finished."
+          ],
+          "stall_ms": 10000
+        }
+      ]
+    }
+  ]
+}

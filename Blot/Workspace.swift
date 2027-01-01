@@ -49,6 +49,7 @@ struct Workspace: Codable {
         else { throw CocoaError(.fileReadCorruptFile) }
         for i in channels.indices {
             channels[i].pauseRunning()
+            channels[i].recoverWrites()
         }
     }
 
@@ -147,6 +148,8 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    /// Decisions about actions outside Blot. See WriteApproval.swift.
+    var writes: [WriteProposal]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -508,6 +511,7 @@ struct Channel: Codable, Identifiable {
         var revised = turns[i].workers[j]
         if continuing && (!revised.canContinueAnswer || reviewedBytes != nil) { return nil }
         updates?.removeAll { $0 == target }
+        if !continuing { withdrawWrites(from: turns[i].id) }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
         if !revised.answer.isEmpty {
@@ -665,7 +669,7 @@ struct Channel: Codable, Identifiable {
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
-            input.append(["role": "assistant", "content": prior.contextAnswer])
+            if !prior.answer.isEmpty { input.append(["role": "assistant", "content": prior.contextAnswer]) }
         }
         if let specialist = worker.specialist {
             input.append(["role": "user", "content": specialist.context])
@@ -1309,7 +1313,12 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     var previous: [String] = []
-    var isConversationContext: Bool { specialist == nil && phase == .finished && !answer.isEmpty }
+    var voiceInterruptedContext: Bool?
+    var isConversationContext: Bool {
+        specialist == nil
+            && ((phase == .finished && !answer.isEmpty)
+                || (phase == .stopped && voiceInterruptedContext == true))
+    }
     var contextRequest: String { instructions.joined(separator: "\n") }
     var contextAnswer: String { String(answer.prefix(6000)) }
     // Older archives omitted empty runs. Keep unknown positions unassigned.
