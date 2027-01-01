@@ -86,14 +86,14 @@ def main():
     timing.add_argument("--allow-later", action="store_true",
                         help="Allow one phone-approved read per new job within 24 hours")
     parser.add_argument("--allow-return", action="store_true",
-                        help="With --allow-later, offer read-only recovery until one hour after the chosen time")
+                        help="Offer read-only recovery until one hour after the chosen time")
     parser.add_argument("--allow-inspection", action="store_true",
                         help="Allow the paired phone to scroll an isolated public page before capture")
     parser.add_argument("--qr", action="store_true",
                         help="Show an optional scannable code in this private terminal (requires qrcode)")
     args = parser.parse_args()
-    if args.allow_return and not args.allow_later:
-        parser.error("Use --allow-return with --allow-later.")
+    if args.allow_return and not (args.allow_later or args.independent):
+        parser.error("Use --allow-return with --allow-later or --independent.")
     if (args.allow_later or args.independent) and args.resume:
         parser.error("Resume only checks an existing job.")
     if len(args.page or args.resume or []) > 2:
@@ -159,7 +159,7 @@ def main():
                             print("QR unavailable. Use manual entry or install qrcode and use a UTF-8 terminal.")
                 print("Pairing and browser control expire in ten minutes.")
                 if returns:
-                    print("If selected on the phone, status access lasts until one hour after the read.")
+                    print("Keep this listener open for phone recovery until one hour after an opted-in read.")
                 if args.independent:
                     print("Scheduled reads continue after Control-C. Stop one with python3 Host/jobs.py stop JOB_ID.")
                 if args.allow_later:

@@ -505,7 +505,7 @@ extension Inference {
         }
 
         func returnDeadline(for due: Int?) -> Double? {
-            guard let due, independent != true, allowReturn == true, allowLater == true, supportsRecovery,
+            guard let due, allowReturn == true, allowLater == true, supportsRecovery,
                 canStart
             else {
                 return nil
@@ -531,7 +531,7 @@ extension Inference {
                 ticket.key.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem.invalid }
             if ticket.scheduledReturn == true {
-                guard ticket.onAppReturn == true, job.independent != true, job.inspection != true,
+                guard ticket.onAppReturn == true, job.inspection != true,
                     let due = job.scheduledFor,
                     Double(due) <= now.timeIntervalSince1970 + 86410,
                     ticket.expires == Double(due) + 3600

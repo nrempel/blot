@@ -151,7 +151,15 @@ Keep the computer awake, signed in and connected, with Docker running. This mode
 
 After launch the independent process checks the same container for up to two minutes and saves the validated result in `~/.blot-jobs/JOB_ID/evidence.json`. No phone or listener needs to be open. The process never retries the page fetch. If collection times out or Docker becomes unavailable, check the original job before removing the container. Use `python3 Host/jobs.py release JOB_ID` once the browser exits to retain its receipt and remove the container and raw HTML.
 
-After closing the terminal, open a fresh one and run `python3 Host/private_phone.py --resume JOB_ID` to collect the result. Reconnect in the original channel. A saved status key only works while the original listener stays available. This mode has no extended return window and cannot be combined with `--allow-later` or `--allow-return`. Ordinary scheduled reads still use the original terminal.
+For automatic recovery after the ten-minute pairing window, use both options when you create the invitation.
+
+```sh
+python3 Host/private_phone.py --independent --allow-return --page https://www.iana.org/help/example-domains
+```
+
+Choose **Read later** and **Reconnect after closing** before scheduling. You can close Blot and return in any channel until one hour past the chosen time. The phone can check only that job with its saved key. Pairing and control still close after ten minutes. Leave the pairing terminal open for automatic recovery.
+
+Closing that terminal ends access but leaves the approved read running. In a fresh terminal, run `python3 Host/private_phone.py --resume JOB_ID` to collect the result. Reconnect in the original channel. A new invitation does not restore the earlier key. Use either `--independent` or `--allow-later` for scheduling. Ordinary scheduled reads still depend on the original terminal.
 
 ### Recover a scheduled read after restarting the computer
 

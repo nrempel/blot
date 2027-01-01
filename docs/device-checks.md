@@ -426,6 +426,8 @@ Use [an independent invitation](../Host/README.md#close-the-terminal-before-a-sc
 
 Schedule an independent read far enough ahead to restart your private test computer. Restart before dispatch and restore Docker. Reconnect using the same job ID. Check **Scheduled read paused**, Needs You and the preserved draft, including after relaunch. Follow [computer recovery](../Host/README.md#recover-a-scheduled-read-after-restarting-the-computer). Check status again before the deadline. Confirm the warning clears and the original time remains. Verify one fetch and a single reviewable result.
 
+Run the private host with `--independent --allow-return`. Pick a time beyond the ten-minute pairing window and enable **Reconnect after closing**. Check the displayed expiration, schedule once, switch channels, type a draft and terminate Blot. Keep the pairing terminal open. After the read, reopen Blot in the other channel. Verify the original channel receives the result without a code, the draft stays put and no stop or start is possible with the saved key. Repeat without opting in and verify the phone needs a new invitation after ten minutes. Closing the listener should end recovery with the original key and leave the independent read intact.
+
 For two simultaneous independent reads use two `--page` arguments and separate channels. Close Blot and the listener before the chosen time. Confirm both job directories contain finished evidence before requesting status. Release both test containers, then reconnect with two `--resume` arguments. Review in reverse order and verify each page, draft and channel. Neither review should start another read.
 
 ## One scheduled browser read

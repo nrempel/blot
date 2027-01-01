@@ -174,7 +174,18 @@ import Foundation
     let scheduledRead = try independentGrant.request(.start, job: detached)
     assert(scheduledRead.url!.path == laterRequest.url!.path + "/independent")
     independentGrant.allowReturn = true
-    assert(independentGrant.returnDeadline(for: due) == nil)
+    do {
+        let approved = try independentGrant.request(.start, job: detached, recoverAfterClose: true)
+        assert(approved.url!.path == scheduledRead.url!.path + "/return")
+        let ticket = try independentGrant.ticket(for: detached, onAppReturn: true)
+        assert(ticket.expires == Double(due) + 3600)
+        let restored = try LocalBrowserGrant.restore(ticket, for: detached, now: now.addingTimeInterval(700))
+        let check = try restored.request(.check, job: detached)
+        assert(check.httpMethod == "GET" && !check.url!.path.contains("/at/"))
+        rejects { _ = try restored.request(.start, job: detached) }
+        rejects { _ = try restored.request(.stop, job: detached) }
+        rejects { _ = try LocalBrowserGrant.restore(ticket, for: later) }
+    }
     let independentReceipt = try JSONSerialization.data(withJSONObject: [
         "id": detached.id.uuidString, "url": detached.address, "status": "scheduled",
         "scheduledFor": due, "independent": true,
@@ -928,8 +939,8 @@ import Foundation
             start ? .start : .check, job: job, recoverAfterClose: exchange.recoverAfterClose == true)
         let schedulePath =
             (exchange.due.map { "/at/" + String($0) } ?? "")
-            + (exchange.recoverAfterClose == true ? "/return" : "")
             + (exchange.independent == true ? "/independent" : "")
+            + (exchange.recoverAfterClose == true ? "/return" : "")
         let suffix = exchange.inspection == true && start ? "/inspect" : ""
         guard action == "private-inspect" || grant.canStart == start,
             request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"

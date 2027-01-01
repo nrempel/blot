@@ -1598,3 +1598,11 @@ Local scripts/test.sh, lint, Swift parsing and project checks passed. Verified p
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53139111724) passed at 4f70994. Select several keeps two to eight passage choices across searches. Review shows their original order and suggests separate deadlines around known planner items. Changing the selection preserves explicit edits on retained passages. Save rechecks the source version and channel and commits all private entries together without sending a request, setting alerts or editing Calendar.
 
 Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Covered repeated text, selection changes, stale versions, account changes, calendar overlaps, invalid edits, storage failure, relaunch and source deletion. Include Back, search, VoiceOver, large text and the keyboard in the next combined Apple review. No new hosted tour.
+
+## Recover an independent read beyond pairing expiry
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53140054852) passed on 5e2591e. A private computer can offer both independent scheduling and extended read-only recovery. When the person also enables Reconnect after closing, the original listener accepts a job-specific GET key until one hour after the chosen time. Closing the listener ends that access. The approved process can still archive the result for manual reconnection.
+
+Local scripts/test.sh, strict lint and all 21 private HTTPS checks with live Chromium and QR passed. A Swift reservation client exited before dispatch. After evidence landed without polling, the listener clock advanced past control expiry. The saved key recovered the page in the original channel without disturbing the open draft. Stop, an expired control key and a read at the final deadline were denied. Separate tests covered two independent results after container removal and inspection handback after listener restart.
+
+This used localhost TLS, a pipe in place of Keychain and public pages. Check the longer opt-in path over a private network with a real Debug iPhone. No automatic AI requests, fresh starts, hosted computer provisioning or release access.

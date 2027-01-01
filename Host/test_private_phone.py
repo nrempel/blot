@@ -255,6 +255,54 @@ class Pairing(unittest.TestCase):
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
+    @unittest.skipUnless(LIVE, "Pass --live for independent read-only recovery")
+    def test_independent_return_live(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        folder = self.root / self.job
+        windows = ScheduledReturns()
+        try:
+            with sessions(self.root, [(self.job, PAGES[0])], private=self.private,
+                          independent=True, returns=windows):
+                grant = self.request()[1]
+                due = int(time.time()) + 5
+                path, ticket = self.reserve_with_ticket(archive, due=due, independent=True, recoverAfterClose=True)
+                self.assertEqual(path, self.path + "/at/" + str(due) + "/independent/return")
+                control = "Bearer " + grant["secret"]
+                read = "Bearer " + json.loads(ticket)["key"]
+                self.assertNotIn(grant["secret"].encode(), ticket)
+                self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=read)[0], 403)
+                self.assertEqual(windows.deadline(), 0)
+                status, receipt = self.request(path, "PUT", PAGES[0], Authorization=control)
+                self.assertEqual((status, receipt["independent"]), (202, True))
+                self.assertEqual(windows.deadline(self.job), due + 3600)
+                # Wait for durable evidence without polling or driving the worker.
+                for _ in range(155):
+                    if (folder / "evidence.json").exists():
+                        break
+                    time.sleep(1)
+                self.assertTrue((folder / "evidence.json").exists())
+                with patch("loopback.time") as clock:
+                    clock.time.return_value = grant["expires"] + 1
+                    self.assertEqual(self.request(self.path, "GET", None, Authorization=control)[0], 403)
+                    self.assertEqual(self.request(self.path, "DELETE", None, Authorization=read)[0], 403)
+                    status, receipt = self.request(self.path, "GET", None, Authorization=read)
+                    self.assertEqual((status, receipt["status"]), (200, "finished"))
+                    self.assertEqual(client("private-read", archive, {
+                        "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
+                    }), "recovered read-only")
+                    self.assertEqual(client("attach", archive, self.job), "attached " + PAGES[0])
+                    clock.time.return_value = due + 3600
+                    self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 403)
+                print("Detached Chromium result recovered with the original read-only ticket after simulated control expiry")
+        finally:
+            if (folder / "schedule.json").exists():
+                reconcile(self.root, self.job, "stop")
+            if (folder / "source.json").exists():
+                container, state = inspect(folder)
+                if state["Status"] == "exited":
+                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+
     def test_independent_disconnect(self):
         children = []
         def capture(folder, record):
@@ -289,6 +337,7 @@ class Pairing(unittest.TestCase):
             path = self.path + "/at/" + str(due)
             self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 403)
             path += "/independent"
+            self.assertEqual(self.request(path + "/return", "PUT", PAGES[0], Authorization=auth)[0], 403)
             self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=read)[0], 403)
             self.assertEqual(self.request(path, "PUT", PAGES[1], Authorization=auth)[0], 400)
             self.assertFalse((self.root / self.job).exists())

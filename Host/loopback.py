@@ -20,12 +20,12 @@ class ScheduledReturns:
         self._deadlines = {}
         self._lock = Lock()
 
-    def reserve(self, root, identifier, url, due, expires):
+    def reserve(self, root, identifier, url, due, expires, *, independent=False):
         # Serialize the last accepted reservation with the listener's expiry check.
         with self._lock:
             if time.time() >= expires:
                 return None
-            reservation = schedule(root, identifier, url, due)
+            reservation = schedule(root, identifier, url, due, independent=independent)
             self._deadlines[identifier] = reservation["scheduledFor"] + 3600
             return reservation
 
@@ -48,7 +48,7 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
     """Share a listener, never an authorization, between two private jobs."""
     if len(jobs) not in (1, 2) or len({key for key, _ in jobs}) != len(jobs):
         raise ValueError("Expected one or two distinct jobs")
-    if independent and (not private or on_schedule is not None or returns is not None):
+    if independent and (not private or on_schedule is not None):
         raise ValueError("Independent reads require a separate private invitation")
     codes = []
     if private:
@@ -195,13 +195,13 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                 if not grant.get("allowInspection") or (not self.inspecting and self.path != path):
                     return self.reply(403)
             elif self.path != path:
-                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})(/return|/independent)?", self.path)
+                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})(/independent)?(/return)?", self.path)
                 if not match or self.command != "PUT" or not grant.get("allowLater"):
                     return self.reply(404)
                 self.due = int(match[1])
                 if (match[2] == "/independent") != independent:
                     return self.reply(403)
-                self.recover = match[2] == "/return"
+                self.recover = match[3] == "/return"
                 if self.recover and not grant.get("allowReturn"):
                     return self.reply(403)
             with operations[identifier]:
@@ -230,7 +230,8 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                     selections[identifier] = selected = requested
                     if self.due is not None:
                         if self.recover:
-                            reservation = returns.reserve(root, identifier, selected, self.due, expires)
+                            reservation = returns.reserve(root, identifier, selected, self.due, expires,
+                                                          independent=independent)
                             if reservation is None:
                                 return self.reply(403)
                         else:

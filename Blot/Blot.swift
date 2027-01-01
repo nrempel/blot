@@ -2055,6 +2055,12 @@ struct PlanNotice: View {
                         "Reopening Blot in any channel checks this job. Read-only access stays in Keychain until \(until)."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
+                    if later && grant.independent == true {
+                        Text(
+                            "Keep the pairing terminal open for automatic reconnection. If you close it, the read continues and you’ll need a new code for this job."
+                        )
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if deadline != nil {
                         let end = Date(timeIntervalSince1970: grant.expires).formatted(
                             date: .omitted, time: .shortened)
