@@ -255,3 +255,9 @@ Before signing in, type a plain draft and use **+ → Make follow-up**. Cancel a
 ## Plan acknowledgement and model choice
 
 On first plan approval, verify the usage message appears after model loading. Dismiss with **Got it**, open **… → Manage usage** and confirm it opens ChatGPT usage settings. Select a second listed model, leave a draft and relaunch. Verify the selection survives and the draft is unsent. Switch workspaces, acknowledge the other plan once and check the two choices remain independent. Return to the first account and check the welcome stays dismissed. With a saved model missing from a fresh list, verify Send stays unavailable in the conversation and worker thread until you select another listed model. Check VoiceOver announces the current choice and the usage link.
+
+## Return to a different channel during a private browser read
+
+With the [Debug private browser](../Host/README.md#pair-a-debug-iphone-over-private-https), approve one public read with **Reconnect after closing**. Switch to a second channel, leave a draft and terminate Blot. Reopen before the key expires while the original host listener is running. Expect the second channel and draft to stay selected. Open Channels and look for the globe on the first channel. Review the returned page without attaching it. No model request should occur.
+
+Repeat with reconnection off and confirm there is no automatic retrieval. A saved key from the older, channel-only flow should wait for its original channel. Try an archived channel and an account switch. Neither should trigger a new check of the inaccessible job. A restarted listener requires a fresh code for the same ID. Verify that archived, completed and expired jobs do not get started again.

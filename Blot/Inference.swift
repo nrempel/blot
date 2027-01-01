@@ -474,14 +474,20 @@ extension Inference {
             let job: SnapshotJob
             let expires: Double
             fileprivate let key: String
+            // Older invitations only disclosed recovery in the original channel.
+            var onAppReturn: Bool?
+
+            func allowsRecovery(selected: UUID) -> Bool {
+                selected == job.channel || onAppReturn == true
+            }
         }
 
-        func ticket(for job: SnapshotJob) throws -> Ticket {
+        func ticket(for job: SnapshotJob, onAppReturn: Bool = false) throws -> Ticket {
             guard supportsRecovery, let readSecret, readSecret != secret,
                 readSecret.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem.invalid }
             _ = try request(.check, job: job)
-            return Ticket(job: job, expires: expires, key: readSecret)
+            return Ticket(job: job, expires: expires, key: readSecret, onAppReturn: onAppReturn ? true : nil)
         }
 
         static func restore(_ ticket: Ticket, for job: SnapshotJob, now: Date = .now) throws -> Self {
@@ -678,11 +684,10 @@ extension Inference {
             try? update { _ in }
         }
 
-        func restore(_ job: SnapshotJob) -> LocalBrowserGrant? {
+        func savedTicket(_ job: SnapshotJob) -> LocalBrowserGrant.Ticket? {
             var found: Ticket?
             try? update { found = $0.first { $0.job == job } }
-            guard let found else { return nil }
-            return try? LocalBrowserGrant.restore(found, for: job)
+            return found
         }
     }
 #endif

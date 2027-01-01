@@ -1313,13 +1313,9 @@ struct PlanNotice: View {
         @State private var recoverAfterClose = false
 
         private var recoverable: SnapshotJob? {
-            guard visible, privateConnection, phase == .active, grant == nil, !pairing, !busy,
-                !store.tour, !store.identityMismatch, store.historyAvailable, !store.loading,
-                store.channel.archived != true, store.channel.snapshotProgress?.preview == nil,
-                let job = store.channel.snapshotJob, job.computer != nil, job.owner == store.state.owner,
-                job.channel == store.channel.id
+            guard privateConnection, let destination, phase == .active, grant == nil, !pairing, !busy
             else { return nil }
-            return job
+            return store.recoverableBrowser(in: destination)
         }
         @State private var grant: LocalBrowserGrant?
         @State private var watching: UUID?
@@ -1407,9 +1403,10 @@ struct PlanNotice: View {
                     store.issue = "Reconnect the browser on your computer."
                 }
             }
-            .task(id: recoverable?.id) {
-                guard let job = recoverable, let saved = await BrowserTickets.shared.restore(job),
-                    !Task.isCancelled, recoverable == job, store.pendingBrowser(saved) == job
+            .task(id: recoverable.map { $0.id.uuidString + (visible ? ".open" : ".away") }) {
+                guard let job = recoverable, let ticket = await BrowserTickets.shared.savedTicket(job),
+                    !Task.isCancelled, recoverable == job,
+                    let saved = store.recoverBrowser(ticket, in: job.channel)
                 else { return }
                 pairedChannel = job.channel
                 submitted = true
@@ -1514,7 +1511,7 @@ struct PlanNotice: View {
                                         Toggle("Reconnect after closing", isOn: $recoverAfterClose)
                                         if recoverAfterClose {
                                             Text(
-                                                "When you reopen this channel, Blot checks this job using read-only access saved in Keychain until "
+                                                "When you reopen Blot, even in another channel, it checks this job using read-only access saved in Keychain until "
                                                     + Date(timeIntervalSince1970: grant.expires).formatted(
                                                         date: .omitted, time: .shortened)
                                                     + ". Keep the computer connected."

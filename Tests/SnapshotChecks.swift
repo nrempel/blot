@@ -84,6 +84,39 @@ import Foundation
         rejects { _ = try LocalBrowserGrant.restore(ticket, for: foreign) }
         rejects { _ = try recovered.request(.check, job: foreign) }
     }
+    let other = Channel(name: "Keep open", draft: "Unrelated draft")
+    let folder = root.appendingPathComponent("arrival")
+    let recoveryStore = Store(localFolder: folder)
+    recoveryStore.state.owner = job.owner
+    var original = store.channel
+    original.snapshotJob = articleJob
+    recoveryStore.state.channels = [original, other]
+    recoveryStore.state.selected = other.id
+    assert(recoveryStore.save())
+    let returned = Store(localFolder: folder)
+    assert(returned.recoverBrowser(ticket, in: original.id) == nil)
+    let expanded = try selected.ticket(for: articleJob, onAppReturn: true)
+    let encoded = try JSONEncoder().encode(expanded)
+    let permitted = try JSONDecoder().decode(LocalBrowserGrant.Ticket.self, from: encoded)
+    let resume = returned.recoverBrowser(permitted, in: original.id)!
+    assert(resume.readOnly && !resume.canStart)
+    assert(returned.recoverBrowser(permitted, in: other.id) == nil)
+    returned.state.channels[0].archived = true
+    assert(returned.recoverBrowser(permitted, in: original.id) == nil)
+    assert(returned.pendingBrowser(resume) == nil)
+    returned.state.channels[0].archived = nil
+    returned.state.owner = UUID()
+    assert(returned.recoverBrowser(permitted, in: original.id) == nil)
+    returned.state.owner = job.owner
+    try returned.recordSnapshot(articleJob, response: receipt("finished", address: article), status: 200)
+    assert(returned.recoverBrowser(permitted, in: original.id) == nil)
+    assert(returned.channel.id == other.id && returned.channel.draft == other.draft)
+    assert(returned.channel.passage == nil && returned.pageReview == nil)
+    assert(returned.pageReview(in: returned.state.channels[0])?.job == articleJob)
+    assert(returned.state.channels.allSatisfy { $0.turns.isEmpty })
+    print(
+        "Opt-in browser recovery across channels respects earlier permissions, archive and account boundaries"
+    )
     print("Read-only browser recovery, expiry, account binding and reduced credentials passed")
     let articleFile = try Passage(snapshot: receipt("finished", address: article))
     assert(articleFile.source?.link?.absoluteString == article)
@@ -244,12 +277,18 @@ import Foundation
         }
         let recovery = try JSONDecoder().decode(Recovery.self, from: input)
         let ticket = try JSONDecoder().decode(Grant.Ticket.self, from: recovery.ticket)
-        guard let job = store.channel.snapshotJob else { throw Problem.invalid }
-        let grant = try Grant.restore(ticket, for: job)
+        let job = ticket.job
+        let current = store.channel
+        guard current.id != job.channel, current.draft == "Keep writing",
+            let grant = store.recoverBrowser(ticket, in: job.channel)
+        else { throw Problem.invalid }
         let request = try grant.request(.check, job: job)
         guard grant.readOnly, request.httpMethod == "GET", store.pendingBrowser(grant) == job,
             case .ready = try store.recordSnapshot(job, response: recovery.result, status: 200),
-            store.channel.passage == nil, store.channel.turns.isEmpty
+            store.channel.id == current.id, store.channel.draft == current.draft,
+            store.channel.passage == nil, store.channel.turns.isEmpty, store.pageReview == nil,
+            let origin = store.state.channels.first(where: { $0.id == job.channel }),
+            store.pageReview(in: origin)?.job == job, origin.passage == nil, origin.turns.isEmpty
         else { throw Problem.invalid }
         print("recovered read-only")
         return
@@ -290,7 +329,10 @@ import Foundation
                 // Never route it to standard output, logs or the workspace.
                 guard let fd = Int32(name), fd > 2 else { throw Problem.invalid }
                 let pipe = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job)))
+                guard store.createChannel(named: "Elsewhere") else { throw Problem.invalid }
+                store.channel.draft = "Keep writing"
+                guard store.save() else { throw Problem.invalid }
+                try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job, onAppReturn: true)))
             }
             print("reserved")
         } else {
@@ -367,13 +409,19 @@ import Foundation
         }
         try store.finishSnapshot(review, choice: .attach)
         let restored = Store(localFolder: folder)
-        let draft = restored.state.channels.count == 1 ? "Review before sending" : "Review " + job.address
+        let article = job.address.hasPrefix(BrowserSource.wikipedia)
+        let draft =
+            restored.state.channels.count == 1 || article ? "Review before sending" : "Review " + job.address
         assert(restored.channel.passage == file && restored.channel.draft == draft)
         if let frame = restored.channel.passage?.source?.viewport {
             assert(frame.valid && !file.modelContent.contains(frame.png.base64EncodedString()))
             assert(!file.source!.citation.contains(frame.png.base64EncodedString()))
         }
         for other in restored.state.channels where other.id != origin.id {
+            if article {
+                assert(other.name == "Elsewhere" && other.draft == "Keep writing" && other.passage == nil)
+                continue
+            }
             let url = other.snapshotJob?.address ?? other.passage?.source?.address
             assert(url != nil && url != job.address && other.draft == "Review " + url!)
         }

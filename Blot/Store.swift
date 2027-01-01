@@ -2306,10 +2306,30 @@ final class Store: ObservableObject {
 
 #if DEBUG || targetEnvironment(simulator) || !os(iOS)
     extension Store {
+        func recoverableBrowser(in destination: UUID) -> SnapshotJob? {
+            guard !locked, !identityMismatch, !tour, !loading, !away,
+                let channel = state.channels.first(where: { $0.id == destination }),
+                channel.archived != true, channel.snapshotProgress?.preview == nil,
+                let job = channel.snapshotJob, job.computer != nil, job.channel == destination,
+                job.owner == state.owner
+            else { return nil }
+            return job
+        }
+
+        func recoverBrowser(_ ticket: LocalBrowserGrant.Ticket, in destination: UUID) -> LocalBrowserGrant? {
+            guard ticket.allowsRecovery(selected: state.selected),
+                let job = recoverableBrowser(in: destination),
+                let grant = try? LocalBrowserGrant.restore(ticket, for: job),
+                pendingBrowser(grant) == job
+            else { return nil }
+            return grant
+        }
+
         func pendingBrowser(_ grant: LocalBrowserGrant) -> SnapshotJob? {
             guard !locked, !identityMismatch, !tour,
                 let channel = state.channels.first(where: { $0.snapshotJob?.id == grant.id }),
-                let job = channel.snapshotJob, job.owner == state.owner, job.channel == channel.id,
+                channel.archived != true, let job = channel.snapshotJob, job.owner == state.owner,
+                job.channel == channel.id,
                 channel.snapshotProgress?.preview == nil, job.address == grant.url, job.computer == grant.host
             else { return nil }
             return job
@@ -2358,7 +2378,7 @@ final class Store: ObservableObject {
             #if os(iOS)
                 if action == .start, recoverAfterClose, grant.supportsRecovery {
                     do {
-                        try await BrowserTickets.shared.save(grant.ticket(for: job))
+                        try await BrowserTickets.shared.save(grant.ticket(for: job, onAppReturn: true))
                     } catch {
                         issue = "Keep Blot open or pair again later. This iPhone couldn’t save status access."
                     }
