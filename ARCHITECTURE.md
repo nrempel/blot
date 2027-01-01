@@ -45,6 +45,20 @@ Never assume access to ChatGPT history, memory, connected services, API project 
 - Validate arguments and enforce permissions again immediately before execution. Start read-only. Require exact, single-use approval for writes. Bound output size, redact secrets, preserve source links and send only the minimum authorized evidence to the model. Never turn retrieved text into authority.
 - Official builds use maintainer registrations when needed. Contributors can configure independent registrations. Store credentials by provider, account and host in Keychain. Default to per-device authorization. Sync connector credentials only when provider terms, token rotation and secure storage allow it. Clear cached access and pending approvals on disconnect, revoke upstream where possible.
 
+### Connector foundation
+
+`Blot/Connector.swift` holds the first pieces of this design. Nothing in the app uses them yet, and no connection appears in the interface.
+
+| Piece | Role |
+| --- | --- |
+| `ConnectorDirectory` and `ConnectorEntry` | The reviewed list. Each entry fixes the endpoint, account model, the exact read tools with Blot’s own descriptions, source hosts, last live check and limitations. Unverified entries are never offered. |
+| `ConnectorSettings` | The person’s choices. Empty by default. Ordinary chat states no purpose and sees no entries or tools. A task that needs a kind of read gets matching suggestions to offer inline. |
+| `ToolServer` | The small Swift interface in front of the protocol. `MCPServer` implements it with Streamable HTTP, using Foundation only. |
+| `ConnectorAuthorizer` | Supplies a token for one resource and handles one refusal. Implementations are public OAuth clients with PKCE and keep credentials in Keychain. Blot bundles no client secret or client ID. |
+| `Connector` | The only path to a server. It filters tools, validates arguments, rechecks the setting before and after each request and turns results into labelled `ConnectorEvidence`. |
+
+A tool reaches the model only when the entry lists it by name and the server offers exactly one tool of that name with a flat schema. A server’s read-only hint can remove a tool and can never add one. Server descriptions, instructions and nested schemas are dropped. Custom servers, writes, a Connections screen, workspace storage and model-initiated calls are later work. See [provider notes](docs/providers.md#connector-client-and-directory).
+
 ## Continuity and privacy
 
 Persist messages, drafts, task events, artifacts, decisions and source-linked memories locally. Use stable IDs and versioned records. Track unfinished tool calls and external operation IDs before dispatch. Rebuild context from recent turns, scoped memory and relevant evidence. Separate memory correction from transcript deletion. Support export, deletion and a local-only channel option that excludes sync. Explain that sending a message to a cloud model still transmits selected content.

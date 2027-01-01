@@ -14,6 +14,7 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
 try ShareChecks.run()
 try await checkDocuments()
 try await DocsChecks.run()
+try await ConnectorChecks.run()
 try checkTextComparison()
 
 func rejects(_ action: () throws -> Void) {
@@ -677,6 +678,7 @@ try checkMembership()
 do {
     if CommandLine.arguments.contains("--live-identity") { try await PublicIdentityCheck.run() }
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
+    if CommandLine.arguments.contains("--live-connector") { try await ConnectorChecks.live() }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
     if CommandLine.arguments.contains("--live-resume") { try await HistoryChecks.resumePulls(live: true) }
