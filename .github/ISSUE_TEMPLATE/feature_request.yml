@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement to Blot
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Blot aims to stay simple: powerful capability behind a calm, native interface, with as few settings as possible. Describe the task you want to get done rather than a specific control. See the [product walkthrough](https://github.com/nrempel/blot/blob/main/PRODUCT.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or moment where Blot falls short today.
+      placeholder: While a worker checks Studio's commits, I want to…
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help?
+      description: How it could work from the user's side. The simplest version that solves the problem is best.
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: Data and permissions
+      description: Which accounts, services or data would Blot need, and what should ask for consent first?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
