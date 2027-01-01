@@ -1312,7 +1312,7 @@ struct ComputerRunner: Sendable {
                 })
         else { return nil }
         var known = task.session
-        if known == nil, task.creation == .sent, let found = try? await api.find(request: task.request),
+        if known == nil, task.creation == .sent, let found = try? await api.find(request: id),
             found.count == 1
         {
             // The create response was lost but OpenAI lists exactly one session for it.
