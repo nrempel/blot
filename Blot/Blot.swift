@@ -1080,6 +1080,8 @@ struct Conversation: View {
 
     private var timeline: some View {
         let channelID = channel.id
+        let latest = channel.turns.last
+        let running = latest?.workers.contains { $0.phase == .running } == true
         return Group {
             ScrollView {
                 if channel.turns.isEmpty {
@@ -1164,6 +1166,10 @@ struct Conversation: View {
             }
             .onChange(of: destination) { _, id in
                 guard let id else { return }
+                if id != latest?.id {
+                    followNewTurn = nil
+                    if running { pausedFollowing.insert(channelID) }
+                }
                 expanded.insert(id)
                 position.scrollTo(id: id, anchor: .top)
                 destination = nil
@@ -1185,9 +1191,9 @@ struct Conversation: View {
             }
             .modifier(
                 FollowStream(
-                    scrollToEnd: { position.scrollTo(edge: .bottom) }, assignment: channel.turns.last?.id,
-                    bytes: channel.turns.last?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
-                    running: channel.turns.last?.workers.contains(where: { $0.phase == .running }) == true,
+                    scrollToEnd: { position.scrollTo(edge: .bottom) }, assignment: latest?.id,
+                    bytes: latest?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
+                    running: running,
                     followOnArrival: followNewTurn,
                     paused: Binding(
                         get: { pausedFollowing.contains(channelID) },

@@ -359,6 +359,22 @@ final class BlotUITests: XCTestCase {
             XCTAssertTrue(stop.waitForExistence(timeout: 8))
             XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.buttons.matching(identifier: "assignment").element(boundBy: 1).isHittable)
+
+            app.buttons["details"].tap()
+            let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
+            if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+            XCTAssertTrue(history.waitForExistence(timeout: 8))
+            history.tap()
+            let savedAnswer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
+            XCTAssertTrue(savedAnswer.waitForExistence(timeout: 8))
+            savedAnswer.tap()
+            let show = app.buttons["Show in conversation"]
+            XCTAssertTrue(show.waitForExistence(timeout: 8))
+            show.tap()
+            XCTAssertTrue(jump.waitForExistence(timeout: 5))
+            XCTAssertTrue(stop.exists)
+            jump.tap()
+            XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
         }
     }
 
