@@ -1143,10 +1143,12 @@ struct ResultPicker: View {
 
 struct PullLinks: View {
     let review: PullReview
+    var cited: Set<URL> = []
     var body: some View {
         ForEach(review.items) { pull in
             Link(destination: pull.url) {
-                Label(pull.label, systemImage: "arrow.up.right")
+                Label(
+                    (cited.contains(pull.url) ? "Cited · " : "") + pull.label, systemImage: "arrow.up.right")
             }.buttonStyle(.borderless)
         }
     }
@@ -1154,17 +1156,20 @@ struct PullLinks: View {
 
 struct CommitLinks: View {
     let item: Evidence
+    var cited: Set<URL> = []
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Link(destination: item.url) {
-                Label(String(item.id.prefix(8)) + " · " + item.title, systemImage: "arrow.up.right")
+                Label(
+                    (cited.contains(item.url) ? "Cited · " : "") + String(item.id.prefix(8)) + " · "
+                        + item.title, systemImage: "arrow.up.right")
             }
             if item.reviewedBefore == true {
                 Text("Reviewed before").font(.caption).foregroundStyle(.secondary)
             }
             if let pulls = item.pulls {
                 Text(pulls.summary).foregroundStyle(.secondary)
-                PullLinks(review: pulls)
+                PullLinks(review: pulls, cited: cited)
             }
         }
     }

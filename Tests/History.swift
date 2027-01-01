@@ -190,6 +190,8 @@ extension HistoryChecks {
         assert(
             named.warning == nil
                 && named.text.runs.compactMap(\.link) == [commit.url, review.items[0].url, commit.url])
+        assert(named.destinations == [commit.url, review.items[0].url])
+        assert(restored.citations(in: "No references").destinations.isEmpty)
         var noSources = restored
         noSources.evidence = []
         let missing = noSources.citations(in: "PR #17, pr #17, commit dddddddd, PR #18, PR #19, PR #20")

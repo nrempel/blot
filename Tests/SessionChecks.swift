@@ -1045,6 +1045,45 @@ extension SessionChecks {
         assert(
             restored.channels[0].turns[0].workers[0].revisions?.last?.responseStarted
                 == worker.responseStarted)
+        let investigation = folder.appendingPathComponent("investigation-restored")
+        let source = state.selected
+        let other = Channel(name: "Other", draft: "Unsent")
+        state.channels.append(other)
+        let draft = other.draftToSave(owner: state.owner)!
+        let id = String(repeating: "d", count: 40)
+        worker.coverage = "Today"
+        worker.evidence = [
+            Evidence(
+                id: id, title: "Selected",
+                url: URL(string: "https://github.com/example/project/commit/" + id)!)
+        ]
+        state.channels[0].turns = [Turn(prompt: "Investigate", workers: [worker])]
+        func finish(_ text: String, started: Worker) throws -> Bool {
+            state.channels[0].turns[0].workers[0].answer = text
+            try archive.save(state)
+            SessionMilestone.verifyAnswer(
+                started: started, in: source, state: state, archive: archive,
+                otherDrafts: [draft], arguments: arguments, root: root)
+            return FileManager.default.fileExists(atPath: investigation.path)
+        }
+        let answer = "See commit dddddddd"
+        var observed = try finish(answer, started: worker)
+        assert(!observed)
+        state.selected = other.id
+        for text in ["No references", "PR #7", answer + " and PR #8"] {
+            observed = try finish(text, started: worker)
+            assert(!observed)
+        }
+        var changed = worker
+        changed.evidence[0].title = "Not selected"
+        observed = try finish(answer, started: changed)
+        assert(!observed)
+        state.channels[1].draft = "Different"
+        observed = try finish(answer, started: worker)
+        assert(!observed)
+        state.channels[1] = other
+        observed = try finish(answer, started: worker)
+        assert(observed)
         let store = Store(localFolder: root.appendingPathComponent("drafts"))
         let marker = folder.appendingPathComponent("cancelled-draft")
         let emptyCheck = store.cancellationCheck(arguments: arguments, root: root)

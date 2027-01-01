@@ -3672,6 +3672,15 @@ final class Store: ObservableObject {
         // when the sheet opened may be included in the reviewed request.
         let scope = (review?.snapshot ?? next).requestScope(for: worker)
         let requestWorker = review?.planned ?? worker
+        #if targetEnvironment(simulator)
+            let otherDrafts: [DraftToSave] =
+                ProcessInfo.processInfo.arguments.contains("--verify-session")
+                    && !requestWorker.evidence.isEmpty && state.selected == next.id
+                    && requestWorker.repo == worker.repo && requestWorker.coverage == worker.coverage
+                    && requestWorker.evidence == worker.evidence
+                ? state.channels.filter { $0.id != next.id && $0.archived != true }
+                    .compactMap { $0.draftToSave(owner: state.owner) } : []
+        #endif
         jobs[worker.id] = Task {
             @MainActor func change(_ edit: (inout Worker) -> Void) {
                 if self.state.update(
@@ -3886,7 +3895,7 @@ final class Store: ObservableObject {
                     if saved, let archive {
                         SessionMilestone.verifyAnswer(
                             started: worker, in: next.id, state: state, archive: archive,
-                            steering: observedSteering)
+                            steering: observedSteering, otherDrafts: otherDrafts)
                     }
                 #endif
                 await checkAlert(after: worker, saved: saved)

@@ -2102,6 +2102,10 @@ struct GitHubCitations {
     let text: AttributedString
     let unmatched: [String]
 
+    var destinations: Set<URL> {
+        Set(text.runs.compactMap { $0.link })
+    }
+
     var warning: String? {
         guard !unmatched.isEmpty else { return nil }
         let examples = unmatched.prefix(3).joined(separator: ", ")

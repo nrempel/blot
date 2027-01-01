@@ -219,16 +219,7 @@ struct WorkerThread: View {
         }
         if !worker.evidence.isEmpty || !worker.coverage.isEmpty {
             DisclosureGroup {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(worker.coverage).foregroundStyle(.secondary)
-                    ForEach(worker.evidence) { item in
-                        if store.tour {
-                            Label(item.title, systemImage: "doc.text")
-                        } else {
-                            CommitLinks(item: item)
-                        }
-                    }
-                }.padding(.top, 6)
+                ReviewedSources(worker: worker, tour: store.tour)
             } label: {
                 Label(worker.repo ?? "Evidence", systemImage: "doc.text")
             }.font(.subheadline)
@@ -350,6 +341,41 @@ struct WorkerThread: View {
                 }
             }.padding(5).modifier(WritingSurface())
         }.padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+/// Keep the complete selection and original ordering visible, even for
+/// a revised answer that refers to just one pull request.
+private struct ReviewedSources: View {
+    let worker: Worker
+    let tour: Bool
+
+    var body: some View {
+        let showReferences = !tour && worker.phase == .finished && !worker.evidence.isEmpty
+        let cited: Set<URL> = showReferences ? worker.citations(in: worker.answer).destinations : []
+        VStack(alignment: .leading, spacing: 12) {
+            Text(worker.coverage).foregroundStyle(.secondary)
+            if showReferences {
+                Text(summary(cited.count))
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(worker.evidence) { item in
+                if tour {
+                    Label(item.title, systemImage: "doc.text")
+                } else {
+                    CommitLinks(item: item, cited: cited)
+                }
+            }
+        }.padding(.top, 6)
+    }
+
+    private func summary(_ count: Int) -> String {
+        switch count {
+        case 0: return "No matching references in the latest answer."
+        case 1: return "1 source cited in the latest answer"
+        default: return String(count) + " sources cited in the latest answer"
+        }
     }
 }
 

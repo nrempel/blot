@@ -628,6 +628,7 @@ struct SignInPresentation {
         case answerRestored = "answer-restored"
         case revisionRestored = "revision-restored"
         case evidenceRestored = "evidence-restored"
+        case investigationRestored = "investigation-restored"
         case revocationConfirmed = "revocation-confirmed"
 
         func record(
@@ -704,7 +705,7 @@ struct SignInPresentation {
         /// Never export a worker identifier, the answer, a source or a comparison digest.
         static func verifyAnswer(
             started: Worker, in channel: UUID, state: Workspace, archive: Archive,
-            steering: SteeringCheck? = nil,
+            steering: SteeringCheck? = nil, otherDrafts: [DraftToSave] = [],
             arguments: [String] = ProcessInfo.processInfo.arguments,
             root: URL = FileManager.default.temporaryDirectory
         ) {
@@ -738,6 +739,21 @@ struct SignInPresentation {
             }
             if finished.repo != nil && !finished.evidence.isEmpty {
                 evidenceRestored.record(arguments: arguments, root: root)
+                // Require the original request selection, a matching reference and
+                // a switch to a different, already drafted channel during this run.
+                guard started.repo == finished.repo, !started.coverage.isEmpty,
+                    started.coverage == finished.coverage, started.evidence == finished.evidence,
+                    finished.requestWithheld != true, state.selected != channel,
+                    restored.selected == state.selected,
+                    let draft = otherDrafts.first(where: { $0.channel == state.selected }),
+                    state.channels.first(where: { $0.id == state.selected })?.draftToSave(owner: state.owner)
+                        == draft,
+                    restored.channels.first(where: { $0.id == restored.selected })?.draftToSave(
+                        owner: restored.owner) == draft
+                else { return }
+                let references = finished.citations(in: finished.answer)
+                guard references.unmatched.isEmpty, !references.destinations.isEmpty else { return }
+                investigationRestored.record(arguments: arguments, root: root)
             }
         }
     }
