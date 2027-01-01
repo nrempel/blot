@@ -21,6 +21,7 @@ struct Problem: LocalizedError {
     enum Recovery: Equatable {
         case none, login, consent, declined, callbackFailed, interrupted, contextChanged
         case pause(PlanPause)
+        case renewalDelayed
     }
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
@@ -62,6 +63,12 @@ struct Problem: LocalizedError {
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
+    static func renewalDelayed(until date: Date) -> Problem {
+        let time = date.formatted(date: .abbreviated, time: .standard)
+        return Problem(
+            "OpenAI asked Blot to wait before renewing this session. Try again after " + time + ".",
+            recovery: .renewalDelayed)
+    }
     static let uncertainRenewal = Problem(
         "Blot couldn’t confirm the renewed session. Sign in again with the same ChatGPT account.",
         recovery: .login)
@@ -172,20 +179,32 @@ struct AuthorizationUnavailable: Error {
         return minutes == 1 ? "Try again in a minute." : "Try again in \(minutes) minutes."
     }
 
-    static func check(_ response: URLResponse, code: String? = nil) throws {
-        guard let http = response as? HTTPURLResponse else { return }
-        if (500...599).contains(http.statusCode) { throw AuthorizationUnavailable() }
-        // Only a recognized code can establish a plan limit at the OAuth
-        // endpoint. A generic 429 here or at JWKS is a temporary throttle.
-        guard http.statusCode == 429, AccessFailure.classify(code: code) == nil else { return }
-        var failure = AuthorizationUnavailable(throttled: true)
-        if let value = http.value(forHTTPHeaderField: "Retry-After"), value.utf8.count <= 4,
-            value.utf8.allSatisfy({ (48...57).contains($0) }),
+    // Accept bounded delta-seconds and the standard HTTP date format.
+    // Never persist or display arbitrary response header text.
+    static func retryDelay(_ value: String, now: Date = .now) -> Int? {
+        if value.utf8.count <= 4, value.utf8.allSatisfy({ (48...57).contains($0) }),
             let seconds = Int(value), (1...3600).contains(seconds)
         {
-            failure.retryAfter = seconds
+            return seconds
         }
-        throw failure
+        guard value.utf8.count == 29 else { return nil }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        guard let date = parser.date(from: value), parser.string(from: date) == value else { return nil }
+        let delay = Int(date.timeIntervalSince(now).rounded(.up))
+        return (1...3600).contains(delay) ? delay : nil
+    }
+
+    static func check(_ response: URLResponse, code: String? = nil) throws {
+        guard let http = response as? HTTPURLResponse else { return }
+        // Only a recognized code can establish a plan limit at the OAuth
+        // endpoint. A generic 429 here or at JWKS is a temporary throttle.
+        let throttled = http.statusCode == 429 && AccessFailure.classify(code: code) == nil
+        guard throttled || (500...599).contains(http.statusCode) else { return }
+        let delay = http.value(forHTTPHeaderField: "Retry-After").flatMap { retryDelay($0) }
+        throw AuthorizationUnavailable(throttled: throttled, retryAfter: delay)
     }
 }
 

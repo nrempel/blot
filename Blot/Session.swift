@@ -89,6 +89,8 @@ struct Registration: Codable {
     // Persist before dispatch. A crash can lose a rotated response, so a
     // later process must never submit the predecessor again for renewal.
     var rotation: UUID?
+    // Only this registration's refresh endpoint is waiting. No automatic retry.
+    var renewAfter: Date?
 
     var status: AccountStatus {
         guard rotation == nil, pendingRevocation == nil, let label, subject != nil, client != nil else {
@@ -107,6 +109,7 @@ struct Registration: Codable {
 
     mutating func clearSession() {
         rotation = nil
+        renewAfter = nil
         tokens = nil
         hint = nil
         revocationOnly = nil
@@ -314,6 +317,7 @@ actor Sessions {
         guard registration.pendingRevocation == nil else { throw Problem.login }
         var record = registration
         record.rotation = nil
+        record.renewAfter = nil
         record.scope = next.scope ?? record.scope
         let authorized = Grant.permitsInference(record.scope)
         record.needsConsent = !authorized
@@ -353,7 +357,11 @@ actor Sessions {
             {
                 return tokens.accessToken
             }
+            if let deadline = record.renewAfter, deadline > Date() {
+                throw Problem.renewalDelayed(until: deadline)
+            }
             let rotation = UUID()
+            record.renewAfter = nil
             record.rotation = rotation
             try save(record)
             task = Task {
@@ -379,8 +387,12 @@ actor Sessions {
                     guard offline || error is AuthorizationUnavailable || error is AccessFailure
                     else { throw Problem.uncertainRenewal }
                     current.rotation = nil
+                    if let seconds = (error as? AuthorizationUnavailable)?.retryAfter {
+                        current.renewAfter = Date().addingTimeInterval(TimeInterval(seconds))
+                    }
                     if error as? AccessFailure == .revoked { current.clearSession() }
                     try save(current)
+                    if let deadline = current.renewAfter { throw Problem.renewalDelayed(until: deadline) }
                     if let failure = error as? AccessFailure { throw failure.problem }
                     if offline { throw error }
                     if let failure = error as? AuthorizationUnavailable, failure.throttled {

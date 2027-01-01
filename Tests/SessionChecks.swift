@@ -609,6 +609,7 @@ enum SessionChecks {
         assert(
             limited.record.rotation == nil && limited.record.tokens == originalTokens && limited.saves == 2)
         print("OAuth throttling preserves the session without reporting a ChatGPT plan limit")
+        try await checkRenewalDelay()
         let outage = Storage()
         let before = outage.record.tokens
         let waiting = outage.make(refresh: { _, _ in throw AuthorizationUnavailable() })
@@ -948,5 +949,61 @@ extension SessionChecks {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         assert(Set(names) == Set(SessionMilestone.allCases.map(\.rawValue)))
         print("Private simulator observation uses empty, launch-specific markers only")
+    }
+}
+
+extension SessionChecks {
+    private static func checkRenewalDelay() async throws {
+        let now = Date(timeIntervalSince1970: 0)
+        assert(AuthorizationUnavailable.retryDelay("Thu, 01 Jan 1970 00:01:01 GMT", now: now) == 61)
+        for invalid in [
+            "Fri, 01 Jan 1970 00:01:01 GMT", "Thu, 01 Jan 1970 01:00:01 GMT",
+            "Wed, 31 Dec 1969 23:59:59 GMT", "Thu, 01 Jan 1970 00:00:00 GMT",
+        ] {
+            assert(AuthorizationUnavailable.retryDelay(invalid, now: now) == nil)
+        }
+        for status in [429, 503] {
+            let storage = Storage()
+            let before = storage.record
+            let coordinator = storage.make(refresh: { client, token in
+                try await TokenExchange.refresh(client: client, secret: token).perform { request in
+                    (
+                        Data(),
+                        HTTPURLResponse(
+                            url: request.url!, statusCode: status, httpVersion: nil,
+                            headerFields: ["Retry-After": "61"])!
+                    )
+                }
+            })
+            func held(_ session: Sessions) async throws {
+                do {
+                    _ = try await session.access(.primary)
+                    fatalError("Renewed during a requested delay")
+                } catch let problem as Problem {
+                    assert(problem.recovery == .renewalDelayed && problem.message.contains("Try again after"))
+                }
+            }
+            try await held(coordinator)
+            try await held(coordinator)
+            assert(storage.record.renewAfter! > Date() && storage.record.rotation == nil)
+            assert(storage.record.tokens == before.tokens && storage.record.status == .enabled("Example"))
+            storage.record = try JSONDecoder().decode(
+                Registration.self, from: JSONEncoder().encode(storage.record))
+            let restored = storage.make(
+                refresh: { _, _ in fatalError("Early request after relaunch") },
+                revoke: { client, secret in assert(client == "issued" && secret == "rotate-old") })
+            try await held(restored)
+            assert(storage.saves == 2)
+            if status == 429 {
+                try await restored.disconnect(.primary)
+                assert(storage.record.renewAfter == nil && storage.record.status == .signedOut)
+            } else {
+                storage.record.renewAfter = Date().addingTimeInterval(-1)
+                let resumed = storage.make(refresh: { _, _ in tokens("after-wait") })
+                let result = try await resumed.access(.primary)
+                assert(result == "after-wait" && storage.record.renewAfter == nil && storage.saves == 4)
+            }
+        }
+        print("Renewal delays survive relaunch, suppress duplicate reads and allow sign-out or later renewal")
     }
 }

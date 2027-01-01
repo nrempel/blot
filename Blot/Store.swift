@@ -3372,12 +3372,18 @@ final class Store: ObservableObject {
                     // above, so a fresh authorized selection is still required.
                     $0.retryable =
                         problem?.retryDenied != true
-                        && (recovery == .interrupted || recovery == .contextChanged
+                        && (recovery == .interrupted || recovery == .renewalDelayed
+                            || recovery == .contextChanged
                             || recovery == .login || recovery == .consent
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))
                     $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
-                    if recovery == .contextChanged {
+                    if recovery == .renewalDelayed {
+                        $0.note +=
+                            $0.currentReading == nil
+                            ? " Your request stayed on this iPhone."
+                            : " Your device result stayed on this iPhone."
+                    } else if recovery == .contextChanged {
                         $0.withholdChangedContext()
                     } else if recovery == .interrupted {
                         if $0.requestWithheld == true {

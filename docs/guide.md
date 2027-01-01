@@ -79,7 +79,7 @@ If **ChatGPT accounts** says **Sign in again** after a connection loss, Blot cou
 
 After the first plan grant for a workspace, tap **Got it**. Open **… → Manage usage** beside the model picker to review your plan in ChatGPT settings.
 
-If OpenAI temporarily limits sign-in or session renewals, wait for the suggested time before trying again. Your draft stays on the phone. A renewal delay leaves the account connected and does not pause other tasks.
+If OpenAI temporarily limits sign-in or session renewals, wait for the suggested time before trying again. Your draft stays on the phone. A renewal delay leaves the account connected. If Blot shows a retry time, it holds new renewals for that account until then, even after reopening. Review and retry a blocked task when you’re ready. Blot won’t resend it automatically.
 
 When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
 
