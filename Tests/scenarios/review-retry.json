@@ -1,0 +1,29 @@
+{
+  "rules": [
+    {
+      "match": "Check retry behavior",
+      "role_match": "saved ending of an interrupted answer",
+      "steps": [
+        {"disconnect": true},
+        {"disconnect": true}
+      ]
+    },
+    {
+      "match": "Check retry behavior",
+      "steps": [
+        {
+          "chunks": [
+            "Partial answer before disconnect."
+          ],
+          "disconnect": true
+        },
+        {
+          "chunks": [
+            "The reviewed retry ",
+            "completed."
+          ]
+        }
+      ]
+    }
+  ]
+}

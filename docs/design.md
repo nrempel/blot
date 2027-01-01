@@ -59,10 +59,11 @@ On iPhone this is a [NavigationSplitView](https://developer.apple.com/documentat
 
 ### First launch
 
-The user sees the ink companion, "What's on your *mind?*", **Continue with ChatGPT** and the composer with the cursor available. Nothing else.
+The user sees the ink companion, "What's on your *mind?*", **Continue with ChatGPT** and the composer with the cursor available. Nothing else. The full flow and copy are in [the first-run research](research/first-run.md).
 
 - They can write before signing in. The caption under the button appears only when a draft exists: "Your draft stays here."
-- **Continue with ChatGPT** opens one consent sheet: what OpenAI receives, whose plan pays, **Continue** and **Not now**. This replaces a 50-word alert.
+- **Continue with ChatGPT** opens one consent sheet: what OpenAI receives, whose plan pays, **Continue with ChatGPT** and **Not now**. The same sheet covers web search once it is available. This replaces a 50-word alert.
+- Starters appear only after sign-in, in an empty General, three at most, and only ones that work. **Read a document** leads until web search is verified. A starter fills the composer and never sends. They hide while there is a draft and do not return after the first finished answer.
 - No role prompt in General, no tour, no connection list and no notification request.
 
 ### In a channel
@@ -71,7 +72,7 @@ The user sees the ink companion, "What's on your *mind?*", **Continue with ChatG
 - **Empty channel:** the role in the user's own words, in serif, with one honest line beneath it, such as "Nothing scheduled. I'll use this when you write here."
 - **Transcript:** full-width answers. Work worth tracking gets one card. An ordinary question gets an ordinary answer with no card.
 - **Attention pill:** if this channel has something waiting that is off screen, one glass pill under the toolbar reads "1 needs you" or "2 since you left". Tapping scrolls to the exact card. It never opens a sheet, and scrolling to the item retires a *since you left* entry but never a decision.
-- **Composer:** **+**, text, arrow. At most one line above it, chosen in this order: reply target, account or limit notice, attachments, suggestion. The reply target and the **Send to …** label from #17 stay.
+- **Composer:** **+**, text, arrow. At most one line above it, chosen in this order: reply target, account or limit notice, attachments, suggestion, plan label. The plan label, **Using ChatGPT plan · Manage usage**, shows only when signed in with plan use and both the conversation and the composer are empty. The reply target and the **Send to …** label from #17 stay.
 - **+** opens one sheet: **Photo**, **File**, **Link or source**, **Earlier answer**. Actions on a draft move to a touch-and-hold on the text field and to the same sheet under **More**, so nothing is gesture-only.
 
 ### In the sidebar
@@ -384,9 +385,9 @@ Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspec
 
 - Build `Attention` with the two groups and the rules above. Upcoming items leave Needs you.
 - Replace the sidebar sheet with `NavigationSplitView`. Remove the custom edge drag, the filter switch, the Working and Scheduled sections, Catch Up and the return band and sheet.
-- Add the pill, the count drop and the brush line. Hide the pill while its card is visible. Simplify first launch and the empty channel. Show jump to latest only when the end is off screen. Inset lists so search never covers a row. *Audit 4, 10, 12, 14.*
+- Add the pill, the count drop and the brush line. Hide the pill while its card is visible. Simplify first launch and the empty channel. Show up to three starters in an empty General after sign-in, with **Read a document** first until web search is verified. Show jump to latest only when the end is off screen. Inset lists so search never covers a row. *Audit 4, 10, 12, 14.*
 
-*Accept:* `--tour --brief-tour` shows **Needs you** with one item, not three; a blocked task is reachable in two taps from any channel; draft and reading position survive the round trip; relaunch opens the last conversation. *Tests:* each item kind lands in the right group; reading never clears a decision; muted and archived rules; update `testReturnToGroupedUpdates`, `testReturnReviewAtLargestTextSize` and the sidebar steps of `testDomainBrief`.
+*Accept:* `--tour --brief-tour` shows **Needs you** with one item, not three; a blocked task is reachable in two taps from any channel; draft and reading position survive the round trip; relaunch opens the last conversation; no starter shows before sign-in or after the first finished answer. *Tests:* each item kind lands in the right group; reading never clears a decision; muted and archived rules; update `testReturnToGroupedUpdates`, `testReturnReviewAtLargestTextSize` and the sidebar steps of `testDomainBrief`.
 
 ### D4. Channel page: one page for what a channel is
 
@@ -407,7 +408,7 @@ Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspec
 
 ### D6. Composer: send means send
 
-- One line above the field, by the stated priority. Remove the Send key's other meanings. Keep an unmistakable **Stop** request local, as today. If two tasks could match, ask which one. No plan request is used.
+- One line above the field, by the stated priority, with **Using ChatGPT plan · Manage usage** last. A starter fills the draft and never sends. Remove the Send key's other meanings. Keep an unmistakable **Stop** request local, as today. If two tasks could match, ask which one. No plan request is used.
 - A recognized instruction (a role change, schedule, reminder or format) posts as the user's message, and Blot answers with an inline proposal labelled "On this iPhone". It uses no plan request. D7 supplies the routine card; until then the existing review opens from the proposal.
 - Replace the **+** menu with one add sheet, and the shared-item review with the same sheet. A pasted GitHub link goes straight to the list of changes, with the date range on that screen and the destination named on the button that starts the read. *Audit 7, 11.*
 
@@ -424,8 +425,8 @@ Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspec
 
 ### D8. Settings and consent
 
-- One Settings screen from the sidebar: ChatGPT account, model, usage link, connections, privacy, about. Remove these from the channel and the menu.
-- One consent sheet used for the ChatGPT plan, GitHub and web search: what is sent, to whom, who pays, **Continue** and **Not now**.
+- One Settings screen from the sidebar: ChatGPT account, model, **Using ChatGPT plan · Manage usage**, connections, privacy, about. Remove these from the channel and the menu.
+- One consent sheet design: what is sent, to whom, who pays, one primary button and **Not now**. The ChatGPT plan sheet also covers web search, once available, and its button is **Continue with ChatGPT**. GitHub keeps its own consent, with **Continue**.
 - Supply account and limit notices for the composer's one line, with a reset time only when one is known. D6 places them.
 - Give the locked Keychain state a **Try again** button. *Audit 9, 15.*
 

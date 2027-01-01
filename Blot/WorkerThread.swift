@@ -141,6 +141,11 @@ struct WorkerThread: View {
                     }
                 }
             }
+            #if DEBUG
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if store.testServerMode { TestServerBadge().padding(.vertical, 4) }
+                }
+            #endif
             .sheet(item: $keeping) { snapshot in
                 SpecialistEditor(
                     home: SpecialistHome(store.channel, owner: store.state.owner), source: route,
@@ -246,7 +251,7 @@ struct WorkerThread: View {
     private func status(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                if worker.phase == .running { ProgressView().controlSize(.small) }
+                if worker.phase == .running { ProgressView().controlSize(.small).accessibilityHidden(true) }
                 if let updated = worker.updated, worker.phase != .running {
                     let time = updated.formatted(
                         date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
@@ -349,15 +354,20 @@ struct WorkerThread: View {
                 } else if store.loading {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
-                    Button("Choose another account", action: connect)
+                    Button(action: connect) {
+                        Text("Choose another account").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 } else if let deadline = store.renewalDeadline, store.label != nil {
                     RenewalNotice(deadline: deadline)
                 } else if let reason = store.state.requestPause, store.label != nil {
-                    PlanNotice(reason: reason, retryAfter: store.state.planRetryAfter, resume: connect)
+                    PlanNotice(
+                        reason: reason, retryAfter: store.state.planRetryAfter,
+                        testServer: store.testServerMode,
+                        resume: connect)
                 } else if store.needsModelChoice {
                     PlanModelMenu()
                 } else if store.label == nil {
-                    Button(store.accountStatus.action, action: connect)
+                    Button(store.connectTitle, action: connect)
                         .font(.subheadline).frame(minHeight: 44)
                 } else {
                     ModelRecoveryNotice()
