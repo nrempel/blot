@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 /// Where an Agents API session runs. The default needs no setup. A later
 /// user-owned environment is another value here, not another code path.
 struct ComputerEnvironment: Codable, Equatable, Sendable {

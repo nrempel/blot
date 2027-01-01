@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 private let testKey = "sk-test-" + String(repeating: "k", count: 40)
 
 /// A scripted stand-in for the Agents API. It records every request.

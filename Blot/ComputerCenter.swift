@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 struct ComputerNotice: Equatable, Sendable {
     let task: UUID
     let state: ComputerTask.State
