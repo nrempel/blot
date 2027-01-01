@@ -1832,6 +1832,7 @@ struct PlanNotice: View {
         @State private var watching: UUID?
         @State private var reconnecting = false
         @State private var disconnected: UUID?
+        @State private var retryDue: Date?
 
         private var pending: SnapshotJob? {
             guard phase == .active, !busy, let grant else { return nil }
@@ -1994,6 +1995,7 @@ struct PlanNotice: View {
             }
             .task(id: watchID) {
                 checkedControls = nil
+                retryDue = nil
                 guard let job = pending, let grant else { return }
                 submitted = true
                 watching = job.id
@@ -2008,7 +2010,11 @@ struct PlanNotice: View {
                         checked: {
                             if reviewing && reviewed?.id == job.id { checkedControls = grant.connectionID }
                         },
-                        reconnecting: { retrying in reconnecting = retrying })
+                        reconnecting: { retrying in reconnecting = retrying },
+                        waitingForDue: { due in
+                            checkedControls = nil
+                            retryDue = due
+                        })
                 } catch {
                     if !Task.isCancelled, store.pendingBrowser(grant) == job {
                         disconnected = job.id
@@ -2243,7 +2249,13 @@ struct PlanNotice: View {
                                     "Handback unconfirmed. Check status to see whether the browser is still paused."
                                 )
                             }
-                            if watching == job.id && pending == job
+                            if let retryDue, watching == job.id, pending == job {
+                                Text(
+                                    "While open, Blot will check again on \(retryDue.formatted(.dateTime.month().day().hour().minute()))."
+                                )
+                                .foregroundStyle(.secondary)
+                                Button("Check now") { perform(.check, grant, job) }
+                            } else if watching == job.id && pending == job
                                 && (reconnecting
                                     || (store.channel.snapshotProgress?.step != .scheduled
                                         && store.channel.snapshotProgress?.screen == nil))
@@ -2286,7 +2298,7 @@ struct PlanNotice: View {
                                     Button("Stop browser", role: .destructive) {
                                         perform(.stop, grant, job)
                                     }
-                                } else if disconnected != job.id {
+                                } else if disconnected != job.id && retryDue == nil {
                                     ProgressView("Checking controls…")
                                 }
                             }
@@ -2321,6 +2333,10 @@ struct PlanNotice: View {
                     return "Handback unconfirmed · Check browser"
                 }
                 if disconnected == job.id { return "Status unavailable · Check browser" }
+                if let retryDue, watching == job.id, pending == job {
+                    return "Status unavailable · Checking again "
+                        + retryDue.formatted(.relative(presentation: .numeric))
+                }
                 if reconnecting && watching == job.id && pending == job {
                     return "Reconnecting to your computer…"
                 }

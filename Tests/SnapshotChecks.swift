@@ -79,6 +79,17 @@ import Foundation
         assert(budget.delay(after: URLError(.networkConnectionLost), expires: expiry, now: now) == 1)
         assert(budget.delay(after: BrowserStatusRetry.HostUnavailable(), expires: expiry, now: now) == 3)
         assert(budget.delay(after: URLError(.cannotConnectToHost), expires: expiry, now: now) == nil)
+        let due = now.addingTimeInterval(15)
+        let outage = URLError(.cannotConnectToHost)
+        for error: Error in [CancellationError(), Problem.invalid, URLError(.secureConnectionFailed)] {
+            assert(budget.retryAtDue(after: error, due: due, expires: expiry, now: now) == nil)
+        }
+        assert(budget.retryAtDue(after: outage, due: nil, expires: expiry, now: now) == nil)
+        assert(budget.retryAtDue(after: outage, due: due, expires: expiry, now: due) == nil)
+        assert(
+            budget.retryAtDue(after: outage, due: due, expires: due.timeIntervalSince1970, now: now) == nil)
+        assert(budget.retryAtDue(after: outage, due: due, expires: expiry, now: now) == 15)
+        assert(budget.retryAtDue(after: outage, due: due, expires: expiry, now: now) == nil)
         print("Browser status retry limits, grant expiry, cancellation and TLS failures passed")
     }
     do {
@@ -1121,6 +1132,23 @@ import Foundation
             else { throw Problem.invalid }
             print("recovered")
         }
+        return
+    }
+    if action == "follow-schedule" {
+        let grant = try JSONDecoder().decode(Grant.self, from: input)
+        let job = SnapshotJob(
+            id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner,
+            scheduledFor: Int(Date().timeIntervalSince1970) + 8)
+        store.channel.draft = "Which details matter?"
+        try store.reserveSnapshot(job, question: store.draftToSave(in: job.channel))
+        guard store.createChannel(named: "Elsewhere") else { throw Problem.invalid }
+        store.channel.draft = "Keep writing"
+        var waits = [Date?]()
+        let result = try await store.followBrowser(grant, job: job, waitingForDue: { waits.append($0) })
+        guard case .ready = result, waits == [job.scheduledDate, nil], store.channel.draft == "Keep writing",
+            store.channel.id != job.channel, store.pendingBrowser(grant) == nil
+        else { throw Problem.invalid }
+        print("ready at due time")
         return
     }
     if action == "follow-pair" {

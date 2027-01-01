@@ -92,6 +92,33 @@ class Transport(unittest.TestCase):
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("loopback.reconcile")
     @patch("loopback.submit")
+    def test_outage_before_schedule(self, submit, reconcile):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
+            root = Path(folder)
+            key = str(uuid4())
+            (root / key).mkdir()
+            page = PAGES[0]
+
+            def check(directory, identifier, operation):
+                self.assertEqual((directory, identifier, operation), (root, key, "status"))
+                if reconcile.call_count <= 3:
+                    raise OSError("Host temporarily unavailable")
+                stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+                return {
+                    "id": key, "url": page, "status": "finished", "fetched": stamp, "finished": stamp,
+                    "untrustedPage": {"title": "Example", "text": page, "truncated": False},
+                }
+
+            reconcile.side_effect = check
+            with session(root, key, page) as grant:
+                self.assertEqual(client("follow-schedule", archive, grant), "ready at due time")
+            submit.assert_not_called()
+            self.assertEqual(reconcile.call_count, 4)
+            self.assertEqual(client("attach", archive, key), "attached " + page)
+
+    @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
+    @patch("loopback.reconcile")
+    @patch("loopback.submit")
     def test_two_channels(self, submit, reconcile):
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
             root = Path(folder)

@@ -3879,17 +3879,31 @@ final class Store: ObservableObject {
             return delay
         }
 
-        mutating func delay(after error: Error, expires: Double, now: Date = .now) -> Int? {
+        private func transient(_ error: Error) -> Bool {
             if let network = error as? URLError {
                 switch network.code {
                 case .notConnectedToInternet, .networkConnectionLost, .timedOut,
                     .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
-                    break
-                default: return nil
+                    return true
+                default: return false
                 }
-            } else if !(error is HostUnavailable) {
-                return nil
             }
+            return error is HostUnavailable
+        }
+
+        // A failed early check must not consume the scheduled wake-up.
+        // This shares the same one-shot wait as a successful scheduled GET.
+        mutating func retryAtDue(after error: Error, due: Date?, expires: Double, now: Date = .now)
+            -> TimeInterval?
+        {
+            guard transient(error), remaining.isEmpty, !waitedForSchedule, let due, due > now,
+                due.timeIntervalSince(now) <= 86400
+            else { return nil }
+            return nextCheck(after: .scheduled, due: due, expires: expires, now: now)
+        }
+
+        mutating func delay(after error: Error, expires: Double, now: Date = .now) -> Int? {
+            guard transient(error) else { return nil }
             guard let delay = remaining.first, now.timeIntervalSince1970 + Double(delay) < expires
             else { return nil }
             return remaining.removeFirst()
@@ -3955,7 +3969,7 @@ final class Store: ObservableObject {
         /// another start. The entire watch shares a small retry budget for GET only.
         func followBrowser(
             _ grant: LocalBrowserGrant, job: SnapshotJob, checked: () -> Void = {},
-            reconnecting: (Bool) -> Void = { _ in }
+            reconnecting: (Bool) -> Void = { _ in }, waitingForDue: (Date?) -> Void = { _ in }
         ) async throws -> SnapshotJob.Outcome {
             let session = browserSession
             var retry = BrowserStatusRetry()
@@ -3984,11 +3998,21 @@ final class Store: ObservableObject {
                         break
                     } catch {
                         try Task.checkCancellation()
-                        guard let pause = retry.delay(after: error, expires: grant.expires) else {
+                        if let pause = retry.delay(after: error, expires: grant.expires) {
+                            reconnecting(true)
+                            try await Task.sleep(for: .seconds(pause))
+                        } else if let pause = retry.retryAtDue(
+                            after: error, due: job.scheduledDate, expires: grant.expires)
+                        {
+                            reconnecting(false)
+                            waitingForDue(job.scheduledDate)
+                            try await Task.sleep(for: .seconds(pause))
+                            try Task.checkCancellation()
+                            waitingForDue(nil)
+                            reconnecting(true)
+                        } else {
                             throw error
                         }
-                        reconnecting(true)
-                        try await Task.sleep(for: .seconds(pause))
                     }
                 }
                 guard
