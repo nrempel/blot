@@ -335,11 +335,59 @@ final class Store: ObservableObject {
         }
     }
 
+    private var canChangeDraft: Bool {
+        !tour && !sourceTour && !locked && !identityMismatch && !readingFile && fileSelection == nil
+            && pendingReview == nil && draftReview == nil && direction == nil
+    }
+
+    func draftToSave(in id: UUID) -> DraftToSave? {
+        guard canChangeDraft else { return nil }
+        return state.channels.first { $0.id == id }?.draftToSave(owner: state.owner)
+    }
+
+    enum DraftAction {
+        case save(DraftToSave)
+        case open(SavedDraft, saving: DraftToSave?)
+        case delete(SavedDraft)
+    }
+
+    func changeDraft(_ action: DraftAction, in id: UUID, owner: UUID?) throws {
+        guard canChangeDraft, owner == state.owner, state.selected == id,
+            let index = state.channels.firstIndex(where: { $0.id == id })
+        else { throw Problem("Return to this channel and try again.") }
+        var updated = state.channels[index]
+        let stale = Problem("Your drafts changed. Review them again.")
+        switch action {
+        case .save(let expected):
+            guard updated.makeRoom(saving: expected, owner: owner) else { throw stale }
+        case .open(let item, let current):
+            guard updated.savedDrafts?.contains(item) == true,
+                updated.makeRoom(saving: current, owner: owner)
+            else { throw stale }
+            updated.savedDrafts?.removeAll { $0.id == item.id }
+            updated.draft = item.text
+            updated.preparedFollowUps = item.followUps
+        case .delete(let item):
+            guard updated.savedDrafts?.contains(item) == true else { throw stale }
+            updated.savedDrafts?.removeAll { $0.id == item.id }
+        }
+        if updated.savedDrafts?.isEmpty == true { updated.savedDrafts = nil }
+        var next = state
+        next.channels[index] = updated
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save your drafts. Check available storage.")
+        }
+        state = next
+    }
+
     enum FollowUpAction { case prepare, complete }
 
     /// The sidebar can outlive the data it displayed. Commit the reviewed
     /// item and destination together, without moving any text between channels.
-    func actOnFollowUp(_ row: AttentionItem, action: FollowUpAction, now: Date = .now) throws {
+    func actOnFollowUp(
+        _ row: AttentionItem, action: FollowUpAction, saving: DraftToSave? = nil, now: Date = .now
+    ) throws {
         guard case .followUp(let id, let key, let due) = row.id,
             let item = row.followUp, item.id == key, item.due == due, item.kind == .commitment,
             !item.done, due <= FollowUpWindow.horizon(from: now),
@@ -352,7 +400,8 @@ final class Store: ObservableObject {
         switch action {
         case .prepare:
             guard !readingFile, pendingReview == nil, draftReview == nil,
-                next.channels[index].emptyComposer,
+                saving == nil || canChangeDraft,
+                next.channels[index].makeRoom(saving: saving, owner: state.owner),
                 let draft = next.channels[index].preparation(for: [item])
             else { throw Problem("Finish the draft in " + row.channel + " first. Nothing changed.") }
             next.channels[index].installPreparation(draft, for: [item])
@@ -385,13 +434,14 @@ final class Store: ObservableObject {
             && pendingReview == nil && draftReview == nil && direction == nil
     }
 
-    func prepareAgain(_ review: Revisit, worker: Worker, text: String) throws {
+    func prepareAgain(_ review: Revisit, worker: Worker, text: String, saving: DraftToSave? = nil) throws {
         guard revisit(review.id) == review, review.options.contains(worker),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             let index = state.channels.firstIndex(where: { $0.id == review.channel })
         else { throw Problem("This request changed. Review it again.") }
-        guard canRevisit else { throw Problem("Finish the current draft first. It’s still here.") }
         var next = state
+        guard canChangeDraft, next.channels[index].makeRoom(saving: saving, owner: state.owner)
+        else { throw Problem("Check the current draft first. It’s still here.") }
         next.channels[index].draft = text
         guard checkpointState(next) else {
             scheduleSave()
@@ -419,16 +469,17 @@ final class Store: ObservableObject {
         state = next
     }
 
-    func prepare(_ item: BriefItem) -> Bool {
-        prepare([item], in: channel.id)
+    func prepare(_ item: BriefItem, saving: DraftToSave? = nil) -> Bool {
+        prepare([item], in: channel.id, saving: saving)
     }
 
-    func prepare(_ items: [BriefItem], in id: UUID) -> Bool {
-        guard state.selected == id, channel.emptyComposer, !readingFile, pendingReview == nil,
+    func prepare(_ items: [BriefItem], in id: UUID, saving: DraftToSave? = nil) -> Bool {
+        guard state.selected == id, !readingFile, pendingReview == nil, saving == nil || canChangeDraft,
             let index = state.channels.firstIndex(where: { $0.id == id }),
             let text = channel.preparation(for: items)
         else { return false }
         var next = state
+        guard next.channels[index].makeRoom(saving: saving, owner: state.owner) else { return false }
         next.channels[index].installPreparation(text, for: items)
         guard checkpointState(next) else {
             scheduleSave()
@@ -1426,17 +1477,20 @@ final class Store: ObservableObject {
         state = updated
     }
 
-    func prepareDay(_ review: DayPlan, now: Date = .now) throws {
+    func prepareDay(_ review: DayPlan, saving: DraftToSave? = nil, now: Date = .now) throws {
         guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil, draftReview == nil, direction == nil, state.owner == review.owner,
             let home = state.channels.first, home.id == review.destination, home.name == review.name,
-            home.archived != true, home.emptyComposer, home.preparedFollowUps == nil
+            home.archived != true
         else { throw Problem("Check the destination and finish any existing draft first.") }
         let available = DayPlan.available(in: state, at: now)
         guard review.entries.allSatisfy(available.contains) else {
             throw Problem("A follow-up changed. Review the selection again.")
         }
         var next = state
+        guard next.channels[0].makeRoom(saving: saving, owner: state.owner) else {
+            throw Problem("Review the existing draft in " + home.name + " first.")
+        }
         next.open(home.id)
         next.channels[0].draft = DayPlan.question
         next.channels[0].passage = review.file
@@ -1448,7 +1502,7 @@ final class Store: ObservableObject {
         state = next
     }
 
-    func prepareCatchUp(_ answers: [ResultSummary], in destination: UUID) throws {
+    func prepareCatchUp(_ answers: [ResultSummary], in destination: UUID, saving: DraftToSave? = nil) throws {
         guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
             pendingReview == nil,
             draftReview == nil, direction == nil
@@ -1456,6 +1510,9 @@ final class Store: ObservableObject {
             throw Problem("Finish the current review before preparing a catch-up.")
         }
         var next = state
+        guard next.channels.first?.id == destination,
+            next.channels[0].makeRoom(saving: saving, owner: state.owner)
+        else { throw Problem("Review the existing draft in the first channel.") }
         try next.prepareCatchUp(answers, in: destination)
         guard checkpointState(next) else {
             scheduleSave()

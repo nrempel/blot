@@ -454,12 +454,25 @@ struct RevisitSheet: View {
                             "Only your instructions are copied. Check dates and choose any sources again. Nothing has run."
                         )
                     }
-                    if store.canRevisit {
+                    let saving = store.draftToSave(in: review.channel)
+                    if store.canRevisit || saving != nil {
                         Section {
-                            if let repo {
-                                Button("Review fresh commits") { prepare(worker, text, repo) }
+                            if let saving {
+                                Label("Set aside the current draft", systemImage: "tray.and.arrow.down")
+                                Text(saving.text).lineLimit(3).foregroundStyle(.secondary)
+                                Text("Find it under + → Saved drafts in this channel.").font(.footnote)
                             }
-                            Button("Use as draft") { prepare(worker, text, nil) }
+                            if let repo {
+                                Button(
+                                    saving == nil
+                                        ? "Review fresh commits" : "Save draft and review fresh commits"
+                                ) {
+                                    prepare(worker, text, repo, saving)
+                                }
+                            }
+                            Button(saving == nil ? "Use as draft" : "Save draft and use these instructions") {
+                                prepare(worker, text, nil, saving)
+                            }
                         } footer: {
                             if let repo {
                                 Text(
@@ -483,9 +496,9 @@ struct RevisitSheet: View {
         .presentationDetents([.large])
     }
 
-    private func prepare(_ worker: Worker, _ text: String, _ repo: String?) {
+    private func prepare(_ worker: Worker, _ text: String, _ repo: String?, _ saving: DraftToSave?) {
         do {
-            try store.prepareAgain(review, worker: worker, text: text)
+            try store.prepareAgain(review, worker: worker, text: text, saving: saving)
             prepared(repo)
             dismiss()
         } catch { issue = error.localizedDescription }

@@ -59,6 +59,44 @@ final class BlotUITests: XCTestCase {
         XCTAssertNotEqual(draft.value as? String, "Review the launch")
     }
 
+    @MainActor func testSwitchUnsentDraftsAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let composer = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 12))
+        composer.tap()
+        composer.typeText("First thought")
+        app.buttons["Connections and context"].tap()
+        let save = app.buttons["set-aside"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(composer.waitForExistence(timeout: 12))
+        XCTAssertNotEqual(composer.value as? String, "First thought")
+        composer.tap()
+        composer.typeText("Second thought")
+        for text in ["First thought", "Second thought"] {
+            app.buttons["Connections and context"].tap()
+            let saved = app.buttons["saved-drafts"]
+            XCTAssertTrue(saved.waitForExistence(timeout: 8))
+            saved.tap()
+            let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            row.tap()
+            let open = app.buttons["Set current draft aside and open"]
+            XCTAssertTrue(open.waitForExistence(timeout: 8))
+            open.tap()
+            XCTAssertTrue(open.waitForNonExistence(timeout: 8))
+            XCTAssertEqual(composer.value as? String, text)
+            XCTAssertTrue(app.buttons["signin"].exists)
+        }
+    }
+
     @MainActor func testSafariLoopbackDenial() {
         continueAfterFailure = false
         let app = XCUIApplication()

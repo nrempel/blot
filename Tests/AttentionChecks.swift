@@ -143,8 +143,9 @@ func checkAttention() throws {
     assert(store.state.reminderDestination(shared.reminderID) == .completed)
     let restored = Store(localFolder: root)
     assert(restored.state.selected == home && restored.state.attention(at: now).count == 1)
-    restored.state.channels[1].draft = ""
-    try restored.actOnFollowUp(rows[0], action: .prepare, now: now)
+    try restored.actOnFollowUp(
+        rows[0], action: .prepare, saving: restored.draftToSave(in: other.id), now: now)
+    assert(restored.channel.savedDrafts?.first?.text == "Other draft")
     let reopened = Store(localFolder: root)
     assert(reopened.state.selected == other.id && reopened.channel.draft == event.preparation)
     assert(
@@ -214,8 +215,8 @@ func checkAttention() throws {
     store.state.channels[0].draft = "Keep me"
     rejects { try store.prepareDay(review, now: now) }
     assert(store.channel.id == other.id && store.state.channels[0].draft == "Keep me")
-    store.state.channels[0].draft = ""
-    try store.prepareDay(review, now: now)
+    try store.prepareDay(review, saving: store.draftToSave(in: home), now: now)
+    assert(store.channel.savedDrafts?.first?.text == "Keep me")
     rejects { try store.prepareDay(review, now: now) }
     let restored = Store(localFolder: root)
     assert(restored.channel.id == home && restored.channel.passage == review.file)

@@ -262,15 +262,16 @@ struct ChannelBrief: View {
     }
 
     private func followUp(_ item: BriefItem) -> some View {
+        let saving = store.draftToSave(in: channel.id)
         let actions =
-            typeSize.isAccessibilitySize
+            typeSize.isAccessibilitySize || saving != nil
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 6))
         return VStack(alignment: .leading, spacing: 10) {
             entry(item)
             actions {
-                Button("Prepare", systemImage: "text.badge.plus") {
-                    guard store.prepare(item) else {
+                Button(saving == nil ? "Prepare" : "Save draft and prepare", systemImage: "text.badge.plus") {
+                    guard store.prepare(item, saving: saving) else {
                         if !store.channel.emptyComposer || store.readingFile {
                             busy = true
                         } else {
@@ -430,22 +431,33 @@ private struct PlanFollowUps: View {
         }
         .navigationTitle("Plan together")
         .safeAreaBar(edge: .bottom) {
+            let saving = store.draftToSave(in: channelID)
             Button {
-                guard choices.count >= 2, store.prepare(Array(choices.values), in: channelID) else {
+                guard choices.count >= 2, store.prepare(Array(choices.values), in: channelID, saving: saving)
+                else {
                     failed = true
                     return
                 }
                 closeBrief()
             } label: {
-                Text(choices.isEmpty ? "Prepare draft" : "Prepare draft · " + String(choices.count))
-                    .frame(maxWidth: .infinity)
+                Text(
+                    saving != nil
+                        ? "Save draft and prepare"
+                        : (choices.isEmpty ? "Prepare draft" : "Prepare draft · " + String(choices.count))
+                )
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
-            .disabled(choices.count < 2 || !store.channel.emptyComposer || store.readingFile)
+            .disabled(
+                choices.count < 2 || (!store.channel.emptyComposer && saving == nil) || store.readingFile
+            )
             .padding(.horizontal).padding(.vertical, 8)
         }
         .safeAreaInset(edge: .top) {
-            if !store.channel.emptyComposer || store.readingFile {
+            if store.draftToSave(in: channelID) != nil {
+                Text("Your current draft will move to Saved drafts in this channel.")
+                    .font(.subheadline).padding(.vertical, 8)
+            } else if !store.channel.emptyComposer || store.readingFile {
                 Text("Finish your current draft first.").font(.subheadline).padding(.vertical, 8)
             }
         }

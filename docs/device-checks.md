@@ -227,3 +227,9 @@ Check a short answer and a long multilingual reply, including a second worker. V
 ## Reuse a brief
 
 Open [Second look](examples/second-look.json) from Files. Verify the two entries initially have no selections. Choose one and create a channel. Confirm nothing is enabled for replies, no alert is scheduled and the original draft is intact. Enable the copied role explicitly. Reopen Blot and check both channels. Save one private entry to Files and inspect the JSON. Test cancellation, a file-provider error, a malformed entry and a duplicate destination name. Check the longest supported entry with large text and VoiceOver.
+
+## Saved drafts
+
+1. Run `testSwitchUnsentDraftsAfterRelaunch` on the next native interaction pass. Also try a long multi-paragraph draft, right-to-left text and two drafts starting with the same words. Check expansion, swapping, and cancelling deletion at large text sizes and with VoiceOver.
+2. With an unsent message in General, prepare a follow-up or open a scheduled request. Verify the save action names the existing draft, the new composer has only the requested instructions, and the earlier text is in **+ → Saved drafts**. Switch channels and confirm the text stays private.
+3. Set aside a prepared draft. Change its deadline in the brief. Open the saved draft and check that Blot requires a review. Cancel, reopen and compare the original and current dates. Try a worker reply or an attachment and confirm neither can be moved into saved drafts.

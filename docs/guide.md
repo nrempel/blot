@@ -14,6 +14,14 @@ Open **… → Channel brief → Reuse a brief**. Choose up to twelve responsibi
 
 You can also choose **Save selection to Files**. The plain-text JSON includes the type and full text of each selected entry. Check for sensitive details before saving it. On another phone, open **Reuse a brief → Open from Files** and review the entries before choosing any. Try the [Second look example](examples/second-look.json) with a decision you’re weighing.
 
+### Keep several drafts in a channel
+
+Choose **+ → Set draft aside** while writing to Blot. The composer clears once your text is saved. Choose **+ → Saved drafts** or open **Saved drafts** under the channel title. Expand a draft to read, open or delete it. Opening one while you’re writing another swaps the two. Only the text in the composer is ready to send.
+
+When a reminder opens a finished request, you can save the current draft and use the earlier instructions. For a follow-up, choose **Save draft and prepare**. If the dates or contents change while a prepared draft is set aside, review those changes when you reopen it.
+
+Set aside works with text addressed to Blot. A reply to a worker already has its own draft. Finish or remove attachments, selected results and independent review options before switching drafts.
+
 ## Send and steer
 
 Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from the conversation menu.
@@ -58,7 +66,7 @@ A tool call can use a second request on your plan. If there's no calculation in 
 
 Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.
 
-Tap **Open thread** for the original conversation. For a combined update, select up to four answers in the order you want them numbered. Expand each excerpt to check it. Tap **Draft in General** to prepare an editable request in your first channel. If it already has a draft, finish that first. Review before sending. Preparing a draft leaves the source updates and pending decisions in place.
+Tap **Open thread** for the original conversation. For a combined update, select up to four answers in the order you want them numbered. Expand each excerpt to check it. Tap **Draft in General** to prepare an editable request in your first channel. If you were writing there, use **Save draft and prepare** to set that text aside. Review before sending. Preparing a draft leaves the source updates and pending decisions in place.
 
 ## Bring context
 
@@ -100,7 +108,7 @@ Opening a thread clears just its update. Other results stay marked when you swit
 
 If a public check stopped before returning any commits, open it in **Needs you**. **Check the same dates** repeats the commit read for the exact original window. You can keep chatting while it runs. **Change source or dates** lets you preview another range. For a partial result, inspect the evidence already available before requesting more. Opening the item leaves it pending. A complete read appears in the channel for review.
 
-Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. Blot flags follow-ups due in the same minute on this device. Choose up to eight across channels. Review the exact attachment, then copy it to the first channel’s empty draft. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
+Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. Blot flags follow-ups due in the same minute on this device. Choose up to eight across channels. Review the exact attachment, then copy it to the first channel. If you were writing there, choose **Save draft and prepare** to set that text aside first. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
 
 For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
 

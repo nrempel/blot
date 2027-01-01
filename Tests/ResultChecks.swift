@@ -215,9 +215,12 @@ func checkSnapshots() async throws {
     store.channel.draft = "My separate question"
     rejects { try store.prepareCatchUp(results, in: home) }
     assert(store.channel.id == origin && store.state.channels[0].draft == "Already here")
-    store.state.channels[0].draft = ""
+    let saving = store.draftToSave(in: home)
+    rejects { try store.prepareCatchUp([], in: home, saving: saving) }
+    assert(store.state.channels[0].savedDrafts == nil && store.state.channels[0].draft == "Already here")
     let order = Array(results.reversed())
-    try store.prepareCatchUp(order, in: home)
+    try store.prepareCatchUp(order, in: home, saving: saving)
+    assert(store.channel.savedDrafts?.first?.text == "Already here")
     assert(store.channel.id == home && store.channel.turns.isEmpty && store.state.catchUp == results)
     let restored = Store(localFolder: root)
     assert(restored.channel.references == order.map(\.link))

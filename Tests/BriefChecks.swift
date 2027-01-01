@@ -571,3 +571,57 @@ import Foundation
     assert(restored.channel.draft == "Keep draft" && restored.channel.brief.count == 5)
     print("Selected brief transfer, private copies, fresh IDs, malformed files and restoration passed")
 }
+
+@MainActor func checkSavedDrafts() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    let due = BriefItem(kind: .commitment, text: "Check dates", due: .now)
+    store.channel.savedItems = [due]
+    store.channel.draft = "Private thought"
+    let original = store.draftToSave(in: id)!
+    store.channel.draft += " edited"
+    rejects { try store.changeDraft(.save(original), in: id, owner: nil) }
+    assert(!store.prepare(due, saving: original) && store.channel.savedDrafts == nil)
+    store.channel.draft = original.text
+    assert(store.prepare(due, saving: original))
+    let saved = store.channel.savedDrafts!.first!
+    assert(saved.text == original.text && store.channel.draft == due.preparation)
+    let worker = Worker(title: "Check", instructions: ["Question"])
+    let input = try store.state.input(for: worker, in: store.channel)
+    assert(!input.contains { $0["content"]?.contains(original.text) == true })
+    rejects { try store.changeDraft(.open(saved, saving: nil), in: id, owner: nil) }
+    try store.changeDraft(.open(saved, saving: store.draftToSave(in: id)), in: id, owner: nil)
+    assert(store.channel.draft == original.text && store.channel.preparedFollowUps == nil)
+    let prepared = store.channel.savedDrafts!.first!
+    var changed = due
+    changed.text = "Check the revised dates"
+    assert(store.reviseBrief(in: id, replacing: due, with: changed))
+    let reopened = Store(localFolder: folder)
+    let current = reopened.draftToSave(in: id)
+    rejects { try reopened.changeDraft(.open(prepared, saving: current), in: id, owner: nil) }
+    let revised = reopened.channel.savedDrafts!.first!
+    assert(revised.followUps?.changed == true)
+    try reopened.changeDraft(.open(revised, saving: current), in: id, owner: nil)
+    assert(reopened.channel.needsFollowUpReview && reopened.channel.draft == due.preparation)
+    assert(reopened.channel.followUpReview?.replacement == changed.preparation)
+    let archived = reopened.channel.savedDrafts!.first!
+    rejects { try reopened.changeDraft(.delete(archived), in: id, owner: UUID()) }
+    assert(reopened.createChannel(named: "Other"))
+    rejects { try reopened.changeDraft(.open(archived, saving: nil), in: id, owner: nil) }
+    reopened.open(id)
+    try reopened.changeDraft(.delete(archived), in: id, owner: nil)
+    assert(Store(localFolder: folder).channel.savedDrafts == nil)
+    reopened.channel.parallelReview = true
+    assert(reopened.draftToSave(in: id) == nil)
+    reopened.channel.parallelReview = nil
+    reopened.channel.passage = try Passage(name: "Notes", bytes: Data("Attachment".utf8))
+    assert(reopened.draftToSave(in: id) == nil)
+    reopened.channel.passage = nil
+    let candidate = reopened.draftToSave(in: id)!
+    try reopened.changeDraft(.save(candidate), in: id, owner: nil)
+    assert(reopened.channel.emptyComposer && reopened.channel.savedDrafts?.count == 1)
+    assert(reopened.erase(.clear, in: id) && reopened.channel.savedDrafts == nil)
+    print("Saved draft swaps, stale follow-ups, context isolation, relaunch and erasure passed")
+}

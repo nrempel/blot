@@ -86,6 +86,7 @@ struct Conversation: View {
     @State private var channels = false
     @State private var reviewingShare: SharedItem?
     @State private var movingDraft: ChannelDraft?
+    @State private var showingDrafts = false
     @State private var attentionTarget: AttentionItem.Target?
     @State private var accounts = false
     @State private var details = false
@@ -349,6 +350,16 @@ struct Conversation: View {
                 id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
         }
         .sheet(item: $reviewingShare) { ShareReview(item: $0) }
+        .sheet(isPresented: $showingDrafts) {
+            NavigationStack {
+                SavedDraftList(channel: channel.id, owner: store.state.owner) { showingDrafts = false }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showingDrafts = false }
+                        }
+                    }
+            }
+        }
         .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
         .sheet(
             isPresented: $details,
@@ -424,7 +435,7 @@ struct Conversation: View {
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, pageDestination == nil, !accounts, !details, !brief,
-            capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil,
+            capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil, !showingDrafts,
             reviewingShare == nil,
             reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, document == nil, pageReview == nil,
@@ -700,6 +711,21 @@ struct Conversation: View {
     private var contextActions: some View {
         Menu {
             Section {
+                if let count = channel.savedDrafts?.count, count > 0 {
+                    Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
+                        focused = false
+                        showingDrafts = true
+                    }.accessibilityIdentifier("saved-drafts")
+                }
+                if let draft = store.draftToSave(in: channel.id) {
+                    Button("Set draft aside", systemImage: "tray.and.arrow.down") {
+                        do {
+                            try store.changeDraft(.save(draft), in: draft.channel, owner: draft.owner)
+                        } catch { store.issue = error.localizedDescription }
+                    }.accessibilityIdentifier("set-aside")
+                }
+            }
+            Section {
                 if let consent = store.searchConsent {
                     Button("Search the web…", systemImage: "globe") {
                         focused = false
@@ -772,6 +798,7 @@ struct Conversation: View {
         } label: {
             Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
         }.accessibilityLabel("Connections and context")
+            .accessibilityValue(channel.savedDrafts == nil ? "" : "Saved drafts available")
     }
 
     private var composer: some View {

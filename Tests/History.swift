@@ -326,6 +326,10 @@ extension HistoryChecks {
         store.channel.draft = "Other work"
         rejects { try store.prepareAgain(proposal, worker: worker, text: text) }
         assert(store.channel.draft == "Other work")
+        try store.prepareAgain(
+            proposal, worker: worker, text: text, saving: store.draftToSave(in: store.channel.id))
+        assert(store.channel.savedDrafts?.first?.text == "Other work" && store.channel.draft == text)
+        assert(store.channel.selection == nil && store.channel.turns.count == 1)
         store.channel.draft = ""
         store.channel.turns[0].workers[0].generation = UUID()
         rejects { try store.prepareAgain(proposal, worker: worker, text: text) }

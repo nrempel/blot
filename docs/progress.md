@@ -832,3 +832,11 @@ Portable Swift tests passed for reduced credential serialization, owner and chan
 ## Read-only recovery across Swift process exits
 
 The [portable run at e2d1683](https://github.com/nrempel/blot/actions/runs/53027858893) passed. Extended the recovery check afterwards. One Swift process writes only the serialized read ticket to a private pipe. The Python HTTPS client uses the key from that ticket to fetch the finished result, then passes only the ticket and response to a new Swift process. A third client attaches the saved page offline. The fixture in regular Linux checks asserts exactly one submission. A separate live run recovered the Design thinking article and its viewport, rejected stop with the read key and rejected that key after listener replacement. The pipe substitutes for Keychain only in tests.
+
+## Keep several unsent thoughts in a channel
+
+The [previous Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53027857978) at e2d1683 passed including Mac checks. [Linux recovery tests](https://github.com/nrempel/blot/actions/runs/53028271540) passed on b7cb7a7.
+
+**Set draft aside** saves local text. **Saved drafts** opens or swaps it in one durable update. Reminders, Needs you, Plan together, Plan my day and Catch Up offer to save an occupied text draft before preparing new work. Replies, attached evidence, stop commands and independent review choices stay in their original destinations. A prepared draft tracks changed follow-ups even when set aside. Cleared channels remove their saved drafts.
+
+Portable tests, strict formatting, parsing and project checks passed including stale actions, channel and account isolation, relaunch, changed deadlines, empty selections and erasure. Added a [native relaunch check](device-checks.md#saved-drafts) for the next batch. Native interaction and visual review are pending. No tour.

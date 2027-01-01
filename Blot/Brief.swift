@@ -108,6 +108,48 @@ extension Channel {
     }
 }
 
+/// A local text draft carries its follow-up checks, never attachments or permission to send.
+struct SavedDraft: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var saved = Date()
+    let text: String
+    var followUps: PreparedFollowUps?
+}
+
+/// A menu may stay open through a change of account, channel or composer.
+struct DraftToSave: Equatable {
+    let owner: UUID?
+    let channel: UUID
+    let text: String
+    let followUps: PreparedFollowUps?
+}
+
+extension Channel {
+    var validSavedDrafts: Bool {
+        guard let savedDrafts else { return true }
+        return Set(savedDrafts.map(\.id)).count == savedDrafts.count
+            && savedDrafts.allSatisfy { !$0.text.isEmpty }
+    }
+
+    func draftToSave(owner: UUID?) -> DraftToSave? {
+        guard target == nil, !includeSource, reference == nil, additionalReferences?.isEmpty != false,
+            passage == nil, parallelReview != true, !requestsStop,
+            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return DraftToSave(owner: owner, channel: id, text: draft, followUps: preparedFollowUps)
+    }
+
+    mutating func makeRoom(saving expected: DraftToSave?, owner: UUID?) -> Bool {
+        if let expected {
+            guard draftToSave(owner: owner) == expected else { return false }
+            savedDrafts = [SavedDraft(text: draft, followUps: preparedFollowUps)] + (savedDrafts ?? [])
+            draft = ""
+            return true
+        }
+        return emptyComposer && preparedFollowUps == nil && additionalReferences?.isEmpty != false
+    }
+}
+
 struct ChannelDraft: Identifiable, Equatable {
     let id: UUID
     let text: String

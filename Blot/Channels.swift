@@ -176,8 +176,12 @@ struct Channels: View {
                 attentionButton(item)
                 if item.followUp != nil {
                     Menu {
-                        Button("Prepare in " + item.channel, systemImage: "text.badge.plus") {
-                            apply(.prepare, to: item)
+                        let saving = store.draftToSave(in: item.id.channelID)
+                        Button(
+                            (saving == nil ? "Prepare in " : "Save draft and prepare in ") + item.channel,
+                            systemImage: "text.badge.plus"
+                        ) {
+                            apply(.prepare, to: item, saving: saving)
                         }
                         Button("Complete…", systemImage: "checkmark.circle") { completing = item }
                     } label: {
@@ -191,9 +195,9 @@ struct Channels: View {
         }
     }
 
-    private func apply(_ action: Store.FollowUpAction, to row: AttentionItem) {
+    private func apply(_ action: Store.FollowUpAction, to row: AttentionItem, saving: DraftToSave? = nil) {
         do {
-            try store.actOnFollowUp(row, action: action)
+            try store.actOnFollowUp(row, action: action, saving: saving)
             if action == .prepare { dismiss() }
         } catch {
             actionError = (error as? Problem)?.message ?? "Open the channel brief and try again."
@@ -446,6 +450,13 @@ struct Details: View {
     }
 
     @ViewBuilder private var history: some View {
+        if store.channel.savedDrafts != nil {
+            Section {
+                NavigationLink("Saved drafts") {
+                    SavedDraftList(channel: store.channel.id, owner: store.state.owner) { dismiss() }
+                }
+            }
+        }
         if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
             Section {
                 if !store.channel.turns.isEmpty {
@@ -1056,7 +1067,8 @@ private struct CatchUpReview: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
-                if !home.emptyComposer {
+                let saving = store.draftToSave(in: home.id)
+                if !home.emptyComposer && saving == nil {
                     Text(
                         "There’s already a draft in " + home.name + ". Finish it first to prepare a summary."
                     )
@@ -1066,12 +1078,14 @@ private struct CatchUpReview: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Button {
                         do {
-                            try store.prepareCatchUp(chosen, in: home.id)
+                            try store.prepareCatchUp(chosen, in: home.id, saving: saving)
                             finish(nil)
                         } catch { problem = error.localizedDescription }
                     } label: {
-                        Text("Draft in " + home.name).font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        Text((saving == nil ? "Draft in " : "Save draft and prepare in ") + home.name).font(
+                            .headline
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(.glassProminent)
                         .disabled(chosen.isEmpty || stale)
                 }
@@ -1181,14 +1195,15 @@ private struct PlanDay: View {
             }
             .safeAreaBar(edge: .bottom) {
                 if let home = store.state.channels.first {
-                    if !home.emptyComposer {
+                    let saving = store.draftToSave(in: home.id)
+                    if !home.emptyComposer && saving == nil {
                         Text("Finish the draft in " + home.name + " first.")
                             .font(.subheadline).padding()
                     } else {
                         Button {
                             do {
                                 if let review {
-                                    try store.prepareDay(review)
+                                    try store.prepareDay(review, saving: saving)
                                     finish()
                                 } else {
                                     review = try DayPlan(chosen, in: store.state, now: .now)
@@ -1196,7 +1211,10 @@ private struct PlanDay: View {
                             } catch { problem = error.localizedDescription }
                         } label: {
                             Text(
-                                review.map { "Copy to draft in " + $0.name } ?? "Review selection · "
+                                review.map {
+                                    (saving == nil ? "Copy to draft in " : "Save draft and prepare in ")
+                                        + $0.name
+                                } ?? "Review selection · "
                                     + String(chosen.count)
                             )
                             .frame(maxWidth: .infinity)
@@ -1260,5 +1278,113 @@ private struct PlanDay: View {
                 }
             }
         }
+    }
+}
+
+struct SavedDraftList: View {
+    @EnvironmentObject private var store: Store
+    let channel: UUID
+    let owner: UUID?
+    let close: () -> Void
+    @State private var deleting: SavedDraft?
+    @State private var expanded: UUID?
+    @State private var issue: String?
+
+    private var drafts: [SavedDraft] {
+        guard store.state.owner == owner, channel == store.channel.id, !store.identityMismatch else {
+            return []
+        }
+        return store.channel.savedDrafts ?? []
+    }
+
+    var body: some View {
+        List {
+            if drafts.isEmpty {
+                ContentUnavailableView(
+                    "No saved drafts", systemImage: "tray",
+                    description: Text("Use + while writing to set a draft aside.")
+                )
+                .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(drafts) { item in
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { expanded == item.id },
+                                set: { expanded = $0 ? item.id : nil }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if item.followUps?.changed == true {
+                                    Label(
+                                        "Review changed follow-ups before sending.",
+                                        systemImage: "calendar.badge.exclamationmark"
+                                    )
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                let saving = store.draftToSave(in: channel)
+                                if saving != nil || store.canRevisit {
+                                    Button(
+                                        saving == nil ? "Open draft" : "Set current draft aside and open",
+                                        systemImage: "pencil"
+                                    ) {
+                                        apply(.open(item, saving: saving), opening: true)
+                                    }.frame(minHeight: 44)
+                                } else {
+                                    Text(
+                                        "Finish your reply or remove attachments and review options before opening a draft."
+                                    )
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Button("Delete draft", systemImage: "trash", role: .destructive) {
+                                    deleting = item
+                                }.frame(minHeight: 44)
+                            }
+                            .buttonStyle(.borderless).padding(.vertical, 6)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.text).lineLimit(expanded == item.id ? nil : 2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(item.saved, format: .dateTime.month().day().hour().minute())
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                } header: {
+                    Text(store.channel.name)
+                } footer: {
+                    Text(
+                        "These drafts stay on this iPhone. Opening a draft moves it back to the composer. Nothing sends automatically."
+                    )
+                }
+            }
+        }
+        .navigationTitle("Saved drafts").navigationBarTitleDisplayMode(.inline)
+        .alert(
+            "Delete saved draft?",
+            isPresented: Binding(
+                get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting
+        ) { item in
+            Button("Delete", role: .destructive) { apply(.delete(item), opening: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(String(item.text.prefix(160)))
+        }
+        .alert(
+            "Couldn’t update drafts",
+            isPresented: Binding(
+                get: { issue != nil }, set: { if !$0 { issue = nil } })
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(issue ?? "")
+        }
+    }
+
+    private func apply(_ action: Store.DraftAction, opening: Bool) {
+        do {
+            try store.changeDraft(action, in: channel, owner: owner)
+            if opening { close() }
+        } catch { issue = error.localizedDescription }
     }
 }

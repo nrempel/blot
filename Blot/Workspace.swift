@@ -30,7 +30,7 @@ struct Workspace: Codable {
             Set(channels.map(\.id)).count == channels.count,
             channels.allSatisfy({ channel in
                 let workers = channel.workers
-                return channel.validBrief && channel.validReferences
+                return channel.validBrief && channel.validReferences && channel.validSavedDrafts
                     && workers.allSatisfy { !$0.instructions.isEmpty && $0.validReferences }
                     && (channel.target == nil || channel.recipient != nil)
             })
@@ -104,6 +104,13 @@ struct Channel: Codable, Identifiable {
             {
                 preparedFollowUps?.changed = true
             }
+            for index in savedDrafts?.indices ?? 0..<0 {
+                if let tracked = savedDrafts?[index].followUps, !tracked.changed,
+                    tracked.affected(by: oldValue ?? [], now: brief)
+                {
+                    savedDrafts?[index].followUps?.changed = true
+                }
+            }
         }
     }
     var snapshotJob: SnapshotJob?
@@ -163,6 +170,7 @@ struct Channel: Codable, Identifiable {
             + latest.filter { !$0.needsAttention }
     }
 
+    var savedDrafts: [SavedDraft]?
     var preparedFollowUps: PreparedFollowUps?
     var draft = "" {
         didSet {

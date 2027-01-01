@@ -159,3 +159,8 @@ When you choose Blot in Safari, [Safari runs a local script](https://developer.a
 The default saves only the full link, which may contain private parameters. Turn on **Include article excerpt** to save the displayed text with the page address stripped of query and fragment. Review the remaining path as well. It may identify a private document. Blot treats the excerpt as partial, unverified evidence. The address can lead to different content. Cancel to save nothing.
 
 One item can wait per workspace. Later leaves it there. Discard removes it. After seven days it expires and is removed when that workspace next checks the inbox. Attach saves a copy in the channel draft before clearing the waiting item. It follows normal draft retention from then on. Saving and attaching make no network requests. Sending a request with that attachment includes the full selection in model context.
+
+
+## Saved drafts
+
+Setting a draft aside stores its text, save time and any follow-up references in the local channel. Saved drafts stay outside model input and cross-channel results. Opening a draft puts it back into the composer without sending. The same words may already exist in earlier messages or enabled brief entries. Removing a follow-up leaves its copied text in saved drafts and flags the change. Delete individual copies in **Saved drafts** or clear the channel to remove them all.
