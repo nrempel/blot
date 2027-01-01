@@ -57,7 +57,9 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var preparation: String {
         if calendarCopy == true || answerCopy == true {
             let title =
-                (try? JSONEncoder().encode(Untrusted.visible(text))).map { String(decoding: $0, as: UTF8.self) }
+                (try? JSONEncoder().encode(Untrusted.visible(text))).map {
+                    String(decoding: $0, as: UTF8.self)
+                }
                 ?? ""
             let time =
                 due.map {
