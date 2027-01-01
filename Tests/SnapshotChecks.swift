@@ -81,16 +81,31 @@ import Foundation
         assert(budget.delay(after: URLError(.cannotConnectToHost), expires: expiry, now: now) == nil)
         let due = now.addingTimeInterval(15)
         let outage = URLError(.cannotConnectToHost)
+        var scheduled = BrowserStatusRetry()
+        assert(scheduled.retryAtDue(after: outage, due: due, expires: expiry, now: now) == nil)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: now) == 1)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: now) == 3)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: now) == nil)
         for error: Error in [CancellationError(), Problem.invalid, URLError(.secureConnectionFailed)] {
-            assert(budget.retryAtDue(after: error, due: due, expires: expiry, now: now) == nil)
+            assert(scheduled.retryAtDue(after: error, due: due, expires: expiry, now: now) == nil)
         }
-        assert(budget.retryAtDue(after: outage, due: nil, expires: expiry, now: now) == nil)
-        assert(budget.retryAtDue(after: outage, due: due, expires: expiry, now: due) == nil)
+        assert(scheduled.retryAtDue(after: outage, due: nil, expires: expiry, now: now) == nil)
+        assert(scheduled.retryAtDue(after: outage, due: due, expires: expiry, now: due) == nil)
         assert(
-            budget.retryAtDue(after: outage, due: due, expires: due.timeIntervalSince1970, now: now) == nil)
-        assert(budget.retryAtDue(after: outage, due: due, expires: expiry, now: now) == 15)
-        assert(budget.retryAtDue(after: outage, due: due, expires: expiry, now: now) == nil)
-        print("Browser status retry limits, grant expiry, cancellation and TLS failures passed")
+            scheduled.retryAtDue(after: outage, due: due, expires: due.timeIntervalSince1970, now: now) == nil
+        )
+        assert(scheduled.retryAtDue(after: outage, due: due, expires: expiry, now: now) == 15)
+        assert(scheduled.retryAtDue(after: outage, due: due, expires: expiry, now: now) == nil)
+        assert(scheduled.delay(after: Problem.invalid, due: due, expires: expiry, now: due) == nil)
+        assert(
+            scheduled.delay(after: outage, due: due, expires: due.timeIntervalSince1970 + 1, now: due) == nil)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: due) == 1)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: due) == 3)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: due) == nil)
+        assert(scheduled.delay(after: outage, due: due, expires: expiry, now: now) == nil)
+        print(
+            "Browser status retry limits before and at due time, grant expiry, cancellation and TLS failures passed"
+        )
     }
     do {
         var watch = BrowserStatusRetry()

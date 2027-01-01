@@ -4043,6 +4043,9 @@ final class Store: ObservableObject {
 #if DEBUG || targetEnvironment(simulator) || !os(iOS)
     struct BrowserStatusRetry {
         struct HostUnavailable: Error {}
+        // A computer may be offline for the entire wait and still finish
+        // the read. Keep the due-time budget independent of early checks.
+        private var beforeDue = [1, 3][...]
         private var remaining = [1, 3][...]
         private var waitedForScreen = false
         private var waitedForSchedule = false
@@ -4099,17 +4102,19 @@ final class Store: ObservableObject {
         mutating func retryAtDue(after error: Error, due: Date?, expires: Double, now: Date = .now)
             -> TimeInterval?
         {
-            guard transient(error), remaining.isEmpty, !waitedForSchedule, let due, due > now,
+            guard transient(error), beforeDue.isEmpty, !waitedForSchedule, let due, due > now,
                 due.timeIntervalSince(now) <= 86400
             else { return nil }
             return nextCheck(after: .scheduled, due: due, expires: expires, now: now)
         }
 
-        mutating func delay(after error: Error, expires: Double, now: Date = .now) -> Int? {
+        mutating func delay(after error: Error, due: Date? = nil, expires: Double, now: Date = .now) -> Int? {
             guard transient(error) else { return nil }
-            guard let delay = remaining.first, now.timeIntervalSince1970 + Double(delay) < expires
+            let early = due.map { now < $0 } ?? false
+            guard let delay = (early ? beforeDue : remaining).first,
+                now.timeIntervalSince1970 + Double(delay) < expires
             else { return nil }
-            return remaining.removeFirst()
+            return early ? beforeDue.removeFirst() : remaining.removeFirst()
         }
     }
 
@@ -4169,7 +4174,7 @@ final class Store: ObservableObject {
         }
 
         /// Read the reserved job only. A missing acknowledgement never permits
-        /// another start. The entire watch shares a small retry budget for GET only.
+        /// another start. Only status GETs may be retried, twice per phase.
         func followBrowser(
             _ grant: LocalBrowserGrant, job: SnapshotJob, checked: () -> Void = {},
             reconnecting: (Bool) -> Void = { _ in }, waitingForDue: (Date?) -> Void = { _ in }
@@ -4201,7 +4206,9 @@ final class Store: ObservableObject {
                         break
                     } catch {
                         try Task.checkCancellation()
-                        if let pause = retry.delay(after: error, expires: grant.expires) {
+                        if let pause = retry.delay(
+                            after: error, due: job.scheduledDate, expires: grant.expires)
+                        {
                             reconnecting(true)
                             try await Task.sleep(for: .seconds(pause))
                         } else if let pause = retry.retryAtDue(

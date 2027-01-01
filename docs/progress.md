@@ -1832,3 +1832,9 @@ Local scripts/test.sh, strict Swift lint, parsing and project checks passed. Con
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53170015101) passed on ef82393. Weigh both answers now shows each worker’s follow-up instructions locally. A shared saved attachment can be reviewed and included explicitly. A changed review invalidates preparation. Neither inspecting the attachment nor preparing the draft makes a model request.
 
 Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Checked omission, different and missing sources, stale instructions, relaunch with a previous draft, a single source copy before the ordered excerpts, and removal without losing either answer. Still to check on iPhone with VoiceOver and a live grant per the device walkthrough. No screenshot tour.
+
+## Recover a scheduled read when the computer returns just after the due time
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53170772415) and the [unsigned build and macOS checks](https://github.com/nrempel/blot/actions/runs/53170771881) passed on 797d8a1. Reproduced a failure against the previous Swift client with a controlled local host that rejected the first five status reads. Early failures exhausted both retries before the read was due. Scheduled reads now allow two early status retries and two once due, bounded by the grant. Ordinary reads retain two retries.
+
+Local scripts/test.sh, strict formatting and all ten loopback tests passed. Six status checks recovered one result after the outage. No submission occurred, the other channel kept its draft and a fresh process attached the matching saved question and page offline. No new tour. Verify private network transitions on iPhone.
