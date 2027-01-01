@@ -701,6 +701,12 @@ private struct PlanFollowUps: View {
 }
 
 struct AnswerCaptureSheet: View {
+    @EnvironmentObject private var store: Store
+    @State private var selecting = false
+    @State private var selected = Set<Int>()
+    @State private var plan: AnswerFollowUps?
+    @State private var editing = false
+    @State private var issue: String?
     @Environment(\.dismiss) private var dismiss
     let capture: AnswerCapture
     private let excerpts: [String]
@@ -726,30 +732,139 @@ struct AnswerCaptureSheet: View {
                 List {
                     Section {
                         ForEach(matches, id: \.self) { index in
+                            let included = selected.contains(index)
                             Button {
-                                entry = capture.entry(excerpts[index])
+                                if !selecting {
+                                    entry = capture.entry(excerpts[index])
+                                } else if included {
+                                    selected.remove(index)
+                                } else {
+                                    selected.insert(index)
+                                }
                             } label: {
-                                Text(highlighted(excerpts[index], matching: search)).multilineTextAlignment(
-                                    .leading
-                                )
+                                HStack(alignment: .top, spacing: 12) {
+                                    if selecting {
+                                        Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                                            .font(.title2).accessibilityHidden(true)
+                                    }
+                                    Text(highlighted(excerpts[index], matching: search))
+                                        .multilineTextAlignment(.leading)
+                                }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                                .accessibilityAddTraits(selecting && included ? .isSelected : [])
+                                .disabled(selecting && !included && selected.count >= DayPlan.limit)
                         }
                     } header: {
-                        Text("Choose a passage to edit before saving.")
+                        Text(selecting ? "Choose 2 to 8 passages" : "Choose a passage to edit before saving.")
                     }
                 }
                 .searchable(text: $query, prompt: "Find a passage")
                 .overlay {
                     if matches.isEmpty { ContentUnavailableView.search(text: search) }
                 }
-                .navigationTitle("Make a follow-up")
+                .navigationTitle(selecting ? "Choose passages" : "Make a follow-up")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(selecting ? "Select one" : "Select several") { selecting.toggle() }
+                    }
+                }
+                .safeAreaBar(edge: .bottom) {
+                    if selecting {
+                        Button(action: reviewSelection) {
+                            Text("Review follow-ups · " + String(selected.count)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+                        .disabled(selected.count < 2).padding(.horizontal).padding(.vertical, 8)
+                    }
+                }
+                .navigationDestination(isPresented: $editing) {
+                    if let binding = Binding($plan) {
+                        AnswerFollowUpEditor(plan: binding) { dismiss() }
+                    }
+                }
+                .alert(
+                    "Check your selection",
+                    isPresented: Binding(
+                        get: { issue != nil }, set: { if !$0 { issue = nil } }
+                    )
+                ) {
+                    Button("OK") { issue = nil }
+                } message: {
+                    Text(issue ?? "")
                 }
             }
+        }
+    }
+
+    private func reviewSelection() {
+        do {
+            if plan.map({ Set($0.rows.map(\.passage)) }) != selected {
+                var updated = try AnswerFollowUps(capture, selecting: selected, in: store.state, now: .now)
+                if let plan { updated.preserveEdits(from: plan) }
+                plan = updated
+            }
+            editing = true
+        } catch { issue = error.localizedDescription }
+    }
+}
+
+private struct AnswerFollowUpEditor: View {
+    @EnvironmentObject private var store: Store
+    @Binding var plan: AnswerFollowUps
+    let finish: () -> Void
+    @State private var issue: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Label("Private in " + plan.channelName, systemImage: "lock")
+                    .font(.subheadline.weight(.medium))
+                Text(
+                    "Check the suggested times against your calendar. Blot only checked items in Plan my day. Saving won’t set alerts, edit Calendar or send a message."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach($plan.rows) { $row in
+                Section("Passage " + String(row.passage + 1)) {
+                    TextField("Follow-up", text: $row.text, axis: .vertical)
+                        .lineLimit(2...8)
+                    if !row.valid { Text("Use 1 to 600 characters.").font(.footnote) }
+                    DatePicker("Due", selection: $row.due)
+                    if plan.rows.contains(where: {
+                        $0.id != row.id
+                            && Calendar.current.isDate($0.due, equalTo: row.due, toGranularity: .minute)
+                    }) {
+                        Label("Another follow-up at this time", systemImage: "clock.badge.exclamationmark")
+                            .font(.footnote)
+                    }
+                }
+            }
+        }
+        .privacySensitive().scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Review follow-ups").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    do {
+                        try store.saveAnswerFollowUps(plan)
+                        finish()
+                    } catch { issue = error.localizedDescription }
+                }.disabled(!plan.rows.allSatisfy(\.valid))
+            }
+        }
+        .alert(
+            "Nothing saved",
+            isPresented: Binding(
+                get: { issue != nil }, set: { if !$0 { issue = nil } }
+            )
+        ) {
+            Button("OK") { issue = nil }
+        } message: {
+            Text(issue ?? "")
         }
     }
 }

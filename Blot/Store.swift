@@ -819,6 +819,27 @@ final class Store: ObservableObject {
         return true
     }
 
+    func saveAnswerFollowUps(_ plan: AnswerFollowUps) throws {
+        guard !locked, !tour, !sourceTour, !identityMismatch,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { throw Problem("Check the active account and channel.") }
+        let items = try plan.entries(in: state)
+        var next = state
+        for item in items.reversed() {
+            guard next.channels[index].keep(item) else {
+                throw Problem("Check the follow-ups and try again.")
+            }
+        }
+        if let turn = next.channels[index].turns.firstIndex(where: { $0.id == plan.capture.route.turn }) {
+            next.channels[index].turns[turn].suggestedDate = nil
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save these follow-ups. Check available storage.")
+        }
+        state = next
+    }
+
     func reviseBrief(
         in id: UUID, replacing old: BriefItem?, with value: BriefItem?, consuming draft: String? = nil,
         answer: AnswerCapture? = nil, now: Date = .now

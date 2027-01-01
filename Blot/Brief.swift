@@ -652,6 +652,87 @@ struct AnswerCapture: Identifiable {
     }
 }
 
+/// Edits are local until the person saves the complete selection. Never
+/// interpret model text as a date, sharing preference or notification request.
+struct AnswerFollowUps: Identifiable {
+    struct Row: Identifiable {
+        let id = UUID()
+        let passage: Int
+        let suggested: Date
+        var text: String
+        var due: Date
+
+        var valid: Bool {
+            text.count <= 600 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    let id = UUID()
+    let capture: AnswerCapture
+    let owner: UUID?
+    let channelName: String
+    var rows: [Row]
+
+    init(_ capture: AnswerCapture, selecting indices: Set<Int>, in workspace: Workspace, now: Date) throws {
+        guard let origin = workspace.channels.first(where: { $0.id == workspace.selected }),
+            origin.archived != true, capture.available(in: origin),
+            (2...DayPlan.limit).contains(indices.count)
+        else { throw Problem("Review the answer again in its original channel.") }
+        let excerpts = capture.excerpts
+        guard indices.allSatisfy(excerpts.indices.contains) else { throw Problem.invalid }
+        self.capture = capture
+        owner = workspace.owner
+        channelName = origin.name
+        let dates = DayPlan.deadlines(
+            after: Array(repeating: now.addingTimeInterval(45 * 60), count: indices.count),
+            avoiding: DayPlan.available(in: workspace, at: now), now: now, until: .distantFuture)
+        guard dates.count == indices.count else {
+            throw Problem("Choose dates for these follow-ups individually.")
+        }
+        rows = zip(indices.sorted(), dates).map { index, date in
+            Row(passage: index, suggested: date, text: excerpts[index], due: date)
+        }
+    }
+
+    mutating func preserveEdits(from previous: Self) {
+        guard capture.id == previous.capture.id, owner == previous.owner,
+            channelName == previous.channelName
+        else { return }
+        for index in rows.indices {
+            let passage = rows[index].passage
+            guard let old = previous.rows.first(where: { $0.passage == passage }) else { continue }
+            rows[index].text = old.text
+            if old.due != old.suggested { rows[index].due = old.due }
+        }
+    }
+
+    func entries(in workspace: Workspace) throws -> [BriefItem] {
+        guard workspace.owner == owner, workspace.selected == capture.route.channel,
+            let channel = workspace.channels.first(where: { $0.id == workspace.selected }),
+            channel.name == channelName, channel.archived != true, capture.available(in: channel),
+            (2...DayPlan.limit).contains(rows.count), Set(rows.map(\.passage)).count == rows.count,
+            Set(rows.map(\.id)).count == rows.count
+        else { throw Problem("The answer or channel changed. Review your selection again.") }
+        let excerpts = capture.excerpts
+        var items = [BriefItem]()
+        for row in rows {
+            guard excerpts.indices.contains(row.passage), row.valid else {
+                throw Problem("Each follow-up needs 1 to 600 characters.")
+            }
+            var item = capture.entry(row.text.trimmingCharacters(in: .whitespacesAndNewlines))
+            item.id = row.id
+            item.due = row.due
+            guard !channel.brief.contains(where: { $0.id == row.id }),
+                !(channel.brief + items).contains(where: {
+                    !$0.done && $0.text == item.text && $0.due == item.due
+                })
+            else { throw Problem("This follow-up already exists at that time. Check the wording or date.") }
+            items.append(item)
+        }
+        return items
+    }
+}
+
 /// Blot records only the handoff, never the event ID or the user's edits in Calendar.
 struct CalendarReceipt: Codable, Equatable {
     enum Status: String, Codable { case unconfirmed, added, found }
@@ -778,20 +859,32 @@ struct DayPlan: Identifiable {
     static func moves(among available: [Entry], owner: UUID?, at now: Date) -> [Move] {
         let pending = available.filter { $0.date >= now || ($0.item.calendarEnd ?? .distantPast) > now }
         let conflicts = simultaneous(pending).union(overlaps(pending))
+        let flexible = available.filter { $0.movable && ($0.date < now || conflicts.contains($0.id)) }
+        let dates = deadlines(after: flexible.map(\.date), avoiding: pending, now: now)
+        return zip(flexible, dates).map { entry, date in
+            Move(owner: owner, entry: entry, date: date, overdue: entry.date < now)
+        }
+    }
+
+    /// Both lists are chronological. A suggested deadline says nothing about
+    /// availability outside the follow-ups and Calendar copies in this planner.
+    static func deadlines(after starts: [Date], avoiding pending: [Entry], now: Date, until: Date? = nil)
+        -> [Date]
+    {
         let quarter: TimeInterval = 900
         func rounded(_ time: Date, up: Bool) -> Date {
             let units = time.timeIntervalSinceReferenceDate / quarter
             return Date(timeIntervalSinceReferenceDate: (up ? ceil(units) : floor(units) + 1) * quarter)
         }
-        let horizon = FollowUpWindow.horizon(from: now)
+        let horizon = until ?? FollowUpWindow.horizon(from: now)
         var candidate = rounded(now, up: false)
         // An event starting seconds after a proposed deadline can precede
         // another deadline in the same minute. Check points independently.
         let occupied = Set(pending.filter { $0.item.calendarEnd == nil }.map { minute($0.date) })
         var cursor = pending.startIndex
-        var suggestions = [Move]()
-        for entry in available where entry.movable && (entry.date < now || conflicts.contains(entry.id)) {
-            candidate = max(candidate, rounded(entry.date, up: false))
+        var suggestions = [Date]()
+        for start in starts {
+            candidate = max(candidate, rounded(start, up: false))
             while candidate <= horizon {
                 if occupied.contains(minute(candidate)) {
                     candidate.addTimeInterval(quarter)
@@ -804,7 +897,7 @@ struct DayPlan: Identifiable {
                 cursor += 1
             }
             guard candidate <= horizon else { break }
-            suggestions.append(Move(owner: owner, entry: entry, date: candidate, overdue: entry.date < now))
+            suggestions.append(candidate)
             candidate.addTimeInterval(quarter)
         }
         return suggestions

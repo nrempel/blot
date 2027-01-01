@@ -226,6 +226,8 @@ Open a finished result and tap **Compare answers**. Search for another finished 
 
 Use a long answer and two revisions that repeat one phrase near the end. Search for it in **Work and results**. Check that each matching version appears once, the excerpt shows the phrase at large text sizes and VoiceOver announces the version. Open the earlier finished answer and choose **Make a follow-up**. Verify the filter, clear it to recover every passage, then choose the second of two identical lines. Cancel and check that no draft changed.
 
+Choose **Select several**. Use VoiceOver to select identical passages and another passage under a different search. Check selection announcements, order and the eight-item limit at large text sizes. Review, edit a line and date, go back and add a passage. Verify retained edits, distinct suggested times around an imported event and the warning for a manually repeated time. Cancel and confirm no changes. Repeat and save. Relaunch and verify the private entries in the original channel, their source links, the unchanged draft and absence of new alerts or Calendar events.
+
 Search for a saved pull request title. Expand **Review sources**. Check the destination and return to Blot. Save the answer with source inclusion off and compare its plain text with the original answer. Repeat with inclusion on and verify the links.
 
 ## Plan the next day

@@ -1592,3 +1592,9 @@ Local scripts/test.sh, strict lint, parsing and project checks passed. A control
 Quoting either answer now excludes the original pair from automatic recent messages. This avoids duplicating both results and keeps a removed sibling out of the request while the other remains attached. Other eligible history stays available. Preparing starts no model request.
 
 Local scripts/test.sh, lint, Swift parsing and project checks passed. Verified partial and stale results, a changed account, long excerpts, relaunch, ordered model input, removal of either quote and attachment isolation. Check the sheet with VoiceOver, keyboard and large text in the next combined visual review. No hosted Apple run.
+
+## Save several next steps from one answer
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53139111724) passed at 4f70994. Select several keeps two to eight passage choices across searches. Review shows their original order and suggests separate deadlines around known planner items. Changing the selection preserves explicit edits on retained passages. Save rechecks the source version and channel and commits all private entries together without sending a request, setting alerts or editing Calendar.
+
+Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Covered repeated text, selection changes, stale versions, account changes, calendar overlaps, invalid edits, storage failure, relaunch and source deletion. Include Back, search, VoiceOver, large text and the keyboard in the next combined Apple review. No new hosted tour.
