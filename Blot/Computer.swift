@@ -651,10 +651,12 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
                     if !item.text.isEmpty || finished { messages[index].text = item.text }
                 }
                 messages[index].done = finished
-                messages[index].final = phase == "final_answer"
+                messages[index].final = phase == nil || phase == "final_answer"
             } else {
                 messages.append(
-                    Message(id: item.id, text: item.text, done: finished, final: phase == "final_answer"))
+                    Message(
+                        id: item.id, text: item.text, done: finished,
+                        final: phase == nil || phase == "final_answer"))
                 if messages.count > 40 { messages.removeFirst(messages.count - 40) }
             }
         case .step:
