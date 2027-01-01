@@ -24,7 +24,7 @@ def running_server(*args):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     ) as process:
         try:
-            if not select.select([process.stdout], [], [], 5)[0]:
+            if not select.select([process.stdout], [], [], 20)[0]:
                 raise RuntimeError("Test server did not announce its URL")
             origin = urlsplit(process.stdout.readline().strip())
             if origin.hostname != "127.0.0.1" or not origin.port:
