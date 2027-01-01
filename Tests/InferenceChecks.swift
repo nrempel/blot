@@ -4,7 +4,7 @@ import Foundation
     import FoundationNetworking
 #endif
 
-private actor GrantFixture: PlanGrant {
+actor GrantFixture: PlanGrant {
     private var index = 0
     func access() async throws -> String {
         index += 1
@@ -504,7 +504,7 @@ extension InferenceChecks {
         assert(opens == 3 && tools == 1 && answer == "It’s noon.")
 
         for (status, recovery, deny) in [
-            (401, Problem.Recovery.pause(.access), false), (429, .pause(.limit), false),
+            (401, Problem.Recovery.pause(.access), false), (429, .pause(.unavailable), false),
             (200, .interrupted, true),
         ] {
             var opened = 0
@@ -622,7 +622,7 @@ extension InferenceChecks {
         for (status, events, recovery, expected, deny) in [
             (401, ["{\"detail\":\"private"], Problem.Recovery.pause(.access), "", false),
             (403, [], .none, "", false),
-            (429, ["private"], .pause(.limit), "", false),
+            (429, ["private"], .pause(.unavailable), "", false),
             (503, [String(repeating: "x", count: 16385)], .pause(.unavailable), "", false),
             (500, [], .interrupted, "", true),
             (200, [delta, more], .interrupted, "Part two", false),
