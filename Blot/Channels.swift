@@ -17,7 +17,7 @@ struct Channels: View {
     var body: some View {
         NavigationStack {
             TimelineView(.everyMinute) { time in
-                let sidebar = store.state.sidebar(at: time.date)
+                let sidebar = store.state.sidebar(at: max(time.date, Date.now))
                 let items = sidebar.attention
                 let attention = AttentionList(items)
                 let first = Dictionary(grouping: items, by: { $0.id.channelID }).compactMapValues { $0.first }
@@ -44,8 +44,11 @@ struct Channels: View {
                     if needs {
                         attentionRows(query.isEmpty ? attention : AttentionList(items, matching: query))
                     } else {
-                        if query.isEmpty && !sidebar.active.isEmpty {
-                            activeWork(sidebar.active)
+                        if query.isEmpty {
+                            let reads = store.identityMismatch ? [] : sidebar.reads
+                            if !sidebar.active.isEmpty || !reads.isEmpty {
+                                activeWork(sidebar.active, reads: reads)
+                            }
                         }
                         if query.isEmpty && !store.tour && !store.sourceTour {
                             if !store.identityMismatch,
@@ -153,9 +156,30 @@ struct Channels: View {
         return heading + "Blot will add the next follow-up for \(date.formatted()). \(notice)"
     }
 
-    private func activeWork(_ assignments: [ActiveAssignment]) -> some View {
-        let count = assignments.reduce(0) { $0 + $1.tasks.count }
+    private func activeWork(_ assignments: [ActiveAssignment], reads: [ActiveRead]) -> some View {
+        let count = assignments.reduce(reads.count) { $0 + $1.tasks.count }
         return DisclosureGroup {
+            ForEach(reads) { read in
+                Button {
+                    selection = read.id
+                    dismiss()
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: read.channel).font(.subheadline.weight(.semibold)).foregroundStyle(
+                                .secondary)
+                            Text(verbatim: read.source).font(.body.weight(.medium))
+                            Text(verbatim: read.status).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).privacySensitive()
+                .accessibilityHint("Open the original channel to check progress")
+            }
             ForEach(assignments) { assignment in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(assignment.label)

@@ -1779,6 +1779,8 @@ struct AttentionItem: Identifiable {
     enum Target: Hashable {
         case task(WorkerRoute, generation: UUID)
         case active(WorkerRoute, generation: UUID)
+        case reading(channel: UUID, check: UUID, owner: UUID?)
+        case rendering(channel: UUID, job: UUID, owner: UUID?)
         case catchUp(ResultLink)
         case found(ResultLink, owner: UUID?)
         case browser(channel: UUID, job: UUID)
@@ -1791,6 +1793,7 @@ struct AttentionItem: Identifiable {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel
             case .catchUp(let link), .found(let link, _): return link.channel
+            case .reading(let channel, _, _), .rendering(let channel, _, _): return channel
             case .browser(let channel, _), .reconnect(let channel, _, _): return channel
             case .page(let channel, _, _), .followUp(let channel, _, _): return channel
             case .repository(let channel, _, _, _): return channel
@@ -1800,6 +1803,17 @@ struct AttentionItem: Identifiable {
         func available(in workspace: Workspace, now: Date) -> Bool {
             guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
             switch self {
+            case .reading(_, let id, let owner):
+                // A read may finish during dismissal. Keep the destination
+                // bound to this attempt, even when a new read uses the same URL.
+                return owner == workspace.owner && channel.archived != true
+                    && channel.repositoryCheck?.id == id && channel.permitsReadDisplay(owner: owner)
+            case .rendering(_, let id, let owner):
+                guard owner == workspace.owner, channel.archived != true else { return false }
+                if let job = channel.snapshotJob {
+                    return job.id == id && job.owner == owner && job.channel == channel.id
+                }
+                return channel.browserIssue(owner: owner)?.job.id == id
             case .reconnect:
                 return channel.browserRecovery(owner: workspace.owner, now: now)?.id == self
             case .browser(_, let id):
@@ -1902,6 +1916,47 @@ struct AttentionList {
     }
 }
 
+/// Reads have no chat turn. Never display draft text, page paths or the
+/// name of the paired computer in the cross-channel activity list.
+struct ActiveRead: Identifiable {
+    let id: AttentionItem.Target
+    let channel: String
+    let source: String
+    let status: String
+}
+
+extension Channel {
+    fileprivate func permitsReadDisplay(owner: UUID?) -> Bool {
+        guard let check = repositoryCheck else { return false }
+        guard let permission = check.permission else { return true }
+        return onReturn?.id == permission && onReturn?.owner == owner
+            && onReturn?.repo == check.repo && repo == check.repo && muteResults != true
+    }
+
+    fileprivate func appendReads(to reads: inout [ActiveRead], owner: UUID?, now: Date) {
+        guard archived != true else { return }
+        if let check = repositoryCheck, check.active, permitsReadDisplay(owner: owner) {
+            reads.append(
+                ActiveRead(
+                    id: .reading(channel: id, check: check.id, owner: owner), channel: name,
+                    source: check.repo,
+                    status: check.stage == .linking ? "Checking pull requests" : "Checking commits"))
+        }
+        guard let job = snapshotJob, job.channel == id, job.owner == owner,
+            snapshotStopPending == nil, let progress = snapshotProgress,
+            progress.step == .running || progress.step == .handedBack,
+            progress.confirmed <= now, now.timeIntervalSince(progress.confirmed) < 90,
+            let host = URL(string: job.address)?.host
+        else { return }
+        reads.append(
+            ActiveRead(
+                id: .rendering(channel: id, job: job.id, owner: owner), channel: name,
+                source: host,
+                status: "Browser running · Confirmed "
+                    + progress.confirmed.formatted(date: .omitted, time: .standard)))
+    }
+}
+
 struct ActiveAssignment: Identifiable {
     struct TaskRow: Identifiable {
         let id: AttentionItem.Target
@@ -1980,10 +2035,14 @@ extension Channel {
 extension Workspace {
     func attention(at now: Date) -> [AttentionItem] { sidebar(at: now).attention }
 
-    func sidebar(at now: Date) -> (attention: [AttentionItem], active: [ActiveAssignment]) {
+    func sidebar(at now: Date) -> (
+        attention: [AttentionItem], active: [ActiveAssignment], reads: [ActiveRead]
+    ) {
+        var reads = [ActiveRead]()
         var result: [AttentionItem] = []
         var active: [ActiveAssignment] = []
         for channel in channels {
+            channel.appendReads(to: &reads, owner: owner, now: now)
             if let recovery = channel.browserRecovery(owner: owner, now: now) {
                 result.append(recovery)
             }
@@ -2054,7 +2113,7 @@ extension Workspace {
             return $0.date < $1.date
         }
         active.sort { $0.date > $1.date }
-        return (result, active)
+        return (result, active, reads)
     }
 }
 

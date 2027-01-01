@@ -513,7 +513,24 @@ extension HistoryChecks {
         store.channel.draft = "Only checkout changes"
         assert(store.createChannel(named: "Elsewhere"))
         store.channel.draft = "Unrelated"
+        let reads = store.state.sidebar(at: .now).reads
+        assert(reads.count == 1 && reads[0].source == source.repo && reads[0].status == "Checking commits")
+        let targetRead = reads[0].id
+        assert(targetRead.channelID == origin && targetRead.available(in: store.state, now: .now))
+        var linking = store.state
+        linking.channels[0].repositoryCheck?.stage = .linking
+        assert(linking.sidebar(at: .now).reads.first?.status == "Checking pull requests")
+        let permission = ReturnCheck(repo: source.repo, owner: linking.owner)
+        linking.channels[0].repositoryCheck?.permission = permission.id
+        assert(linking.sidebar(at: .now).reads.isEmpty)
+        linking.channels[0].repo = source.repo
+        linking.channels[0].onReturn = permission
+        assert(linking.sidebar(at: .now).reads.count == 1)
+        linking.channels[0].muteResults = true
+        assert(linking.sidebar(at: .now).reads.isEmpty)
         let done = try await result()
+        assert(store.state.sidebar(at: .now).reads.isEmpty)
+        assert(targetRead.available(in: store.state, now: .now))
         guard done.stage == .ready, let rows = done.rows else {
             throw Problem(done.message ?? "No verified GitHub result")
         }
@@ -549,6 +566,7 @@ extension HistoryChecks {
         assert(attached.channel.draft == question.text && attached.channel.selection == selected)
         assert(attached.channel.savedDrafts?.map(\.text) == ["Only checkout changes"])
         assert(attached.channel.turns.isEmpty && attached.channel.repositoryCheck == nil)
+        assert(!targetRead.available(in: attached.state, now: .now))
         assert(attached.state.channels.last?.draft == "Unrelated")
         print("Public investigation restored its saved question and protected a newer draft across relaunch")
         let successful = rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count

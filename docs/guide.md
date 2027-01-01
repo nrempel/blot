@@ -45,7 +45,7 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 | Ask something else | Write in the channel while a response streams. |
 | Change one task | Expand the assignment and tap **Reply**. Blot keeps a separate draft for each worker. Sending starts a new request with earlier instructions and available partial text. |
 | Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
-| See what’s running | Expand **Working** in the sidebar. Tap a task to see its thread, earlier answers and evidence. |
+| See what’s running | Expand **Working** in the sidebar. Tap a task for its thread and evidence, or a public GitHub read to open its channel and check progress or stop it. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
 
 **Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. The list shows the original request, the latest correction and the attached file or repository when present. Blot never picks the latest task on your behalf.

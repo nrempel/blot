@@ -692,6 +692,13 @@ struct Conversation: View {
             store.open(origin.id)
             focused = false
             pageReview = review
+        case .reading, .rendering:
+            guard !store.identityMismatch else {
+                store.issue = "Check the account before opening this read."
+                return
+            }
+            store.open(target.channelID)
+            focused = false
         case .browser, .reconnect:
             store.open(target.channelID)
             focused = false

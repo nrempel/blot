@@ -232,6 +232,7 @@ import Foundation
     assert(
         returnedLater.channel.snapshotJob == later
             && returnedLater.channel.snapshotProgress?.step == .scheduled)
+    assert(returnedLater.state.sidebar(at: now).reads.isEmpty)
     let checkAt = later.scheduledDate!.addingTimeInterval(90)
     assert(returnedLater.state.attention(at: checkAt.addingTimeInterval(-1)).isEmpty)
     let overdue = returnedLater.state.attention(at: checkAt).first!
@@ -354,9 +355,30 @@ import Foundation
     let running = try receipt("running")
     let accepted = try receipt("accepted")
     try reopened.recordSnapshot(job, response: accepted, status: 202)
+    assert(reopened.state.sidebar(at: .now).reads.isEmpty)
     try reopened.recordSnapshot(job, response: running, status: 200)
     let progress = reopened.channel.snapshotProgress
     assert(progress?.step == .running)
+    do {
+        let stamp = progress!.confirmed
+        let reads = reopened.state.sidebar(at: stamp).reads
+        assert(reads.count == 1 && reads[0].source == URL(string: job.address)?.host)
+        let target = reads[0].id
+        assert(target.channelID == job.channel && target.available(in: reopened.state, now: stamp))
+        assert(reopened.state.sidebar(at: stamp.addingTimeInterval(89)).reads.count == 1)
+        assert(reopened.state.sidebar(at: stamp.addingTimeInterval(90)).reads.isEmpty)
+        var changed = reopened.state
+        changed.channels[0].snapshotStopPending = job.id
+        assert(changed.sidebar(at: stamp).reads.isEmpty)
+        changed.channels[0].snapshotStopPending = nil
+        changed.owner = UUID()
+        assert(!target.available(in: changed, now: stamp) && changed.sidebar(at: stamp).reads.isEmpty)
+        changed.owner = job.owner
+        changed.channels[0].snapshotJob = SnapshotJob(
+            id: UUID(), address: job.address, channel: job.channel, owner: job.owner)
+        assert(!target.available(in: changed, now: stamp))
+        print("Only recently confirmed running browsers appear in Working")
+    }
     assert(reopened.channel.snapshotReservedAt == nil)
     assert(!pending.id.available(in: reopened.state, now: progress!.confirmed))
     let disconnected = progress!.confirmed.addingTimeInterval(100)
@@ -397,6 +419,7 @@ import Foundation
     assert(reopened.pageReview == nil && reopened.pageReview(in: origin) == review(file))
     assert(reopened.channel.name == "Other")
     let relaunched = Store(localFolder: root)
+    assert(relaunched.state.sidebar(at: .now).reads.isEmpty)
     let ready = relaunched.state.attention(at: now).first!
     assert(ready.kind == .ready && ready.title == "Review page" && ready.detail == job.address)
     assert(ready.id.channelID == job.channel && ready.id.available(in: relaunched.state, now: now))
