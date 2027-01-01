@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import ssl
 import subprocess
 import sys
@@ -50,6 +51,28 @@ def watch(root, reservation, cancel):
         print("Could not confirm scheduled job", identifier, "Check the same ID.")
 
 
+def pairing_text(host, identifier, code, expires):
+    # Deliberately not a URL. No deep link, page address or bearer key.
+    return f"blot-pair-v1 {host} {identifier} {code} {expires}"
+
+
+def render_qr(payload, columns):
+    import qrcode
+
+    symbol = qrcode.QRCode(border=4)
+    symbol.add_data(payload)
+    grid = symbol.get_matrix()
+    if len(grid) >= columns:
+        return None
+    # Two square modules per terminal cell, with explicit black on white.
+    grid.append([False] * len(grid))
+    return "\n".join(
+        "\033[30;107m" + "".join(" ▀▄█"[int(a) + 2 * int(b)]
+                                 for a, b in zip(top, bottom)) + "\033[0m"
+        for top, bottom in zip(grid[::2], grid[1::2])
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -63,6 +86,8 @@ def main():
                         help="With --allow-later, offer read-only recovery until one hour after the chosen time")
     parser.add_argument("--allow-inspection", action="store_true",
                         help="Allow the paired phone to scroll an isolated public page before capture")
+    parser.add_argument("--qr", action="store_true",
+                        help="Show an optional scannable code in this private terminal (requires qrcode)")
     args = parser.parse_args()
     if args.allow_return and not args.allow_later:
         parser.error("Use --allow-return with --allow-later.")
@@ -119,6 +144,15 @@ def main():
                     print("Job", identifier, "One English Wikipedia article chosen on the phone"
                           if args.wikipedia else url)
                     print("One-time code", code)
+                    if args.qr:
+                        try:
+                            symbol = render_qr(pairing_text(host, identifier, code, grants[0]["expires"]),
+                                               shutil.get_terminal_size().columns)
+                            if symbol:
+                                symbol.encode(sys.stdout.encoding or "ascii")
+                            print(symbol or "Terminal too narrow. Enter the code manually.")
+                        except (ImportError, UnicodeError):
+                            print("QR unavailable. Use manual entry or install qrcode and use a UTF-8 terminal.")
                 print("Pairing and browser control expire in ten minutes.")
                 if returns:
                     print("If selected on the phone, status access lasts until one hour after the read.")

@@ -30,6 +30,7 @@ jobs:
           assert info["UIBackgroundModes"] == ["fetch"]
           assert info["BGTaskSchedulerPermittedIdentifiers"] == [info["CFBundleIdentifier"] + ".public-history"]
           assert info["NSCalendarsFullAccessUsageDescription"]
+          assert info["NSCameraUsageDescription"]
           PY
       - name: Exercise PDFKit and portable checks on macOS
         run: scripts/test.sh

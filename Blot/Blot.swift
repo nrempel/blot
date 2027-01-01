@@ -1359,6 +1359,8 @@ struct PlanNotice: View {
         let accept: (LocalBrowserGrant) -> Bool
         @State private var host = ""
         @State private var code = ""
+        @State private var scan: LocalBrowserGrant.Scan?
+        @State private var scanning = false
         @State private var choice: LocalBrowserGrant?
         @State private var title = ""
         @State private var issue: String?
@@ -1402,17 +1404,49 @@ struct PlanNotice: View {
                         }
                     } else {
                         Section {
-                            if let computer = expected?.computer {
-                                Text(computer).textSelection(.enabled)
+                            if let scan {
+                                Label(scan.host, systemImage: "desktopcomputer").font(.headline)
+                                if expected == nil {
+                                    Text(scan.id.uuidString.lowercased()).font(.footnote).foregroundStyle(
+                                        .secondary)
+                                }
+                                LabeledContent("Code expires") {
+                                    Text(Date(timeIntervalSince1970: Double(scan.expires)), style: .time)
+                                }
+                                Button("Enter manually") { self.scan = nil }
                             } else {
-                                TextField("Computer name ending in .ts.net", text: $host)
-                                    .keyboardType(.URL).textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
+                                #if DEBUG
+                                    if PairingCamera.supported {
+                                        Button("Scan invitation", systemImage: "qrcode.viewfinder") {
+                                            issue = nil
+                                            task?.cancel()
+                                            task = Task { @MainActor in
+                                                let available = await PairingCamera.available()
+                                                guard !Task.isCancelled, !contacting else { return }
+                                                if available {
+                                                    scanning = true
+                                                } else {
+                                                    issue =
+                                                        "Camera unavailable. Enter the name and code manually."
+                                                }
+                                            }
+                                        }
+                                    }
+                                #endif
+                                if let computer = expected?.computer {
+                                    Text(computer).textSelection(.enabled)
+                                } else {
+                                    TextField("Computer name ending in .ts.net", text: $host)
+                                        .keyboardType(.URL).textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                }
+                                SecureField("Eight-digit code", text: $code).keyboardType(.numberPad)
                             }
-                            SecureField("Eight-digit code", text: $code).keyboardType(.numberPad)
                         } footer: {
                             Text(
-                                "Use only the name and code shown on your own computer. The code goes to that address over HTTPS. Your conversation stays here."
+                                scan == nil
+                                    ? "Use only the name and code shown on your own computer. The code goes to that address over HTTPS. Your conversation stays here."
+                                    : "Check the computer name and job ID against your terminal. Connecting sends the one-time code to this computer."
                             )
                         }
                         .disabled(contacting)
@@ -1430,7 +1464,8 @@ struct PlanNotice: View {
                                     expected == nil ? "Connect" : "Reconnect and check status",
                                     action: connect
                                 )
-                                .disabled(code.count != 8 || (expected?.computer ?? host).isEmpty)
+                                .disabled(
+                                    scan == nil && (code.count != 8 || (expected?.computer ?? host).isEmpty))
                             }
 
                         } footer: {
@@ -1451,6 +1486,34 @@ struct PlanNotice: View {
                     }
                 }
             }
+            #if DEBUG
+                .fullScreenCover(isPresented: $scanning) {
+                    NavigationStack {
+                        PairingCamera { payload in
+                            guard scanning else { return }
+                            scanning = false
+                            guard let payload else {
+                                issue = "Couldn’t scan the invitation. Enter the code manually."
+                                return
+                            }
+                            do {
+                                scan = try LocalBrowserGrant.Scan(payload, expected: expected)
+                                code = ""
+                                host = ""
+                            } catch {
+                                issue = "Check the computer and job, then scan a current Blot invitation."
+                            }
+                        }
+                        .navigationTitle("Tap the job’s QR code")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { scanning = false }
+                            }
+                        }
+                    }
+                }
+            #endif
             .onDisappear { task?.cancel() }
         }
 
@@ -1459,13 +1522,17 @@ struct PlanNotice: View {
             let computer =
                 expected?.computer ?? host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let digits = code
+            let invitation = scan
+            task?.cancel()
+            scan = nil
             code = ""
             issue = nil
             contacting = true
             task = Task { @MainActor in
                 defer { contacting = false }
                 do {
-                    let grant = try await LocalBrowserGrant.pair(host: computer, code: digits)
+                    let grant = try await LocalBrowserGrant.pair(
+                        host: computer, code: digits, scan: invitation, expected: expected)
                     try Task.checkCancellation()
                     if grant.needsArticle, expected == nil {
                         choice = grant

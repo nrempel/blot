@@ -258,3 +258,69 @@ final class Login: ObservableObject {
         callback?(result)
     }
 }
+
+#if DEBUG
+    import AVFoundation
+    import VisionKit
+
+    /// Only instantiated after the person asks to scan and allows camera access.
+    struct PairingCamera: UIViewControllerRepresentable {
+        let finish: @MainActor (String?) -> Void
+
+        static var supported: Bool { DataScannerViewController.isSupported }
+
+        static func available() async -> Bool {
+            guard supported, await AVCaptureDevice.requestAccess(for: .video) else { return false }
+            return DataScannerViewController.isAvailable
+        }
+
+        func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+        func makeUIViewController(context: Context) -> DataScannerViewController {
+            let scanner = DataScannerViewController(
+                recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .balanced,
+                recognizesMultipleItems: true, isHighFrameRateTrackingEnabled: false,
+                isHighlightingEnabled: true)
+            let coordinator = context.coordinator
+            scanner.delegate = coordinator
+            Task { @MainActor in
+                guard coordinator.finish != nil else { return }
+                do { try scanner.startScanning() } catch { coordinator.complete(scanner, nil) }
+            }
+            return scanner
+        }
+
+        func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+
+        static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator)
+        {
+            coordinator.finish = nil
+            scanner.delegate = nil
+            scanner.stopScanning()
+        }
+
+        @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+            var finish: (@MainActor (String?) -> Void)?
+            init(finish: @escaping @MainActor (String?) -> Void) { self.finish = finish }
+
+            func complete(_ scanner: DataScannerViewController, _ code: String?) {
+                guard let callback = finish else { return }
+                finish = nil
+                scanner.stopScanning()
+                callback(code)
+            }
+
+            func dataScanner(_ scanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+                guard case .barcode(let barcode) = item else { return }
+                complete(scanner, barcode.payloadStringValue)
+            }
+
+            func dataScanner(
+                _ scanner: DataScannerViewController,
+                becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable
+            ) {
+                complete(scanner, nil)
+            }
+        }
+    }
+#endif

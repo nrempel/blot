@@ -314,6 +314,10 @@ Before signing in, type a plain draft and use **+ → Make follow-up**. Cancel a
 
 On first plan approval, verify the usage message appears after model loading. Dismiss with **Got it**, open **… → Manage usage** and confirm it opens ChatGPT usage settings. Select a second listed model, leave a draft and relaunch. Verify the selection survives and the draft is unsent. Switch workspaces, acknowledge the other plan once and check the two choices remain independent. Return to the first account and check the welcome stays dismissed. With a saved model missing from a fresh list, verify Send stays unavailable in the conversation and worker thread until you select another listed model. Check VoiceOver announces the current choice and the usage link.
 
+## Scan a private invitation
+
+Use a private terminal with [QR output](../Host/README.md#scan-an-invitation). Disable recording on both devices. Confirm the camera prompt appears only on **Scan invitation**. Deny once, check manual entry, then allow access in Settings. Scan a QR code with a normal URL and confirm no browser or network request starts. With two invitations visible, tap the second code. Check the computer, job and expiry with large text and VoiceOver. Cancel and verify the code still works. Connect and confirm no browser job starts before page approval. Try a reused code, an expired invitation and a different job when reconnecting. Confirm a scan for the wrong saved job leaves the correct invitation usable. Check that no camera prompt appears in ordinary chats.
+
 ## Return to a different channel during a private browser read
 
 With the [Debug private browser](../Host/README.md#pair-a-debug-iphone-over-private-https), approve one public read with **Reconnect after closing**. Switch to a second channel, leave a draft and terminate Blot. Reopen before the key expires while the original host listener is running. Expect the second channel and draft to stay selected. Open Channels and look for the globe on the first channel. Review the returned page without attaching it. No model request should occur.

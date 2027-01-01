@@ -541,6 +541,44 @@ extension Inference {
             host.wholeMatch(of: #/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2}ts\.net/#) != nil
         }
 
+        // Plain text only. The scanner cannot supply a URL, path or port.
+        struct Scan {
+            let host: String
+            let id: UUID
+            private let code: String
+            let expires: Int
+
+            init(_ text: String, expected: SnapshotJob?, now: Date = .now) throws {
+                guard text.utf8.count <= 220, text.utf8.allSatisfy({ (32...126).contains($0) })
+                else { throw Problem.invalid }
+                let fields = text.components(separatedBy: " ")
+                guard fields.count == 5, fields[0] == "blot-pair-v1",
+                    let id = UUID(uuidString: fields[2]), id.uuidString.lowercased() == fields[2],
+                    let expires = Int(fields[4]), String(expires) == fields[4],
+                    Double(expires) <= now.timeIntervalSince1970 + 610
+                else { throw Problem.invalid }
+                self.host = fields[1]
+                self.id = id
+                self.code = fields[3]
+                self.expires = expires
+                _ = try request(expected: expected, now: now)
+            }
+
+            func request(expected: SnapshotJob?, now: Date = .now) throws -> URLRequest {
+                if let expected, expected.computer != host || expected.id != id {
+                    throw Problem("Scan the invitation for the original computer and job.")
+                }
+                guard Double(expires) > now.timeIntervalSince1970 else {
+                    throw Problem("This invitation expired. Request a new code.")
+                }
+                return try LocalBrowserGrant.pairingRequest(host: host, code: code)
+            }
+
+            func matches(_ grant: LocalBrowserGrant) -> Bool {
+                grant.host == host && grant.id == id && grant.expires == Double(expires)
+            }
+        }
+
         static func pairingRequest(host: String, code: String) throws -> URLRequest {
             guard validHost(host), code.wholeMatch(of: #/[0-9]{8}/#) != nil,
                 let endpoint = URL(string: "https://\(host):8443/v1/pair")
@@ -584,13 +622,19 @@ extension Inference {
             #endif
         }
 
-        static func pair(host: String, code: String) async throws -> Self {
-            let request = try pairingRequest(host: host, code: code)
+        static func pair(host: String, code: String, scan: Scan? = nil, expected: SnapshotJob? = nil)
+            async throws -> Self
+        {
+            let request = try scan?.request(expected: expected) ?? pairingRequest(host: host, code: code)
             let (data, response) = try await receive(request, limit: 2048)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                 http.mimeType == "application/json", http.url == request.url
             else { throw Problem("Check the code or start a new invitation on your computer.") }
-            return try paired(data, host: host)
+            let grant = try paired(data, host: scan?.host ?? host)
+            guard scan?.matches(grant) != false else {
+                throw Problem("The returned job doesn’t match this invitation.")
+            }
+            return grant
         }
 
         // Docker startup can outlast the normal model-request timeout.

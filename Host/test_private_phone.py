@@ -21,7 +21,7 @@ from unittest.mock import patch
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile
 from live_client import CHECK, client
 from loopback import ScheduledReturns, session, sessions
-from private_phone import device, tls, watch
+from private_phone import device, pairing_text, render_qr, tls, watch
 
 HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
@@ -87,6 +87,44 @@ class Pairing(unittest.TestCase):
                 return response.status, json.loads(raw)
             finally:
                 connection.close()
+
+    def test_scanned_invitation(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        with session(self.root, self.job, PAGES[0], private=self.private) as grant:
+            payload = pairing_text(HOST, self.job, self.private[-1], grant["expires"])
+            self.assertNotIn(PAGES[0], payload)
+            self.assertTrue(all(grant[key] not in payload for key in ("secret", "readSecret")))
+            self.assertFalse((self.root / self.job).exists())
+            status, _ = self.request(body=payload.split(" ")[3])
+            self.assertEqual(status, 200)
+            self.assertEqual(client("private-scan", archive, {
+                "payload": payload, "invitation": self.payload}), "matched")
+            self.assertEqual(self.request()[0], 403)
+            self.assertFalse((self.root / self.job).exists())
+
+    @unittest.skipUnless("--qr" in sys.argv, "Pass --qr with qrcode, numpy and zxing-cpp installed")
+    def test_terminal_qr(self):
+        import numpy as np
+        import zxingcpp
+
+        archive = self.root / "swift"
+        archive.mkdir()
+        with session(self.root, self.job, PAGES[0], private=self.private) as grant:
+            payload = pairing_text(HOST, self.job, self.private[-1], grant["expires"])
+            self.assertIsNone(render_qr(payload, 20))
+            rows = []
+            for line in render_qr(payload, 80).splitlines():
+                cells = line.removeprefix("\033[30;107m").removesuffix("\033[0m")
+                for half in (1, 2):
+                    rows.append([0 if " ▀▄█".index(char) & half else 255 for char in cells])
+            pixels = np.array(rows, dtype=np.uint8).repeat(6, 0).repeat(6, 1)
+            result = zxingcpp.read_barcode(pixels)
+            self.assertIsNotNone(result)
+            self.assertTrue(result.text == payload)
+            self.assertEqual(self.request(body=result.text.split(" ")[3])[0], 200)
+            self.assertEqual(client("private-scan", archive, {
+                "payload": result.text, "invitation": self.payload}), "matched")
 
     def test_later_needs_both_permissions(self):
         due = int(time.time()) + 120

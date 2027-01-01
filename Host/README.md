@@ -58,6 +58,20 @@ Use a running private tailnet, MagicDNS, rootless Docker with the image above, P
 5. For the manual path, leave reconnection off. The detached container can finish without the app. For a fresh invitation, close the listener and run `python3 Host/private_phone.py --resume JOB_ID` with the same ID. Launch again with the same argument. In the original channel, choose **Reconnect private browser**. Check the job ID and enter the new code. The new invitation allows status and stop only. Verify the saved preview survives closing the host. Confirm the draft stays unchanged until attachment and no message sends automatically.
 6. End access with Control-C. Use the CLI above to check, stop or release the container. Closing the listener does not stop a running container. If the host has no record after a lost acknowledgment, inspect the original ID locally before doing anything else. Blot cannot resolve a lost reservation on another computer.
 
+### Scan an invitation
+
+On a supported Debug iPhone, you can skip typing the computer name and code. The optional terminal renderer uses [qrcode](https://pypi.org/project/qrcode/). From the project root, with the private host configured above, use an isolated Python environment.
+
+```sh
+python3 -m venv ~/.blot-qr
+~/.blot-qr/bin/python -m pip install qrcode==8.2
+~/.blot-qr/bin/python Host/private_phone.py --qr --page https://www.iana.org/help/example-domains
+```
+
+Choose **Connect private browser → Scan invitation**, allow camera access and tap the highlighted QR code for your job. Verify the computer name and job ID against your terminal before choosing **Connect**. Scanning alone makes no request. Review the page as usual. You can also add `--qr` to a `--resume` command. The phone checks the saved computer and job before sending a reconnect code.
+
+Treat the QR code like the one-time code it contains. Keep the terminal private and out of recordings. Use manual entry if the camera is unavailable or the terminal can’t display the symbol. A UTF-8 terminal with a line width of 80 columns works for the supported host names.
+
 ### Cancel a missing submission
 
 A phone can save its job ID and lose connectivity before the host receives anything. Check the ID and page under **Reconnect private browser**. Use the original machine, user, storage and Docker daemon. If any of these changed or records were deleted, investigate first. A missing file cannot establish what a different computer did.
@@ -124,6 +138,8 @@ To reconnect after closing the listener, pass `--resume FIRST_ID --resume SECOND
 Use `python3 Host/private_phone.py --wikipedia` instead of specifying a page. This grants the paired phone a choice of one English Wikipedia article. Enter a title like **Design thinking** or a direct link like `https://en.wikipedia.org/wiki/Design_thinking`. Review the resulting address. **Choose article** stays local. **Read on my computer** sends the URL. The host binds the job to that address before fetching. A fresh invitation is required to choose another article. Use `--resume` with the same job ID for recovery.
 
 For an exact approval on the computer, pass the full article address to `--page` or the CLI's `submit` command. Both sides accept a single title of up to 160 ASCII characters starting with a letter or digit. Spaces in typed titles become underscores. Supported punctuation includes periods, commas, parentheses, apostrophes, hyphens and underscores. No namespaces, query strings, fragments, percent escapes or path separators. A missing, oversized or redirected page may fail. The timestamp and text refer to a snapshot and the article can change.
+
+For an optional QR round trip, run `scripts/test.sh` first, install `numpy` and `zxing-cpp` in the QR environment above and run `~/.blot-qr/bin/python Host/test_private_phone.py --qr`. This reconstructs pixels from the terminal characters, decodes them independently and checks the resulting invitation against the Swift client and local HTTPS listener. The regular suite tests the invitation without an encoder or camera.
 
 Run `python3 Host/test_private_phone.py` on Linux with OpenSSL 3 for offline HTTPS checks. Build the Swift checks with `scripts/test.sh` and add `--live` to the Python command for a two-channel recovery check and a separate English Wikipedia article. For the paired check, two approved pages start concurrently. The first Python listener process exits and a new process serves the saved jobs with fresh codes. The test compares Docker container IDs before and after recovery. The Docker daemon stays running. Python handles HTTPS with a temporary test certificate. Separate Swift processes use the real response bytes to reserve the job, recover its result and attach the saved page offline. Tests use an ephemeral certificate and localhost port 8443. They never issue a public certificate, configure Tailscale or connect to an iPhone.
 

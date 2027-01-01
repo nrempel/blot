@@ -41,6 +41,47 @@ import Foundation
     rejects { _ = try LocalBrowserGrant.paired(invitation, host: host, now: now.addingTimeInterval(501)) }
     rejects { _ = try LocalBrowserGrant.paired(invitation, host: host, now: now.addingTimeInterval(-120)) }
     let grant = try LocalBrowserGrant.paired(invitation, host: host)
+    do {
+        let expires = Int(now.timeIntervalSince1970) + 500
+        let fields = ["blot-pair-v1", host, job.id.uuidString.lowercased(), "00000001", String(expires)]
+        let payload = fields.joined(separator: " ")
+        let scan = try LocalBrowserGrant.Scan(payload, expected: nil, now: now)
+        let resume = SnapshotJob(
+            id: job.id, address: job.address, channel: job.channel, owner: job.owner, computer: host)
+        let request = try scan.request(expected: resume, now: now)
+        assert(
+            request.httpBody == pairing.httpBody && request.url == pairing.url && request.httpMethod == "POST"
+        )
+        var other = resume
+        other.computer = "other.example.ts.net"
+        rejects { _ = try scan.request(expected: other, now: now) }
+        let sibling = SnapshotJob(
+            id: UUID(), address: job.address, channel: job.channel, owner: job.owner, computer: host)
+        rejects { _ = try LocalBrowserGrant.Scan(payload, expected: sibling, now: now) }
+        rejects { _ = try scan.request(expected: nil, now: Date(timeIntervalSince1970: Double(expires))) }
+        for (index, invalid) in [
+            (0, "https://example.com"), (1, host + "/x"), (1, "evil.example"),
+            (2, "bad"), (3, "1234"), (3, "１２３４５６７８"), (4, String(expires + 120)),
+            (4, String(expires - 500)), (4, String(expires) + " extra"), (4, String(expires) + "\n"),
+        ] {
+            var bad = fields
+            bad[index] = invalid
+            rejects { _ = try LocalBrowserGrant.Scan(bad.joined(separator: " "), expected: nil, now: now) }
+        }
+        var object = try JSONSerialization.jsonObject(with: invitation) as! [String: Any]
+        object["expires"] = expires
+        func bound() throws -> Bool {
+            let data = try JSONSerialization.data(withJSONObject: object)
+            return scan.matches(try LocalBrowserGrant.paired(data, host: host, now: now))
+        }
+        let correct = try bound()
+        object["expires"] = expires + 1
+        let wrongTime = try bound()
+        object["expires"] = expires
+        object["id"] = sibling.id.uuidString
+        let wrongID = try bound()
+        assert(correct && !wrongTime && !wrongID)
+    }
     let wiki = BrowserSource.wikipedia
     let article = wiki + "Design_thinking"
     let invitationData = try JSONSerialization.data(withJSONObject: [
@@ -549,6 +590,22 @@ import Foundation
     typealias Grant = LocalBrowserGrant
     let input = FileHandle.standardInput.readDataToEndOfFile()
     let store = Store(localFolder: folder)
+    if action == "private-scan" {
+        struct Code: Decodable {
+            let payload: String
+            let invitation: Data
+        }
+        let code = try JSONDecoder().decode(Code.self, from: input)
+        let scan = try Grant.Scan(code.payload, expected: nil)
+        let request = try scan.request(expected: nil)
+        let grant = try Grant.paired(code.invitation, host: scan.host)
+        guard scan.matches(grant),
+            request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/pair",
+            request.httpMethod == "POST", request.httpBody == Data("01234567".utf8)
+        else { throw Problem.invalid }
+        print("matched")
+        return
+    }
     if action == "private-read" {
         struct Recovery: Decodable {
             let ticket: Data
