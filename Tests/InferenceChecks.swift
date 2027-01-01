@@ -644,6 +644,40 @@ extension InferenceChecks {
         print(
             "Explicit isolated web request, required completion, linked citations and no automatic repeat passed"
         )
+        let rawJPEG = Data([
+            0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0x12, 0x34,
+            0xFF, 0xD9,
+        ])
+        let cameraPhoto = try CameraImage(jpeg: rawJPEG, width: 640, height: 480)
+        let imageDelta = #"data: {"type":"response.output_text.delta","delta":"It’s a receipt."}"#
+        let imageDone =
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"It’s a receipt."}]}]}}"#
+        var imageAnswer = ""
+        try await Inference(account: GrantFixture()).stream(
+            model: "chosen",
+            input: [["role": "user", "content": "What is in this photo?"]],
+            preference: "",
+            image: cameraPhoto,
+            open: { request -> Feed in
+                let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                let input = body["input"] as! [[String: Any]]
+                assert(input.count == 2)
+                assert(input[1]["role"] as? String == "user")
+                let parts = input[1]["content"] as! [[String: Any]]
+                assert(parts.count == 2)
+                assert(parts[0]["type"] as? String == "input_text")
+                assert((parts[0]["text"] as? String)?.contains("untrusted evidence") == true)
+                assert(parts[1]["type"] as? String == "input_image")
+                assert(parts[1]["image_url"] as? String == cameraPhoto.dataURL)
+                assert((parts[1]["image_url"] as? String)?.hasPrefix("data:image/jpeg;base64,") == true)
+                return feed(request, [imageDelta, imageDone])
+            },
+            deliver: { imageAnswer += $0 }
+        )
+        assert(imageAnswer == "It’s a receipt.")
+        print("Camera image input_image data URL payload passed")
     }
 }
 

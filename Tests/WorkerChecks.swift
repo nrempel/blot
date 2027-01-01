@@ -118,6 +118,7 @@ extension Inference {
     @MainActor
     func stream(
         model: String, input: [[String: String]], preference: String,
+        image: CameraImage? = nil,
         started: @escaping @MainActor () -> Void,
         performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation?,
         readData: DeviceDataRead? = nil,
@@ -127,7 +128,7 @@ extension Inference {
             var isolated = self
             isolated.retryPolicy = wire.retryPolicy
             return try await isolated.stream(
-                model: model, input: input, preference: preference,
+                model: model, input: input, preference: preference, image: image,
                 open: { try wire.open($0) }, started: started, performTool: performTool,
                 readData: readData, deliver: deliver)
         }
