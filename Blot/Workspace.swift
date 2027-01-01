@@ -71,7 +71,8 @@ struct Workspace: Codable {
 
     @discardableResult
     mutating func update(
-        _ id: UUID, generation: UUID, reading: WorkerRoute? = nil, _ change: (inout Worker) -> Void
+        _ id: UUID, generation: UUID, reading: WorkerRoute? = nil, reviewingUpdates: UUID? = nil,
+        _ change: (inout Worker) -> Void
     ) -> Bool {
         for i in channels.indices {
             for j in channels[i].turns.indices {
@@ -84,7 +85,9 @@ struct Workspace: Codable {
                 channels[i].turns[j].workers[k].updated = Date()
                 let away = selected != channels[i].id
                 let inAnotherThread = reading?.channel == channels[i].id && reading?.worker != id
-                if (away || inAnotherThread) && channels[i].turns[j].workers[k].phase != .running {
+                if (away || inAnotherThread || reviewingUpdates == channels[i].id)
+                    && channels[i].turns[j].workers[k].phase != .running
+                {
                     let phase = channels[i].turns[j].workers[k].phase
                     if channels[i].muteResults != true || phase == .blocked || phase == .paused {
                         channels[i].recordUpdate(id)
@@ -144,7 +147,7 @@ struct Channel: Codable, Identifiable {
         updates = list
     }
 
-    // A menu can outlive an attempt. Only acknowledge the exact results it showed.
+    // A summary can outlive an attempt. Only acknowledge the exact results it showed.
     mutating func acknowledge(_ displayed: [ChannelChange]) {
         let seen = Set(displayed.filter { $0.matches(self) }.map(\.id))
         updates?.removeAll { seen.contains($0) }
@@ -169,7 +172,7 @@ struct Channel: Codable, Identifiable {
                     route: WorkerRoute(channel: id, turn: turn.id, worker: worker.id),
                     generation: worker.generation, phase: worker.phase,
                     prompt: String(turn.prompt.prefix(84)), role: worker.title,
-                    summary: String(summary.prefix(160)))
+                    summary: String(summary.prefix(160)), updated: worker.updated)
             }
         }
         let latest = updates.reversed().compactMap { byID[$0] }
@@ -674,6 +677,7 @@ struct ChannelChange: Identifiable {
     let prompt: String
     let role: String
     let summary: String
+    let updated: Date?
     var needsAttention: Bool { phase == .blocked || phase == .paused }
     var id: UUID { route.worker }
 
@@ -701,6 +705,55 @@ struct ChannelChange: Identifiable {
             }
         }
         return groups
+    }
+}
+
+/// Freeze the list while someone reads it. Later arrivals keep their own
+/// unread state, even when all of the displayed updates are acknowledged.
+struct ReturnReview: Identifiable {
+    let id = UUID()
+    let channel: UUID
+    let owner: UUID?
+    let name: String
+    let changes: [ChannelChange]
+    let blocked: [ChannelChange.Group]
+    let paused: [ChannelChange.Group]
+    let results: [ChannelChange.Group]
+    let window: FollowUpWindow
+
+    init(channel: Channel, owner: UUID?, now: Date) {
+        self.channel = channel.id
+        self.owner = owner
+        name = channel.name
+        changes = channel.changes
+        window = FollowUpWindow(channel, at: now)
+        let groups = ChannelChange.grouped(changes)
+        blocked = groups.filter { $0.results.first?.phase == .blocked }
+        paused = groups.filter { $0.results.first?.phase == .paused }
+        results = groups.filter { $0.results.first?.needsAttention == false }
+    }
+
+    enum Selection {
+        case result(ChannelChange)
+        case reminder(BriefItem)
+        case read
+    }
+
+    func accepts(_ choice: Selection, in workspace: Workspace) -> Bool {
+        guard workspace.owner == owner, workspace.selected == channel,
+            let current = workspace.channels.first(where: { $0.id == channel })
+        else { return false }
+        switch choice {
+        case .result(let change):
+            return change.matches(current)
+                && changes.contains {
+                    $0.route == change.route && $0.generation == change.generation && $0.phase == change.phase
+                }
+        case .reminder(let entry):
+            return window.due.contains(entry) && current.brief.contains(entry)
+        case .read:
+            return true
+        }
     }
 }
 

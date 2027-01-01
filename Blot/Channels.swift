@@ -1081,6 +1081,7 @@ struct ReturnSummary: View {
     private var followUp: BriefItem? { window.first }
     let now: Date
     let open: (ChannelChange) -> Void
+    let review: () -> Void
     let showBrief: (UUID) -> Void
     let dismiss: () -> Void
 
@@ -1094,32 +1095,20 @@ struct ReturnSummary: View {
                     } label: {
                         headline(first, count: 1)
                     }
+                    Button(action: dismiss) {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Dismiss summary")
+                        .accessibilityHint("Keeps decisions in Needs you.")
+                        .foregroundStyle(.secondary)
                 } else {
-                    Menu {
-                        if window.leads(over: first) { reminder }
-                        ForEach(groups) { group in
-                            if group.results.count > 1 {
-                                Section(group.prompt) {
-                                    ForEach(group.results) { change in
-                                        result(change, title: change.role)
-                                    }
-                                }
-                            } else if let change = group.results.first {
-                                result(change, title: group.prompt)
-                            }
-                        }
-                        if !window.leads(over: first) { reminder }
-                    } label: {
+                    Button(action: review) {
                         headline(first, count: groups.count)
                     }
+                    .accessibilityHint("Shows updates grouped by request and upcoming follow-ups.")
+                    .accessibilityIdentifier("review-channel-updates")
                 }
-                Button(action: dismiss) {
-                    Image(systemName: "xmark").frame(width: 44, height: 44)
-                }.accessibilityLabel("Dismiss summary")
-                    .accessibilityHint("Keeps decisions and follow-ups in Needs you.")
-                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
+            .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 6)
             .background(.regularMaterial)
         } else if let followUp, let due = followUp.due {
             Button {
@@ -1131,40 +1120,23 @@ struct ReturnSummary: View {
         }
     }
 
-    @ViewBuilder private var reminder: some View {
-        if let followUp, let due = followUp.due {
-            Section(dueTitle(due)) {
-                Button(
-                    window.count > 1 ? "View follow-ups" : followUp.text, systemImage: "clock"
-                ) {
-                    showBrief(followUp.id)
-                }
-            }
-        }
-    }
-
     private func dueTitle(_ due: Date) -> String {
         if window.count > 1 { return window.heading }
         return (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
     }
 
-    private func result(_ change: ChannelChange, title: String) -> some View {
-        Button {
-            open(change)
-        } label: {
-            Label(title, systemImage: change.needsAttention ? "exclamationmark.circle" : "text.bubble")
-            if !change.summary.isEmpty { Text(change.summary) }
-        }
-    }
-
     private func headline(_ first: ChannelChange, count: Int) -> some View {
-        let title = count == 1 ? "Since you left" : "Since you left · \(count) requests"
+        let title =
+            count > 1
+            ? "Since you left · \(count) requests"
+            : changes.count > 1 ? "Since you left · \(changes.count) updates" : "Since you left"
         if window.leads(over: first), let followUp, let due = followUp.due {
             return row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: true)
         }
         return row(
             icon: first.needsAttention ? "exclamationmark.circle" : "text.bubble",
-            title: title, detail: first.summary.isEmpty ? first.prompt : first.summary,
+            title: first.needsAttention ? first.phase.rawValue + " · " + title : title,
+            detail: first.summary.isEmpty ? first.prompt : first.summary,
             menu: changes.count > 1 || followUp != nil)
     }
 
@@ -1176,9 +1148,120 @@ struct ReturnSummary: View {
                 Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-            Image(systemName: menu ? "chevron.down" : "chevron.right")
+            Image(systemName: menu ? "list.bullet" : "chevron.right")
                 .font(.caption.bold()).foregroundStyle(.secondary).accessibilityHidden(true)
         }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+struct ReturnReviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let review: ReturnReview
+    let choose: (ReturnReview.Selection) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                groups(review.blocked)
+                reminders(review.window.overdue, title: "Overdue")
+                groups(review.paused)
+                reminders(review.window.next, title: "Next 24 hours")
+                groups(review.results)
+                Section {
+                    Button("Mark these updates as read", systemImage: "checkmark") { choose(.read) }
+                } footer: {
+                    Text("Decisions and follow-ups stay in Needs you. New updates stay unread.")
+                }
+            }
+            .navigationTitle("Since you left")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 6) {
+                        ChannelSeal(id: review.channel, name: review.name, size: 20)
+                        Text(review.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func groups(_ items: [ChannelChange.Group]) -> some View {
+        ForEach(items) { group in
+            Section {
+                ForEach(group.results) { update in
+                    Button {
+                        choose(.result(update))
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            if update.needsAttention {
+                                Image(
+                                    systemName: update.phase == .blocked
+                                        ? "exclamationmark.circle" : "pause.circle"
+                                )
+                                .accessibilityHidden(true)
+                            } else {
+                                Ink()
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                if group.results.count > 1 || !group.prompt.hasPrefix(update.role) {
+                                    Text(verbatim: update.role).font(.subheadline.weight(.semibold))
+                                }
+                                if !update.summary.isEmpty {
+                                    Text(verbatim: update.summary).lineLimit(
+                                        typeSize.isAccessibilitySize ? nil : 4)
+                                }
+                                ViewThatFits(in: .horizontal) {
+                                    HStack { status(update) }
+                                    VStack(alignment: .leading) { status(update) }
+                                }.font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                                .foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }.padding(.vertical, 5).frame(minHeight: 44)
+                            .contentShape(Rectangle()).multilineTextAlignment(.leading)
+                    }.buttonStyle(.plain).accessibilityHint("Opens this task in its thread.")
+                        .accessibilityIdentifier("return-update-" + update.phase.rawValue)
+                }
+            } header: {
+                Text(verbatim: group.prompt).font(.headline).textCase(nil).foregroundStyle(.primary)
+            }
+        }
+    }
+
+    @ViewBuilder private func status(_ update: ChannelChange) -> some View {
+        Text(update.phase.rawValue)
+        if let date = update.updated { Text(date, format: .dateTime.month().day().hour().minute()) }
+    }
+
+    @ViewBuilder private func reminders(_ items: [BriefItem], title: String) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items) { item in
+                    Button {
+                        choose(.reminder(item))
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(verbatim: item.text)
+                                if let due = item.due {
+                                    Text(due, format: .dateTime.weekday().hour().minute())
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: "clock")
+                        }
+                        .frame(minHeight: 44).multilineTextAlignment(.leading)
+                    }.buttonStyle(.plain).accessibilityHint("Opens this follow-up in the channel brief.")
+                }
+            }
+        }
     }
 }
 

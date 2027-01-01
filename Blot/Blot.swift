@@ -136,6 +136,8 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @State private var channels = false
+    @State private var returnReview: ReturnReview?
+    @State private var returnChoice: (ReturnReview, ReturnReview.Selection)?
     @State private var reviewingShare: SharedItem?
     @State private var movingDraft: ChannelDraft?
     @State private var showingDrafts = false
@@ -274,12 +276,9 @@ struct Conversation: View {
                                 changes: changes, window: FollowUpWindow(channel, at: timeline.date),
                                 now: timeline.date
                             ) { change in
-                                guard change.matches(store.channel) else {
-                                    store.issue =
-                                        "This result changed. Open the latest update in the conversation."
-                                    return
-                                }
-                                path.append(change.route)
+                                openChange(change)
+                            } review: {
+                                returnReview = store.startReturnReview(now: timeline.date)
                             } showBrief: { id in
                                 reminderItem = id
                                 brief = true
@@ -406,6 +405,12 @@ struct Conversation: View {
             SourceReview(channel: store.channel, owner: store.state.owner, continuing: freshRepo)
         }
         .sheet(isPresented: $accounts) { AccountPicker() }
+        .sheet(item: $returnReview, onDismiss: finishReturnReview) { snapshot in
+            ReturnReviewSheet(review: snapshot) { choice in
+                returnChoice = (snapshot, choice)
+                returnReview = nil
+            }
+        }
         .sheet(isPresented: $channels, onDismiss: openAttention) {
             Channels(selection: $attentionTarget, pageDestination: $pageDestination)
         }
@@ -533,7 +538,8 @@ struct Conversation: View {
     // sign-in or dismiss an approval. Keep the ID until navigation is free.
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
-            !channels, attentionTarget == nil, pageDestination == nil, !accounts, !details, !brief,
+            returnReview == nil, returnChoice == nil, !channels, attentionTarget == nil,
+            pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
@@ -618,6 +624,33 @@ struct Conversation: View {
                 expanded.insert(route.turn)
                 path = [route]
             }
+        }
+    }
+
+    private func openChange(_ change: ChannelChange) {
+        guard change.matches(store.channel) else {
+            store.issue = "This result changed. Open the latest update in the conversation."
+            return
+        }
+        expanded.insert(change.route.turn)
+        store.channel.anchor = change.route.turn
+        path = [change.route]
+    }
+
+    private func finishReturnReview() {
+        store.endReturnReview()
+        guard let (review, choice) = returnChoice else { return }
+        returnChoice = nil
+        guard review.accepts(choice, in: store.state) else {
+            store.issue = "This update changed. Check the channel again."
+            return
+        }
+        switch choice {
+        case .result(let change): openChange(change)
+        case .reminder(let item):
+            reminderItem = item.id
+            brief = true
+        case .read: store.acknowledge(review.changes)
         }
     }
 

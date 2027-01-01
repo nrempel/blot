@@ -223,6 +223,43 @@ extension Inference {
         assert(groups.count == 1 && groups[0].prompt == "Compare")
         let results = groups[0].results
         assert(results.count == 2 && results[0].role != results[1].role)
+        let now = Date()
+        var workspace = store.state
+        let index = workspace.channels.firstIndex { $0.id == home }!
+        let overdue = BriefItem(kind: .commitment, text: "Return call", due: now.addingTimeInterval(-30))
+        let later = BriefItem(kind: .commitment, text: "Review", due: now.addingTimeInterval(90))
+        workspace.channels[index].savedItems = [later, overdue]
+        let decision = Worker(
+            title: "Decision", instructions: ["Check"], updated: now,
+            phase: .blocked, note: "Confirm the destination")
+        let blocked = Turn(prompt: "Check", workers: [decision])
+        workspace.channels[index].turns.append(blocked)
+        workspace.channels[index].recordUpdate(decision.id)
+        let sheet = ReturnReview(channel: workspace.channels[index], owner: workspace.owner, now: now)
+        assert(sheet.blocked.map(\.id) == [blocked.id])
+        assert(sheet.results.map(\.id) == [groups[0].id])
+        assert(Array(sheet.window.due) == [overdue, later])
+        assert(sheet.changes.first?.updated == now)
+        assert(sheet.accepts(.result(results[0]), in: workspace))
+        assert(sheet.accepts(.reminder(later), in: workspace))
+        var stale = workspace
+        stale.channels[index].savedItems?[0].text = "Changed"
+        assert(!sheet.accepts(.reminder(later), in: stale))
+        stale.selected = away.id
+        assert(!sheet.accepts(.read, in: stale))
+        stale = workspace
+        stale.owner = UUID()
+        assert(!sheet.accepts(.result(results[0]), in: stale))
+        let replacement = UUID()
+        workspace.channels[index].turns[0].workers[0].generation = replacement
+        let newResult = Worker(title: "New", instructions: ["New"], phase: .finished, answer: "Just arrived")
+        workspace.channels[index].turns.append(Turn(prompt: "New", workers: [newResult]))
+        workspace.channels[index].recordUpdate(newResult.id)
+        let original = sheet.changes.first { $0.id == workspace.channels[index].turns[0].workers[0].id }!
+        assert(!sheet.accepts(.result(original), in: workspace))
+        workspace.channels[index].acknowledge(sheet.changes)
+        assert(Set(workspace.channels[index].changes.map(\.id)) == [newResult.id, original.id])
+        assert(workspace.channels[index].blocked?.id == decision.id)
         store.readThread(results[0].route)
         store.open(away.id)
         let restored = Store(localFolder: folder)
@@ -232,6 +269,19 @@ extension Inference {
         restored.acknowledge(restored.channel.changes)
         restored.open(away.id)
         assert(!restored.state.channels[0].unread)
+        store.open(home)
+        store.channel.parallelReview = nil
+        store.channel.draft = "While reading"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["While reading"] != nil }
+        let displayed = store.startReturnReview(now: now)
+        assert(displayed.changes.count == 1)
+        Responses.finish("While reading", "New item")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        store.endReturnReview()
+        store.acknowledge(displayed.changes)
+        let newest = Store(localFolder: folder).channel.changes
+        assert(newest.count == 1 && newest.first?.summary == "New item")
         print("Grouped results and per-thread reading survive switching and relaunch")
     }
 

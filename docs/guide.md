@@ -175,9 +175,9 @@ If there’s nothing new, look under **Saved checks**. Otherwise, open the revie
 
 ## Return to a decision
 
-**Since you left** shows what finished while you were in another channel or reading a different thread. Tap it to open a result or pick one from the list. Replies to the same request stay together. If a follow-up is due, you can reach it from the same place.
+**Since you left** shows what finished while you were in another channel or reading a different thread. Tap a single update to open its thread. When several updates are waiting, tap the summary to see them grouped by request, with each task’s status and time. Tap a follow-up to open that entry in the brief.
 
-Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Dismiss the summary with **×** to clear the displayed updates. Decisions and follow-ups stay open until you handle them.
+Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Choose **Done** to keep the list for later. Choose **Mark these updates as read** to clear only the results shown when you opened it. A single update has an **×** shortcut. Decisions and follow-ups stay open until you handle them.
 
 In **Channels**, turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending.
 

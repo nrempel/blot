@@ -147,6 +147,31 @@ final class BlotUITests: XCTestCase {
         XCTAssertEqual(draft.value as? String, "Save this draft")
     }
 
+    @MainActor func testReturnToGroupedUpdates() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--review-updates", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let summary = app.buttons["review-channel-updates"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 12))
+        summary.tap()
+        let decision = app.buttons["return-update-Needs you"].firstMatch
+        XCTAssertTrue(decision.waitForExistence(timeout: 5))
+        XCTAssertTrue(decision.label.contains("Funnel comparison"))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        summary.tap()
+        XCTAssertTrue(decision.waitForExistence(timeout: 5))
+        decision.tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Dismiss summary"].waitForExistence(timeout: 5))
+        XCTAssertFalse(summary.exists)
+    }
+
     @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -1260,6 +1260,14 @@ final class Store: ObservableObject {
     }
 
     private var reading: WorkerRoute?
+    private var reviewingUpdates: UUID?
+
+    func startReturnReview(now: Date) -> ReturnReview {
+        reviewingUpdates = channel.id
+        return ReturnReview(channel: channel, owner: state.owner, now: now)
+    }
+
+    func endReturnReview() { reviewingUpdates = nil }
 
     func readThread(_ route: WorkerRoute?) {
         reading = nil
@@ -2799,7 +2807,10 @@ final class Store: ObservableObject {
         let requestWorker = review?.planned ?? worker
         jobs[worker.id] = Task {
             @MainActor func change(_ edit: (inout Worker) -> Void) {
-                if self.state.update(worker.id, generation: worker.generation, reading: self.reading, edit) {
+                if self.state.update(
+                    worker.id, generation: worker.generation, reading: self.reading,
+                    reviewingUpdates: self.reviewingUpdates, edit)
+                {
                     self.scheduleSave()
                 }
             }
@@ -3003,6 +3014,18 @@ final class Store: ObservableObject {
             ]
             var result = Workspace()
             result.channels += [studio, personal, Channel(name: "Travel", draft: "Book the early train")]
+            if ProcessInfo.processInfo.arguments.contains("--review-updates") {
+                result.update(review.id, generation: review.generation) {
+                    $0.phase = .finished
+                    $0.answer = "The latest checkout adds a confirmation step."
+                }
+                result.update(funnel.id, generation: funnel.generation) {
+                    $0.phase = .blocked
+                    $0.note = "Trial figures are missing. Keep the partial findings?"
+                }
+                result.open(studio.id)
+                return result
+            }
             if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
                 var plan = Workspace()
                 plan.channels[0].draft = "Where do these plans overlap?"
