@@ -101,6 +101,9 @@ struct WorkerThread: View {
                         if !worker.answer.isEmpty {
                             answer(worker.answer, title: worker.title, worker: worker)
                         }
+                        if !worker.evidence.isEmpty || !worker.coverage.isEmpty {
+                            ReviewedSources(worker: worker, tour: store.tour)
+                        }
                         if worker.webGeneration != nil {
                             Text(
                                 "Replies stay in this thread. Blot won’t search again or add channel context."
@@ -229,13 +232,6 @@ struct WorkerThread: View {
                 Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
                     .secondary)
             }
-        }
-        if !worker.evidence.isEmpty || !worker.coverage.isEmpty {
-            DisclosureGroup {
-                ReviewedSources(worker: worker, tour: store.tour)
-            } label: {
-                Label(worker.repo ?? "Evidence", systemImage: "doc.text")
-            }.font(.subheadline)
         }
         if !worker.unplacedAnswers.isEmpty {
             DisclosureGroup("Earlier answers without a matching instruction") {
@@ -390,21 +386,27 @@ private struct ReviewedSources: View {
     var body: some View {
         let showReferences = !tour && worker.phase == .finished && !worker.evidence.isEmpty
         let cited: Set<URL> = showReferences ? worker.citations(in: worker.answer).destinations : []
-        VStack(alignment: .leading, spacing: 12) {
-            Text(worker.coverage).foregroundStyle(.secondary)
-            if showReferences {
-                Text(summary(cited.count))
-                    .font(.subheadline.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(worker.evidence) { item in
-                if tour {
-                    Label(item.title, systemImage: "doc.text")
-                } else {
-                    CommitLinks(item: item, cited: cited)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                if !worker.coverage.isEmpty { Text(worker.coverage).foregroundStyle(.secondary) }
+                ForEach(worker.evidence) { item in
+                    if tour {
+                        Label(item.title, systemImage: "doc.text")
+                    } else {
+                        CommitLinks(item: item, cited: cited)
+                    }
                 }
-            }
-        }.padding(.top, 6)
+            }.padding(.top, 6)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(worker.sourceSummary ?? worker.repo ?? "Review evidence", systemImage: "doc.text")
+                    .fontWeight(.medium)
+                if showReferences {
+                    Text(summary(cited.count)).foregroundStyle(.secondary)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44).accessibilityElement(children: .combine)
+        }.font(.subheadline)
     }
 
     private func summary(_ count: Int) -> String {

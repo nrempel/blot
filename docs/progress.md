@@ -1912,3 +1912,7 @@ Local scripts/test.sh, strict lint, parsing and project checks passed. Controlle
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53183820878) passed on 334e6da. Compare two files in a channel or a changed Docs excerpt against its baseline. Show the first difference locally, offer both saved texts within 32 KB and prepare a draft without sending it. Keep recent exchanges out of the preview and request so an old answer cannot silently reintroduce omitted text. Preserve explicitly enabled channel guidance.
 
 Local scripts/test.sh, strict lint, parsing, project and diff checks passed. The live public OpenAI Docs check found ten pages and exercised the first and last of 287 excerpts from one page through draft restoration and request construction. Controlled checks covered changed sources, mismatched owner, size limits, draft preservation and context isolation. No live model request. Check both entry points, cancellation, return to the composer, large text and VoiceOver in the combined device review.
+
+## Review evidence beside the latest answer
+
+In the existing [thread capture](screenshots/ink.jpg) the evidence disclosure sits above the correction. Place it below the answer and expose GitHub coverage and matching citation counts while collapsed. Counts describe matching source links, not factual accuracy. Local parsing, strict lint, project and diff checks passed. Check the revised placement with keyboard up, large type, VoiceOver, missing citations and partial coverage on the next combined review. No new screenshot tour.
