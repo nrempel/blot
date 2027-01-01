@@ -174,7 +174,7 @@ struct AuthChallenge: Equatable {
     /// Authorization servers named by protected resource metadata. The
     /// document must describe exactly this resource.
     func authorizationServers(in document: Data) throws -> [URL] {
-        guard document.count <= 65_536,
+        guard document.count <= 65_536, Untrusted.withinDepth(document),
             let body = try? JSONSerialization.jsonObject(with: document) as? [String: Any],
             body["resource"] as? String == resource.absoluteString,
             let names = body["authorization_servers"] as? [String], (1...4).contains(names.count)
@@ -426,7 +426,8 @@ final class MCPServer: ToolServer {
             }
             var result: Object?
             for payload in payloads {
-                guard let reply = try? JSONSerialization.jsonObject(with: payload) as? Object,
+                guard Untrusted.withinDepth(payload),
+                    let reply = try? JSONSerialization.jsonObject(with: payload) as? Object,
                     reply["jsonrpc"] as? String == "2.0"
                 else { throw ConnectorFailure.invalid }
                 if reply["method"] != nil {
@@ -632,17 +633,15 @@ final class Connector {
             default: partial = true
             }
         }
-        // Remove control and direction-override characters that could hide
+        // Remove control, tag and direction-override characters that could hide
         // text from the person reviewing it.
-        var text = String(
-            String.UnicodeScalarView(
-                pieces.joined(separator: "\n\n").unicodeScalars.filter { scalar in
-                    if scalar == "\n" || scalar == "\t" { return true }
-                    if (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value) {
-                        return false
-                    }
-                    return scalar.properties.generalCategory != .control
-                }))
+        var text = Untrusted.visible(
+            String(
+                String.UnicodeScalarView(
+                    pieces.joined(separator: "\n\n").unicodeScalars.filter { scalar in
+                        if scalar == "\n" || scalar == "\t" { return true }
+                        return scalar.properties.generalCategory != .control
+                    })))
         text = Self.secrets.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[redacted]")
         if text.utf8.count > ConnectorEvidence.limit {

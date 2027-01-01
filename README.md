@@ -13,7 +13,8 @@
   <a href="#run-locally">Try the demo</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="#development-status">Project status</a> ·
-  <a href="#contribute">Contribute</a>
+  <a href="#contribute">Contribute</a> ·
+  <a href="https://nrempel.github.io/blot/">Website</a> (after Pages is enabled)
 </p>
 
 ![Blot on iPhone. Start a conversation, narrow a checkout investigation to iOS, and find a blocked task and an upcoming decision in Needs you.](docs/screenshots/ink.jpg)
