@@ -2853,7 +2853,21 @@ final class Store: ObservableObject {
                                 inference, selectedModel,
                                 ReadOnlyInvestigation.input(for: live, metadata: info),
                                 { try? record { $0.recordResponseStart(.now) } },
-                                { received += $0 })
+                                { text in
+                                    guard (try? current().instructions) == instructions else { return }
+                                    received += text
+                                    if state.update(
+                                        worker.id, generation: worker.generation, reading: reading,
+                                        reviewingUpdates: reviewingUpdates,
+                                        {
+                                            $0.note = "Writing"
+                                            $0.answer = received
+                                            $0.investigation?.answerEvidence = nil
+                                        })
+                                    {
+                                        scheduleSave()
+                                    }
+                                })
                         } catch is InvestigationCorrection {
                             continue
                         }

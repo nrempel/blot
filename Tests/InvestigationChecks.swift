@@ -152,6 +152,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await recoverPage()
             try await recoverPulls()
             try await recoverModel()
+            try await stopDuringSynthesis()
             try await emptyAndUnavailable()
             try await connectedSource()
         }
@@ -310,6 +311,35 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let calls = await github.calls
             assert(calls.isEmpty && model.inputs.count == 2)
             assert(route.resolve(in: store.channel)?.phase == .finished)
+        }
+    }
+
+    private static func stopDuringSynthesis() async throws {
+        try await fixture { store, question, folder in
+            let github = InvestigationGitHub(1)
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let (progress, ready) = AsyncStream<Void>.makeStream()
+            let (resume, release) = AsyncStream<Void>.makeStream()
+            let task = try store.investigate(question, source: source) { _, _, _, started, deliver in
+                started()
+                deliver("Checkout changed")
+                deliver(" in commit 70000000.")
+                ready.finish()
+                for await _ in resume { break }
+                deliver(" Late text.")
+            }
+            for await _ in progress {}
+            let route = route(store.channel)
+            let running = route.resolve(in: store.channel)!
+            let answer = "Checkout changed in commit 70000000."
+            assert(running.phase == .running && running.answer == answer)
+            store.stop(running)
+            release.finish()
+            await task.value
+            let reopened = Store(localFolder: folder)
+            let stopped = route.resolve(in: reopened.channel)!
+            assert(stopped.phase == .stopped && stopped.answer == answer)
+            assert(stopped.investigation?.failedPart == .modelSynthesis)
         }
     }
 
