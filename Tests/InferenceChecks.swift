@@ -42,6 +42,11 @@ struct InferenceChecks {
         assert(models.map(\.slug) == ["chosen"])
         let call =
             #"data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"r1","summary":[],"encrypted_content":"opaque-fixture"},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
+        func identified(_ line: String, _ id: String) -> String {
+            line.replacingOccurrences(of: #""response":{"#, with: #""response":{"id":"\#(id)","#)
+        }
+        let created = #"data: {"type":"response.created","response":{"id":"first"}}"#
+        let following = #"data: {"type":"response.in_progress","response":{"id":"second"}}"#
         let delta = #"data: {"type":"response.output_text.delta","delta":"It’s "}"#
         let done =
             #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"It’s noon."}]}]}}"#
@@ -79,8 +84,11 @@ struct InferenceChecks {
                 let feed = feed(
                     request,
                     requests == 1
-                        ? [call]
-                        : [delta, #"data: {"type":"response.output_text.delta","delta":"noon."}"#, done])
+                        ? [created, identified(call, "first")]
+                        : [
+                            following, delta, #"data: {"type":"response.output_text.delta","delta":"noon."}"#,
+                            identified(done, "second"),
+                        ])
                 return (feed.0, feed.1, { closed += 1 })
             },
             performTool: { call, date in
@@ -90,6 +98,34 @@ struct InferenceChecks {
             deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
         print("Single function budget and stateless opaque reasoning replay passed")
+        for lines in [
+            [created, following, identified(call, "first")],
+            [created, identified(call, "second")], [created, call],
+            [created, delta, identified(done, "second")],
+            [
+                call.replacingOccurrences(
+                    of: #""type":"reasoning""#, with: #""type":"reasoning","status":"incomplete""#)
+            ],
+            [
+                call.replacingOccurrences(
+                    of: #""output":["#,
+                    with: #""incomplete_details":{"reason":"max_output_tokens"},"output":["#)
+            ],
+        ] {
+            answer = ""
+            do {
+                try await service.stream(
+                    model: "chosen", input: [], preference: "",
+                    open: { feed($0, lines) },
+                    performTool: { _, _ in fatalError("Executed a mismatched tool") },
+                    deliver: { answer += $0 })
+                fatalError("Accepted a mismatched completion")
+            } catch let problem as Problem {
+                assert(problem.recovery == .interrupted)
+                assert(answer == (lines.contains(delta) ? "It’s " : ""))
+            }
+        }
+        print("Response identity stays bound through completion and resets after an authorized tool")
         let incompletePart = #"data: {"type":"response.output_text.done","text":"It’s noon."}"#
         let refusal =
             #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Unable to help."}]}]}}"#
@@ -159,8 +195,8 @@ struct InferenceChecks {
             (
                 200,
                 [
-                    delta,
-                    #"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#,
+                    created, delta,
+                    #"data: {"type":"response.failed","response":{"id":"other","error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#,
                 ], Problem.limit
             ),
             (
@@ -322,6 +358,7 @@ extension InferenceChecks {
         for (needle, replacement) in [
             (#""search""#, #""open_page""#), ("web_search_call", "reasoning"),
             ("web_search_call", "function_call"),
+            (#""output":["#, #""output":[{"type":"reasoning","status":"incomplete"},"#),
             ("completed", "incomplete"), ("https://", "http://"), ("example.org", "name:secret@example.org"),
             ("here", String(repeating: "x", count: 65536)), ("url_citation", "other"), ("13", "99"),
             ("13", "2"),
@@ -331,6 +368,20 @@ extension InferenceChecks {
             }
         }
         let service = Inference(account: GrantFixture())
+        do {
+            _ = try await service.lookup(model: "Current", question: "Check") { request in
+                feed(
+                    request,
+                    [
+                        #"data: {"type":"response.created","response":{"id":"original"}}"#,
+                        webEvent.replacingOccurrences(
+                            of: #""response":{"#, with: #""response":{"id":"different","#),
+                    ])
+            }
+            fatalError("Accepted citations from another response")
+        } catch let problem as Problem {
+            assert(problem.recovery == .interrupted)
+        }
         for status in [400, 401, 403, 429, 503] {
             do {
                 _ = try await service.lookup(model: "Current", question: "Check") { request in

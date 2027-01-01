@@ -1500,3 +1500,11 @@ Controlled streams verified saved destinations during notification submission, a
 The [device walkthrough](device-checks.md#one-result-alert) covers banner timing, sibling progress and quiet completion. Actual iOS delivery, VoiceOver and the alert layout still need private device review.
 
 The local suite passed with controlled parallel responses, a blocked review before primary completion, partial-result routing, archive and current-channel suppression, draft preservation and no second alert. All 19 host checks, strict lint, parsing and project checks passed.
+
+## Bind streamed answers to the response that started
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53129530571) and the [native build](https://github.com/nrempel/blot/actions/runs/53129530140) passed on ccd947e. Rechecked the [plan restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), [streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events), [function calling](https://developers.openai.com/api/docs/guides/function-calling) and [stateless reasoning replay](https://developers.openai.com/api/docs/guides/reasoning) documentation.
+
+Each HTTP stream now checks the response ID in memory before accepting a completion or passing a tool request to the device. Missing IDs after an identified start and changed IDs interrupt the stream. Streams with no ID throughout still require the existing content checks. A fresh HTTP request after a tool starts a new identity check. The app preserves partial text and rejects incomplete reasoning items, inconsistent completions and mismatched search evidence. A provider denial still takes priority so a limit pauses the plan.
+
+The local suite, 19 host checks, strict lint, parsing and project checks passed. Controlled streams covered crossing IDs, missing IDs, a changed ID on a plan denial, a successful two-request tool exchange and interrupted text. Live public discovery and signing key metadata matched. OpenAI Docs MCP returned 10 distinct pages and a correctly marked 8,000-byte partial excerpt. No authenticated inference, device login or simulator tour.

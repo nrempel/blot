@@ -148,6 +148,7 @@ struct Inference {
         for round in 0...1 {
             // Each HTTP response has its own acknowledgement. The tool call
             // alone says nothing about delivery of the follow-up request.
+            var reader = StreamEvent.Reader()
             var acknowledged = false
             var body: [String: Any] = [
                 "model": model, "input": history, "stream": true, "store": false,
@@ -215,7 +216,7 @@ struct Inference {
             do {
                 for try await line in lines {
                     try Task.checkCancellation()
-                    let event = try StreamEvent.read(line)
+                    let event = try reader.read(line)
                     if !acknowledged && event != .ignore && event != .complete {
                         acknowledged = true
                         await started()
@@ -352,7 +353,10 @@ struct WebAnswer: Codable, Equatable {
         var result = [Part]()
         var count = 0
         for item in event.response.output {
-            if item.type == "reasoning" { continue }
+            if item.type == "reasoning" {
+                guard item.status == nil || item.status == "completed" else { throw missing }
+                continue
+            }
             guard item.status == "completed" else { throw missing }
             if item.type == "web_search_call" {
                 switch item.action?.type {
@@ -428,6 +432,7 @@ extension Inference {
         try Task.checkCancellation()
         let (lines, response, close) = try await open(request)
         defer { close() }
+        var reader = StreamEvent.Reader()
         let accepted = (response as? HTTPURLResponse)?.statusCode == 200
         var body = Data()
         var truncated = false
@@ -443,7 +448,7 @@ extension Inference {
                     continue
                 }
                 guard line.utf8.count <= 2_000_000 else { throw Problem.interrupted }
-                if case .complete = try StreamEvent.read(line) {
+                if case .complete = try reader.read(line) {
                     return try WebAnswer(completion: line)
                 }
             }

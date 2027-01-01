@@ -2396,7 +2396,7 @@ extension WorkerChecks {
             assert(retry.attempts?.last?.reading == interrupted.currentReading && wire.calls.count == 2)
             wire.calls["result-calc"]!.yield(acknowledgement)
             wire.calls["result-calc"]!.yield(
-                #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The total is 0.3."}]}]}}"#
+                #"data: {"type":"response.completed","response":{"id":"private-follow-up","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The total is 0.3."}]}]}}"#
             )
             try await Responses.waitFor { store.channel.runningCount == 0 }
             assert(store.channel.workers[0].readings?.first?.responseCompleted == true)

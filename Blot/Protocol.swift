@@ -457,9 +457,35 @@ struct StreamEvent: Decodable {
         }
     }
 
+    /// One reader per HTTP response. The follow-up after a tool has its own ID.
+    /// Keep provider identifiers in memory only and compare their exact bytes.
+    struct Reader {
+        private var identifier: String?
+
+        mutating func read(_ line: String) throws -> Action {
+            guard line.hasPrefix("data:") else { return .ignore }
+            let value = try JSONDecoder().decode(StreamEvent.self, from: Data(line.dropFirst(5).utf8))
+            // A denial still pauses the plan even if its envelope is inconsistent.
+            let action = try StreamEvent.action(value)
+            if action == .complete, value.response?.incompleteDetails != nil { throw Problem.interrupted }
+            if let id = value.response?.id {
+                guard !id.isEmpty, id.utf8.count <= 512,
+                    identifier?.utf8.elementsEqual(id.utf8) != false
+                else { throw Problem.interrupted }
+                identifier = id
+            } else if value.type == "response.completed", identifier != nil {
+                throw Problem.interrupted
+            }
+            return action
+        }
+    }
+
     static func read(_ line: String) throws -> Action {
-        guard line.hasPrefix("data:") else { return .ignore }
-        let value = try JSONDecoder().decode(Self.self, from: Data(line.dropFirst(5).utf8))
+        var reader = Reader()
+        return try reader.read(line)
+    }
+
+    private static func action(_ value: Self) throws -> Action {
         switch value.type {
         case "response.created", "response.in_progress":
             guard let response = value.response, response.error == nil,
@@ -497,16 +523,16 @@ struct StreamCompletion {
             let response = event["response"] as? [String: Any],
             response["status"] == nil || response["status"] as? String == "completed",
             response["error"] == nil || response["error"] is NSNull,
+            response["incomplete_details"] == nil || response["incomplete_details"] is NSNull,
             let items = response["output"] as? [[String: Any]]
         else { throw Problem.interrupted }
         var text = ""
         for item in items {
             guard let kind = item["type"] as? String else { throw Problem.interrupted }
-            if kind == "reasoning" { continue }
             guard item["status"] == nil || item["status"] as? String == "completed" else {
                 throw Problem.interrupted
             }
-            if kind == "function_call" { continue }
+            if kind == "function_call" || kind == "reasoning" { continue }
             guard kind == "message", item["role"] as? String == "assistant",
                 let parts = item["content"] as? [[String: Any]]
             else { throw Problem.interrupted }
