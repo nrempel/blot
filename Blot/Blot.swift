@@ -1308,7 +1308,7 @@ struct Conversation: View {
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
         let reminder = store.recurringRevisit
-        let schedule = channel.timingProposal()
+        let schedule = store.offered(channel.timingProposal())
         let stop = channel.requestsStop
         let plan = channel.followUpReview
         let available =

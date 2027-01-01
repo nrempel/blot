@@ -254,6 +254,8 @@ struct GitHubAccount: Codable, Identifiable, Equatable {
     var needsReconnect: Bool?
     /// The local workspace that connected it. Other workspaces never see or use it.
     var owner: UUID?
+    /// Where it was connected. Identifies the workspace until it has an owner.
+    var workspace: String?
     /// Disconnected, but its Keychain item could not be deleted yet.
     var removing: Bool?
 }
@@ -359,7 +361,6 @@ final class MemoryGitHubVault: GitHubVault {
 final class GitHubConnections: ObservableObject {
     /// A channel uses one account, within the workspace that chose it.
     struct Link: Codable, Equatable {
-        let owner: UUID?
         let channel: UUID
         let account: UUID
     }
@@ -390,6 +391,7 @@ final class GitHubConnections: ObservableObject {
     @Published private var everyAccount: [GitHubAccount]
     @Published private var links: [Link]
     @Published private(set) var owner: UUID?
+    @Published private var workspace: String?
     @Published private(set) var pending: Pending?
     /// The last change could not be written. Shown until a later save succeeds.
     @Published private(set) var storageProblem: String?
@@ -404,7 +406,6 @@ final class GitHubConnections: ObservableObject {
     private let read: GitHubDeviceFlow.Read
     private let sleep: GitHubDeviceFlow.Sleep
     private let now: () -> Date
-    private var workspace: String?
     private var generations = [UUID: UUID]()
     private var refreshing = [UUID: Task<GitHubGrant, Error>]()
 
@@ -439,12 +440,18 @@ final class GitHubConnections: ObservableObject {
     var configured: Bool { clientID != nil }
 
     /// Accounts connected in the current workspace.
-    var accounts: [GitHubAccount] { everyAccount.filter { $0.owner == owner } }
+    var accounts: [GitHubAccount] { everyAccount.filter(mine) }
+
+    /// Unclaimed accounts belong to the workspace that connected them, signed in or not.
+    private func mine(_ account: GitHubAccount) -> Bool {
+        account.owner.map { $0 == owner } ?? (account.workspace == workspace)
+    }
 
     /// Explicit channel choices in the current workspace.
     var bindings: [UUID: UUID] {
         var result = [UUID: UUID]()
-        for link in links where link.owner == owner { result[link.channel] = link.account }
+        let visible = Set(accounts.map(\.id))
+        for link in links where visible.contains(link.account) { result[link.channel] = link.account }
         return result
     }
 
@@ -473,10 +480,10 @@ final class GitHubConnections: ObservableObject {
         if let account {
             guard accounts.contains(where: { $0.id == account && $0.removing != true }) else { return }
         }
-        let owner = owner
+        let visible = Set(accounts.map(\.id))
         try commit { next in
-            next.links.removeAll { $0.owner == owner && $0.channel == channel }
-            if let account { next.links.append(Link(owner: owner, channel: channel, account: account)) }
+            next.links.removeAll { visible.contains($0.account) && $0.channel == channel }
+            if let account { next.links.append(Link(channel: channel, account: account)) }
         }
     }
 
@@ -485,27 +492,30 @@ final class GitHubConnections: ObservableObject {
     /// Connections belong to one local workspace. Switching stops pending
     /// approvals and reads, and hides the other workspace's accounts.
     /// A workspace gets its owner at ChatGPT sign-in. Accounts connected
-    /// before that move with it. They never move to a different workspace.
-    func use(owner next: UUID?, workspace: String) {
+    /// before that stay visible in the same workspace and are claimed for
+    /// its owner. They never move to a different workspace.
+    func use(owner next: UUID?, workspace key: String) {
         guard !fictional else { return }
-        defer { self.workspace = workspace }
-        guard next != owner else { return }
-        if workspace == self.workspace, owner == nil, let next, !unreadable {
-            do {
-                try commit { stored in
-                    stored.accounts = stored.accounts.map { account in
-                        var account = account
-                        if account.owner == nil { account.owner = next }
-                        return account
-                    }
-                    stored.links = stored.links.map {
-                        $0.owner == nil ? Link(owner: next, channel: $0.channel, account: $0.account) : $0
-                    }
-                }
-            } catch { return }
-        }
-        pending = nil
+        if next != owner || key != workspace { pending = nil }
         owner = next
+        workspace = key
+        claim()
+    }
+
+    /// Record the owner on accounts connected before sign-in. A failed save
+    /// is reported and tried again on every launch, sign-in and later change.
+    /// Until it succeeds the accounts stay usable here through their workspace.
+    private func claim() {
+        guard let owner, let workspace, !unreadable,
+            everyAccount.contains(where: { $0.owner == nil && $0.workspace == workspace })
+        else { return }
+        try? commit { stored in
+            stored.accounts = stored.accounts.map { account in
+                var account = account
+                if account.owner == nil, account.workspace == workspace { account.owner = owner }
+                return account
+            }
+        }
     }
 
     /// Anonymous reads are refused for a bound channel, and for every channel
@@ -514,10 +524,10 @@ final class GitHubConnections: ObservableObject {
 
     /// Forget choices for channels that no longer exist in this workspace.
     func prune(keeping channels: Set<UUID>) {
-        let owner = owner
-        guard !unreadable, links.contains(where: { $0.owner == owner && !channels.contains($0.channel) })
-        else { return }
-        try? commit { next in next.links.removeAll { $0.owner == owner && !channels.contains($0.channel) } }
+        let visible = Set(accounts.map(\.id))
+        let stale: (Link) -> Bool = { visible.contains($0.account) && !channels.contains($0.channel) }
+        guard !unreadable, links.contains(where: stale) else { return }
+        try? commit { next in next.links.removeAll(where: stale) }
     }
 
     private func load() {
@@ -528,9 +538,7 @@ final class GitHubConnections: ObservableObject {
         do {
             let saved = try JSONDecoder().decode(Stored.self, from: Data(contentsOf: file))
             everyAccount = saved.accounts
-            links = saved.links.filter { link in
-                saved.accounts.contains { $0.id == link.account && $0.owner == link.owner }
-            }
+            links = saved.links.filter { link in saved.accounts.contains { $0.id == link.account } }
             unreadable = false
         } catch {
             // Never treat an unreadable list as empty: that would drop accounts
@@ -606,6 +614,7 @@ final class GitHubConnections: ObservableObject {
         let expected = reconnecting.flatMap { id in accounts.first { $0.id == id } }
         if reconnecting != nil && expected == nil { throw GitHubFailure.disconnected }
         let owner = owner
+        let workspace = workspace
         let chosen = channel.flatMap { bindings[$0] }
         let attempt = Pending(reconnecting: reconnecting, channel: channel)
         pending = attempt
@@ -624,7 +633,9 @@ final class GitHubConnections: ObservableObject {
         let grant = try await flow.poll(code)
         guard pending?.id == attempt.id else { throw CancellationError() }
         let (userID, login) = try await identify(grant.access)
-        guard pending?.id == attempt.id, self.owner == owner else { throw CancellationError() }
+        guard pending?.id == attempt.id, self.owner == owner, self.workspace == workspace else {
+            throw CancellationError()
+        }
         if let expected, expected.userID != userID {
             throw GitHubFailure.wrongAccount(expected: expected.login, received: login)
         }
@@ -637,6 +648,8 @@ final class GitHubConnections: ObservableObject {
         record.needsReconnect = nil
         record.removing = nil
         record.owner = owner
+        record.workspace = workspace
+        let visible = Set(accounts.map(\.id)).union([record.id])
         let previous = existing == nil ? nil : try? vault.load(record.id)
         try vault.save(grant, for: record.id)
         do {
@@ -648,10 +661,11 @@ final class GitHubConnections: ObservableObject {
                 }
                 // Approval never overrides a choice made while the code was pending.
                 if let channel,
-                    next.links.first(where: { $0.owner == owner && $0.channel == channel })?.account == chosen
+                    next.links.first(where: { visible.contains($0.account) && $0.channel == channel })?.account
+                        == chosen
                 {
-                    next.links.removeAll { $0.owner == owner && $0.channel == channel }
-                    next.links.append(Link(owner: owner, channel: channel, account: record.id))
+                    next.links.removeAll { visible.contains($0.account) && $0.channel == channel }
+                    next.links.append(Link(channel: channel, account: record.id))
                 }
             }
         } catch {
@@ -824,8 +838,16 @@ final class GitHubConnections: ObservableObject {
             // load the rotated-out grant afterwards.
             let task = Task { [weak self] () throws -> GitHubGrant in
                 let fresh = try await flow.refresh(token)
-                guard let self, self.isCurrent(lease) else { throw GitHubFailure.disconnected }
-                do { try self.vault.save(fresh, for: lease.account) } catch { throw GitHubFailure.keychain }
+                guard let self else { throw GitHubFailure.disconnected }
+                // GitHub has already retired the old refresh token. Keep the new grant for
+                // its account even when this read may no longer use it, for example after a
+                // workspace switch. A disconnect or a newer approval ends the generation.
+                if self.generations[lease.account] == lease.generation,
+                    self.everyAccount.contains(where: { $0.id == lease.account && $0.removing != true })
+                {
+                    do { try self.vault.save(fresh, for: lease.account) } catch { throw GitHubFailure.keychain }
+                }
+                guard self.isCurrent(lease) else { throw GitHubFailure.disconnected }
                 return fresh
             }
             refreshing[lease.account] = task

@@ -131,6 +131,7 @@ import Foundation
         try await disconnects()
         try await hardening()
         try await storage()
+        try await followUps()
         print("GitHub connection checks passed")
     }
 
@@ -538,7 +539,7 @@ import Foundation
                 try store.checkRepository(try PublicHistory("studio/private"), in: store.channel.id, read: read)
                 fatalError("Anonymous read started in a bound channel")
             } catch let problem as Problem {
-                assert(problem.message.contains("private GitHub account"))
+                assert(problem.message.contains("connected account"))
             }
             store.checkOnReturn(read: read)
             try await Task.sleep(for: .milliseconds(20))
@@ -886,5 +887,229 @@ import Foundation
         await expect(.keychain) { _ = try await expiring.read(history, lease: lease) }
         assert(expiring.accounts[0].needsReconnect == true && expiring.lease(for: channel) == nil)
         print("GitHub storage checks passed")
+    }
+
+    /// Regression checks for the second review round.
+    static func followUps() async throws {
+        let token = "ghu_" + String(repeating: "r", count: 36)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // 1. Background refresh skips a bound channel, so the next channel still gets its turn.
+        do {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = Store(localFolder: root)
+            let home = store.channel.id
+            var ids = [String: UUID]()
+            for name in ["First", "Second"] {
+                let repo = "example/" + name
+                let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+                guard store.createChannel(named: name) else { throw Problem.invalid }
+                let id = store.channel.id
+                ids[name] = id
+                store.channel.repo = repo
+                store.channel.turns = [
+                    Turn(
+                        prompt: "Review",
+                        workers: [
+                            Worker(
+                                title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                                answer: "Complete", coverage: history.range, limitedCoverage: false,
+                                sourceWindow: history.window)
+                        ])
+                ]
+                store.setCheckOnReturn(true, repo: repo, in: id, now: now)
+                store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: id)
+                store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: id)
+            }
+            store.open(home)
+            store.enterBackground()
+            var paths = [String]()
+            let read: PublicHistory.Read = { request in
+                paths.append(request.url!.path)
+                assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+                return (
+                    Data("[]".utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                )
+            }
+            var bound: Set<UUID> = [ids["First"]!]
+            store.usesPrivateGitHub = { bound.contains($0) }
+            assert(store.nextPublicRefresh(at: now) != nil)
+            await store.refreshPublicHistory(now: now, available: { true }, read: read)
+            assert(paths == ["/repos/example/Second/commits"], "A bound channel starved the others: \(paths)")
+            let first = store.state.channels.first { $0.id == ids["First"] }!
+            assert(first.onReturn?.attempted == nil && first.repositoryCheck == nil)
+            // With every candidate bound nothing is read and no refresh is scheduled.
+            bound = Set(ids.values)
+            paths = []
+            await store.refreshPublicHistory(now: now.addingTimeInterval(90_000), available: { true }, read: read)
+            assert(paths.isEmpty && store.nextPublicRefresh(at: now.addingTimeInterval(90_000)) == nil)
+            // Choosing None gives the channel its turn back.
+            bound = []
+            assert(store.nextPublicRefresh(at: now.addingTimeInterval(90_000)) != nil)
+        }
+
+        // 2. A failed save while claiming accounts at the first ChatGPT sign-in never hides
+        // them, and the claim is retried on the next launch.
+        do {
+            let stub = GitHubStub()
+            let vault = MemoryGitHubVault()
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appending(path: "accounts.json")
+            server(stub, approve: { (token, nil, nil) }, users: [token: (9, "rue")])
+            var failing = false
+            let save: GitHubConnections.Save = { data, file in
+                if failing { throw CocoaError(.fileWriteOutOfSpace) }
+                try GitHubConnections.write(data, to: file)
+            }
+            func open(_ owner: UUID?, _ workspace: String = "primary") -> GitHubConnections {
+                let github = GitHubConnections(
+                    clientID: clientID, vault: vault, file: file, read: stub.read, sleep: { _ in }, save: save)
+                github.use(owner: owner, workspace: workspace)
+                return github
+            }
+            func saved() throws -> [GitHubAccount] {
+                try JSONDecoder().decode(GitHubConnections.Stored.self, from: Data(contentsOf: file)).accounts
+            }
+            let channel = UUID()
+            let home = UUID()
+            let signedOut = open(nil)
+            let account = try await signedOut.connect(channel: channel)
+            let lease = signedOut.lease(for: channel)!
+            failing = true
+            signedOut.use(owner: home, workspace: "primary")
+            assert(signedOut.account(for: channel)?.id == account.id && signedOut.isCurrent(lease))
+            assert(signedOut.storageProblem != nil, "The failed claim was silent")
+            let unclaimed = try saved().map(\.owner)
+            assert(unclaimed == [nil])
+            // Relaunch with the workspace owner already saved and the disk still failing.
+            let relaunched = open(home)
+            assert(relaunched.account(for: channel)?.id == account.id && relaunched.lease(for: channel) != nil)
+            assert(relaunched.blocksAnonymous(channel) && relaunched.storageProblem != nil)
+            // Another workspace never sees the unclaimed account.
+            assert(open(UUID(), "second").accounts.isEmpty && open(nil, "second").accounts.isEmpty)
+            // The next launch with a working disk finishes the claim.
+            failing = false
+            let healed = open(home)
+            assert(healed.storageProblem == nil && healed.account(for: channel)?.owner == home)
+            let claimed = try saved().map(\.owner)
+            assert(claimed == [home] && vault.grants.count == 1)
+            assert(open(UUID(), "primary").accounts.isEmpty, "A claimed account follows its owner only")
+        }
+
+        // 3. A workspace switch during a refresh: GitHub already rotated the grant, so it is
+        // saved for its account and the stale read is dropped without signing anything.
+        do {
+            let stub = GitHubStub()
+            let vault = MemoryGitHubVault()
+            var clock = now
+            let fresh = "ghu_" + String(repeating: "n", count: 36)
+            let home = UUID()
+            server(stub, approve: { (token, "ghr_" + String(repeating: "1", count: 36), 3600) }, users: [token: (9, "rue")])
+            let github = GitHubConnections(
+                clientID: clientID, vault: vault, file: nil, read: stub.read, sleep: { _ in }, now: { clock })
+            github.use(owner: home, workspace: "primary")
+            let channel = UUID()
+            let account = try await github.connect(channel: channel)
+            let lease = github.lease(for: channel)!
+            let history = try PublicHistory("studio/private", since: Date(timeIntervalSince1970: 0), until: clock)
+            clock.addTimeInterval(7200)
+            var refreshes = 0
+            var signed = [String]()
+            stub.handle = { request -> (Int, Any, [String: String]) in
+                if request.url == GitHubRegistration.token {
+                    refreshes += 1
+                    guard GitHubStub.form(request)["refresh_token"]?.hasSuffix("1111") == true else {
+                        return (200, ["error": "bad_refresh_token"], [:])
+                    }
+                    github.use(owner: UUID(), workspace: "second")
+                    return (
+                        200,
+                        [
+                            "access_token": fresh, "token_type": "bearer", "expires_in": 28_800,
+                            "refresh_token": "ghr_" + String(repeating: "2", count: 36),
+                        ], [:]
+                    )
+                }
+                signed.append(request.value(forHTTPHeaderField: "Authorization") ?? "")
+                return (200, commits(0..<1), [:])
+            }
+            await expect(.disconnected) { _ = try await github.read(history, lease: lease) }
+            assert(signed.isEmpty && refreshes == 1)
+            assert(vault.grants[account.id]?.access.value == fresh, "Keychain kept a retired grant")
+            assert(vault.grants[account.id]?.refresh?.value.hasSuffix("2222") == true)
+            // Back in its workspace the account reads with the rotated grant and needs no reconnect.
+            github.use(owner: home, workspace: "primary")
+            let rows = try await github.read(history, lease: github.lease(for: channel)!)
+            assert(rows.rows.count == 1 && signed == ["Bearer " + fresh] && refreshes == 1)
+            assert(github.accounts[0].needsReconnect == nil)
+
+            // A disconnect during the refresh still leaves nothing in Keychain.
+            clock.addTimeInterval(30_000)
+            let again = github.lease(for: channel)!
+            stub.handle = { request -> (Int, Any, [String: String]) in
+                if request.url == GitHubRegistration.token {
+                    try github.disconnect(account.id)
+                    return (200, ["access_token": token, "token_type": "bearer"], [:])
+                }
+                return (200, commits(0..<1), [:])
+            }
+            await expect(.disconnected) { _ = try await github.read(history, lease: again) }
+            assert(vault.grants.isEmpty && github.accounts.isEmpty)
+        }
+
+        // 4. Every action a view offers for a saved check agrees with what the store will run.
+        do {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = Store(localFolder: root)
+            let channel = store.channel.id
+            var bound = false
+            store.usesPrivateGitHub = { $0 == channel && bound }
+            var calls = 0
+            let read: PublicHistory.Read = { _ in
+                calls += 1
+                throw URLError(.notConnectedToInternet)
+            }
+            let source = try PublicHistory("example/project", until: now)
+            try store.checkRepository(source, in: channel, read: read)
+            let deadline = Date().addingTimeInterval(5)
+            while store.channel.repositoryCheck?.active == true {
+                guard Date() < deadline else { throw Problem("Check timed out.") }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let failed = store.channel.repositoryCheck!
+            assert(failed.canRepeatWindow && calls == 1 && store.anonymousCheckRefusal(in: channel) == nil)
+            // Bound: the view shows the explanation instead of Retry, and the store gives the same one.
+            bound = true
+            let refusal = store.anonymousCheckRefusal(in: channel)!
+            assert(refusal.contains("connected account") && refusal.contains("None under Private GitHub"))
+            for action in [
+                { try store.repeatCommitRead(failed, in: channel, read: read) },
+                { try store.resumeCommitPage(SourceDestination(store.channel, owner: store.state.owner), read: read) },
+                { try store.resumePullChecks(SourceDestination(store.channel, owner: store.state.owner), read: read) },
+                { try store.checkRepository(source, in: channel, read: read) },
+            ] {
+                do {
+                    try action()
+                    fatalError("An anonymous check started in a bound channel")
+                } catch let problem as Problem {
+                    assert(calls == 1 && store.channel.repositoryCheck == failed)
+                    _ = problem
+                }
+            }
+            do { try store.repeatCommitRead(failed, in: channel, read: read) } catch let problem as Problem {
+                assert(problem.message == refusal)
+            }
+            // Unbound again: the same action is offered and works.
+            bound = false
+            assert(store.anonymousCheckRefusal(in: channel) == nil)
+            try store.repeatCommitRead(failed, in: channel, read: read)
+            while store.channel.repositoryCheck?.active == true { try await Task.sleep(for: .milliseconds(10)) }
+            assert(calls == 2)
+        }
+        print("GitHub follow-up checks passed")
     }
 }

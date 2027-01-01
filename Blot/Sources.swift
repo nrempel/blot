@@ -562,6 +562,13 @@ struct SourceReview: View {
                 Text("Restore this channel to check again.")
             } else if store.channel.target != nil || store.channel.parallelReview == true {
                 Text("Finish the current reply or independent review to check again.")
+            } else if let refusal = store.anonymousCheckRefusal(in: channelID) {
+                // The saved check is anonymous. Offer only what can work here.
+                Text(refusal)
+                Button("Change source or dates", systemImage: "pencil") {
+                    problem = nil
+                    changingWindow = true
+                }
             } else {
                 Button("Check the same dates", systemImage: "arrow.clockwise") {
                     do {
@@ -584,7 +591,9 @@ struct SourceReview: View {
             }
         } footer: {
             Text(
-                "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review."
+                store.anonymousCheckRefusal(in: channelID) == nil
+                    ? "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review."
+                    : "Your draft stays here. Dismissing leaves these dates open for the next review."
             )
         }
     }
@@ -610,6 +619,7 @@ struct SourceReview: View {
                 combinedReview(portion, count: rows.count)
             }
         } else if let savedCheck, savedCheck == destination.check, savedCheck.incomplete,
+            store.anonymousCheckRefusal(in: channelID) == nil,
             !store.tour, !store.sourceTour, request == nil, lookup == nil, !choosingTitles,
             let portion = try? SourceSelection(
                 repo: repo, rows: preview.rows, selected: selection,
@@ -742,7 +752,8 @@ struct SourceReview: View {
     }
 
     @ViewBuilder private func resumePage(_ saved: RepositoryCheck, preview: Preview) -> some View {
-        if saved.canResumeCommits, privateAccount == nil, !store.sourceTour, !store.tour,
+        if saved.canResumeCommits, store.anonymousCheckRefusal(in: channelID) == nil, !store.sourceTour,
+            !store.tour,
             store.channel.archived != true,
             saved == destination.check, saved.reviewRows == preview.rows, saved.repo == repo,
             saved.window == preview.window, selection == Set(preview.rows.map(\.id)),
@@ -775,7 +786,7 @@ struct SourceReview: View {
     @ViewBuilder private func resumePulls(_ saved: RepositoryCheck, preview: Preview) -> some View {
         let pending = saved.unfinishedPulls
         if !pending.isEmpty, !store.sourceTour, store.channel.archived != true,
-            saved == destination.check, saved.rows == preview.rows,
+            store.anonymousCheckRefusal(in: channelID) == nil, saved == destination.check, saved.rows == preview.rows,
             selection == Set(preview.rows.map(\.id)), lookup == nil, !choosingTitles
         {
             let ids = pending.map { String($0.id.prefix(8)) }.joined(separator: ", ")

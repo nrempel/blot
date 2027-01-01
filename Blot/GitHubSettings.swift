@@ -14,7 +14,7 @@ extension GitHubConnections {
 
     /// What decides which accounts and bindings apply: the workspace, its owner and its channels.
     static func scope(_ store: Store) -> [String] {
-        [String(describing: store.account.slot), store.state.owner?.uuidString ?? ""]
+        [store.account.slot.key, store.state.owner?.uuidString ?? ""]
             + store.state.channels.map(\.id.uuidString)
     }
 
@@ -22,7 +22,7 @@ extension GitHubConnections {
     func follow(_ store: Store) {
         store.usesPrivateGitHub = { [weak self] id in self?.blocksAnonymous(id) ?? true }
         guard store.historyAvailable else { return }
-        use(owner: store.state.owner, workspace: String(describing: store.account.slot))
+        use(owner: store.state.owner, workspace: store.account.slot.key)
         if !store.state.channels.isEmpty { prune(keeping: Set(store.state.channels.map(\.id))) }
     }
 

@@ -350,6 +350,21 @@ final class Store: ObservableObject {
     /// Set by the app from the channel's GitHub binding. Store reads are anonymous only.
     var usesPrivateGitHub: (UUID) -> Bool = { _ in false }
 
+    /// Why a saved or scheduled check can't run in this channel, or nil when it can.
+    /// Views ask this before offering an action, so no button leads to a refusal.
+    func anonymousCheckRefusal(in id: UUID) -> String? {
+        usesPrivateGitHub(id)
+            ? "This channel reads GitHub with a connected account, and saved checks run without one. Preview the commits again from the + menu, or choose None under Private GitHub in channel settings to check without an account."
+            : nil
+    }
+
+    /// A one-time check typed in the composer is anonymous too.
+    func offered(_ proposal: CheckTiming?) -> CheckTiming? {
+        guard let proposal else { return nil }
+        if case .once = proposal.action, usesPrivateGitHub(proposal.channel) { return nil }
+        return proposal
+    }
+
     var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in
         #if os(iOS)
             try await ReminderDelegate.post(notice)
@@ -2375,7 +2390,9 @@ final class Store: ObservableObject {
             guard let permission = origin.onReturn, permission.background == true,
                 permission.onAppReturn == true, permission.owner == state.owner,
                 permission.repo == origin.repo, origin.archived != true, origin.repositoryCheck == nil,
-                origin.target == nil, !origin.includeSource, origin.parallelReview != true
+                origin.target == nil, !origin.includeSource, origin.parallelReview != true,
+                // A bound channel is never read anonymously. Skip it so the others keep their turn.
+                !usesPrivateGitHub(origin.id)
             else { return false }
             return origin.nextReview(for: permission.repo, now: now) != nil
         }.min { ($0.onReturn?.next ?? .distantPast) < ($1.onReturn?.next ?? .distantPast) }
@@ -2750,11 +2767,7 @@ final class Store: ObservableObject {
     ) throws {
         let background = automatic?.background == true
         // These reads are anonymous. A channel bound to a GitHub account never falls back to them.
-        guard !usesPrivateGitHub(destination) else {
-            throw Problem(
-                "This channel uses a private GitHub account. Preview commits from Public GitHub in the + menu, or choose None under Private GitHub in channel settings to check without an account."
-            )
-        }
+        if let refusal = anonymousCheckRefusal(in: destination) { throw Problem(refusal) }
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
             !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),
