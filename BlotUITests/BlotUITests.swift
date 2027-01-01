@@ -10,6 +10,35 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(found, "Missing expected content in " + name)
     }
 
+    @MainActor func testPrivateRoleSurvivesChannelCreation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        channels.tap()
+        app.buttons["New channel"].tap()
+        let name = app.textFields["new-channel-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Field notes")
+        let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
+        role.tap()
+        role.typeText("Track each sighting.")
+        app.buttons["Create"].tap()
+        let saved = app.staticTexts["channel-role"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertEqual(saved.label, "Track each sighting.")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(saved.waitForExistence(timeout: 12))
+        XCTAssertEqual(saved.label, "Track each sighting.")
+        XCTAssertTrue(app.staticTexts["Private role · Off for replies"].exists)
+        XCTAssertTrue(app.buttons["signin"].exists)
+    }
+
     @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()

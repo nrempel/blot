@@ -309,7 +309,21 @@ struct FollowUpWindow {
     }
 }
 
+struct NewChannelDraft {
+    let id = UUID()
+    var name = ""
+    var responsibility = ""
+    var useInReplies = false
+
+    var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var role: String { responsibility.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
 extension Channel {
+    var openingRole: BriefItem? {
+        sharedBrief.first { $0.kind == .remit } ?? brief.first { $0.kind == .remit && !$0.done }
+    }
+
     var movableDraft: ChannelDraft? {
         guard !needsFollowUpReview, target == nil, !includeSource, reference == nil, passage == nil,
             parallelReview != true,

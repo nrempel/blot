@@ -152,6 +152,34 @@ import Foundation
     let created = Store(localFolder: folder)
     assert(created.channel.sharedBrief.first?.text == "Garde une trace de la provenance de chaque son.")
     assert(created.channel.turns.isEmpty && created.channel.emptyComposer)
+    let sourceID = created.channel.id
+    created.channel.draft = "Leave this alone"
+    var privateRole = NewChannelDraft(name: "  Field notes ", responsibility: "  Track each sighting.  ")
+    assert(created.createChannel(privateRole))
+    let notes = Store(localFolder: folder)
+    assert(notes.channel.id == privateRole.id && notes.channel.name == "Field notes")
+    assert(notes.channel.openingRole?.text == "Track each sighting." && notes.channel.sharedBrief.isEmpty)
+    assert(notes.channel.emptyComposer && notes.channel.turns.isEmpty && notes.channel.repo == nil)
+    assert(notes.state.channels.first { $0.id == sourceID }?.draft == "Leave this alone")
+    privateRole.name = "Reused identity"
+    assert(!notes.createChannel(privateRole))
+    assert(!notes.createChannel(NewChannelDraft(name: "field NOTES")))
+    var live = NewChannelDraft(
+        name: "Index", responsibility: String(repeating: "a", count: 601), useInReplies: true)
+    assert(!notes.createChannel(live) && notes.channel.id == privateRole.id)
+    live.responsibility = "Check the index"
+    assert(notes.createChannel(live))
+    let index = Store(localFolder: folder)
+    let activeRole = index.channel.openingRole!
+    assert(activeRole.shared && activeRole.text == live.role && index.channel.sharedBrief == [activeRole])
+    let local = BriefItem(kind: .remit, text: "Keep private")
+    assert(index.reviseBrief(in: live.id, replacing: nil, with: local))
+    assert(index.channel.openingRole == activeRole && index.channel.sharedBrief == [activeRole])
+    assert(index.reviseBrief(in: live.id, replacing: activeRole, with: nil))
+    assert(index.channel.openingRole == local && index.channel.sharedBrief.isEmpty)
+    assert(index.createChannel(NewChannelDraft(name: "Blank", responsibility: " ", useInReplies: true)))
+    assert(index.channel.brief.isEmpty && index.channel.openingRole == nil)
+    print("Optional channel roles, stable seals, consent, isolation and relaunch passed")
     print("New channel from draft, stale selection, private and shared roles, isolation and relaunch passed")
     print("Calendar copy scope, title quoting and date exclusions passed")
     print("Local capture, due window, opt-in context, withdrawal, completion and erasure passed")

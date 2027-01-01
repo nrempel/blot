@@ -686,7 +686,7 @@ struct Conversation: View {
     private func opening(at now: Date) -> some View {
         let window = FollowUpWindow(channel, at: now)
         let next = window.first
-        let remit = channel.sharedBrief.first(where: { $0.kind == .remit })?.text
+        let remit = channel.openingRole
         return VStack(alignment: .leading, spacing: 12) {
             InkCompanion(writing: focused, upcoming: next != nil)
                 .scaleEffect(focused ? 0.76 : 1, anchor: .bottomLeading)
@@ -703,8 +703,7 @@ struct Conversation: View {
                     horizontal: false, vertical: true
                 ).lineLimit(5)
                 if let remit {
-                    Text(remit).foregroundStyle(.secondary).lineSpacing(3).lineLimit(4)
-                        .accessibilityIdentifier("channel-role")
+                    roleSummary(remit)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 24) { openingActions(item) }
@@ -715,9 +714,13 @@ struct Conversation: View {
                     .fixedSize(
                         horizontal: false, vertical: true)
                 if !focused {
-                    Text(remit ?? "Bring me a question, a loose end or the beginning of a plan.")
-                        .font(.body).foregroundStyle(.secondary).lineSpacing(3).lineLimit(5).fixedSize(
-                            horizontal: false, vertical: true)
+                    if let remit {
+                        roleSummary(remit)
+                    } else {
+                        Text("Bring me a question, a loose end or the beginning of a plan.")
+                            .font(.body).foregroundStyle(.secondary).lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Button(channel.brief.isEmpty ? "Give Blot a role" : "Open brief", systemImage: "bookmark")
                     {
                         if channel.brief.isEmpty {
@@ -732,6 +735,20 @@ struct Conversation: View {
         }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 26).padding(.top, focused ? 0 : 54)
             .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: focused)
+    }
+
+    private func roleSummary(_ role: BriefItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(
+                role.shared ? "Role used in replies" : "Private role · Off for replies",
+                systemImage: role.shared ? "text.bubble" : "lock"
+            )
+            .font(.subheadline.weight(.medium))
+            .accessibilityIdentifier("channel-role-status")
+            Text(role.text).font(.body).foregroundStyle(.secondary).lineSpacing(3)
+                .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("channel-role")
+        }
     }
 
     @ViewBuilder private func openingActions(_ item: BriefItem) -> some View {

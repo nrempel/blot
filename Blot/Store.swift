@@ -1150,6 +1150,18 @@ final class Store: ObservableObject {
         return true
     }
 
+    func createChannel(_ draft: NewChannelDraft) -> Bool {
+        guard !identityMismatch, !locked, pendingReview == nil, state.availableName(draft.title),
+            !state.channels.contains(where: { $0.id == draft.id })
+        else { return false }
+        var created = Channel(id: draft.id, name: draft.title)
+        if !draft.role.isEmpty {
+            guard created.keep(BriefItem(kind: .remit, text: draft.role, shared: draft.useInReplies))
+            else { return false }
+        }
+        return insertChannel(created, into: state)
+    }
+
     /// Move only the exact reviewed text, atomically with selecting the new channel.
     func createChannel(
         named name: String, moving draft: ChannelDraft? = nil, asRole: Bool = false, shared: Bool = false,
@@ -1180,6 +1192,11 @@ final class Store: ObservableObject {
         } else if asRole || shared {
             return false
         }
+        return insertChannel(created, into: next)
+    }
+
+    private func insertChannel(_ created: Channel, into workspace: Workspace) -> Bool {
+        var next = workspace
         next.channels.append(created)
         next.open(created.id)
         guard checkpointState(next) else {

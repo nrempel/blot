@@ -83,6 +83,8 @@ A successful result establishes that the login screen was recognizable from that
 
 ## A role of your own
 
+Create a channel directly from **Channels**. Try a duplicate name, then a new name with a role. Check the seal against the sidebar. Clear the role after enabling **Use in replies** and retype it. Verify sharing starts off again. Check the private status on reopening, enable the role in the brief and verify its new status. Try a name alone and a 601-character role at accessibility sizes with Reduce Motion on. Verify VoiceOver skips the seal.
+
 1. Describe a responsibility in your own words, including a decision to respect and when to ask first. Move the draft to a new channel with a neutral name. Make it the role and leave **Use in replies** off. Check that it stays local after relaunch.
 2. Enable it for replies. Ask for a plan that conflicts with the saved decision. Check whether Blot notices, asks before proceeding and makes no claims of background work. Repeat in another channel without sharing any context. No details from the first channel should appear.
 3. Add a due follow-up. Verify **Prepare** gives you an editable question and leaves an existing draft intact. Mark the item done and check that the prompt disappears from **Needs you**. Remove the role, start a fresh task with recent context off and verify the request excludes it.
