@@ -119,6 +119,8 @@ By default all access expires after ten minutes. If the read is later, leave the
 
 If the host misses the time by more than one minute, the next check records a missed read. Once Blot retrieves a missed or unavailable result, open **Channels → Needs you** to find the original page. Opening the channel leaves the notice in place until you dismiss it or approve a new job. If you requested a stop in Blot, a confirmed interruption clears the pending stop. An unexpected interruption stays in Needs you for review.
 
+During automatic status checks, **Reconnecting…** means Blot is trying to read the same job after a temporary network or host failure. It can try twice more per watch, after one and three seconds, while access is valid. This never repeats a start, stop, scroll or handback. If the connection stays down, check the original job once the computer is reachable.
+
 A lost stop confirmation appears in Needs you immediately. An unconfirmed start or stale status appears after 90 seconds. A confirmed schedule has the same grace period after its due time. The timer only changes the local display. Open the original channel and check the same job. If the grant expired, reconnect with a new code for that ID. The last confirmation time records when Blot received a status, which may differ from when the computer fetched the page.
 
 Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.

@@ -3067,6 +3067,27 @@ final class Store: ObservableObject {
 }
 
 #if DEBUG || targetEnvironment(simulator) || !os(iOS)
+    struct BrowserStatusRetry {
+        struct HostUnavailable: Error {}
+        private var remaining = [1, 3][...]
+
+        mutating func delay(after error: Error, expires: Double, now: Date = .now) -> Int? {
+            if let network = error as? URLError {
+                switch network.code {
+                case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+                    .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                    break
+                default: return nil
+                }
+            } else if !(error is HostUnavailable) {
+                return nil
+            }
+            guard let delay = remaining.first, now.timeIntervalSince1970 + Double(delay) < expires
+            else { return nil }
+            return remaining.removeFirst()
+        }
+    }
+
     extension Store {
         func recoverableBrowser(in destination: UUID) -> SnapshotJob? {
             guard !locked, !identityMismatch, !tour, !loading, !away,
@@ -3098,17 +3119,34 @@ final class Store: ObservableObject {
         }
 
         /// Read the reserved job only. A missing acknowledgement never permits
-        /// another start. After a failure, wait for explicit recovery or re-entry.
-        func followBrowser(_ grant: LocalBrowserGrant, job: SnapshotJob) async throws -> SnapshotJob.Outcome {
+        /// another start. The entire watch shares a small retry budget for GET only.
+        func followBrowser(
+            _ grant: LocalBrowserGrant, job: SnapshotJob, reconnecting: (Bool) -> Void = { _ in }
+        ) async throws -> SnapshotJob.Outcome {
             let session = browserSession
+            var retry = BrowserStatusRetry()
             var last = SnapshotJob.Outcome.running
             for delay in [0, 1, 2, 4, 8, 8, 8, 8, 8] {
                 if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
-                try Task.checkCancellation()
-                guard session == browserSession, pendingBrowser(grant) == job else {
-                    throw CancellationError()
+                let result: SnapshotJob.Outcome
+                while true {
+                    try Task.checkCancellation()
+                    guard session == browserSession, pendingBrowser(grant) == job else {
+                        throw CancellationError()
+                    }
+                    do {
+                        result = try await localBrowser(grant, job: job, action: .check)
+                        reconnecting(false)
+                        break
+                    } catch {
+                        try Task.checkCancellation()
+                        guard let pause = retry.delay(after: error, expires: grant.expires) else {
+                            throw error
+                        }
+                        reconnecting(true)
+                        try await Task.sleep(for: .seconds(pause))
+                    }
                 }
-                let result = try await localBrowser(grant, job: job, action: .check)
                 last = result
                 if result == .scheduled, let due = job.scheduledDate {
                     guard due.timeIntervalSince1970 < grant.expires else { return result }
@@ -3175,8 +3213,15 @@ final class Store: ObservableObject {
             let (data, response) = try await LocalBrowserGrant.receive(request, limit: Passage.snapshotLimit)
             try Task.checkCancellation()
             guard session == browserSession else { throw CancellationError() }
-            guard let http = response as? HTTPURLResponse, http.mimeType == "application/json",
-                http.statusCode == (action == .start ? 202 : 200)
+            guard let http = response as? HTTPURLResponse, http.url == request.url,
+                http.mimeType == "application/json"
+            else { throw Problem.invalid }
+            if request.httpMethod == "GET", http.statusCode == 503,
+                http.value(forHTTPHeaderField: "Retry-After") == nil
+            {
+                throw BrowserStatusRetry.HostUnavailable()
+            }
+            guard http.statusCode == (action == .start ? 202 : 200)
             else { throw Problem("The host couldn’t confirm this job. Check the same job again.") }
             let result = try recordSnapshot(job, response: data, status: http.statusCode, handback: handback)
             #if os(iOS)

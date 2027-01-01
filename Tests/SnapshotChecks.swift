@@ -33,6 +33,23 @@ import Foundation
     let token = String(repeating: "s", count: 43)
     let recovery = String(repeating: "r", count: 43)
     let now = Date()
+    do {
+        var budget = BrowserStatusRetry()
+        let expiry = now.timeIntervalSince1970 + 30
+        for error: Error in [
+            CancellationError(), Problem.invalid, URLError(.cancelled),
+            URLError(.secureConnectionFailed), URLError(.serverCertificateUntrusted),
+            URLError(.badServerResponse),
+        ] {
+            assert(budget.delay(after: error, expires: expiry, now: now) == nil)
+        }
+        assert(
+            budget.delay(after: URLError(.timedOut), expires: now.timeIntervalSince1970 + 1, now: now) == nil)
+        assert(budget.delay(after: URLError(.networkConnectionLost), expires: expiry, now: now) == 1)
+        assert(budget.delay(after: BrowserStatusRetry.HostUnavailable(), expires: expiry, now: now) == 3)
+        assert(budget.delay(after: URLError(.cannotConnectToHost), expires: expiry, now: now) == nil)
+        print("Browser status retry limits, grant expiry, cancellation and TLS failures passed")
+    }
     let invitation = try JSONSerialization.data(withJSONObject: [
         "id": job.id.uuidString, "host": host, "url": job.address, "port": 8443,
         "secret": token, "expires": now.timeIntervalSince1970 + 500, "canStart": false,

@@ -343,6 +343,10 @@ Interrupt the connection after asking Blot to stop. **Browser stop unconfirmed**
 
 Interrupt the connection during **Hand back this screen**. Relaunch and check that **Browser handback unconfirmed** replaces the prompt to choose a screen. Reconnect to the original job. A fresh paused response should restore controls only with an active control grant. Check that a completed read preserves the chosen image, a second draft stays selected and relaunch sends no handback command. Try VoiceOver at the largest text size.
 
+## Temporary browser disconnect
+
+Start two page reads in separate channels. Interrupt the network briefly during status checks and bring it back while both grants are valid. Check **Reconnecting…** at large sizes and with VoiceOver. Verify the original results reach the right channels without a new invitation. Repeat with a longer outage. After two automatic retries, check the original job manually. Confirm no repeat start, stop or handback. Expired access must require a fresh invitation.
+
 ## Independent scheduled read
 
 Use [an independent invitation](../Host/README.md#close-the-terminal-before-a-scheduled-read). Check the time, computer, page, continuing access disclosure and button with VoiceOver and large text. Schedule for five minutes ahead, confirm the receipt, close the pairing terminal and quit Blot. Verify one public fetch after the due time. Reopen Blot and reconnect to the same ID for review. Verify no message or automatic attachment. Repeat with a second job and use the computer’s stop command before the due time. Confirm zero fetches for that ID. With a standard invitation, confirm closing the terminal with Control-C still cancels pending reads.

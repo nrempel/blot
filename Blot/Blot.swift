@@ -1602,6 +1602,7 @@ struct PlanNotice: View {
         }
         @State private var grant: LocalBrowserGrant?
         @State private var watching: UUID?
+        @State private var reconnecting = false
         @State private var disconnected: UUID?
 
         private var pending: SnapshotJob? {
@@ -1727,11 +1728,14 @@ struct PlanNotice: View {
                 guard let job = pending, let grant else { return }
                 submitted = true
                 watching = job.id
+                reconnecting = false
                 disconnected = nil
                 failure = nil
                 defer { if !Task.isCancelled { watching = nil } }
                 do {
-                    _ = try await store.followBrowser(grant, job: job)
+                    _ = try await store.followBrowser(grant, job: job) { retrying in
+                        reconnecting = retrying
+                    }
                 } catch {
                     if !Task.isCancelled, store.pendingBrowser(grant) == job {
                         disconnected = job.id
@@ -1938,9 +1942,9 @@ struct PlanNotice: View {
                                 )
                             }
                             if watching == job.id && pending == job
-                                && store.channel.snapshotProgress?.step != .scheduled
+                                && (reconnecting || store.channel.snapshotProgress?.step != .scheduled)
                             {
-                                ProgressView("Checking for updates…")
+                                ProgressView(reconnecting ? "Reconnecting…" : "Checking for updates…")
                             } else {
                                 Button("Check status") { perform(.check, grant, job) }
                             }
@@ -2003,6 +2007,9 @@ struct PlanNotice: View {
                     return "Handback unconfirmed · Check browser"
                 }
                 if disconnected == job.id { return "Status unavailable · Check browser" }
+                if reconnecting && watching == job.id && pending == job {
+                    return "Reconnecting to your computer…"
+                }
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
                     return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
                 }

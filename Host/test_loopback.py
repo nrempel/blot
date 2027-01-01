@@ -63,6 +63,8 @@ class Transport(unittest.TestCase):
                 url = dict(jobs)[key]
                 calls[key] += 1
                 if calls[key] == 1 and url == PAGES[0]:
+                    raise OSError("Temporary outage")
+                if calls[key] == 2 and url == PAGES[0]:
                     return {"id": key, "url": url, "status": "running"}
                 return {
                     "id": key, "url": url, "status": "finished",
@@ -76,11 +78,11 @@ class Transport(unittest.TestCase):
                 self.assertEqual(client("follow-pair", archive, fresh), "both ready")
                 with self.assertRaises(RuntimeError):
                     client("follow-pair", archive, fresh)
-            self.assertEqual(calls, {jobs[0][0]: 2, jobs[1][0]: 1})
+            self.assertEqual(calls, {jobs[0][0]: 3, jobs[1][0]: 1})
             for key, url in reversed(jobs):
                 self.assertEqual(client("attach", archive, key), "attached " + url)
             self.assertEqual(submit.call_count, 2)
-            self.assertEqual(reconcile.call_count, 3)
+            self.assertEqual(reconcile.call_count, 4)
 
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("loopback.reconcile")
@@ -110,10 +112,18 @@ class Transport(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     client("follow", archive, dict(fresh, url=PAGES[1]))
                 reconcile.assert_not_called()
-                reconcile.side_effect = OSError("Disconnected")
+                # A conflicting receipt is final for this watch, even when
+                # the correct receipt would be available on the next GET.
+                reconcile.side_effect = [dict(reconcile.return_value, id=str(uuid4())), reconcile.return_value]
                 with self.assertRaises(RuntimeError):
                     client("follow", archive, fresh)
                 reconcile.assert_called_once_with(root, key, "status")
+                reconcile.reset_mock()
+                reconcile.side_effect = OSError("Disconnected")
+                with self.assertRaises(RuntimeError):
+                    client("follow", archive, fresh)
+                self.assertEqual([call.args for call in reconcile.call_args_list],
+                                 [(root, key, "status")] * 3)
                 reconcile.reset_mock(side_effect=True)
                 self.assertEqual(client("follow", archive, fresh), "ready " + PAGES[0])
             self.assertEqual(client("attach", archive, key), "attached " + PAGES[0])
@@ -144,8 +154,10 @@ class Transport(unittest.TestCase):
             }
             with session(root, key, url) as fresh:
                 self.assertEqual(client("pending-stop", archive, fresh), "stop unconfirmed")
+                reconcile.side_effect = [OSError("Unavailable"), reconcile.return_value]
                 self.assertEqual(client("follow", archive, fresh), "ready " + url)
-            reconcile.assert_called_once_with(root, key, "status")
+            self.assertEqual([call.args for call in reconcile.call_args_list],
+                             [(root, key, "status")] * 2)
             submit.assert_called_once_with(root, key, url)
 
     @patch("loopback.reconcile")
