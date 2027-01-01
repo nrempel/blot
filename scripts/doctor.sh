@@ -45,8 +45,11 @@ fi
 
 bundle=$(setting BLOT_BUNDLE_ID || :)
 case "$bundle" in
-    com.example.blot|com.nrempel.blot)
-        fail "Replace the example or upstream BLOT_BUNDLE_ID in $config with your own identifier."
+    com.example.blot)
+        fail "Replace the example BLOT_BUNDLE_ID in $config with your own identifier."
+        ;;
+    com.nrempel.blot)
+        printf '%s\n' 'NOTE: com.nrempel.blot is the official release identifier. For a self-install, use your own bundle ID.' >&2
         ;;
     *)
         if ! printf '%s\n' "$bundle" | grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'; then
