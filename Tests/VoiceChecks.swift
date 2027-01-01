@@ -102,7 +102,24 @@ import Foundation
     assert(route.resolve(in: restored)?.instructions == [prompt])
     assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: restored))
     try await checkVoiceCorrection()
+    checkArchivedVoice()
     print("Voice conversation checks passed.")
+}
+
+@MainActor private func checkArchivedVoice() {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    store.accountStatus = .enabled("Fictional")
+    store.model = "Fixture"
+    assert(store.voicePause == nil)
+    store.channel.archived = true
+    guard case .unavailable? = store.voicePause else {
+        fatalError("Archived voice should pause before capture")
+    }
+    assert(store.sendVoice("Not sent", in: store.channel.id) == nil && store.channel.turns.isEmpty)
+    store.channel.archived = false
+    assert(store.voicePause == nil)
 }
 
 @MainActor private func checkVoiceCorrection() async throws {

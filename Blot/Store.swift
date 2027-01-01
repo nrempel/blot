@@ -3468,6 +3468,7 @@ final class Store: ObservableObject {
     }
 
     var voicePause: VoicePauseReason? {
+        if channel.archived == true { return .unavailable("Unarchive this channel to start voice.") }
         if tour { return nil }
         if label == nil || identityMismatch || locked { return .signedOut }
         if suspended || renewalDeadline != nil { return .planPaused }
