@@ -1902,3 +1902,73 @@ extension WorkerChecks {
             "Local decimal arithmetic, malformed inputs, legacy receipts and two-round worker stream passed")
     }
 }
+
+extension WorkerChecks {
+    static func checkConversationMove() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        func exchange(_ prompt: String) -> Turn {
+            Turn(
+                prompt: prompt,
+                workers: [
+                    Worker(title: prompt, instructions: [prompt], phase: .finished, answer: "About " + prompt)
+                ])
+        }
+        let first = exchange("First")
+        var last = exchange("Last")
+        last.omitFromContext = true
+        let linked = exchange("Remembered")
+        let waiting = exchange("Waiting")
+        let origin = store.channel.id
+        store.channel.turns = [first, linked, waiting, last]
+        store.channel.savedItems = [BriefItem(kind: .fact, text: "Keep here", source: linked.id)]
+        store.channel.sharingGrant = UUID()
+        store.channel.recentMessages = false
+        store.channel.muteResults = true
+        store.channel.anchor = first.id
+        store.channel.recordUpdate(first.workers[0].id)
+        store.channel.address(waiting.workers[0].id)
+        store.channel.draft = "Parked"
+        store.channel.address(nil)
+        store.channel.draft = "Stay"
+        let preview = ConversationMove(store.state, startingAt: last.id)!
+        assert(preview.turns == [first, last])
+        assert(ConversationMove(store.state, startingAt: linked.id) == nil)
+        let ids = Set([last.id, first.id])
+        func move() throws { try store.moveConversation(preview, selected: ids, named: " New place ") }
+        rejects { try store.moveConversation(preview, selected: [first.id], named: "Elsewhere") }
+        rejects { try store.moveConversation(preview, selected: ids, named: store.channel.name) }
+        store.state.owner = UUID()
+        rejects { try move() }
+        store.state.owner = nil
+        store.channel.turns[0].workers[0].answer = "Revised"
+        rejects { try move() }
+        store.channel.turns[0] = first
+        let link = ResultSummary(origin: store.channel, turn: first, worker: first.workers[0], local: false)
+            .link
+        var other = Channel(name: "Other")
+        other.reference = link
+        store.state.channels.append(other)
+        rejects { try move() }
+        store.state.channels[1].reference = nil
+        var dependent = exchange("Uses first")
+        dependent.workers[0].reference = link
+        store.state.channels[1].turns = [dependent]
+        rejects { try move() }
+        store.state.channels[1].turns = []
+        assert(store.channel.turns.count == 4)
+        try move()
+        rejects { try move() }
+        let saved = Store(localFolder: folder)
+        assert(saved.channel.name == "New place" && saved.channel.turns == [first, last])
+        assert(saved.channel.anchor == last.id && saved.channel.sharingGrant == nil)
+        assert(!saved.channel.usesRecentMessages && saved.channel.muteResults == true)
+        assert(saved.channel.brief.isEmpty && saved.channel.emptyComposer)
+        saved.open(origin)
+        assert(saved.channel.turns == [linked, waiting] && saved.channel.draft == "Stay")
+        assert(saved.channel.anchor == nil && saved.channel.changes.isEmpty && saved.channel.validBrief)
+        saved.channel.address(waiting.workers[0].id)
+        assert(saved.channel.draft == "Parked")
+    }
+}

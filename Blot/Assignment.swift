@@ -16,6 +16,7 @@ struct Assignment: View {
     @State private var example = false
     @State private var copying: Worker?
     @State private var deleting = false
+    @State private var moving: ConversationMove?
     @State private var stopping: AssignmentStop?
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.needsDecision != nil }
@@ -108,7 +109,10 @@ struct Assignment: View {
                 }.buttonStyle(.bordered)
             }
         }
-        .deferReminderNavigation(while: stopping != nil || deleting || copying != nil)
+        .deferReminderNavigation(while: stopping != nil || deleting || copying != nil || moving != nil)
+        .sheet(item: $moving) { preview in
+            MoveConversation(preview: preview)
+        }
         .confirmationDialog(
             "Stop work on this request?",
             isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
@@ -301,6 +305,16 @@ struct Assignment: View {
                             }
                         }
                     }
+                }
+                if !store.tour, !store.sourceTour, turn.ordinaryAnswer != nil {
+                    Button("Move to new channel", systemImage: "rectangle.stack.badge.plus") {
+                        moving = ConversationMove(store.state, startingAt: turn.id)
+                        if moving == nil {
+                            store.issue =
+                                "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
+                        }
+                    }
+                    .accessibilityIdentifier("move-conversation")
                 }
                 if !running && !blocked || !store.tour {
                     Divider()
@@ -795,6 +809,112 @@ private final class AnswerSpeech: NSObject, ObservableObject, AVSpeechSynthesize
             self.reading = nil
             position = completed ? 1 : 0
             playing = false
+        }
+    }
+}
+
+private struct MoveConversation: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let preview: ConversationMove
+    @State private var selected: Set<UUID>
+    @State private var name = ""
+    @State private var issue: String?
+
+    init(preview: ConversationMove) {
+        self.preview = preview
+        _selected = State(initialValue: [preview.id])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Channel name", text: $name)
+                        .accessibilityIdentifier("conversation-channel-name")
+                    if !name.isEmpty && !store.state.availableName(name) {
+                        Text("Choose a name you haven’t used yet.").foregroundStyle(.secondary)
+                    }
+                    if let issue { Text(issue).foregroundStyle(.secondary) }
+                } footer: {
+                    Text(
+                        "Moves the selected questions and answers from " + preview.name
+                            + " in their original order. Drafts, connections and the channel brief stay behind. Sharing starts off. Nothing is sent."
+                    )
+                }
+
+                if let initial = preview.turns.first(where: { $0.id == preview.id }) {
+                    Section("Moving with you") {
+                        exchange(initial)
+                    }
+                }
+
+                if preview.turns.count > 1 {
+                    Section {
+                        ForEach(preview.turns.reversed()) { turn in
+                            if turn.id != preview.id {
+                                HStack(alignment: .top, spacing: 8) {
+                                    let included = selected.contains(turn.id)
+                                    Button {
+                                        if included {
+                                            selected.remove(turn.id)
+                                        } else {
+                                            selected.insert(turn.id)
+                                        }
+                                    } label: {
+                                        Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3).frame(width: 44, height: 44)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel((included ? "Leave behind " : "Move ") + turn.prompt)
+                                    .accessibilityAddTraits(included ? .isSelected : [])
+                                    exchange(turn)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Bring related messages")
+                    } footer: {
+                        Text(
+                            "Only completed exchanges without attachments, linked work or pending replies appear here."
+                        )
+                    }
+                }
+            }
+            .navigationTitle("New channel")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Move (\(selected.count))") {
+                        do {
+                            try store.moveConversation(preview, selected: selected, named: name)
+                            dismiss()
+                        } catch { issue = error.localizedDescription }
+                    }
+                    .disabled(!store.state.availableName(name))
+                    .accessibilityIdentifier("confirm-conversation-move")
+                }
+            }
+        }
+    }
+
+    private func exchange(_ turn: Turn) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: turn.prompt).font(.body.weight(.medium))
+                Text(verbatim: turn.workers.first?.answer ?? "").textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: turn.prompt).font(.body.weight(.medium)).lineLimit(2)
+                Text(turn.date, format: .dateTime.month().day().hour().minute())
+                    .font(.caption).foregroundStyle(.secondary)
+                if turn.omitFromContext == true {
+                    Label("Excluded from replies", systemImage: "eye.slash").font(.caption)
+                }
+            }.padding(.vertical, 4)
         }
     }
 }

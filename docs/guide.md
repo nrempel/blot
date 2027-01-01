@@ -8,6 +8,8 @@ Write in **General**. If the thought grows into an ongoing responsibility, choos
 
 Open **… → Channel brief**. Enable **Use in replies** for the role and any decisions you want included with future requests. Leave private notes switched off. These choices apply only to this channel.
 
+Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
+
 ### Reuse a brief
 
 Open **… → Channel brief → Reuse a brief**. Choose up to twelve responsibilities, decisions, procedures or notes. Name a new channel and tap **Create channel**. Review each copied entry and enable **Use in replies** for the ones you want Blot to use. A new channel starts with an empty conversation. Changing the copy leaves the original alone.

@@ -80,6 +80,10 @@ A successful result establishes that the login screen was recognizable from that
 2. Enable it for replies. Ask for a plan that conflicts with the saved decision. Check whether Blot notices, asks before proceeding and makes no claims of background work. Repeat in another channel without sharing any context. No details from the first channel should appear.
 3. Add a due follow-up. Verify **Prepare** gives you an editable question and leaves an existing draft intact. Mark the item done and check that the prompt disappears from **Needs you**. Remove the role, start a fresh task with recent context off and verify the request excludes it.
 
+## Move a conversation
+
+In General, ask three plain questions. Set a reminder on the first, exclude the third from context and leave an unsent draft. Open the third answer’s details and choose **Move to new channel**. Expand the first question, include it and cancel. Verify all three are still present. Repeat and confirm. Check the two answers in order, the context exclusion, cross-channel sharing off and the reminder opening its original request in the new channel. Return to General and verify the second question and draft remain. Repeat with VoiceOver and large text. Verify a linked answer stays in its original channel.
+
 ## Review in Calendar
 
 Use an isolated test calendar without other members or invitees. Start with calendar access unset and do not use **From Calendar**. Create a future follow-up. Tap the calendar-plus button and check the proposed title, start, time zone and 30-minute duration. Verify no Full Access prompt. Cancel and confirm no event exists. Repeat, choose a test calendar, change the title and duration, then tap Add. Check exactly one event, the unchanged Blot follow-up and the saved status after relaunch. Edit and complete the follow-up. Verify Calendar stays unchanged.

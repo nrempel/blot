@@ -956,3 +956,9 @@ Local suite, strict formatting, Swift parsing and project checks passed. Tests c
 A finished channel check can now become a personal review. Confirming the full list saves titles and links in Saved checks without adding a turn, restoring a question, retaining pull request details or granting repeat access. The same date and full-ID comparison logic handles personal and completed model reviews. Disconnecting stops continuation while retaining history.
 
 Local suite, strict formatting, parsing and project checks passed. Tests cover relaunch, empty periods, incomplete commit lists, changed drafts and owners, forged links, duplicate confirmation, partial pull request coverage and disconnect. The anonymous Swift live check against nrempel/blot saved six real commits and found 12 later commits from another channel with no model response or attachment. A separate read recovered 18 commits and five association lookups across a channel switch. Native interaction and accessibility still need [device review](device-checks.md#check-a-public-source-on-return).
+
+## Give an existing conversation its own channel
+
+Move selected independent exchanges from a finished answer into a new private channel. Expand any candidate to read the full request and answer first. A single archive checkpoint keeps the original order, stable reminder IDs, context exclusions and channel history and mute choices. The operation rechecks owner, origin, selected content and dependencies before moving. Source evidence, parked replies, saved brief links and referenced messages stay in place.
+
+The local suite passed with stale owner, edited answer, linked draft, dependent worker, duplicate confirmation, parked reply and archive reopen coverage. Swift parsing and strict lint passed. [Native interaction](device-checks.md#move-a-conversation) and reminder routing on device are pending. The earlier public review build predates this sheet.

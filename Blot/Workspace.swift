@@ -1979,3 +1979,47 @@ struct StreamViewport: Equatable {
         return height > previous.height && bytes > previous.bytes
     }
 }
+
+/// A local preview. Only independent exchanges can change channels without
+/// invalidating evidence links, reply destinations or saved instructions.
+struct ConversationMove: Identifiable {
+    let id: UUID
+    let owner: UUID?
+    let origin: UUID
+    let name: String
+    let recent: Bool?
+    let muted: Bool?
+    let turns: [Turn]
+
+    init?(_ workspace: Workspace, startingAt id: UUID) {
+        guard let channel = workspace.channels.first(where: { $0.id == workspace.selected }),
+            channel.archived != true
+        else { return nil }
+        var linked = Set(channel.brief.compactMap(\.source))
+        if let source = channel.preferenceSource { linked.insert(source) }
+        for other in workspace.channels {
+            for reference in other.references where reference.channel == channel.id {
+                linked.insert(reference.turn)
+            }
+            for worker in other.workers {
+                for reference in worker.references where reference.channel == channel.id {
+                    linked.insert(reference.turn)
+                }
+            }
+        }
+        let available = channel.turns.filter { turn in
+            guard let worker = turn.ordinaryAnswer else { return false }
+            return !linked.contains(turn.id) && worker.id != channel.target
+                && channel.parkedDrafts?[worker.id] == nil && worker.references.isEmpty
+                && worker.webAnswer == nil && !worker.isWebSearch
+        }
+        guard available.contains(where: { $0.id == id }) else { return nil }
+        self.id = id
+        owner = workspace.owner
+        origin = channel.id
+        name = channel.name
+        recent = channel.recentMessages
+        muted = channel.muteResults
+        turns = available
+    }
+}

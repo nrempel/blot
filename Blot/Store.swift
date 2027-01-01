@@ -899,6 +899,39 @@ final class Store: ObservableObject {
         return true
     }
 
+    func moveConversation(_ preview: ConversationMove, selected: Set<UUID>, named name: String) throws {
+        guard !tour, !sourceTour, !locked, !identityMismatch, !away, !readingFile, fileSelection == nil,
+            pendingReview == nil, draftReview == nil, direction == nil, state.availableName(name),
+            let current = ConversationMove(state, startingAt: preview.id),
+            current.origin == preview.origin, current.owner == preview.owner, current.name == preview.name,
+            current.recent == preview.recent, current.muted == preview.muted,
+            selected.contains(preview.id),
+            let index = state.channels.firstIndex(where: { $0.id == preview.origin })
+        else { throw Problem("The channel changed. Check the name and reopen the conversation.") }
+        let moved = preview.turns.filter { selected.contains($0.id) }
+        guard moved.count == selected.count, moved == current.turns.filter({ selected.contains($0.id) })
+        else { throw Problem("A selected message changed or is now linked to other work. Review it again.") }
+
+        var next = state
+        var created = Channel(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            recentMessages: current.recent, muteResults: current.muted)
+        created.turns = moved
+        created.anchor = preview.id
+        let workers = Set(moved.flatMap(\.workers).map(\.id))
+        next.channels[index].turns.removeAll { selected.contains($0.id) }
+        next.channels[index].updates?.removeAll { workers.contains($0) }
+        if let anchor = channel.anchor, selected.contains(anchor) { next.channels[index].anchor = nil }
+        next.channels.append(created)
+        next.open(created.id)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the new channel. Your messages are still here.")
+        }
+        reading = nil
+        state = next
+    }
+
     private var reading: WorkerRoute?
 
     func readThread(_ route: WorkerRoute?) {
