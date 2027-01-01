@@ -647,6 +647,14 @@ Verified the [OpenAI Docs endpoint](providers.md#public-openai-docs), MCP handsh
 
 Linux scripts/test.sh, strict formatting and .build/check --live-docs passed. Controlled tests cover pagination, repeated cursors, missing tools, mismatched IDs, credentials in links, redirects, session replies, oversized responses, tool errors and archive round trips. The picker and iOS byte reader were added after the native build. Include them in the next batched review. Private connectors, general MCP discovery and live model synthesis remain unverified.
 
+## Read-only MCP client and curated directory
+
+Added `Blot/Connector.swift`: a Streamable HTTP MCP client behind a `ToolServer` protocol, allowlist permission filtering, bounded and labelled untrusted output, public-client authorization hooks and a curated directory that is off by default and invisible to ordinary chat. See the [provider notes](providers.md#connector-client-and-directory). Nothing in the app calls it yet, so there is no interface change and no visual check.
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP server covered discovery across pages, write and duplicate tools, lying annotations, poisoned descriptions, argument validation, hostile and oversized output, secret redaction, session expiry, disconnect during a read, redirects, rate limits, refused and renewed tokens and two accounts. `.build/check --live-connector` discovered both OpenAI Docs tools and completed one anonymous search.
+
+Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
+
 ## Delivery confirmation while steering
 
 Checked OpenAI’s [Responses event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events). A response start or in-progress event with an ID, a visible delta or validated completion confirms that OpenAI started responding. Save the local observation time once per attempt without storing the provider ID. Show a confirmed start separately from completion, usage and the success of any later device clock request. Revision and retry begin without that confirmation. A retry preserves it alongside the previous attempt.
