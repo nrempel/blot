@@ -2162,6 +2162,8 @@ Fourth review round, three fixes, then a merge of main after the buildable-folde
 
 After main added the public ETag cache, reads made with a connected account use a cache that keeps nothing, with a portable check that no validator is sent and nothing is stored. The GitHub sources were formatted with swift-format for the new lint step.
 
+After merging main at e81c64e, GitHub Keychain items use the same attributes as the MCP connector vault: not synchronizable and in the data protection keychain. Local scripts/test.sh, strict swift-format lint and the unsigned generic iOS Simulator build passed. Not rerun in the Simulator.
+
 ## Persistence reliability and large-workspace performance
 
 Hardened local archive recovery in `Blot/Storage.swift` and optimized large-workspace launch, channel switching, scrolling and typing latency across `Blot/Storage.swift`, `Blot/Workspace.swift`, `Blot/Store.swift`, `Blot/Blot.swift` and `Blot/Channels.swift`.

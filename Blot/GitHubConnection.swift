@@ -299,21 +299,22 @@ final class MemoryGitHubVault: GitHubVault {
         /// Follows the build's bundle identifier so forks keep their own items.
         static let service = (Bundle.main.bundleIdentifier ?? "blot") + ".github"
 
-        private func query(_ account: UUID) -> [String: Any] {
+        /// Same item attributes as the connector vault: never in iCloud Keychain.
+        private var base: [String: Any] {
             [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: Self.service,
-                kSecAttrAccount as String: account.uuidString,
+                kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+                kSecAttrSynchronizable as String: false, kSecUseDataProtectionKeychain as String: true,
             ]
         }
 
+        private func query(_ account: UUID) -> [String: Any] {
+            base.merging([kSecAttrAccount as String: account.uuidString]) { _, new in new }
+        }
+
         func stored() throws -> [UUID] {
-            let lookup: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: Self.service,
-                kSecMatchLimit as String: kSecMatchLimitAll,
-                kSecReturnAttributes as String: true,
-            ]
+            var lookup = base
+            lookup[kSecMatchLimit as String] = kSecMatchLimitAll
+            lookup[kSecReturnAttributes as String] = true
             var value: CFTypeRef?
             let status = SecItemCopyMatching(lookup as CFDictionary, &value)
             if status == errSecItemNotFound { return [] }
