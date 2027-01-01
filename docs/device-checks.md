@@ -146,6 +146,10 @@ With the same private flag, start a request with **Add independent review** and 
 
 Check both completion orders. If iOS allows enough time, review both results in the original channel. If time expires after one finishes, check its complete answer and the saved partial text of the other after relaunch. If ChatGPT asks for the clock or calculator while away, check that the blocked reply names the tool after relaunch. Verify no tool ran, no result went back to OpenAI and the other reply could still finish. Open **Review retry** and cancel. A retry starts a fresh request and may use the plan again. Stop either worker before leaving and check that extra time is off for both. If one reply finishes while the confirmation is open, approving the stale pair must fail. A new attempt needs fresh consent.
 
+### Prepare a waiting device result
+
+With a blocked clock or calculator request from the previous check, relaunch and tap **Open thread**. Leave a reply and confirm Blot never overwrites it. Clear it. Choose **Read clock and draft reply** or **Calculate and draft reply**. Verify the UTC time is from this tap or check each equation. Check VoiceOver reads the receipt and the draft. No model request should start. Return to the channel and check the sibling answer and unrelated draft. Quit and reopen again. The result and reply should survive together, with no second tool action. Edit or discard the reply. To continue, send it explicitly and verify a new response in this worker only. Repeat with a closed or replaced task and verify the pending action disappears.
+
 ### Optional alert while away
 
 With extra time active, confirm **Alert me if it finishes while I’m away** starts off. Turn it on and grant notification access. Leave Blot before the response finishes. If iOS allows enough time for a result, expect one generic alert with no channel name or message text. Tap it and verify the saved worker thread opens with the other worker paused. Check that a blocked response requests attention without disclosing its contents.

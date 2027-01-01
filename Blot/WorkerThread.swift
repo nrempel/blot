@@ -269,6 +269,28 @@ struct WorkerThread: View {
                     Text(diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
+            if worker.phase == .blocked, let pending = worker.pendingTool,
+                !store.identityMismatch, store.channel.archived != true
+            {
+                let owner = store.state.owner
+                if draft.wrappedValue.isEmpty {
+                    Button(pending.action, systemImage: pending == .clock ? "clock" : "equal.circle") {
+                        do {
+                            try store.prepareDeviceReply(route, worker: worker, owner: owner)
+                            focused = true
+                        } catch {
+                            store.issue = error.localizedDescription
+                        }
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large).tint(.primary)
+                    .accessibilityIdentifier("prepare-device-reply")
+                    .accessibilityHint("Runs on this iPhone and prepares an editable reply. Nothing sends.")
+                    Text("Review the result before sending. A reply starts a new request on your plan.")
+                        .font(.footnote)
+                } else {
+                    Text("Clear this reply to prepare the device result here.").font(.footnote)
+                }
+            }
             if worker.phase == .blocked || worker.phase == .paused {
                 Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
                     store.resolve(worker, in: route.turn)
@@ -646,7 +668,9 @@ struct ToolReceipt: View {
                     Text("Read device clock").fontWeight(.medium)
                 }
                 Text(reading.timestamp).monospacedDigit()
-                if reading.responseCompleted {
+                if reading.draftedLocally == true {
+                    Text("Prepared as a draft · No automatic follow-up")
+                } else if reading.responseCompleted {
                     Text("Follow-up response received")
                 } else if reading.followUpWithheld == true {
                     Text("Device result kept on this iPhone")

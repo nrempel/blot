@@ -2912,6 +2912,40 @@ final class Store: ObservableObject {
         save()
     }
 
+    func prepareDeviceReply(
+        _ route: WorkerRoute, worker: Worker, owner: UUID?, now: Date = .now
+    ) throws {
+        guard canChangeDraft, !away, state.owner == owner, channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == route.channel }),
+            route.resolve(in: channel) == worker, worker.phase == .blocked,
+            let tool = worker.pendingTool, worker.currentReading == nil,
+            channel.reply(to: worker.id).isEmpty,
+            let turn = channel.turns.firstIndex(where: { $0.id == route.turn }),
+            let position = channel.turns[turn].workers.firstIndex(of: worker)
+        else { throw Problem("Check the original task and finish any reply before continuing.") }
+
+        let calculation = try tool.calculate()
+        let value = calculation?.equation ?? ISO8601DateFormatter().string(from: now)
+        var updated = worker
+        updated.pendingTool = nil
+        updated.recordTool(now, calculation: calculation)
+        guard let last = updated.readings?.indices.last else { throw Problem.invalid }
+        updated.readings?[last].followUpWithheld = true
+        updated.readings?[last].draftedLocally = true
+        updated.note = "Device result prepared locally. Review the reply before sending."
+        updated.retryable = false
+        updated.updated = now
+        var next = state
+        next.channels[index].turns[turn].workers[position] = updated
+        next.channels[index].setReply(
+            "Continue using this result from my iPhone.\n" + value, for: worker.id)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the result. Your task is unchanged.")
+        }
+        state = next
+    }
+
     func resolve(_ worker: Worker, in turn: UUID) {
         var candidate = state
         guard let index = candidate.channels.firstIndex(where: { $0.id == state.selected }),
@@ -3642,7 +3676,10 @@ final class Store: ObservableObject {
                         },
                         performTool: { call, date in
                             try Task.checkCancellation()
-                            guard !self.away else { throw call.needsForeground }
+                            guard !self.away else {
+                                if let pending = call.pending { throw pending }
+                                throw call.needsForeground
+                            }
                             try grant.check()
                             let calculation = try call.calculate()
                             if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
@@ -3685,6 +3722,15 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if let pending = error as? PendingDeviceTool {
+                        $0.pendingTool = pending
+                        $0.retryable = true
+                        let name = pending == .clock ? "device clock" : "calculator"
+                        $0.note =
+                            "ChatGPT requested the " + name
+                            + " while you were away. Open the thread to prepare a reply."
+                        return
+                    }
                     let recovery = problem?.recovery
                     // Only offer a review. Login or consent clears the model
                     // above, so a fresh authorized selection is still required.

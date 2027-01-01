@@ -871,7 +871,7 @@ struct Grant {
 
 /// No expression evaluator. The worker can only supply bounded decimal strings.
 struct Calculation: Codable, Equatable {
-    enum Operation: String, CaseIterable {
+    enum Operation: String, CaseIterable, Codable {
         case sum, subtract, multiply, divide
         case percentOf = "percent_of"
         case change = "percent_change"
@@ -944,15 +944,11 @@ struct Calculation: Codable, Equatable {
 
     init(arguments: [String: Any]) throws {
         let invalid = Problem("Blot couldn’t check this calculation. Try a simpler set of numbers.")
-        guard arguments.count == 2, let name = arguments["operation"] as? String,
-            let operation = Operation(rawValue: name), let inputs = arguments["values"] as? [String],
-            (2...20).contains(inputs.count), operation == .sum || inputs.count == 2
-        else { throw invalid }
+        guard let step = PendingDeviceTool.Step(arguments, prior: 0) else { throw invalid }
+        let operation = step.operation
         let locale = Locale(identifier: "en_US_POSIX")
-        let numbers = try inputs.map { text -> Decimal in
-            guard text.utf8.count <= 20, text.wholeMatch(of: #/-?[0-9]{1,12}(\.[0-9]{1,6})?/#) != nil,
-                let number = Decimal(string: text, locale: locale)
-            else { throw invalid }
+        let numbers = try step.values.map { text -> Decimal in
+            guard let number = Decimal(string: text, locale: locale) else { throw invalid }
             return number
         }
         let labels = numbers.map { NSDecimalNumber(decimal: $0).stringValue }
@@ -992,6 +988,53 @@ struct Calculation: Codable, Equatable {
     }
 }
 
+/// Persist only the local operation, never the response, call ID or provider history.
+/// Parsing a request must not perform arithmetic or read the clock.
+enum PendingDeviceTool: Codable, Equatable, Error {
+    struct Step: Codable, Equatable {
+        let operation: Calculation.Operation
+        let values: [String]
+
+        init?(_ fields: [String: Any], prior: Int) {
+            guard fields.count == 2, let name = fields["operation"] as? String,
+                let operation = Calculation.Operation(rawValue: name),
+                let values = fields["values"] as? [String], (2...20).contains(values.count),
+                operation == .sum || values.count == 2,
+                values.allSatisfy({ value in
+                    guard value.utf8.count <= 20 else { return false }
+                    if value.wholeMatch(of: #/\$[1-5]/#) != nil {
+                        return Int(value.dropFirst()).map { $0 <= prior } ?? false
+                    }
+                    return value.wholeMatch(of: #/-?[0-9]{1,12}(\.[0-9]{1,6})?/#) != nil
+                })
+            else { return nil }
+            self.operation = operation
+            self.values = values
+        }
+
+        var fields: [String: Any] { ["operation": operation.rawValue, "values": values] }
+    }
+
+    case clock
+    case calculator([Step])
+
+    var action: String {
+        switch self {
+        case .clock: "Read clock and draft reply"
+        case .calculator: "Calculate and draft reply"
+        }
+    }
+
+    func calculate() throws -> Calculation? {
+        switch self {
+        case .clock: return nil
+        case .calculator(let steps):
+            if steps.count == 1 { return try Calculation(arguments: steps[0].fields) }
+            return try Calculation(worksheet: ["steps": steps.map(\.fields)])
+        }
+    }
+}
+
 /// One locally permitted function per user request. No dynamic dispatch.
 struct DeviceCall {
     let id: String
@@ -1019,6 +1062,25 @@ struct DeviceCall {
         default: throw invalid
         }
         self.id = id
+    }
+
+    var pending: PendingDeviceTool? {
+        switch action {
+        case .clock: return .clock
+        case .calculate(let fields):
+            guard let step = PendingDeviceTool.Step(fields, prior: 0) else { return nil }
+            return .calculator([step])
+        case .worksheet(let fields):
+            guard fields.count == 1, let rows = fields["steps"] as? [[String: Any]],
+                (2...6).contains(rows.count)
+            else { return nil }
+            var steps = [PendingDeviceTool.Step]()
+            for row in rows {
+                guard let step = PendingDeviceTool.Step(row, prior: steps.count) else { return nil }
+                steps.append(step)
+            }
+            return .calculator(steps)
+        }
     }
 
     var needsForeground: Problem {

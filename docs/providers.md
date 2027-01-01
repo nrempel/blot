@@ -46,6 +46,8 @@ The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/
 
 The [private continuation check](device-checks.md#finish-one-open-response) is available only with an explicit launch argument on a simulator or Debug build. It can cover one acknowledged reply or, with explicit approval, both open replies in the same assignment. They share one UIKit allowance. A completed reply releases its place without extending the deadline. Other tasks pause when the app enters the background. Hosted web search, new tool calls and further model requests are excluded while away. Normal builds retain foreground-only behavior. Physical device timing, expiration, lock and recovery remain unverified.
 
+A completed device call received during that allowance can leave a local request in the original thread. Only a foreground user action runs it. The resulting reply is an editable ordinary message with the current UTC reading or the checked equations. It never replays the initial model request or fabricates a function result for a new provider session. Sending the reply uses a new request and can incur plan usage. The original in-memory function exchange cannot resume after termination.
+
 ## Web search in the private simulator
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) makes web search subject to model, account and workspace support. The [Responses web search guide](https://developers.openai.com/api/docs/guides/tools-web-search) describes the tool and linked annotations. This gives OpenAI control of retrieval for one question. It grants no computer or browser session to Blot.

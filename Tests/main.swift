@@ -225,7 +225,24 @@ for (key, value) in [
     malformed[key] = value
     rejects { _ = try DeviceCall(output: [malformed], round: 0) }
 }
-print("Clock call authorization and bounded round trip passed")
+var mathCall = clock
+mathCall["name"] = "calculate"
+mathCall["call_id"] = "never-persist-this"
+for invalid in [
+    #"{"operation":"sum","values":["$1","2"]}"#,
+    #"{"operation":"sum","values":["1","untrusted"]}"#,
+    #"{"operation":"divide","values":["1","2"],"extra":true}"#,
+] {
+    mathCall["arguments"] = invalid
+    let candidate = try DeviceCall(output: [mathCall], round: 0)
+    assert(candidate?.pending == nil)
+}
+mathCall["arguments"] = #"{"operation":"divide","values":["1","0"]}"#
+let delayed = try DeviceCall(output: [mathCall], round: 0)!.pending!
+let payload = try JSONEncoder().encode(delayed)
+assert(!String(decoding: payload, as: UTF8.self).contains("never-persist-this"))
+rejects { _ = try delayed.calculate() }
+print("Clock call authorization, local-only deferred inputs and bounded round trip passed")
 var channels = Workspace()
 let original = channels.selected
 assert(!channels.availableName(" general ") && !channels.availableName("  "))

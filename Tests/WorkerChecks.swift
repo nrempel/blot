@@ -2350,8 +2350,37 @@ extension WorkerChecks {
             try await Responses.waitFor { store.responseWindow == nil }
             let blocked = tool.route.resolve(in: store.channel)!
             assert(blocked.phase == .blocked && blocked.readings == nil && ended == 4)
-            assert(blocked.canRetry && blocked.note.contains("device clock"))
-            assert(tool.route.resolve(in: Store(localFolder: root).channel)?.note == blocked.note)
+            assert(blocked.canRetry && blocked.note.contains("device clock") && blocked.pendingTool == .clock)
+            rejects { try store.prepareDeviceReply(tool.route, worker: blocked, owner: store.state.owner) }
+            let clockStore = Store(localFolder: root)
+            let heldClock = tool.route.resolve(in: clockStore.channel)!
+            assert(heldClock == blocked && heldClock.pendingTool == .clock && heldClock.currentReading == nil)
+            clockStore.channel.draft = "Keep the channel draft"
+            clockStore.channel.setReply("Existing reply", for: heldClock.id)
+            rejects { try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: nil) }
+            assert(clockStore.channel.reply(to: heldClock.id) == "Existing reply")
+            clockStore.channel.setReply("", for: heldClock.id)
+            rejects { try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: UUID()) }
+            var resolved = clockStore.channel
+            assert(resolved.resolve(heldClock, in: tool.route.turn))
+            assert(tool.route.resolve(in: resolved)?.pendingTool == nil)
+            var retry = clockStore.channel
+            assert(retry.retry(heldClock, in: tool.route.turn)!.pendingTool == nil)
+            var redirected = clockStore.channel
+            redirected.setReply("Do something else", for: heldClock.id)
+            assert(redirected.revise(heldClock.id)!.pendingTool == nil)
+            let date = Date(timeIntervalSince1970: 1_800_000_000)
+            let calls = wire.calls.count
+            try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: nil, now: date)
+            rejects { try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: nil) }
+            let afterClock = Store(localFolder: root).channel
+            assert(afterClock.draft == "Keep the channel draft")
+            assert(afterClock.reply(to: heldClock.id).hasSuffix(ISO8601DateFormatter().string(from: date)))
+            let prepared = tool.route.resolve(in: afterClock)!
+            assert(prepared.pendingTool == nil && prepared.currentReading?.draftedLocally == true)
+            assert(prepared.currentReading?.date == date && prepared.currentReading?.followUpWithheld == true)
+            assert(!prepared.canRetry && prepared.answer == "Beginning" && wire.calls.count == calls)
+            assert(prepared.note.contains("prepared locally"))
             assert(wire.calls["result-c1"] == nil)
             assert(
                 notices.count == 2 && notices.last?.needsReview == true
@@ -2416,7 +2445,12 @@ extension WorkerChecks {
             store.enterForeground()
             let held = try await start("Hold calculator", parallel: true, both: true)
             store.enterBackground()
-            let calculator = clock.replacingOccurrences(of: "utc_now", with: "calculate")
+            let calculator = clock.replacingOccurrences(of: "utc_now", with: "calculate_steps")
+                .replacingOccurrences(
+                    of: #""arguments":"{}""#,
+                    with:
+                        #""arguments":"{\"steps\":[{\"operation\":\"sum\",\"values\":[\"12\",\"8\"]},{\"operation\":\"percent_of\",\"values\":[\"5\",\"$1\"]}]}""#
+                )
             wire.calls["Hold calculator-review"]!.yield(calculator)
             try await Responses.waitFor { store.responseWindow?.paired == false }
             let deferred = store.channel.turns.last!.workers[1]
@@ -2426,6 +2460,31 @@ extension WorkerChecks {
             try await Responses.waitFor { store.responseWindow == nil }
             assert(held.route.resolve(in: store.channel)?.phase == .finished && ended == 9)
             store.enterForeground()
+            let second = WorkerRoute(channel: held.route.channel, turn: held.route.turn, worker: deferred.id)
+            let recoveredTool = Store(localFolder: root)
+            let pending = second.resolve(in: recoveredTool.channel)!
+            assert(pending.pendingTool != nil && pending.currentReading == nil)
+            let firstWorker = held.route.resolve(in: recoveredTool.channel)
+            let before = wire.calls.count
+            try recoveredTool.prepareDeviceReply(second, worker: pending, owner: nil)
+            let after = Store(localFolder: root)
+            assert(held.route.resolve(in: after.channel) == firstWorker)
+            let result = second.resolve(in: after.channel)!
+            let reply = after.channel.reply(to: deferred.id)
+            assert(reply.contains("1. 12 + 8 = 20") && reply.hasSuffix("2. 5% of 20 = 1"))
+            assert(result.currentReading?.calculation?.steps?.count == 2)
+            assert(wire.calls.count == before && wire.calls["result-c1"] == nil)
+            after.accountStatus = .enabled("Fixture")
+            after.model = "Current"
+            after.submitReply(second, generation: result.generation)
+            let name = reply + "-review"
+            try await Responses.waitFor { wire.calls[name] != nil }
+            let payload = String(decoding: wire.bodies[name]!, as: UTF8.self)
+            assert(!payload.contains("call_id") && !payload.contains("function_call_output"))
+            wire.calls[name]!.yield(done)
+            try await Responses.waitFor { second.resolve(in: after.channel)?.phase == .finished }
+            assert(held.route.resolve(in: after.channel) == firstWorker && wire.calls.count == before + 1)
+            print("Deferred clock and worksheet restored, drafted locally and resumed by explicit reply")
             let stopping = try await start("Stop either", parallel: true, both: true)
             store.stop(store.channel.turns.last!.workers[1])
             assert(store.responseWindow == nil && ended == 10)

@@ -418,6 +418,7 @@ struct Channel: Codable, Identifiable {
             turns[i].workers[j].phase == worker.phase
         else { return false }
         let empty = turns[i].workers[j].answer.isEmpty
+        turns[i].workers[j].pendingTool = nil
         turns[i].workers[j].phase = empty ? .closed : .partial
         turns[i].workers[j].updated = Date()
         updates?.removeAll { $0 == worker.id }
@@ -518,6 +519,7 @@ struct Channel: Codable, Identifiable {
                 responseStarted: revised.responseStarted, requestModel: revised.requestModel)
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
+        revised.pendingTool = nil
         revised.requestModel = nil
         revised.instructions.append(draft)
         revised.generation = UUID()
@@ -552,6 +554,7 @@ struct Channel: Codable, Identifiable {
             phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
             reading: worker.readings?.first { $0.instruction == instruction },
             responseStarted: worker.responseStarted, requestModel: worker.requestModel)
+        worker.pendingTool = nil
         worker.requestModel = nil
         worker.attempts = (worker.attempts ?? []) + [prior]
         worker.readings?.removeAll { $0.instruction == instruction }
@@ -1073,6 +1076,7 @@ struct ToolReading: Codable, Equatable {
     var calculation: Calculation?
     var followUpStarted: Date?
     var followUpWithheld: Bool?
+    var draftedLocally: Bool?
     var responseCompleted = false
 
     var timestamp: String {
@@ -1115,6 +1119,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var passage: Passage?
     var repo: String?
     var updated: Date?
+    var pendingTool: PendingDeviceTool?
     var readings: [ToolReading]?
     var attempts: [EarlierAttempt]?
     var webGeneration: UUID?

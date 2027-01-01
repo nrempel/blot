@@ -163,7 +163,13 @@ struct Assignment: View {
     }
 
     @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
-        if !expanded && !store.tour && worker.canRetry && store.canRequest {
+        if !expanded, worker.pendingTool != nil, store.channel.archived != true, !store.identityMismatch {
+            NavigationLink(
+                value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+            ) {
+                Label("Open thread", systemImage: "arrow.turn.down.right")
+            }.accessibilityHint("Review the device request from " + worker.title)
+        } else if !expanded && !store.tour && worker.canRetry && store.canRequest {
             Button("Review retry", systemImage: "arrow.clockwise") {
                 store.reviewRetry(worker, in: turn.id)
             }.accessibilityHint("Review a new request for " + worker.title)
