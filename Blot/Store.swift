@@ -4219,6 +4219,15 @@ final class Store: ObservableObject {
                         guard let self else { throw CancellationError() }
                         try Task.checkCancellation()
                         try grant.check()
+                        // Turning Calendar or Reminders off also holds a result already read.
+                        let home = self.state.channels.first { $0.id == next.id }
+                        let held = home?.turns.lazy.flatMap(\.workers).first { $0.id == worker.id }
+                        if let kind = held?.currentReading?.data?.kind, home?.deviceData?.allowed(kind) == nil
+                        {
+                            throw Problem(
+                                kind.name
+                                    + " was turned off for this channel. Blot did not send what it read.")
+                        }
                         var sending = self.state
                         guard
                             sending.update(
