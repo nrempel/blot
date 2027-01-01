@@ -153,7 +153,7 @@ struct WebPageChecks {
         for text in [
             "See https://example.com/report.", "[report](https://example.com/report)",
             "(example.com/report/)",
-            "<https://example.com/report#top>",
+            "<https://example.com/report#top>", "“https://example.com/report”",
         ] { assert(PageReader.mentioned(page, in: [text]), text) }
         for text in [
             "myexample.com/report", "https://example.com/report/private", "https://example.com/Report",
