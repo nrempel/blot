@@ -1158,3 +1158,9 @@ The full local suite passed, including immediate reads of the on-disk workspace 
 The picker identifies accounts requiring a new sign-in. Signing out after a lost reply attempts revocation of the last saved token. A success response for an already-invalid token cannot establish that a missing replacement was revoked, so Blot reports unconfirmed remote cleanup. Stale sign-out confirmations cannot affect a later rotation or newly signed-in session.
 
 Local Swift tests with fictional credentials covered 20 concurrent callers, cancellation, failed writes before and after refresh, interrupted registration reload, same-account reauthorization, scope loss, sign-out races, stale confirmation and outage recovery. Formatting, parsing and project checks passed. Verify real Keychain behavior, sign-in and [renewal on iPhone](device-checks.md#foreground-work) separately. No hosted sign-in or screenshot tour ran.
+
+## Check a closing browser without repeating the command
+
+[Native build and macOS tests](https://github.com/nrempel/blot/actions/runs/53092133934) and [portable CI](https://github.com/nrempel/blot/actions/runs/53092134919) passed at 1f66ab5.
+
+A live browser returned 503 on the status request after confirming Finish. The HTTP response alone did not identify the underlying Docker error. Status collection now tolerates a truncated reply or failed status process during container exit by rechecking the container identity and exit state with bounded delays. It still fails if the browser remains running without a valid response. No commands are repeated. All 13 offline host job tests passed, including interrupted status and delayed exit.

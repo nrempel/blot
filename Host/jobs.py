@@ -279,10 +279,18 @@ def reconcile(root, identifier, action="status"):
             screen = paused_screen(container, source)
             if screen:
                 return screen
-        except subprocess.CalledProcessError:
-            # Chromium can finish while the status process starts.
-            _, state = inspect(folder)
-            if state["Running"]:
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
+            # Container exit may truncate the status pipe before Docker reports
+            # the transition. Only recheck the same container, never replay input.
+            for delay in (0, 0.1, 0.4):
+                if delay:
+                    time.sleep(delay)
+                current, state = inspect(folder)
+                if current != container:
+                    raise ValueError("Browser changed during inspection")
+                if state["Status"] == "exited":
+                    break
+            else:
                 raise
     if state["Status"] != "exited":
         return {**source, "status": state["Status"]}

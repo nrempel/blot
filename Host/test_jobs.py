@@ -35,6 +35,24 @@ class Jobs(unittest.TestCase):
             with self.assertRaises(ValueError):
                 jobs.paused_screen("worker", {})
 
+    @patch("jobs.time.sleep")
+    @patch("jobs.docker")
+    @patch("jobs.fetch", return_value=b"fixture")
+    def test_inspection_exit_during_status(self, fetch, docker, sleep):
+        jobs.submit(self.root, self.key, self.page, inspection=True)
+        running = json.dumps([self.info])
+        exited = json.dumps([dict(self.info, State={
+            "Status": "exited", "Running": False, "ExitCode": 0, "FinishedAt": "time"})])
+        docker.side_effect = [running, "", running, running, running]
+        with self.assertRaises(json.JSONDecodeError):
+            jobs.reconcile(self.root, self.key)
+        docker.side_effect = [running, subprocess.CalledProcessError(1, "exec"), running, exited,
+                              json.dumps(self.result)]
+        self.assertEqual(jobs.reconcile(self.root, self.key)["untrustedPage"], self.result)
+        self.assertEqual([call.args[-1] for call in docker.call_args_list if call.args[0] == "exec"],
+                         ["status", "status"])
+        fetch.assert_called_once()
+
     @patch("jobs.time.time", return_value=100)
     @patch("jobs.launch")
     def test_scheduled(self, launch, clock):
