@@ -66,6 +66,41 @@ import Foundation
     rejects { _ = try choice.request(.start, job: articleJob) }
     let start = try selected.request(.start, job: articleJob)
     assert(start.httpBody == Data(article.utf8))
+    var later = articleJob
+    let due = Int(now.timeIntervalSince1970) + 3600
+    later.scheduledFor = due
+    rejects { _ = try selected.request(.start, job: later) }
+    var delayed = selected
+    delayed.allowLater = true
+    let laterRequest = try delayed.request(.start, job: later)
+    assert(laterRequest.url!.path.hasSuffix("/at/" + String(due)))
+    assert(laterRequest.httpBody == start.httpBody)
+    let queued = Store(localFolder: root.appendingPathComponent("later"))
+    later = SnapshotJob(
+        id: job.id, address: article, channel: queued.channel.id, owner: queued.state.owner,
+        computer: host, scheduledFor: due)
+    queued.channel.draft = "Keep"
+    try queued.reserveSnapshot(later)
+    func scheduled(_ status: String, _ date: Int) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "id": later.id.uuidString, "url": article, "status": status, "scheduledFor": date,
+        ])
+    }
+    rejects { try queued.recordSnapshot(later, response: scheduled("scheduled", due + 1), status: 202) }
+    rejects { try queued.recordSnapshot(later, response: receipt("accepted", address: article), status: 202) }
+    try queued.recordSnapshot(later, response: scheduled("scheduled", due), status: 202)
+    let returnedLater = Store(localFolder: root.appendingPathComponent("later"))
+    assert(
+        returnedLater.channel.snapshotJob == later
+            && returnedLater.channel.snapshotProgress?.step == .scheduled)
+    try returnedLater.recordSnapshot(later, response: scheduled("missed", due), status: 200)
+    assert(
+        returnedLater.channel.snapshotFailure?.reason == .missed && returnedLater.channel.snapshotJob == nil)
+    assert(returnedLater.channel.draft == "Keep" && returnedLater.channel.passage == nil)
+    for bad in [0, due + 86400] {
+        later.scheduledFor = bad
+        rejects { _ = try delayed.request(.start, job: later) }
+    }
     let dataForKeychain = try JSONEncoder().encode(selected.ticket(for: articleJob))
     assert(!String(decoding: dataForKeychain, as: UTF8.self).contains(token))
     let ticket = try JSONDecoder().decode(LocalBrowserGrant.Ticket.self, from: dataForKeychain)
@@ -298,6 +333,7 @@ import Foundation
         // Process the exact response bytes here, without trusting test keys in Blot.
         struct Exchange: Decodable {
             let invitation: Data
+            let due: Int?
             let result: Data?
         }
         let exchange = try JSONDecoder().decode(Exchange.self, from: input)
@@ -310,13 +346,15 @@ import Foundation
             }
         }
         let selected = store.channel.id
-        let job = SnapshotJob(
-            id: grant.id, address: grant.url, channel: store.pendingBrowser(grant)?.channel ?? selected,
-            owner: store.state.owner, computer: grant.host)
+        let job =
+            store.pendingBrowser(grant)
+            ?? SnapshotJob(
+                id: grant.id, address: grant.url, channel: selected,
+                owner: store.state.owner, computer: grant.host, scheduledFor: exchange.due)
         let request = try grant.request(start ? .start : .check, job: job)
         guard grant.canStart == start,
             request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"
-                + job.id.uuidString.lowercased(),
+                + job.id.uuidString.lowercased() + (exchange.due.map { "/at/" + String($0) } ?? ""),
             request.httpMethod == (start ? "PUT" : "GET"),
             request.httpBody == (start ? Data(grant.url.utf8) : nil)
         else { throw Problem.invalid }
@@ -334,7 +372,11 @@ import Foundation
                 guard store.save() else { throw Problem.invalid }
                 try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job, onAppReturn: true)))
             }
-            print("reserved")
+            if exchange.due != nil {
+                print(request.url!.path)
+            } else {
+                print("reserved")
+            }
         } else {
             guard store.pendingBrowser(grant) == job, let result = exchange.result,
                 case .ready = try store.recordSnapshot(job, response: result, status: 200),
@@ -411,7 +453,9 @@ import Foundation
         let restored = Store(localFolder: folder)
         let article = job.address.hasPrefix(BrowserSource.wikipedia)
         let draft =
-            restored.state.channels.count == 1 || article ? "Review before sending" : "Review " + job.address
+            job.computer == nil && restored.state.channels.count == 1 || article
+            ? "Review before sending" : "Review " + job.address
+        assert(origin.draft == draft)
         assert(restored.channel.passage == file && restored.channel.draft == draft)
         if let frame = restored.channel.passage?.source?.viewport {
             assert(frame.valid && !file.modelContent.contains(frame.png.base64EncodedString()))

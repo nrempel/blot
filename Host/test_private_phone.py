@@ -21,7 +21,7 @@ from unittest.mock import patch
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile
 from live_client import CHECK, client
 from loopback import session, sessions
-from private_phone import device, tls
+from private_phone import device, tls, watch
 
 HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
@@ -87,6 +87,73 @@ class Pairing(unittest.TestCase):
                 return response.status, json.loads(raw)
             finally:
                 connection.close()
+
+    def test_later_needs_both_permissions(self):
+        due = int(time.time()) + 120
+        path = self.path + "/at/" + str(due)
+        with session(self.root, self.job, PAGES[0], private=self.private):
+            auth = "Bearer " + self.request()[1]["secret"]
+            self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 404)
+        reservations = []
+        with sessions(self.root, [(self.job, PAGES[0])], private=self.private, on_schedule=reservations.append):
+            grant = self.request()[1]
+            auth = "Bearer " + grant["secret"]
+            read = "Bearer " + grant["readSecret"]
+            self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=read)[0], 403)
+            self.assertEqual(self.request(path, "PUT", PAGES[1], Authorization=auth)[0], 400)
+            self.assertEqual(reservations, [])
+            status, receipt = self.request(path, "PUT", PAGES[0], Authorization=auth)
+            self.assertEqual(status, 202)
+            self.assertEqual(receipt["scheduledFor"], due)
+            self.assertNotEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 202)
+            self.assertEqual(reservations, [receipt])
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=read), (200, receipt))
+            self.assertEqual(self.request(self.path, "DELETE", None, Authorization=auth)[1]["status"], "interrupted")
+            watch(self.root, receipt, Event())
+            self.assertFalse((self.root / self.job / "claimed.json").exists())
+
+    @unittest.skipUnless(LIVE, "Pass --live for deferred Chromium")
+    def test_scheduled_live(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        page = PAGES[0]
+        cancel = Event()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                workers = []
+                def queue(record):
+                    workers.append(pool.submit(watch, self.root, record, cancel))
+                with sessions(self.root, [(self.job, page)], private=self.private, on_schedule=queue):
+                    grant = self.request()[1]
+                    due = int(time.time()) + 5
+                    path = client("private-reserve", archive, {"invitation": self.payload, "due": due})
+                    self.assertEqual(path, self.path + "/at/" + str(due))
+                    status, receipt = self.request(path, "PUT", page, Authorization="Bearer " + grant["secret"])
+                    self.assertEqual((status, receipt["status"]), (202, "scheduled"))
+                self.assertLess(time.time(), due)
+                self.assertFalse((self.root / self.job / "document.html").exists())
+                workers[0].result(timeout=120)
+            with session(self.root, self.job, page, private=self.private):
+                renewed = self.request()[1]
+                self.assertFalse(renewed["canStart"])
+                invitation = self.payload
+                for _ in range(60):
+                    status, receipt = self.request(self.path, "GET", None, Authorization="Bearer " + renewed["secret"])
+                    if receipt.get("status") != "running":
+                        break
+                    time.sleep(1)
+                self.assertEqual((status, receipt["status"]), (200, "finished"))
+                self.assertEqual(client("private-recover", archive, {
+                    "invitation": invitation, "result": self.payload}), "recovered")
+            self.assertEqual(client("attach", archive, self.job), "attached " + page)
+            print("One deferred public read after Swift exit and listener shutdown, recovered with fresh access")
+        finally:
+            cancel.set()
+            if (self.root / self.job / "source.json").exists():
+                reconcile(self.root, self.job, "stop")
+                container, state = inspect(self.root / self.job)
+                if state["Status"] == "exited":
+                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
     def test_access(self):
         with session(self.root, self.job, PAGES[0], private=self.private) as grant:

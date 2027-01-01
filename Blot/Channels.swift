@@ -565,6 +565,14 @@ struct Details: View {
         }
     }
 
+    private var browserWarning: String {
+        guard store.channel.snapshotJob != nil, store.channel.snapshotProgress?.preview == nil else {
+            return ""
+        }
+        return
+            " The browser on your computer can still run. Stop it first or keep the job ID to check it there."
+    }
+
     @ViewBuilder private var localStorage: some View {
         Section("On this iPhone") {
             if !store.channel.turns.isEmpty && !store.tour && !store.sourceTour {
@@ -628,7 +636,8 @@ struct Details: View {
             }
             .confirmationDialog(
                 "Delete " + store.channel.name + "? This stops " + String(store.channel.runningCount)
-                    + " active tasks and erases local history, drafts, brief entries and reminders. Data already sent to other services remains.",
+                    + " active local tasks and erases local history, drafts, brief entries and reminders. Data already sent to other services remains."
+                    + browserWarning,
                 isPresented: $remove, titleVisibility: .visible
             ) {
                 Button("Delete channel", role: .destructive) {
@@ -645,7 +654,8 @@ struct Details: View {
                 }
             }
             .confirmationDialog(
-                "Stop local work and erase this channel’s messages, drafts, evidence, brief and preferences? This won’t remove data already sent to services.",
+                "Stop local work and erase this channel’s messages, drafts, evidence, brief and preferences? This won’t remove data already sent to services."
+                    + browserWarning,
                 isPresented: $clear, titleVisibility: .visible
             ) {
                 Button("Clear channel", role: .destructive) {

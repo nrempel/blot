@@ -58,6 +58,20 @@ Use a running private tailnet, MagicDNS, rootless Docker with the image above, P
 5. For the manual path, leave reconnection off. The detached container can finish without the app. For a fresh invitation, close the listener and run `python3 Host/private_phone.py --resume JOB_ID` with the same ID. Launch again with the same argument. In the original channel, choose **Reconnect private browser**. Check the job ID and enter the new code. The new invitation allows status and stop only. Verify the saved preview survives closing the host. Confirm the draft stays unchanged until attachment and no message sends automatically.
 6. End access with Control-C. Use the CLI above to check, stop or release the container. Closing the listener does not stop a running container. If the host has no record after a lost acknowledgment, inspect the original ID locally before doing anything else. Blot cannot resolve a lost reservation on another computer.
 
+### Schedule one public read
+
+In the private Debug setup above, allow the paired phone to pick a time within 24 hours.
+
+```sh
+python3 Host/private_phone.py --allow-later --page https://www.iana.org/help/example-domains
+```
+
+Pair in the intended channel. Open the job, turn on **Read later**, choose a time and tap **Schedule one read**. Check the date on the receipt. Each invitation covers one page, once. The computer fetches the page at the chosen time, even if the phone closes. Keep the original terminal open and computer awake. No ChatGPT request runs on that computer. Use the same flag with `--wikipedia` to choose an article on the phone.
+
+Access to the host still expires after ten minutes. If the read is later, leave the scheduling terminal open. Once it says **Access closed**, run `python3 Host/private_phone.py --resume JOB_ID` in a second terminal to check or stop that job. Pair with the new code in the original channel. For local cancellation use `python3 Host/jobs.py stop JOB_ID`. Control-C in the original terminal cancels jobs still waiting. A job that already started may continue. Check its ID to confirm.
+
+If the host misses the time by more than one minute, the next check records a missed read. Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.
+
 ### Review two pages in separate channels
 
 On the same private host, invite two channels at once.

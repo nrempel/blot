@@ -1,5 +1,7 @@
 """Single-use developer pairing on an existing private tailnet. No public bind."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import ipaddress
 import json
 import os
@@ -12,7 +14,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from jobs import WIKIPEDIA, page_arg, read_source, supported
+from jobs import WIKIPEDIA, page_arg, read_source, supported, scheduled
 from loopback import sessions
 
 
@@ -35,6 +37,19 @@ def tls(cert, key):
     return context
 
 
+def watch(root, reservation, cancel):
+    """Only this invocation may dispatch newly approved work. Resume is status-only."""
+    identifier = reservation["id"]
+    try:
+        while True:
+            record = scheduled(root, identifier, "stop" if cancel.is_set() else "dispatch", reservation)
+            if record is None or record["status"] != "scheduled":
+                return
+            cancel.wait(min(1, max(0.05, record["scheduledFor"] - time.time())))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print("Could not confirm scheduled job", identifier, "Check the same ID.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -42,7 +57,11 @@ def main():
     mode.add_argument("--wikipedia", action="store_true",
                       help="Let the paired phone choose one English Wikipedia article")
     mode.add_argument("--resume", type=UUID, action="append", help="One job ID per option, up to two")
+    parser.add_argument("--allow-later", action="store_true",
+                        help="Allow one phone-approved read per new job within 24 hours")
     args = parser.parse_args()
+    if args.allow_later and args.resume:
+        parser.error("Resume only checks an existing job.")
     if len(args.page or args.resume or []) > 2:
         parser.error("Use up to two jobs at a time.")
     if not sys.stdout.isatty() or os.getenv("CI"):
@@ -73,16 +92,35 @@ def main():
         code = f"{secrets.randbelow(100_000_000):08d}"
         if code not in codes:
             codes.append(code)
-    with sessions(folder, jobs, private=(host, address, context, *codes)) as grants:
-        if any(grant["canStart"] == bool(args.resume) for grant in grants):
-            raise SystemExit("Job reservation changed.")
-        print("Computer", host)
-        for (identifier, url), code in zip(jobs, codes):
-            print("Job", identifier, "One English Wikipedia article chosen on the phone" if args.wikipedia else url)
-            print("One-time code", code)
-        print("Keep this terminal open for up to ten minutes. Control-C ends access.")
-        while time.time() < grants[0]["expires"]:
-            time.sleep(1)
+    cancel = Event()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        watchers = []
+        def queue(reservation):
+            watchers.append(pool.submit(watch, folder, reservation, cancel))
+
+        try:
+            with sessions(folder, jobs, private=(host, address, context, *codes),
+                          on_schedule=queue if args.allow_later else None) as grants:
+                if any(grant["canStart"] == bool(args.resume) for grant in grants):
+                    raise SystemExit("Job reservation changed.")
+                print("Computer", host)
+                for (identifier, url), code in zip(jobs, codes):
+                    print("Job", identifier, "One English Wikipedia article chosen on the phone"
+                          if args.wikipedia else url)
+                    print("One-time code", code)
+                print("Pairing and access expire in ten minutes.")
+                if args.allow_later:
+                    print("Keep this terminal open for scheduled reads. Control-C cancels waiting jobs.")
+                while time.time() < grants[0]["expires"]:
+                    time.sleep(1)
+            if watchers:
+                print("Access closed. Waiting for any scheduled reads. Use --resume to reconnect.")
+            for watcher in watchers:
+                while not watcher.done():
+                    time.sleep(0.5)
+                watcher.result()
+        finally:
+            cancel.set()
 
 
 if __name__ == "__main__":

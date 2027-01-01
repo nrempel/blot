@@ -1,5 +1,7 @@
 """Single-owner local browser jobs. No server, arbitrary destinations or login."""
 import argparse
+import fcntl
+import time
 import base64
 from datetime import datetime, timezone
 import json
@@ -91,6 +93,51 @@ def submit(root, identifier, url):
                 return folder.name
         raise ValueError("Job ID is occupied. Inspect the existing job.")
     # Reserve the ID before any external read. Never replay a partial submission.
+    return launch(folder, url)
+
+
+def schedule(root, identifier, url, due):
+    if not supported(url) or type(due) is not int or not time.time() < due <= time.time() + 86400:
+        raise ValueError("Choose one public read within the next day")
+    folder = root / str(UUID(identifier))
+    folder.mkdir(mode=0o700)
+    record = {"id": folder.name, "url": url, "scheduledFor": due, "status": "scheduled"}
+    persist(folder / "schedule.json", record)
+    return record
+
+
+def scheduled(root, identifier, action="status", approved=None):
+    """Claim before network I/O. An uncertain launch never schedules a replacement."""
+    folder = root / str(UUID(identifier))
+    plan = folder / "schedule.json"
+    if not plan.exists():
+        return None
+    with plan.open() as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        record = json.load(handle)
+        if action == "dispatch" and approved != record:
+            raise ValueError("Changed reservation")
+        due = record["scheduledFor"]
+        if (record["id"] != folder.name or not supported(record["url"])
+                or type(due) is not int or record["status"] != "scheduled"):
+            raise ValueError("Invalid schedule")
+        receipt = folder / "evidence.json"
+        if receipt.exists():
+            return json.loads(receipt.read_text())
+        if (folder / "claimed.json").exists():
+            return None
+        now = time.time()
+        if action == "stop" or now > due + 60:
+            record["status"] = "interrupted" if action == "stop" else "missed"
+            persist(receipt, record)
+        elif action == "dispatch" and now >= due:
+            persist(folder / "claimed.json", record)
+            launch(folder, record["url"])
+            return None
+        return record
+
+
+def launch(folder, url):
     document = folder / "document.html"
     try:
         document.write_bytes(fetch(url))
@@ -114,7 +161,10 @@ def submit(root, identifier, url):
 
 
 def read_source(folder):
-    return json.loads((folder / "source.json").read_text())
+    source = folder / "source.json"
+    if not source.exists() and (folder / "schedule.json").exists():
+        return json.loads((folder / "schedule.json").read_text())
+    return json.loads(source.read_text())
 
 
 def inspect(folder):
@@ -150,6 +200,9 @@ def evidence(raw):
 
 def reconcile(root, identifier, action="status"):
     folder = root / str(UUID(identifier))
+    pending = scheduled(root, identifier, action)
+    if pending is not None:
+        return pending
     artifact = folder / "evidence.json"
     if artifact.exists():
         return json.loads(artifact.read_text())

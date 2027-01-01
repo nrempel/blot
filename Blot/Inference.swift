@@ -460,10 +460,11 @@ extension Inference {
         private let readSecret: String?
         private var restoredJob: SnapshotJob? = nil
         private enum CodingKeys: String, CodingKey {
-            case id, url, port, secret, readSecret, expires, canStart, host
+            case id, url, port, secret, readSecret, expires, canStart, host, allowLater
         }
         let expires: Double
         let canStart: Bool
+        var allowLater: Bool? = nil
         let host: String?
 
         var readOnly: Bool { restoredJob != nil }
@@ -600,13 +601,20 @@ extension Inference {
                     throw Problem.invalid
                 #endif
             }
-            guard Date().timeIntervalSince1970 < expires, job.id == id, job.address == url,
+            var suffix = ""
+            let now = Date().timeIntervalSince1970
+            if action == .start, let due = job.scheduledFor {
+                guard allowLater == true, host != nil, Double(due) > now, Double(due) <= now + 86400
+                else { throw Problem("Choose a later time within the next 24 hours.") }
+                suffix = "/at/" + String(due)
+            }
+            guard now < expires, job.id == id, job.address == url,
                 job.computer == host,
                 BrowserSource.supports(url), port > 1023, action != .start || canStart,
                 secret.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil,
                 secret.utf8.count == 43,
                 let endpoint = URL(
-                    string: "\(base):\(port)/v1/snapshots/" + id.uuidString.lowercased())
+                    string: "\(base):\(port)/v1/snapshots/" + id.uuidString.lowercased() + suffix)
             else { throw Problem("Reconnect the browser on your Mac for this page.") }
             var request = URLRequest(url: endpoint, timeoutInterval: 125)
             request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")

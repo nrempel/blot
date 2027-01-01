@@ -22,6 +22,42 @@ class Jobs(unittest.TestCase):
                      "State": {"Status": "running", "Running": True}}
         self.result = {"title": "Title", "text": "Public evidence", "truncated": False}
 
+    @patch("jobs.time.time", return_value=100)
+    @patch("jobs.launch")
+    def test_scheduled(self, launch, clock):
+        for due in (False, 100, 99, 101.5, 86501):
+            with self.assertRaises(ValueError):
+                jobs.schedule(self.root, self.key, self.page, due)
+        plan = jobs.schedule(self.root, self.key, self.page, 120)
+        with self.assertRaises(FileExistsError):
+            jobs.schedule(self.root, self.key, self.page, 121)
+        self.assertEqual(jobs.scheduled(self.root, self.key, "dispatch", plan), plan)
+        self.assertEqual(jobs.reconcile(self.root, self.key), plan)
+        launch.assert_not_called()
+        clock.return_value = 120
+        with self.assertRaises(ValueError):
+            jobs.scheduled(self.root, self.key, "dispatch", dict(plan, url=jobs.PAGES[1]))
+        launch.side_effect = OSError("Connection lost")
+        with self.assertRaises(OSError):
+            jobs.scheduled(self.root, self.key, "dispatch", plan)
+        self.assertIsNone(jobs.scheduled(self.root, self.key, "dispatch", plan))
+        launch.assert_called_once_with(self.folder, self.page)
+
+    @patch("jobs.time.time", return_value=100)
+    @patch("jobs.launch")
+    def test_no_late_or_cancelled_read(self, launch, clock):
+        for action, status in [("stop", "interrupted"), ("status", "missed")]:
+            key = str(uuid4())
+            clock.return_value = 100
+            plan = jobs.schedule(self.root, key, self.page, 120)
+            clock.return_value = 181 if status == "missed" else 109
+            receipt = jobs.reconcile(self.root, key, action)
+            self.assertEqual(receipt["status"], status)
+            clock.return_value = 125
+            self.assertEqual(jobs.scheduled(self.root, key, "dispatch", plan), receipt)
+            self.assertEqual(jobs.reconcile(self.root, key, "stop"), receipt)
+        launch.assert_not_called()
+
     def test_titles(self):
         for title in ("Design_thinking", "Mercury_(planet)", "3D_printing", "A" * 160):
             self.assertTrue(jobs.supported(jobs.WIKIPEDIA + title))

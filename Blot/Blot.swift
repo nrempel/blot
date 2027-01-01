@@ -1329,6 +1329,8 @@ struct PlanNotice: View {
         }
 
         @State private var reviewed: SnapshotJob?
+        @State private var later = false
+        @State private var readDate = Date()
         @State private var submitted = false
         @State private var busy = false
         @State private var failure: String?
@@ -1351,6 +1353,18 @@ struct PlanNotice: View {
                     grant.flatMap(candidate) == nil || grant?.readOnly == true || disconnected != nil
                         || (grant?.expires ?? 0) <= Date().timeIntervalSince1970
                 {
+                    if let job = store.channel.snapshotJob, let date = job.scheduledDate,
+                        store.channel.snapshotProgress?.step == .scheduled
+                    {
+                        Label {
+                            Text(
+                                "Scheduled for "
+                                    + date.formatted(.dateTime.month().day().hour().minute().timeZone()))
+                        } icon: {
+                            Image(systemName: "clock")
+                        }
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
                     Button(
                         store.channel.snapshotJob == nil
                             ? "Connect private browser" : "Reconnect private browser",
@@ -1362,6 +1376,9 @@ struct PlanNotice: View {
                 if visible, let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
+                        later = false
+                        readDate = Date(
+                            timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600)
                         reviewed = job
                     } label: {
                         Label(title, systemImage: "macbook")
@@ -1448,8 +1465,10 @@ struct PlanNotice: View {
                 reviewed = nil
                 pairing = false
             }
-            .sheet(item: $reviewed) { job in
+            .sheet(item: $reviewed) { proposed in
                 if let grant {
+                    let job =
+                        store.channel.snapshotJob.flatMap { $0.id == proposed.id ? $0 : nil } ?? proposed
                     NavigationStack {
                         List {
                             Section {
@@ -1471,7 +1490,23 @@ struct PlanNotice: View {
                                     ProgressView("Contacting your computer…")
                                 } else if store.channel.snapshotJob == job {
                                     if let progress = store.channel.snapshotProgress {
-                                        LabeledContent(progress.step == .running ? "Running" : "Accepted") {
+                                        if progress.step == .scheduled, let date = job.scheduledDate {
+                                            LabeledContent("Scheduled for") {
+                                                Text(
+                                                    date,
+                                                    format: .dateTime.month().day().hour().minute().timeZone()
+                                                )
+                                            }
+                                            Text(
+                                                "Keep the computer awake and the host open. Check back after the scheduled time."
+                                            )
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                        }
+                                        LabeledContent(
+                                            progress.step == .scheduled
+                                                ? "Last confirmed"
+                                                : (progress.step == .running ? "Running" : "Accepted")
+                                        ) {
                                             Text(progress.confirmed, style: .relative)
                                         }
                                     } else {
@@ -1480,7 +1515,9 @@ struct PlanNotice: View {
                                     if store.channel.snapshotStopPending == job.id {
                                         Text("Stop unconfirmed. The browser may still be running.")
                                     }
-                                    if watching == job.id && pending == job {
+                                    if watching == job.id && pending == job
+                                        && store.channel.snapshotProgress?.step != .scheduled
+                                    {
                                         ProgressView("Checking for updates…")
                                     } else {
                                         Button("Check status") { perform(.check, grant, job) }
@@ -1509,7 +1546,28 @@ struct PlanNotice: View {
                                         }
                                     }
                                 } else if !submitted && grant.canStart {
-                                    if grant.supportsRecovery {
+                                    if grant.allowLater == true {
+                                        Toggle("Read later", isOn: $later)
+                                        if later {
+                                            DatePicker(
+                                                "Read once", selection: $readDate,
+                                                in: Date.now...Date.now.addingTimeInterval(86400),
+                                                displayedComponents: [.date, .hourAndMinute])
+                                            Text(
+                                                "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
+                                            )
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                            if readDate.timeIntervalSince1970 >= grant.expires {
+                                                Text(
+                                                    "Access expires before this read. Pair again with the same job to check or cancel it."
+                                                )
+                                                .font(.footnote).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                    if grant.supportsRecovery
+                                        && (!later || readDate.timeIntervalSince1970 < grant.expires)
+                                    {
                                         Toggle("Reconnect after closing", isOn: $recoverAfterClose)
                                         if recoverAfterClose {
                                             Text(
@@ -1521,7 +1579,9 @@ struct PlanNotice: View {
                                             .font(.footnote).foregroundStyle(.secondary)
                                         }
                                     }
-                                    Button("Read on my computer") { perform(.start, grant, job) }
+                                    Button(later ? "Schedule one read" : "Read on my computer") {
+                                        perform(.start, grant, job)
+                                    }.disabled(later && readDate <= Date.now)
                                 }
                                 if let notice = store.channel.snapshotFailure, notice.job == job {
                                     Text(notice.reason.message)
@@ -1550,6 +1610,9 @@ struct PlanNotice: View {
             if let job = store.channel.snapshotJob {
                 if store.channel.snapshotStopPending == job.id { return "Stop unconfirmed · Check browser" }
                 if disconnected == job.id { return "Status unavailable · Check browser" }
+                if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
+                    return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
+                }
                 if watching == job.id && pending == job {
                     return store.channel.snapshotProgress == nil
                         ? "Checking with your computer…" : "Reading on your computer…"
@@ -1568,7 +1631,9 @@ struct PlanNotice: View {
             let job = SnapshotJob(
                 id: grant.id, address: grant.url, channel: store.channel.id, owner: store.state.owner,
                 computer: grant.host)
-            if let current = store.channel.snapshotJob { return current == job ? job : nil }
+            if let current = store.channel.snapshotJob {
+                return store.pendingBrowser(grant) == current ? current : nil
+            }
             guard grant.canStart, !submitted,
                 !store.state.channels.contains(where: { $0.snapshotFailure?.job.id == job.id }),
                 !store.state.channels.contains(where: { $0.snapshotJob?.id == job.id })
@@ -1580,19 +1645,24 @@ struct PlanNotice: View {
             _ action: LocalBrowserGrant.Action, _ grant: LocalBrowserGrant, _ job: SnapshotJob
         ) {
             guard !busy, candidate(grant) == job else { return }
+            var submission = job
+            if action == .start && later { submission.scheduledFor = Int(readDate.timeIntervalSince1970) }
+            let job = submission
+            let recover = recoverAfterClose && Double(job.scheduledFor ?? 0) < grant.expires
             busy = true
             failure = nil
             Task {
                 defer { busy = false }
                 do {
                     let outcome = try await store.localBrowser(
-                        grant, job: job, action: action, recoverAfterClose: recoverAfterClose)
+                        grant, job: job, action: action, recoverAfterClose: recover)
                     submitted = true
                     switch outcome {
                     case .ready: reviewed = nil
                     case .interrupted: failure = "The browser stopped. Your draft is saved."
                     case .unavailable: failure = "The computer couldn’t read this page."
-                    case .accepted, .running: break
+                    case .missed: failure = "The computer missed this read."
+                    case .accepted, .running, .scheduled: break
                     }
                 } catch {
                     if store.state.channels.contains(where: { $0.snapshotJob == job }) {

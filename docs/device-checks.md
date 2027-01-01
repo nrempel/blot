@@ -274,3 +274,9 @@ On first plan approval, verify the usage message appears after model loading. Di
 With the [Debug private browser](../Host/README.md#pair-a-debug-iphone-over-private-https), approve one public read with **Reconnect after closing**. Switch to a second channel, leave a draft and terminate Blot. Reopen before the key expires while the original host listener is running. Expect the second channel and draft to stay selected. Open Channels and look for the globe on the first channel. Review the returned page without attaching it. No model request should occur.
 
 Repeat with reconnection off and confirm there is no automatic retrieval. A saved key from the older, channel-only flow should wait for its original channel. Try an archived channel and an account switch. Neither should trigger a new check of the inaccessible job. A restarted listener requires a fresh code for the same ID. Verify that archived, completed and expired jobs do not get started again.
+
+## One scheduled browser read
+
+With the [private host](../Host/README.md#schedule-one-public-read), pair once without the scheduling flag. Verify there is no time picker. Pair with the flag and schedule one public page for a few minutes ahead. Check VoiceOver, large text and time zone. Close Blot before the read and confirm no page has been fetched yet. Return after the chosen time. Check the timestamp and review the page before attaching. The original draft and other channels should stay untouched.
+
+Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the same job ID after expiry. Stop before the chosen time and verify there is no fetch. On another job suspend the computer until more than a minute past the due time. Confirm the missed read is visible and no replacement starts.

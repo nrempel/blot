@@ -83,7 +83,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **No account** | Draft across channels, [reuse a private brief](docs/guide.md#reuse-a-brief), preview public commits and pull requests, browse OpenAI documentation, or select pages from a PDF. |
 | **iPhone permissions** | Preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
-| **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels using your computer and a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
+| **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 
 Blot doesn’t provision a hosted computer, run scheduled investigations while closed or control a signed-in browser. See the [product direction](PRODUCT.md) for the longer-term experience.
 

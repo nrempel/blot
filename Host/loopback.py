@@ -3,13 +3,14 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import secrets
+import re
 import time
 import subprocess
 from socketserver import ThreadingMixIn
 from threading import BoundedSemaphore, Lock, Thread
 from uuid import UUID
 
-from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported
+from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule
 
 
 @contextmanager
@@ -19,7 +20,7 @@ def session(root, identifier, url, *, private=None):
 
 
 @contextmanager
-def sessions(root, jobs, *, private=None):
+def sessions(root, jobs, *, private=None, on_schedule=None):
     """Share a listener, never an authorization, between two private jobs."""
     if len(jobs) not in (1, 2) or len({key for key, _ in jobs}) != len(jobs):
         raise ValueError("Expected one or two distinct jobs")
@@ -44,6 +45,8 @@ def sessions(root, jobs, *, private=None):
         selections[identifier] = None if choose_article else url
         grants.append({"id": identifier, "url": url, "secret": secrets.token_urlsafe(32),
                        "expires": expires, "canStart": can_start})
+        if on_schedule and private and can_start:
+            grants[-1]["allowLater"] = True
     attempts = 5
     claimed = set()
 
@@ -149,8 +152,13 @@ def sessions(root, jobs, *, private=None):
             if grant is None or time.time() >= expires or (self.command == "PUT" and not grant["canStart"]):
                 return self.reply(403)
             identifier = grant["id"]
-            if self.path != "/v1/snapshots/" + identifier:
-                return self.reply(404)
+            path = "/v1/snapshots/" + identifier
+            self.due = None
+            if self.path != path:
+                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})", self.path)
+                if not match or self.command != "PUT" or not grant.get("allowLater"):
+                    return self.reply(404)
+                self.due = int(match[1])
             with operations[identifier]:
                 if self.server.closing or time.time() >= expires:
                     return self.reply(403)
@@ -175,6 +183,10 @@ def sessions(root, jobs, *, private=None):
                     # Hold the job lock through reservation and launch, even
                     # when the client never sees our acknowledgement.
                     selections[identifier] = selected = requested
+                    if self.due is not None:
+                        reservation = schedule(root, identifier, selected, self.due)
+                        on_schedule(reservation)
+                        return self.reply(202, reservation)
                     submit(root, identifier, selected)
                     return self.reply(202, {"id": identifier, "url": selected, "status": "accepted"})
                 if selected is None or not (root / identifier).is_dir():

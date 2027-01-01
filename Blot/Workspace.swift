@@ -1820,10 +1820,11 @@ struct PageReview: Identifiable, Equatable {
 
 struct SnapshotFailure: Codable, Equatable {
     enum Reason: String, Codable {
-        case interrupted, unavailable
+        case interrupted, unavailable, missed
 
         var message: String {
             switch self {
+            case .missed: "The computer missed the scheduled read. No page was fetched."
             case .interrupted: "The browser stopped before finishing."
             case .unavailable: "Your Mac couldn’t read the page."
             }
@@ -1837,7 +1838,7 @@ struct SnapshotFailure: Codable, Equatable {
 /// until the user chooses to attach or discard it.
 struct SnapshotProgress: Codable, Equatable {
     enum Step: Codable, Equatable {
-        case accepted, running
+        case accepted, scheduled, running
         case ready(Passage)
     }
 
@@ -1858,9 +1859,12 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
     let owner: UUID?
 
     var computer: String?
+    var scheduledFor: Int?
+
+    var scheduledDate: Date? { scheduledFor.map { Date(timeIntervalSince1970: Double($0)) } }
 
     enum Outcome: Equatable {
-        case accepted, running, interrupted, unavailable
+        case accepted, scheduled, running, interrupted, unavailable, missed
         case ready(Passage)
     }
 
@@ -1868,17 +1872,26 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
         struct Receipt: Decodable {
             let id: UUID
             let url, status: String
+            let scheduledFor: Int?
         }
         guard data.count <= Passage.snapshotLimit,
             let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
             receipt.id == id, receipt.url == address, BrowserSource.supports(address)
         else { throw Problem("The host returned a different or unreadable job.") }
         switch (status, receipt.status) {
-        case (202, "accepted"): return .accepted
+        case (202, "accepted") where scheduledFor == nil: return .accepted
+        case (202, "scheduled"), (200, "scheduled"), (200, "missed"):
+            guard let scheduledFor, receipt.scheduledFor == scheduledFor else { throw Problem.invalid }
+            return receipt.status == "missed" ? .missed : .scheduled
         case (200, "running"): return .running
         case (200, "interrupted"): return .interrupted
         case (200, "source-unavailable"): return .unavailable
-        case (200, "finished"): return .ready(try Passage(snapshot: data))
+        case (200, "finished"):
+            let file = try Passage(snapshot: data)
+            if let scheduledDate {
+                guard let source = file.source, source.fetched >= scheduledDate else { throw Problem.invalid }
+            }
+            return .ready(file)
         default: throw Problem("Couldn’t confirm the job. Check the same job again.")
         }
     }

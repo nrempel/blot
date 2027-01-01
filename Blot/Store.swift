@@ -711,14 +711,19 @@ final class Store: ObservableObject {
         case .accepted:
             if previous?.step == .running { return .running }
             step = .accepted
+        case .scheduled:
+            if previous?.step == .running { return .running }
+            step = .scheduled
         case .running: step = .running
         case .ready(let file):
             next.channels[index].snapshotStopPending = nil
             step = .ready(file)
-        case .interrupted, .unavailable:
+        case .interrupted, .unavailable, .missed:
             next.channels[index].snapshotStopPending = nil
             next.channels[index].snapshotFailure = SnapshotFailure(
-                job: job, reason: outcome == .interrupted ? .interrupted : .unavailable)
+                job: job,
+                reason: outcome == .missed ? .missed : (outcome == .interrupted ? .interrupted : .unavailable)
+            )
             // Only a confirmed terminal failure can free the reservation.
             next.channels[index].snapshotJob = nil
             next.channels[index].snapshotProgress = nil
@@ -2471,6 +2476,7 @@ final class Store: ObservableObject {
         /// another start. After a failure, wait for explicit recovery or re-entry.
         func followBrowser(_ grant: LocalBrowserGrant, job: SnapshotJob) async throws -> SnapshotJob.Outcome {
             let session = browserSession
+            var last = SnapshotJob.Outcome.running
             for delay in [0, 1, 2, 4, 8, 8, 8, 8, 8] {
                 if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
                 try Task.checkCancellation()
@@ -2478,9 +2484,16 @@ final class Store: ObservableObject {
                     throw CancellationError()
                 }
                 let result = try await localBrowser(grant, job: job, action: .check)
+                last = result
+                if result == .scheduled, let due = job.scheduledDate {
+                    guard due.timeIntervalSince1970 < grant.expires else { return result }
+                    let wait = due.timeIntervalSinceNow
+                    if wait > 0 { try await Task.sleep(for: .seconds(min(610, wait))) }
+                    continue
+                }
                 if result != .running { return result }
             }
-            return .running
+            return last
         }
 
         /// Capture the destination at review time. Commit the receipt before
