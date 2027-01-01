@@ -2099,6 +2099,18 @@ final class Store: ObservableObject {
         try startRepositoryCheck(source, in: destination, automatic: nil, replacing: check, read: read)
     }
 
+    func resumePullChecks(
+        _ review: SourceDestination,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        guard !sourceTour, review == SourceDestination(channel, owner: state.owner),
+            let check = review.check, !check.unfinishedPulls.isEmpty
+        else { throw Problem("This check changed. Review the remaining commits again.") }
+        let source = try PublicHistory(check.repo, since: check.window.start, until: check.window.end)
+        try startRepositoryCheck(
+            source, in: review.channel, automatic: nil, replacing: check, resumeLinks: true, read: read)
+    }
+
     func reviewAndContinue(
         _ selection: SourceSelection, to reviewed: SourceDestination,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
@@ -2117,6 +2129,7 @@ final class Store: ObservableObject {
             permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date, background: Bool
         )?,
         replacing: RepositoryCheck? = nil,
+        resumeLinks: Bool = false,
         reviewedPrefix: CommitCheck? = nil,
         command: String? = nil,
         question: DraftToSave? = nil,
@@ -2135,6 +2148,14 @@ final class Store: ObservableObject {
         var next = state
         check.questionID = replacing?.questionID
         check.remainingDates = replacing?.remainingDates
+        if resumeLinks {
+            guard let replacing, let rows = replacing.rows, !replacing.unfinishedPulls.isEmpty,
+                replacing.repo == source.repo, replacing.window == source.window,
+                automatic == nil, command == nil, reviewedPrefix == nil, question == nil
+            else { throw Problem.invalid }
+            check.rows = rows
+            check.stage = .linking
+        }
         if let reviewedPrefix {
             check.remainingDates = true
             next.channels[index].commitChecks = [reviewedPrefix] + (next.channels[index].commitChecks ?? [])
@@ -2228,16 +2249,23 @@ final class Store: ObservableObject {
                         $0.id == destination && $0.repositoryCheck?.id == id && $0.archived != true
                     })
                 else { return }
-                let result = try await source.read(using: read)
-                check.rows = result.rows
-                check.incomplete = result.incomplete
+                let checkLinks = resumeLinks || (automatic == nil && replacing == nil && command == nil)
+                if !resumeLinks {
+                    let result = try await source.read(using: read)
+                    check.rows = result.rows
+                    check.incomplete = result.incomplete
+                    if !checkLinks {
+                        guard let origin = state.channels.first(where: { $0.id == destination }) else {
+                            return
+                        }
+                        check.rows = origin.comparingCommits(
+                            result.rows, for: source.repo, now: automatic?.date ?? .now)
+                    }
+                }
                 // A partial commit read can be caused by rate limiting. Stop there.
-                if automatic != nil || replacing != nil || command != nil {
-                    guard let origin = state.channels.first(where: { $0.id == destination }) else { return }
-                    check.rows = origin.comparingCommits(
-                        result.rows, for: source.repo, now: automatic?.date ?? .now)
-                } else if !result.incomplete {
-                    for (index, commit) in result.rows.prefix(5).enumerated() {
+                if checkLinks, !check.incomplete, let rows = check.rows {
+                    for (index, commit) in rows.prefix(5).enumerated() {
+                        guard commit.pulls == nil || commit.pulls?.unavailable == true else { continue }
                         check.stage = .linking
                         guard update() else { return }
                         do {

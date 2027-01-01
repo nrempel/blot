@@ -587,6 +587,7 @@ extension HistoryChecks {
         try store.checkRepository(source, in: origin, read: read)
         let partial = try await result()
         assert(calls == 3 && partial.rows?[1].pulls?.unavailable == true && partial.rows?[2].pulls == nil)
+        assert(partial.unfinishedPulls.map(\.id) == partial.rows!.prefix(5).dropFirst().map(\.id))
         store.endRepositoryCheck(partial.id, discard: true)
         calls = 0
         failAt = 1
@@ -1990,5 +1991,104 @@ extension HistoryChecks {
         print(
             "Weekday format resolution respects completion time, DST, version choice, channel isolation and draft recovery"
         )
+    }
+}
+
+extension HistoryChecks {
+    @MainActor static func resumePulls(live: Bool = false) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        // Six published commits. Keep this repeatable on days without pushes.
+        let iso = ISO8601DateFormatter()
+        let source = try PublicHistory(
+            live ? "nrempel/blot" : "example/project",
+            since: iso.date(from: "2027-01-01T09:20:00Z")!,
+            until: iso.date(from: "2027-01-01T10:00:00Z")!)
+        let id = store.channel.id
+        store.channel.draft = "What changed here?"
+        var commits = 0
+        var lookups = [String]()
+        var pause = true
+        let read: PublicHistory.Read = { request in
+            let url = request.url!
+            assert(url.host == "api.github.com" && request.value(forHTTPHeaderField: "Authorization") == nil)
+            let pulls = url.path.hasSuffix("/pulls")
+            if pulls {
+                if pause && lookups.count == 1 {
+                    // Stop before the second HTTP request leaves the client.
+                    pause = false
+                    store.endRepositoryCheck(store.channel.repositoryCheck!.id)
+                    throw CancellationError()
+                }
+                lookups.append(url.deletingLastPathComponent().lastPathComponent)
+            } else {
+                commits += 1
+            }
+            if live { return try await NoRedirect.session.data(for: request) }
+            let rows: [[String: Any]] =
+                pulls
+                ? []
+                : (1...7).map {
+                    ["sha": String(format: "%040x", $0), "commit": ["message": "Change"]]
+                }
+            return (
+                try JSONSerialization.data(withJSONObject: rows),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        func wait(_ client: Store) async throws -> RepositoryCheck {
+            let until = Date().addingTimeInterval(live ? 100 : 5)
+            while let check = client.state.channels[0].repositoryCheck, Date() < until {
+                if !check.active { return check }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw Problem("The channel read didn’t settle.")
+        }
+        try store.checkRepository(source, in: id, saving: store.draftToSave(in: id), read: read)
+        store.channel.draft = "Keep writing"
+        let paused = try await wait(store)
+        guard paused.stage == .paused, let rows = paused.rows, rows.count >= 2,
+            rows[0].pulls?.unavailable != true, rows[0].pulls != nil
+        else {
+            throw Problem(
+                "Need a complete window with at least two public commits and a successful first lookup.")
+        }
+        assert(paused.unfinishedPulls == Array(rows.prefix(5).dropFirst()))
+        var excluded = paused
+        excluded.permission = UUID()
+        assert(excluded.unfinishedPulls.isEmpty)
+        excluded.permission = nil
+        excluded.incomplete = true
+        assert(excluded.unfinishedPulls.isEmpty)
+        let restored = Store(localFolder: folder)
+        let review = SourceDestination(restored.channel, owner: restored.state.owner)
+        restored.channel.draft = "Edited"
+        rejects { try restored.resumePullChecks(review, read: read) }
+        restored.channel.draft = review.draft
+        restored.state.owner = UUID()
+        rejects { try restored.resumePullChecks(review, read: read) }
+        restored.state.owner = review.owner
+        try restored.resumePullChecks(review, read: read)
+        rejects { try restored.resumePullChecks(review, read: read) }
+        assert(restored.channel.repositoryCheck?.rows == rows)
+        assert(restored.createChannel(named: "Another"))
+        let done = try await wait(restored)
+        guard done.stage == .ready, done.unfinishedPulls.isEmpty,
+            lookups == rows.prefix(5).map({ $0.id }), commits == 1
+        else {
+            throw Problem("Couldn’t verify every remaining pull request lookup.")
+        }
+        assert(done.id != paused.id && done.questionID == paused.questionID && done.window == paused.window)
+        assert(done.rows?.first == rows.first && done.rows?.last?.id == rows.last?.id)
+        let reopened = Store(localFolder: folder)
+        reopened.open(id)
+        assert(reopened.channel.repositoryCheck == done && reopened.channel.selection == nil)
+        assert(
+            reopened.channel.draft == "Keep writing"
+                && reopened.channel.savedDrafts?.first?.text == "What changed here?")
+        print(
+            live ? "Live" : "Offline", "resumed", lookups.count - 1,
+            "lookups without repeating the first or rereading commits")
     }
 }

@@ -53,6 +53,7 @@ struct SourceReview: View {
     @State private var destination: SourceDestination
     @State private var confirmingReview = false
     @State private var confirmingRemainder = false
+    @State private var confirmingPulls = false
     @State private var useSaved = true
     @State private var preview: Preview?
     @State private var problem: String?
@@ -583,6 +584,35 @@ struct SourceReview: View {
         }
     }
 
+    @ViewBuilder private func resumePulls(_ saved: RepositoryCheck, preview: Preview) -> some View {
+        let pending = saved.unfinishedPulls
+        if !pending.isEmpty, !store.sourceTour, store.channel.archived != true,
+            saved == destination.check, saved.rows == preview.rows,
+            selection == Set(preview.rows.map(\.id)), lookup == nil, !choosingTitles
+        {
+            let ids = pending.map { String($0.id.prefix(8)) }.joined(separator: ", ")
+            Button("Resume pull request checks", systemImage: "arrow.clockwise") {
+                confirmingPulls = true
+            }
+            .accessibilityIdentifier("resume-pull-checks")
+            .confirmationDialog(
+                "Check the remaining commits?", isPresented: $confirmingPulls, titleVisibility: .visible
+            ) {
+                Button("Continue in channel") {
+                    do {
+                        try store.resumePullChecks(destination)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    verbatim: "GitHub receives " + saved.repo + " and the full IDs for " + ids
+                        + ". Blot keeps completed lookups and your drafts. Nothing goes to OpenAI.")
+            }
+        }
+    }
+
     @ViewBuilder private func evidence(_ preview: Preview) -> some View {
         Section {
             Button {
@@ -625,6 +655,7 @@ struct SourceReview: View {
                 }
             }
             if let savedCheck, savedCheck.repo == repo && savedCheck.window == preview.window {
+                resumePulls(savedCheck, preview: preview)
                 let checked = preview.rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count
                 if !preview.rows.isEmpty {
                     Text(

@@ -238,6 +238,8 @@ With an unsent reply already in the thread, choose **Review both drafts**. Confi
 
 Run a chat worker and a public GitHub check in the same channel. Type “stop that” and verify the chooser lists the repository and dates separately from the chat prompt. Check VoiceOver and large text. Stop the public check during pull request lookup. Verify the chat continues, the saved question remains and commits are available after relaunch. Repeat with a completed or replaced check while the chooser stays open. Its row should disable without redirecting the stop to the worker.
 
+After stopping during pull request lookup, reopen the saved check. Review the completed count. Deselect a commit and verify **Resume pull request checks** disappears. Select all again and verify the confirmation names the repository and only outstanding IDs. Cancel and check that the selection stays intact. Choose **Continue in channel**, switch channels and reopen after completion. Check the original question, unrelated draft and previously loaded pull requests. Repeat with VoiceOver and large text. A completed lookup with zero linked pull requests should count as checked.
+
 With a pending paired browser read, use **Open browser controls**. Verify the same job opens and no stop request is sent. Dismiss the controls and confirm the stop command has cleared. Repeat with a read-only ticket, an expired grant and a scheduled job. Check for reconnection or local instructions. Request a stop only with an active grant and verify a lost response leaves the stop unconfirmed.
 
 Finish a task in the stop picker and confirm its row becomes unavailable. Type “stop the review” with one worker left and cancel the choice. Confirm the worker continues.
