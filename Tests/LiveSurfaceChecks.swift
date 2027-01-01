@@ -7,6 +7,7 @@ enum LiveSurfaceChecks {
         checkLinks()
         checkAssignment()
         try checkStorage(checkWidget())
+        checkStoppedCorrection()
         print("Live surface links, local assignment state, widget snapshot and storage checks passed")
     }
 
@@ -133,6 +134,28 @@ enum LiveSurfaceChecks {
         workspace.channels[0].turns.removeLast()
         assert(WidgetSnapshot(workspace: workspace, now: now).lastAnswer?.excerpt == "Saved summary")
         return snapshot
+    }
+
+    private static func checkStoppedCorrection() {
+        let finishedAt = now.addingTimeInterval(-30)
+        var worker = Worker(
+            title: "Summary", instructions: ["Summarize", "Make it shorter"], updated: now,
+            phase: .paused, answer: "Incomplete correction", previous: ["Finished summary"])
+        worker.revisions = [
+            RevisionStamp(offset: 0, generation: UUID(), updated: finishedAt, phase: .finished)
+        ]
+        let turn = Turn(prompt: "Summarize", workers: [worker])
+        var workspace = Workspace(Channel(name: "Studio"))
+        workspace.channels[0].turns = [turn]
+        let answer = WidgetSnapshot(workspace: workspace, now: now).lastAnswer
+        assert(answer?.excerpt == "Finished summary" && answer?.date == finishedAt)
+        assert(
+            answer?.deepLink
+                == BlotLink.worker(channel: workspace.selected, turn: turn.id, worker: worker.id).url)
+        workspace.channels[0].turns[0].workers[0].revisions = [
+            RevisionStamp(offset: 0, generation: UUID(), updated: finishedAt, phase: .partial)
+        ]
+        assert(WidgetSnapshot(workspace: workspace, now: now).lastAnswer == nil)
     }
 
     private static func checkStorage(_ snapshot: WidgetSnapshot) throws {

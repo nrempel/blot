@@ -132,12 +132,15 @@ struct WidgetSnapshot: Codable, Equatable {
             var latest: LastAnswer?
             for channel in workspace.channels where channel.archived != true {
                 for turn in channel.turns {
-                    for worker in turn.workers where worker.phase == .finished {
-                        let current = worker.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                    for worker in turn.workers {
+                        let current =
+                            worker.phase == .finished
+                            ? worker.answer.trimmingCharacters(in: .whitespacesAndNewlines) : ""
                         let saved =
                             current.isEmpty
                             ? worker.savedAnswers.first {
-                                $0.text.contains { !$0.isWhitespace }
+                                ($0.phase == .finished || ($0.phase == nil && worker.phase == .finished))
+                                    && $0.text.contains { !$0.isWhitespace }
                             } : nil
                         let date = saved == nil ? worker.updated ?? turn.date : saved?.date ?? turn.date
                         if let latest, latest.date >= date { continue }
