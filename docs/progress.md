@@ -1,5 +1,19 @@
 # Blot development log
 
+## What works end to end?
+
+Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the release criteria. A simulator build proves compilation. A controlled response stream exercises the client. Neither establishes live plan access.
+
+| User goal | Evidence so far | Still to prove |
+| --- | --- | --- |
+| Give Blot a job from my phone | Local drafts survive relaunch. The [signed-out simulator](#isolate-safari-dismissal-after-reaching-openai) reached the real OpenAI login page. [Controlled sign-in](#signed-identity-through-the-offline-sign-in-journey) exercised credential and tool handling. | [Private session](device-checks.md#observe-a-private-session) with an eligible account, followed by signed iPhone verification of callback, plan consent, model list, streaming, a tool result and revocation. |
+| Change direction without losing other work | [Two controlled streams](#preserve-model-and-delivery-history-when-steering) exercised a correction, sibling completion and interruption recovery. | [Live steering](device-checks.md#foreground-work), cancellation and usage recovery. |
+| Get an answer I can check | [Anonymous GitHub reads](#keep-the-question-with-a-public-investigation) returned real commits and pull request associations. Source selection and draft recovery passed. | Send selected evidence with a live grant and verify citations, limitations and recovery from partial results. Private account connections remain separate. |
+| Leave a responsibility with Blot | Channel briefs, local follow-ups and [public checks on return](#opt-in-return-checks) are implemented. A [private browser experiment](#read-only-recovery-across-swift-process-exits) recovers isolated read-only snapshots. | Interactive computers, browser handoff, execution while the phone is closed, approved remote writes and private sync remain open. |
+| Rely on the interface every day | [Reviewed captures](../README.md) and local state tests cover selected flows. | [Accessibility and continuity](device-checks.md#local-behavior) on device, plus one batched review of outstanding visual changes. |
+
+The chronological engineering log follows. Use [device checks](device-checks.md) for the release walkthrough. Keep all account data and callback URLs out of reports.
+
 ## Baseline c4f9f0a
 
 Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspected all four [baseline captures](https://github.com/nrempel/blot/actions/runs/52924021517). Keep full-width native conversation. Replace the disabled composer, inert destinations and unrequested publication with concurrent work, explicit routing and evidence.
@@ -900,3 +914,9 @@ The earlier query searched all buttons for Done before checking Close. [Apple do
 Record the selected model with each newly dispatched generation in the local checkpoint. A correction that replaces a response before the first words arrive now leaves an expandable attempt under its original instruction. Earlier partial answers keep their model and interruption label. Model selection describes the request, and the separate response-start time appears only after a provider event. Receipts stay out of model context.
 
 The local suite, strict formatting and parsing passed. A controlled two-stream test changed the selected model before steering one worker, completed the sibling, interrupted the revision before its first words and verified model attribution, retry and another correction after reopening. Verify the history labels with a live account and large text. [Safari selector portable CI](https://github.com/nrempel/blot/actions/runs/53070506754) passed.
+
+## Signed-out Release result at 3fc8f45
+
+[Signed-out run](https://github.com/nrempel/blot/actions/runs/53070505880) compiled the plan and model changes. The test restored the draft and saw the browser. Safari reported initial load. XCTest did not recognize a login form or a matching native Close control and failed at line 445 before tapping. This does not establish why the earlier tap failed. Dismissal, live approval and plan usage remain unverified. No credentials, screenshots or distribution. Use the [private interactive check](device-checks.md#sign-in-without-a-phone) before spending more hosted time on this path.
+
+[Worker history CI](https://github.com/nrempel/blot/actions/runs/53070878072) passed at a6f3015. The latest worker thread labels still need Xcode compilation and native review.
