@@ -115,6 +115,10 @@ Turn on **Also when another channel is open** to include this repository when yo
 
 To let your iPhone check while you’re using other apps, turn on **Check in the background** as well. You need Background App Refresh enabled and your phone unlocked. iOS decides whether and when to wake Blot. **Eligible again** shows the earliest allowed time. All three options share one daily limit per channel. Turning off **Also when another channel is open** clears background permission too.
 
+To take a break, choose **Pause checks** under **Check when I return**, or type “pause until Monday” in a plain message in the source channel. Tap the calendar button and confirm the repository and date. You can name any weekday or tomorrow. The weekday means the next occurrence at local midnight. Use “resume checks” to lift a pause or “stop these reports” to turn automatic checks off. These exact English phrases open a local confirmation when applicable. Longer questions and replies to workers remain ordinary messages.
+
+Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
+
 If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision

@@ -1479,6 +1479,42 @@ final class Store: ObservableObject {
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
     }
 
+    func applyTiming(_ proposal: CheckTiming, now: Date = .now, calendar: Calendar = .current) throws {
+        let permission = proposal.permission
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away,
+            channel.id == proposal.channel, channel.onReturn == permission, channel.archived != true,
+            permission.repo == channel.repo, permission.owner == state.owner,
+            proposal.draft == nil || channel.timingProposal(now: now, calendar: calendar) == proposal,
+            let index = state.channels.firstIndex(where: { $0.id == proposal.channel })
+        else { throw Problem("The check changed. Review its timing again.") }
+        var next = state
+        switch proposal.action {
+        case .pause(let date):
+            guard date > now else { throw Problem("Choose a future date.") }
+            next.channels[index].onReturn?.pausedUntil = date
+        case .resume:
+            guard let until = permission.pausedUntil, until > now else {
+                throw Problem("The pause has ended.")
+            }
+            next.channels[index].onReturn?.pausedUntil = nil
+        case .stop: next.channels[index].onReturn = nil
+        }
+        var stop: UUID?
+        if proposal.action != .resume, let check = channel.repositoryCheck,
+            check.active, check.permission == permission.id
+        {
+            stop = check.id
+            next.channels[index].repositoryCheck = nil
+        }
+        if proposal.draft != nil { next.channels[index].draft = "" }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save this change. Check your storage and try again.")
+        }
+        state = next
+        if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
+    }
+
     func setBackgroundCheck(_ enabled: Bool, permission: ReturnCheck, in id: UUID) {
         guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch,
             channel.id == id, channel.onReturn == permission, permission.onAppReturn == true,
@@ -1666,6 +1702,7 @@ final class Store: ObservableObject {
         if let automatic {
             check.permission = automatic.permission.id
             next.channels[index].onReturn?.attempted = automatic.date
+            next.channels[index].onReturn?.pausedUntil = nil
             next.channels[index].onReturn?.lastInBackground = background ? true : nil
         }
         next.channels[index].repositoryCheck = check

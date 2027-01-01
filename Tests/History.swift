@@ -965,3 +965,87 @@ extension HistoryChecks {
         print("Background refresh honors independent consent, owner, daily limit, cancellation and recovery")
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func checkPause() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let saturday = calendar.date(from: DateComponents(year: 2027, month: 3, day: 13))!
+        let monday = calendar.date(from: DateComponents(year: 2027, month: 3, day: 15))!
+        assert(monday.timeIntervalSince(saturday) == 47 * 3600)
+        let store = Store(localFolder: root)
+        let repo = "example/project"
+        let id = store.channel.id
+        let history = try PublicHistory(repo, until: saturday.addingTimeInterval(-600))
+        store.channel.repo = repo
+        store.channel.turns = [
+            Turn(
+                prompt: "Check",
+                workers: [
+                    Worker(
+                        title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                        answer: "Complete", coverage: history.range, limitedCoverage: false,
+                        sourceWindow: history.window)
+                ])
+        ]
+        store.setCheckOnReturn(true, repo: repo, in: id, now: saturday)
+        store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: id)
+        store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: id)
+        store.channel.draft = "Pause until Monday."
+        let pause = store.channel.timingProposal(now: saturday, calendar: calendar)!
+        assert(pause.action == .pause(monday))
+        assert(
+            store.channel.timingProposal(now: monday, calendar: calendar)?.action
+                == .pause(monday.addingTimeInterval(7 * 86400)))
+        for other in ["Please explain pause until Monday", "Pause until Monday and send the report", "Stop"] {
+            store.channel.draft = other
+            assert(store.channel.timingProposal(now: saturday, calendar: calendar) == nil)
+            rejects { try store.applyTiming(pause, now: saturday, calendar: calendar) }
+        }
+        store.channel.draft = pause.draft!
+        try store.applyTiming(pause, now: saturday, calendar: calendar)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.draft.isEmpty && restored.nextPublicRefresh(at: saturday) == monday)
+        assert(restored.channel.onReturn?.attempted == nil)
+        let early: PublicHistory.Read = { _ in fatalError("Read before the agreed day") }
+        restored.checkOnReturn(now: saturday, read: early)
+        await restored.refreshPublicHistory(
+            now: monday.addingTimeInterval(-1), available: { true }, read: early)
+        assert(restored.channel.repositoryCheck == nil)
+        var start: String?
+        let read: PublicHistory.Read = { request in
+            let url = request.url!
+            start =
+                URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first {
+                    $0.name == "since"
+                }?.value
+            return (
+                Data("[]".utf8),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        await restored.refreshPublicHistory(now: monday, available: { true }, read: read)
+        assert(start == ISO8601DateFormatter().string(from: history.window.end.addingTimeInterval(-1)))
+        assert(restored.channel.onReturn?.pausedUntil == nil)
+        restored.channel.draft = "Unsent"
+        try restored.applyTiming(
+            CheckTiming(
+                channel: id, permission: restored.channel.onReturn!,
+                action: .pause(monday.addingTimeInterval(3600)), draft: nil), now: monday)
+        assert(
+            restored.channel.draft == "Unsent"
+                && restored.channel.onReturn?.next == monday.addingTimeInterval(86400))
+        for text in ["resume checks", "stop these reports"] {
+            restored.channel.draft = text
+            let change = restored.channel.timingProposal(now: monday, calendar: calendar)!
+            try restored.applyTiming(change, now: monday, calendar: calendar)
+            assert(restored.channel.onReturn?.pausedUntil == nil && restored.channel.draft.isEmpty)
+        }
+        assert(restored.channel.onReturn == nil && restored.channel.commitChecks?.first?.result == .unchanged)
+        print(
+            "Check pauses preserve consent, drafts, daily limits and full coverage across daylight saving time"
+        )
+    }
+}

@@ -233,6 +233,8 @@ While signed out, run **Check in channel** and open a complete list. Deselect on
 
 4. After another complete review, turn on **Also when another channel is open**. Leave an unsent message in a different channel and reopen Blot when the source is due. Verify that the message stays visible, new commits appear only in the source channel, and an unchanged result stays quiet. Repeat with the additional switch off. Confirm disabling this permission leaves the original 24-hour limit intact.
 
+5. Type “pause until Monday” in a plain draft with automatic checks enabled. Cancel and check the text remains. Confirm on the second attempt, reopen the workspace and check the local date under the channel title. Verify the channel stays quiet while paused. Resume and confirm the previous daily limit still applies. Try “stop these reports” and verify earlier saved results remain. No model request should run.
+
 ## Verify a background public read
 
 After a complete review, enable both return options and confirm **Check in the background** starts off. Enable it before opening the source channel again. Switch apps, leave the iPhone unlocked and let iOS decide when to deliver Background App Refresh. For a controlled check use Apple’s [background task testing guidance](https://developer.apple.com/documentation/backgroundtasks/starting-and-terminating-tasks-during-development). Record a simulated wake separately from natural delivery.

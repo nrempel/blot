@@ -2054,7 +2054,60 @@ struct ReturnCheck: Codable, Equatable {
     var onAppReturn: Bool?
     var background: Bool?
     var lastInBackground: Bool?
-    var next: Date? { attempted?.addingTimeInterval(86400) }
+    var pausedUntil: Date?
+    var next: Date? {
+        let daily = attempted?.addingTimeInterval(86400)
+        guard let pausedUntil else { return daily }
+        return max(pausedUntil, daily ?? .distantPast)
+    }
+}
+
+struct CheckTiming: Equatable {
+    enum Action: Equatable {
+        case pause(Date)
+        case resume, stop
+    }
+    let channel: UUID
+    let permission: ReturnCheck
+    let action: Action
+    let draft: String?
+}
+
+extension Channel {
+    // Only complete, unambiguous phrases in a plain channel draft get a local review.
+    func timingProposal(now: Date = .now, calendar: Calendar = .current) -> CheckTiming? {
+        guard let permission = onReturn, permission.repo == repo, archived != true,
+            target == nil, reference == nil, passage == nil, !includeSource, parallelReview != true,
+            preparedFollowUps == nil, draft.utf8.count <= 80
+        else { return nil }
+        let phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
+        let action: CheckTiming.Action
+        switch phrase {
+        case "stop these reports", "stop automatic checks", "stop checking this repository": action = .stop
+        case "resume checks", "resume automatic checks":
+            guard let until = permission.pausedUntil, until > now else { return nil }
+            action = .resume
+        default:
+            guard
+                let prefix = ["pause until ", "pause checks until ", "pause automatic checks until "]
+                    .first(where: { phrase.hasPrefix($0) })
+            else { return nil }
+            let day = String(phrase.dropFirst(prefix.count))
+            let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+            let offset: Int
+            if day == "tomorrow" {
+                offset = 1
+            } else if let index = days.firstIndex(of: day) {
+                offset = (index + 7 - calendar.component(.weekday, from: now)) % 7 + 1
+            } else {
+                return nil
+            }
+            guard let date = calendar.date(byAdding: .day, value: offset, to: now) else { return nil }
+            action = .pause(calendar.startOfDay(for: date))
+        }
+        return CheckTiming(channel: id, permission: permission, action: action, draft: draft)
+    }
 }
 
 struct CommitCheck: Codable, Equatable, Identifiable {

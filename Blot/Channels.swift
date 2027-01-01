@@ -371,6 +371,32 @@ private struct ReturnCheckSettings: View {
                 }
                 Section {
                     if let permission = store.channel.onReturn {
+                        if let date = permission.pausedUntil, date > Date.now {
+                            LabeledContent("Paused until") {
+                                Text(date, format: .dateTime.month().day().hour().minute().timeZone())
+                            }
+                            Button("Resume checks", systemImage: "play") {
+                                PublicRefresh.apply(
+                                    CheckTiming(
+                                        channel: channel, permission: permission, action: .resume, draft: nil),
+                                    to: store)
+                            }
+                        } else {
+                            Menu("Pause checks", systemImage: "pause") {
+                                ForEach([1, 7, 30], id: \.self) { days in
+                                    if let end = Calendar.current.date(
+                                        byAdding: .day, value: days, to: Date.now)
+                                    {
+                                        Button(days == 1 ? "For one day" : "For " + String(days) + " days") {
+                                            PublicRefresh.apply(
+                                                CheckTiming(
+                                                    channel: channel, permission: permission,
+                                                    action: .pause(end), draft: nil), to: store)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if let attempted = permission.attempted, let next = permission.next {
                             LabeledContent(
                                 permission.lastInBackground == true
@@ -379,7 +405,7 @@ private struct ReturnCheckSettings: View {
                             LabeledContent(
                                 permission.background == true ? "Eligible again" : "Next visit after"
                             ) { Text(next.formatted()) }
-                        } else {
+                        } else if (permission.pausedUntil ?? .distantPast) <= Date.now {
                             Label(
                                 permission.background == true
                                     ? "At the next opportunity"
@@ -560,7 +586,11 @@ struct Details: View {
                         ReturnCheckSettings(channel: store.channel.id, repo: repo)
                     } label: {
                         LabeledContent(
-                            "Check when I return", value: store.channel.onReturn == nil ? "Off" : "On")
+                            "Check when I return",
+                            value: store.channel.onReturn == nil
+                                ? "Off"
+                                : ((store.channel.onReturn?.pausedUntil ?? .distantPast) > Date.now
+                                    ? "Paused" : "On"))
                     }
                 }
                 if let checks = store.channel.commitChecks, !checks.isEmpty {

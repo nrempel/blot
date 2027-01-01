@@ -88,6 +88,13 @@ struct BlotApp: App {
         }
     }
 
+    static func apply(_ proposal: CheckTiming, to store: Store) {
+        do {
+            try store.applyTiming(proposal)
+            schedule(store)
+        } catch { store.issue = error.localizedDescription }
+    }
+
     static func run(_ workspace: WorkspaceHub) async {
         let store = workspace.current
         guard store.historyAvailable else { return }
@@ -144,6 +151,7 @@ struct Conversation: View {
     @State private var capture: Capture?
     @State private var answerCapture: AnswerCapture?
     @State private var planReview: FollowUpReview?
+    @State private var timing: CheckTiming?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var revisit: Revisit?
@@ -502,7 +510,8 @@ struct Conversation: View {
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             !channels, attentionTarget == nil, pageDestination == nil, !accounts, !details, !brief,
-            capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil, !showingDrafts,
+            capture == nil, answerCapture == nil, planReview == nil, timing == nil, movingDraft == nil,
+            !showingDrafts,
             reviewingShare == nil,
             reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
@@ -771,7 +780,22 @@ struct Conversation: View {
         }
     }
 
+    private var sendIcon: String {
+        if channel.requestsStop { return "stop.fill" }
+        if channel.timingProposal() != nil { return "calendar.badge.clock" }
+        return channel.needsFollowUpReview ? "doc.text.magnifyingglass" : "arrow.up"
+    }
+
+    private var sendLabel: String {
+        if channel.requestsStop { return "Stop task" }
+        if channel.timingProposal() != nil { return "Review automatic checks" }
+        return channel.needsFollowUpReview ? "Review draft" : (ready ? "Send" : store.accountStatus.action)
+    }
+
     private var canSend: Bool {
+        if channel.timingProposal() != nil {
+            return !store.identityMismatch && !login.busy && !store.loading && !store.readingFile
+        }
         if channel.requestsStop { return true }
         if store.needsModelChoice && !channel.needsFollowUpReview { return false }
         return !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
@@ -1116,6 +1140,9 @@ struct Conversation: View {
                         } else {
                             store.submit()
                         }
+                    } else if let proposal = channel.timingProposal() {
+                        focused = false
+                        timing = proposal
                     } else if let review = channel.followUpReview {
                         focused = false
                         planReview = review
@@ -1132,26 +1159,65 @@ struct Conversation: View {
                         store.discover()
                     }
                 } label: {
-                    Image(
-                        systemName: channel.requestsStop
-                            ? "stop.fill"
-                            : (channel.needsFollowUpReview ? "doc.text.magnifyingglass" : "arrow.up")
-                    ).font(.headline.bold())
+                    Image(systemName: sendIcon).font(.headline.bold())
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(width: 36, height: 36)
                         .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
                             width: 44, height: 44
                         ).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(
-                    channel.requestsStop
-                        ? "Stop task"
-                        : (channel.needsFollowUpReview
-                            ? "Review draft" : (ready ? "Send" : store.accountStatus.action))
-                ).accessibilityIdentifier("send")
-                    .disabled(!canSend)
+                }.buttonStyle(.plain).accessibilityLabel(sendLabel)
+                    .accessibilityIdentifier("send").disabled(!canSend)
+                    .alert(
+                        timing?.prompt ?? "Automatic checks",
+                        isPresented: Binding(
+                            get: { timing != nil }, set: { if !$0 { timing = nil } }
+                        ), presenting: timing
+                    ) { proposal in
+                        Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
+                            PublicRefresh.apply(proposal, to: store)
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { proposal in
+                        Text(proposal.explanation)
+                    }
             }
             .padding(5).modifier(WritingSurface())
         }.padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+extension CheckTiming {
+    fileprivate var label: String {
+        switch action {
+        case .pause: "Pause checks"
+        case .resume: "Resume checks"
+        case .stop: "Stop checks"
+        }
+    }
+
+    fileprivate var prompt: String {
+        switch action {
+        case .pause(let date): "Pause until " + date.formatted(date: .long, time: .omitted) + "?"
+        case .resume: "Resume automatic checks?"
+        case .stop: "Stop automatic checks?"
+        }
+    }
+
+    fileprivate var explanation: String {
+        let detail: String
+        switch action {
+        case .pause(let date):
+            detail =
+                "Automatic reads pause until "
+                + date.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
+                + ". Your next check includes the missed dates."
+        case .resume:
+            detail =
+                "Allow automatic reads again at the next eligible opportunity. The daily limit still applies."
+        case .stop:
+            detail = "Turn off return and background checks. Saved results stay in this channel."
+        }
+        return permission.repo + "\n\n" + detail + " This message stays out of ChatGPT."
     }
 }
 
