@@ -271,45 +271,63 @@ class Pairing(unittest.TestCase):
     def test_independent_live(self):
         archive = self.root / "swift"
         archive.mkdir()
-        page = PAGES[0]
-        folder = self.root / self.job
+        jobs = [(self.job, PAGES[0]), (str(uuid4()), PAGES[1])]
+        codes = ["01234567", "87654321"]
+        released = set()
         try:
-            with host_process(self.root, [(self.job, page)], [self.private[-1]], independent=True):
-                grant = self.request()[1]
-                due = int(time.time()) + 7
-                path = client("private-reserve", archive, {
-                    "invitation": self.payload, "due": due, "independent": True})
-                self.assertEqual(path, self.path + "/at/" + str(due) + "/independent")
-                status, receipt = self.request(path, "PUT", page, Authorization="Bearer " + grant["secret"])
-                self.assertEqual((status, receipt["status"], receipt["independent"]), (202, "scheduled", True))
+            with host_process(self.root, jobs, codes, independent=True):
+                due = int(time.time()) + 10
+                for index, (key, page) in enumerate(jobs):
+                    grant = self.request(body=codes[index])[1]
+                    action = ["private-reserve", "private-add"][index]
+                    path = client(action, archive, {
+                        "invitation": self.payload, "due": due, "independent": True})
+                    self.assertEqual(path, "/v1/snapshots/" + key + "/at/" + str(due) + "/independent")
+                    status, receipt = self.request(path, "PUT", page, Authorization="Bearer " + grant["secret"])
+                    self.assertEqual((status, receipt["status"], receipt["independent"]), (202, "scheduled", True))
             self.assertLess(time.time(), due)
-            self.assertFalse((folder / "claimed.json").exists())
-            for _ in range(100):
-                if (folder / "source.json").exists() or (folder / "evidence.json").exists():
+            for key, _ in jobs:
+                self.assertFalse((self.root / key / "claimed.json").exists())
+            # No phone or listener checks status. Both waiters must commit results.
+            for _ in range(155):
+                if all((self.root / key / "evidence.json").exists() for key, _ in jobs):
                     break
                 time.sleep(1)
-            self.assertTrue((folder / "source.json").exists())
-            with session(self.root, self.job, page, private=self.private):
-                renewed = self.request()[1]
-                invitation = self.payload
-                self.assertFalse(renewed["canStart"])
-                for _ in range(60):
-                    status, receipt = self.request(self.path, "GET", None, Authorization="Bearer " + renewed["secret"])
-                    if receipt.get("status") != "running":
-                        break
-                    time.sleep(1)
-                self.assertEqual((status, receipt["status"]), (200, "finished"))
-                self.assertEqual(client("private-recover", archive, {
-                    "invitation": invitation, "result": self.payload}), "recovered")
-            self.assertEqual(client("attach", archive, self.job), "attached " + page)
-            print("Independent Chromium read started after both Swift and host processes exited")
-        finally:
-            if folder.exists() and (folder / "schedule.json").exists():
-                reconcile(self.root, self.job, "stop")
-            if (folder / "source.json").exists():
+            for key, page in jobs:
+                folder = self.root / key
+                receipt = json.loads((folder / "evidence.json").read_text())
+                self.assertEqual((receipt["id"], receipt["url"], receipt["status"]), (key, page, "finished"))
+                self.assertIn("viewport", receipt["untrustedPage"])
                 container, state = inspect(folder)
-                if state["Status"] == "exited":
-                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+                self.assertEqual(state["Status"], "exited")
+                subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+                released.add(key)
+                (folder / "document.html").unlink()
+            codes = ["01357924", "24681357"]
+            with host_process(self.root, jobs, codes):
+                for index in (1, 0):
+                    key, page = jobs[index]
+                    renewed = self.request(body=codes[index])[1]
+                    invitation = self.payload
+                    self.assertFalse(renewed["canStart"])
+                    status, receipt = self.request("/v1/snapshots/" + key, "GET", None,
+                                                   Authorization="Bearer " + renewed["readSecret"])
+                    self.assertEqual((status, receipt["status"]), (200, "finished"))
+                    self.assertEqual(client("private-recover", archive, {
+                        "invitation": invitation, "result": self.payload}), "recovered")
+            for key, page in jobs:
+                self.assertEqual(client("attach", archive, key), "attached " + page)
+            print("Two independent reads archived without clients and recovered after container removal")
+        finally:
+            for key, _ in jobs:
+                folder = self.root / key
+                if key in released or not (folder / "schedule.json").exists():
+                    continue
+                reconcile(self.root, key, "stop")
+                if (folder / "source.json").exists():
+                    container, state = inspect(folder)
+                    if state["Status"] == "exited":
+                        subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
     @unittest.skipUnless(LIVE, "Pass --live for deferred Chromium")
     def test_scheduled_live(self):

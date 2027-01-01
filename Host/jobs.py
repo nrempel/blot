@@ -169,9 +169,29 @@ def wait_for_read():
     sys.stdout.close()
     while True:
         record = scheduled(root, identifier, "dispatch", approved)
-        if record is None or record["status"] != "scheduled":
+        if record is None:
+            collect_read(root, identifier)
+            return
+        if record["status"] != "scheduled":
             return
         time.sleep(min(2, max(0.05, record["scheduledFor"] - time.time())))
+
+
+def collect_read(root, identifier):
+    """Save evidence while the phone is away. Only observe the claimed job."""
+    deadline = time.monotonic() + 120
+    while True:
+        try:
+            receipt = reconcile(root, identifier)
+            if receipt["status"] not in ("created", "running"):
+                return
+        except (OSError, subprocess.SubprocessError):
+            # A temporary outage is safe to retry for status, never for launch.
+            if time.monotonic() >= deadline:
+                raise
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(2)
 
 
 def scheduled(root, identifier, action="status", approved=None):

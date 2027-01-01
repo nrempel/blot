@@ -135,6 +135,8 @@ Keep the job ID. On the paired Debug iPhone, choose **Read later**, review the a
 
 Keep the computer awake, signed in and connected, with Docker running. This mode installs no service. It cannot survive a restart or a system that ends all processes on logout. A stopped waiter does not restart. Check the job after the scheduled time. A check more than a minute late marks an unclaimed read missed.
 
+After launch the independent process checks the same container for up to two minutes and saves the validated result in `~/.blot-jobs/JOB_ID/evidence.json`. No phone or listener needs to be open. The process never retries the page fetch. If collection times out or Docker becomes unavailable, check the original job before removing the container. Use `python3 Host/jobs.py release JOB_ID` once the browser exits to retain its receipt and remove the container and raw HTML.
+
 After closing the terminal, open a fresh one and run `python3 Host/private_phone.py --resume JOB_ID` to collect the result. Reconnect in the original channel. A saved status key only works while the original listener stays available. This mode has no extended return window and cannot be combined with `--allow-later` or `--allow-return`. Ordinary scheduled reads still use the original terminal.
 
 ### Review two pages in separate channels

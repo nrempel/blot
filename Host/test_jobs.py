@@ -22,6 +22,45 @@ class Jobs(unittest.TestCase):
                      "State": {"Status": "running", "Running": True}}
         self.result = {"title": "Title", "text": "Public evidence", "truncated": False}
 
+    @patch("jobs.time.sleep")
+    @patch("jobs.docker")
+    @patch("jobs.fetch", return_value=b"fixture")
+    def test_collect_after_disconnect(self, fetch, docker, sleep):
+        jobs.submit(self.root, self.key, self.page)
+        exited = dict(self.info, State={"Status": "exited", "Running": False,
+                                        "ExitCode": 0, "FinishedAt": "time"})
+        docker.side_effect = [OSError("offline"), json.dumps([self.info]),
+                              json.dumps([exited]), json.dumps(self.result)]
+        jobs.collect_read(self.root, self.key)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(json.loads((self.folder / "evidence.json").read_text())["untrustedPage"],
+                         self.result)
+        docker.reset_mock()
+        self.assertEqual(jobs.reconcile(self.root, self.key, "stop")["status"], "finished")
+        docker.assert_not_called()
+        fetch.assert_called_once()
+
+    @patch("jobs.time.sleep")
+    @patch("jobs.time.monotonic", side_effect=[0, 121])
+    @patch("jobs.reconcile", return_value={"status": "running"})
+    def test_collection_timeout_leaves_job_alone(self, status, clock, sleep):
+        jobs.collect_read(self.root, self.key)
+        status.assert_called_once_with(self.root, self.key)
+        sleep.assert_not_called()
+        self.assertFalse(self.folder.exists())
+
+    @patch("jobs.docker")
+    @patch("jobs.fetch", return_value=b"fixture")
+    def test_collection_rejects_invalid_output(self, fetch, docker):
+        jobs.submit(self.root, self.key, self.page)
+        exited = dict(self.info, State={"Status": "exited", "Running": False,
+                                        "ExitCode": 0, "FinishedAt": "time"})
+        docker.side_effect = [json.dumps([exited]), json.dumps(dict(self.result, text=""))]
+        with self.assertRaises(ValueError):
+            jobs.collect_read(self.root, self.key)
+        self.assertFalse((self.folder / "evidence.json").exists())
+        fetch.assert_called_once()
+
     @patch("jobs.start_waiter", side_effect=OSError("Worker unavailable"))
     @patch("jobs.launch")
     def test_independent_start_failure(self, launch, start):
