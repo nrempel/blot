@@ -6,11 +6,11 @@ struct Channels: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var creating = false
-    @State private var needs = false
     @State private var planning = false
     @State private var showArchive = false
     @State private var completing: AttentionItem?
     @State private var actionError: String?
+    @Binding var needs: Bool
     @Binding var selection: AttentionItem.Target?
     @Binding var pageDestination: PageReview?
 
