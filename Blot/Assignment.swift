@@ -58,10 +58,15 @@ struct Assignment: View {
             ForEach(Array((turn.workers.first?.references ?? []).enumerated()), id: \.element.id) {
                 index, link in
                 if let source = store.state.reviewed(link, in: store.channel.id) {
-                    Button(
-                        "Answer " + String(index + 1) + " · " + source.channelName, systemImage: "text.quote"
-                    ) { showSource(link) }
-                    .font(.subheadline)
+                    if link.formatSample == true {
+                        DisclosureGroup(link.label(at: index)) {
+                            Text(verbatim: source.excerpt).textSelection(.enabled)
+                        }.font(.subheadline)
+                    } else {
+                        Button(link.label(at: index) + " · " + source.channelName, systemImage: "text.quote")
+                        { showSource(link) }
+                        .font(.subheadline)
+                    }
                 } else {
                     Text("Answer " + String(index + 1) + " unavailable").font(.subheadline).foregroundStyle(
                         .secondary)

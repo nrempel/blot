@@ -502,6 +502,7 @@ struct RevisitSheet: View {
     let prepared: (String?) -> Void
     @State private var selected: UUID?
     @State private var drafts: [UUID: String] = [:]
+    @State private var includeSample = false
     @State private var issue: String?
 
     var body: some View {
@@ -550,8 +551,28 @@ struct RevisitSheet: View {
                         Text("New draft")
                     } footer: {
                         Text(
-                            "Only your instructions are copied. Check dates and choose any sources again. Nothing has run."
+                            "Check dates and choose fresh sources before sending. Nothing has run."
                         )
+                    }
+                    if let link = review.sampleLink,
+                        let sample = store.state.reviewed(link, in: review.channel)
+                    {
+                        Section {
+                            Toggle("Use this format", isOn: $includeSample)
+                                .accessibilityIdentifier("use-version-format")
+                            if includeSample {
+                                DisclosureGroup("Text to include") {
+                                    Text(verbatim: sample.excerpt).textSelection(.enabled)
+                                }
+                                if sample.truncated {
+                                    Text("Only the first 6,000 characters are included.").font(.footnote)
+                                }
+                            }
+                        } footer: {
+                            Text(
+                                "If enabled, OpenAI receives the excerpt when you send. It may contain private details. Blot skips this request in recent context while the example is attached."
+                            )
+                        }
                     }
                     let saving = store.draftToSave(in: review.channel)
                     if store.canRevisit || saving != nil {
@@ -597,7 +618,8 @@ struct RevisitSheet: View {
 
     private func prepare(_ worker: Worker, _ text: String, _ repo: String?, _ saving: DraftToSave?) {
         do {
-            try store.prepareAgain(review, worker: worker, text: text, saving: saving)
+            try store.prepareAgain(
+                review, worker: worker, text: text, saving: saving, includeSample: includeSample)
             prepared(repo)
             dismiss()
         } catch { issue = error.localizedDescription }

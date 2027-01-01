@@ -1178,7 +1178,9 @@ struct Conversation: View {
                         } else {
                             Label(
                                 sources.count == 1
-                                    ? "Answer from " + (sources.first?.channelName ?? "")
+                                    ? (sources.first?.link.formatSample == true
+                                        ? "Format example"
+                                        : "Answer from " + (sources.first?.channelName ?? ""))
                                     : String(sources.count) + " earlier answers", systemImage: "text.quote")
                         }
                         Spacer()

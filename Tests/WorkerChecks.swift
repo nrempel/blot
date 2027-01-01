@@ -2787,3 +2787,77 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    @MainActor static func checkFormatExample() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let version = UUID()
+        var report = Worker(
+            title: "Report", instructions: ["Brief me", "Later correction"],
+            phase: .finished, answer: "New private response")
+        report.passage = try Passage(name: "Earlier", bytes: Data("Old private file".utf8))
+        report.previous = ["Example start " + String(repeating: "a", count: 6050) + "Hidden end"]
+        report.answerPositions = [0]
+        report.revisions = [RevisionStamp(offset: 0, generation: version, updated: nil, phase: .finished)]
+        let sibling = Worker(
+            title: "Second", instructions: ["Other"], phase: .finished, answer: "Sibling output")
+        let turn = Turn(prompt: "Brief me", workers: [report, sibling])
+        let unrelated = Worker(
+            title: "Prior", instructions: ["Previous"], phase: .finished, answer: "Allowed history")
+        store.channel.turns = [Turn(prompt: "Previous", workers: [unrelated]), turn]
+        store.channel.draft = "Another draft"
+        let review = store.reminderReview(turn.id, version: version.uuidString)!
+        let link = review.sampleLink!
+        let origin = store.channel.id
+        var plain = link
+        plain.formatSample = nil
+        assert(store.state.reviewed(plain, in: origin) == nil)
+        assert(store.state.reviewed(link, in: UUID()) == nil)
+        let saving = store.draftToSave(in: origin)!
+        let text = "New report"
+        rejects {
+            try store.prepareAgain(review, worker: sibling, text: text, saving: saving, includeSample: true)
+        }
+        try store.prepareAgain(review, worker: report, text: text, saving: saving, includeSample: true)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.references == [link] && restored.channel.draft == text)
+        assert(restored.channel.passage == nil && restored.channel.savedDrafts?.first?.text == saving.text)
+        let sample = restored.state.reviewed(link, in: origin)!
+        assert(sample.truncated && sample.excerpt.count == 6000 && sample.link == link)
+        assert(restored.selectAnswer(link, in: origin, adding: false))
+        assert(restored.channel.references.isEmpty)
+        assert(restored.selectAnswer(link, in: origin, adding: true))
+        restored.accountStatus = .enabled("Fixture")
+        restored.model = "Current"
+        restored.reviewDraft()
+        let draft = restored.draftReview!
+        assert(draft.history == [unrelated] && draft.excerpts == [sample])
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            restored.confirmDraft(draft.id, choices: .init())
+            try await Responses.waitFor { !wire.bodies.isEmpty }
+            let body = try JSONSerialization.jsonObject(with: wire.bodies.values.first!) as! [String: Any]
+            let input = body["input"] as! [[String: String]]
+            assert(input.last?["content"]?.hasSuffix(sample.excerpt) == true)
+            let joined = input.compactMap { $0["content"] }.joined(separator: " ")
+            assert(joined.contains("formatting example") && joined.contains("Allowed history"))
+            for excluded in [
+                "New private response", "Sibling output", "Old private file", "Hidden end",
+                "Later correction", "Another draft",
+            ] {
+                assert(!joined.contains(excluded))
+            }
+            wire.calls.values.first!.finish()
+            try await Responses.waitFor { restored.channel.runningCount == 0 }
+        }
+        let request = restored.channel.turns.last!.workers[0]
+        restored.channel.turns[1].workers[0].revisions = nil
+        assert(restored.state.reviewed(link, in: origin) == nil)
+        rejects { _ = try restored.state.input(for: request, in: restored.channel) }
+        print(
+            "Pinned format example, bounded wire excerpt, scoped history, deleted revision and draft recovery passed"
+        )
+    }
+}

@@ -161,7 +161,7 @@ struct DraftReview: Identifiable {
     let model: String
     let excerpts: [ResultSummary]
 
-    var history: [Worker] { snapshot.recentExchanges() }
+    var history: [Worker] { snapshot.recentExchanges(excludingSamples: snapshot.references) }
 
     func scope(_ choices: RequestChoices) -> Channel { choices.applying(to: snapshot) }
 
@@ -604,7 +604,10 @@ final class Store: ObservableObject {
             && pendingReview == nil && draftReview == nil && direction == nil
     }
 
-    func prepareAgain(_ review: Revisit, worker: Worker, text: String, saving: DraftToSave? = nil) throws {
+    func prepareAgain(
+        _ review: Revisit, worker: Worker, text: String, saving: DraftToSave? = nil,
+        includeSample: Bool = false
+    ) throws {
         guard channel.archived != true, revisit(review.id, choice: review.choice) == review,
             review.options.contains(worker),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -613,6 +616,12 @@ final class Store: ObservableObject {
         var next = state
         guard canChangeDraft, next.channels[index].makeRoom(saving: saving, owner: state.owner)
         else { throw Problem("Check the current draft first. It’s still here.") }
+        if includeSample {
+            guard let link = review.sampleLink, link.worker == worker.id,
+                state.reviewed(link, in: review.channel) != nil
+            else { throw Problem("Review the saved version again before adding it.") }
+            next.channels[index].references = [link]
+        }
         next.channels[index].draft = text
         guard checkpointState(next) else {
             scheduleSave()

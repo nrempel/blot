@@ -182,7 +182,7 @@ struct WorkerThread: View {
         ForEach(Array(worker.references.enumerated()), id: \.element.id) { index, link in
             if let origin = store.state.reviewed(link, in: route.channel) {
                 Text(
-                    "Answer " + String(index + 1) + " from " + origin.channelName
+                    link.label(at: index) + " from " + origin.channelName
                         + " · Included in the first request"
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -450,7 +450,7 @@ struct ReplyReviewSheet: View {
     private var answerReview: some View {
         Section {
             ForEach(Array(review.original.references.enumerated()), id: \.element.id) { index, link in
-                let name = "Answer " + String(index + 1)
+                let name = link.label(at: index)
                 if let source = review.excerpts.first(where: { $0.link == link }) {
                     VStack(alignment: .leading, spacing: 10) {
                         Toggle(
@@ -734,7 +734,7 @@ struct DraftReviewSheet: View {
                     }
                 }
                 ForEach(Array(review.excerpts.enumerated()), id: \.element.id) { index, result in
-                    DisclosureGroup("Answer " + String(index + 1) + " · " + result.channelName) {
+                    DisclosureGroup(result.link.label(at: index) + " · " + result.channelName) {
                         Text(result.excerpt).textSelection(.enabled)
                     }
                 }

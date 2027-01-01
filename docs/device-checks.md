@@ -420,3 +420,7 @@ Follow the [private pairing instructions](../Host/README.md#pair-a-debug-iphone-
 ## Catch up on a busy public source
 
 Save a question with a check spanning more than 40 public commits. Open the partial result in **Needs you**. Use **Preview earlier half** until complete. Deselect one title and verify **Mark reviewed and continue** disappears. Select all, read both ranges with VoiceOver and cancel. Reopen the original partial result, repeat and confirm. Switch channels. Check that **Saved checks** contains the earlier period and the pending result ends on the original end date. Test disconnection during the new read. After relaunch retry that range only. Check that the saved question and newer composer text survive.
+
+## Reuse the format of a saved version
+
+Choose an earlier finished version of a revised answer under **Work and results**. Set a weekly reminder. Revise the answer again and open the reminder. Verify the original version and instructions. Check **Use this format** starts off. Turn it on and expand **Text to include** with VoiceOver and accessibility text. Prepare a draft with another plain draft already open. Reopen Blot, check the saved draft and review the example above the composer. Confirm the request preview omits the rest of the original assignment and retains unrelated eligible history. Remove the example and verify normal history returns. Nothing should send during these steps.

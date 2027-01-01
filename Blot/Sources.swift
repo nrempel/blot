@@ -815,7 +815,7 @@ struct ResultPicker: View {
                         if let result = store.state.reviewed(link, in: channelID) {
                             NavigationLink(value: link) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Answer " + String(index + 1) + " · " + result.channelName)
+                                    Text(link.label(at: index) + " · " + result.channelName)
                                         .font(.subheadline.weight(.medium))
                                     Text(result.excerpt).lineLimit(2).foregroundStyle(.secondary)
                                 }
@@ -847,7 +847,7 @@ struct ResultPicker: View {
     @ViewBuilder private var candidates: some View {
         if selected.count < ResultLink.limit {
             if let matches {
-                let available = matches.filter { !selected.contains($0) }
+                let available = matches.filter { match in !selected.contains { $0.id == match.id } }
                 if available.isEmpty {
                     ContentUnavailableView(
                         query.isEmpty ? "No more answers" : "No matches", systemImage: "text.quote",
