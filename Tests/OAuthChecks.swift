@@ -529,6 +529,17 @@ enum OAuthChecks {
         let single = try await connect(world, connections)
         world.rotate = true
         check(single.refresh == nil)
+        // Without a refresh token the access token serves until it expires.
+        let late = (single.expires ?? .now).addingTimeInterval(-30)
+        check(try await connections.token(single.id, for: AuthWorld.endpoint, now: late) == single.access)
+        check((try await connections.grant(single.id))?.connected == true)
+        // A refused replacement can be cleared so sign-in is offered again.
+        let spare = try await connect(world, connections)
+        try await connections.mark(spare.id, tool: "list_tags", readOnly: true)
+        try await connections.expire(spare.id)
+        let cleared = try await connections.grant(spare.id)!
+        check(!cleared.connected && cleared.refresh == nil && cleared.marked == ["list_tags"])
+        try await connections.disconnect(spare.id)
         world.withdraw()
         let authorizer = GrantAuthorizer(connections, account: single.id)
         _ = try? await authorizer.token(for: AuthWorld.endpoint)
@@ -541,7 +552,10 @@ enum OAuthChecks {
         for other in try await connections.grants() where other.id != ended.id {
             try await connections.disconnect(other.id)
         }
-        check(vault.items.keys.sorted() == ["client " + AuthWorld.issuer, "grant " + ended.id.uuidString])
+        check(
+            vault.items.keys.sorted() == [
+                "client " + AuthWorld.issuer + " https://mcp.example.com/mcp", "grant " + ended.id.uuidString,
+            ])
         world.revoked = []
         check(try await connections.disconnect(ended.id))
         check(vault.items.isEmpty, "Grant and registration are gone")

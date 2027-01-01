@@ -59,7 +59,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Keychain
 
-- Remote MCP sign-ins are generic passwords under a separate service, one item per server and account, with the same `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` accessibility. An item holds the access and refresh tokens, the endpoint, the issuer’s endpoints and the public client ID. A dynamically registered client ID is one more item per issuer. None of it enters workspace history, archives, model input, logs, fixtures or screenshots.
+- Remote MCP sign-ins are generic passwords under a separate service, one item per server and account, with the same `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` accessibility. An item holds the access and refresh tokens, the endpoint, the issuer’s endpoints and the public client ID. A dynamically registered client ID is one more item per issuer and server. None of it enters workspace history, archives, model input, logs, fixtures or screenshots.
 
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.

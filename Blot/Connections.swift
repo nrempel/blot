@@ -133,6 +133,7 @@ struct ConnectionSetup: View {
     @State private var plan: OAuthPlan?
     @State private var busy = false
     @State private var problem: String?
+    @State private var work: Task<Void, Never>?
 
     private var endpoint: URL? {
         if let reconnecting { return reconnecting.endpoint }
@@ -158,7 +159,14 @@ struct ConnectionSetup: View {
             }
             .navigationTitle(reconnecting == nil ? "Add a server" : "Sign in again")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        work?.cancel()
+                        dismiss()
+                    }
+                }
+            }
             .interactiveDismissDisabled(busy)
         }
     }
@@ -238,7 +246,7 @@ struct ConnectionSetup: View {
         guard !busy else { return }
         busy = true
         problem = nil
-        Task {
+        work = Task {
             do {
                 let attempt = try await OAuthConnections.device.begin(plan)
                 let callback: URL
@@ -254,6 +262,7 @@ struct ConnectionSetup: View {
                     attempt, callback: callback.absoluteString, label: account, reconnecting: reconnecting?.id
                 )
                 dismiss()
+            } catch is CancellationError {
             } catch { problem = error.localizedDescription }
             busy = false
         }
@@ -282,7 +291,7 @@ struct ConnectionDetail: View {
                 Section {
                     LabeledContent("Server", value: grant.endpoint.absoluteString)
                     LabeledContent("Account", value: grant.label)
-                    LabeledContent("Signs in at", value: URL(string: grant.issuer.issuer)?.host ?? "")
+                    LabeledContent("Signs in at", value: grant.issuer.authorization.host ?? "")
                     LabeledContent(
                         "Permissions",
                         value: grant.scopes.isEmpty ? "Server default" : grant.scopes.joined(separator: " "))
@@ -396,6 +405,8 @@ struct ConnectionDetail: View {
             tools = []
             unannotated = []
             problem = error.localizedDescription
+            // The server refused even a renewed token, so offer sign-in again.
+            if case ConnectorFailure.unauthorized = error { try? await OAuthConnections.device.expire(id) }
         }
         await connector.disconnect()
         self.grant = try? await OAuthConnections.device.grant(id)

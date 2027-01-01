@@ -184,6 +184,7 @@ struct OAuthIssuer: Codable, Equatable {
     let documents: Bool
     let requiresIssuer: Bool
     let offline: Bool
+    let refreshes: Bool
 
     /// Well-known addresses in the order the specification requires.
     static func locations(_ issuer: URL) -> [URL] {
@@ -221,6 +222,7 @@ struct OAuthIssuer: Codable, Equatable {
         revocation = try optional("revocation_endpoint")
         documents = body["client_id_metadata_document_supported"] as? Bool == true
         requiresIssuer = body["authorization_response_iss_parameter_supported"] as? Bool == true
+        refreshes = (body["grant_types_supported"] as? [String])?.contains("refresh_token") != false
         offline = OAuthText.scopes(body["scopes_supported"])?.contains("offline_access") == true
     }
 }
@@ -237,7 +239,8 @@ struct OAuthPlan: Equatable {
     let redirect: String
 
     var server: String { endpoint.host ?? "" }
-    var signIn: String { URL(string: issuer.issuer)?.host ?? "" }
+    /// Where the browser opens, which can differ from the issuer’s own host.
+    var signIn: String { issuer.authorization.host ?? "" }
 }
 
 /// One authorization request. Lives in memory only and is used once.
@@ -428,18 +431,21 @@ actor OAuthConnections {
 
     // MARK: Registration and sign-in
 
-    private func registrationKey(_ issuer: String) -> String { "client " + issuer }
+    private func registrationKey(_ issuer: String, _ resource: String) -> String {
+        "client " + issuer + " " + resource
+    }
     private func grantKey(_ id: UUID) -> String { "grant " + id.uuidString }
 
     /// Registers after consent and before the browser. A dynamic client is
-    /// kept per issuer and never reused with another one.
+    /// kept per issuer and resource, since its registered scopes are that
+    /// resource’s, and never reused with another issuer.
     func begin(_ plan: OAuthPlan) async throws -> OAuthAttempt {
         switch plan.registration {
         case .document:
             guard let document else { throw OAuthFailure.needsRegistration }
             return OAuthAttempt(plan: plan, client: document)
         case .dynamic:
-            let key = registrationKey(plan.issuer.issuer)
+            let key = registrationKey(plan.issuer.issuer, plan.resource)
             if let saved = try stored(key), let id = String(data: saved, encoding: .utf8) {
                 return OAuthAttempt(plan: plan, client: .dynamic(id))
             }
@@ -450,7 +456,8 @@ actor OAuthConnections {
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             var body: [String: Any] = [
                 "client_name": "Blot", "redirect_uris": [plan.redirect],
-                "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+                "grant_types": ["authorization_code"] + (plan.issuer.refreshes ? ["refresh_token"] : []),
+                "response_types": ["code"],
                 "token_endpoint_auth_method": "none", "application_type": "native",
             ]
             if !plan.scopes.isEmpty { body["scope"] = plan.scopes.joined(separator: " ") }
@@ -497,6 +504,8 @@ actor OAuthConnections {
         } catch OAuthFailure.reconnect {
             throw OAuthFailure.denied
         }
+        // A cancelled sign-in saves nothing.
+        try Task.checkCancellation()
         try save(grant)
         return grant
     }
@@ -526,7 +535,7 @@ actor OAuthConnections {
         guard http.statusCode == 200 else {
             let error = reply?["error"] as? String
             if error == "invalid_client", case .dynamic = grant.client {
-                try? vault.remove(registrationKey(grant.issuer.issuer))
+                try? vault.remove(registrationKey(grant.issuer.issuer, grant.resource))
             }
             guard (400...401).contains(http.statusCode), error == "invalid_grant" || error == "invalid_client"
             else { throw OAuthFailure.unavailable }
@@ -570,7 +579,8 @@ actor OAuthConnections {
         guard let grant = try grant(id), grant.endpoint == resource, let access = grant.access else {
             throw OAuthFailure.reconnect
         }
-        if let expires = grant.expires, expires.timeIntervalSince(now) < 60 {
+        // Without a refresh token the access token is used until it expires.
+        if let expires = grant.expires, expires.timeIntervalSince(now) < (grant.refresh == nil ? 0 : 60) {
             return try await refresh(id, replacing: access)
         }
         return access
@@ -594,6 +604,16 @@ actor OAuthConnections {
         grant.expires = nil
         try save(grant)
         return false
+    }
+
+    /// Removes tokens the server refused, keeping the account’s record.
+    func expire(_ id: UUID) async throws {
+        _ = try? await refreshing[id]?.value
+        guard var grant = try grant(id) else { return }
+        grant.access = nil
+        grant.refresh = nil
+        grant.expires = nil
+        try save(grant)
     }
 
     /// Concurrent callers share one refresh, so a rotated refresh token is
@@ -635,7 +655,9 @@ actor OAuthConnections {
 
     /// Saves a refresh result unless the person disconnected meanwhile.
     private func settle(_ grant: OAuthGrant) throws {
-        guard try self.grant(grant.id) != nil else { throw OAuthFailure.reconnect }
+        guard let stored = try self.grant(grant.id) else { throw OAuthFailure.reconnect }
+        var grant = grant
+        grant.marked = stored.marked
         try save(grant)
     }
 
@@ -688,9 +710,11 @@ actor OAuthConnections {
         guard let grant = try grant(id) else { return false }
         do { try vault.remove(grantKey(id)) } catch { throw OAuthFailure.storage }
         if case .dynamic = grant.client,
-            try !grants().contains(where: { $0.issuer.issuer == grant.issuer.issuer })
+            try !grants().contains(where: {
+                $0.issuer.issuer == grant.issuer.issuer && $0.resource == grant.resource
+            })
         {
-            try? vault.remove(registrationKey(grant.issuer.issuer))
+            try? vault.remove(registrationKey(grant.issuer.issuer, grant.resource))
         }
         guard let endpoint = grant.issuer.revocation else { return false }
         var confirmed = grant.refresh != nil || grant.access != nil
