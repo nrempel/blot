@@ -12,4 +12,5 @@ Blot/Session.swift
 Blot/ShareInbox.swift
 Blot/Storage.swift
 Blot/Store.swift
+Blot/WebPage.swift
 Blot/Workspace.swift

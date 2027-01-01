@@ -2048,6 +2048,14 @@ Verified on Linux with Swift 6.1.2: `scripts/test.sh` including the new `Tests/S
 
 Unverified: the Xcode build, Keychain behavior, the share extension and citation links on an iPhone or Simulator. No view changed, so no simulator tour was run. `Blot/GitHubConnection.swift` was read in its open proposal and left unchanged.
 
+## Read-only public page tool
+
+The model can ask Blot to read a public page through a fourth local function, `open_page`. It is off in every channel until the person allows it from an inline prompt the first time the model asks. [docs/security.md](security.md#public-web-pages) lists the controls: supplied addresses only, HTTPS public names, address checks after DNS and after connection, three validated redirects, GET without cookies or credentials, 2 MB, three text types, script and hidden-element removal, the connector untrusted-evidence label, five pages per request, a saved receipt for each call and a checked source link on the answer.
+
+Verified with `scripts/test.sh`, strict swift-format lint and an unsigned iOS Simulator build-for-testing. The new `Tests/WebPageChecks.swift` uses a stub resolver and transport and covers private and reserved addresses, refused addresses, redirects to private destinations, a changed address after lookup, oversized bodies, wrong content types, injected page text staying under the label, hidden Unicode, the call cap and the unanswered and declined channel states.
+
+Unverified: a live page fetch with `URLSession` and `getaddrinfo`, the reported remote address on cellular, VPN or NAT64 networks, the inline prompt and receipts on an iPhone or Simulator, and a real model choosing the tool. No simulator tour was run.
+
 ## Open a channel from Shortcuts or Spotlight
 
 Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only prepares a draft; a displaced text draft stays in Saved drafts and a worker reply stays with the worker. What Needs Me uses the existing Channels filter and reports counts only. Spotlight uses a protected local index with channel names and a generic label, not conversation or draft contents.

@@ -916,6 +916,23 @@ struct Details: View {
         }
     }
 
+    /// Appears only after the first inline request has been answered.
+    @ViewBuilder private var webPages: some View {
+        if store.channel.webPages != nil {
+            Toggle(
+                "Open public web pages",
+                isOn: Binding<Bool>(
+                    get: { store.channel.webPages == true },
+                    set: { store.allowWebPages($0) })
+            )
+            .accessibilityIdentifier("web-pages-toggle")
+            .accessibilityHint("Lets ChatGPT ask Blot to read public pages you mention in this channel.")
+            Text(
+                "Read-only. No cookies, sign-in or forms. Page text goes to ChatGPT as untrusted evidence and each page appears in Review activity."
+            ).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     @ViewBuilder private var preferenceSettings: some View {
         TextField(
             "Writing preference for this channel",
@@ -1123,6 +1140,7 @@ struct Details: View {
             Section("Channel") {
                 channelSettings
                 notifications
+                webPages
                 preferenceSettings
             }
             history

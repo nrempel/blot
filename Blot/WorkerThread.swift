@@ -60,6 +60,10 @@ struct WorkerThread: View {
                                         if let reading = attempt.secondReading {
                                             ToolReceipt(reading: reading, waiting: false)
                                         }
+                                        let later = attempt.laterReadings ?? []
+                                        ForEach(later.indices, id: \.self) { index in
+                                            ToolReceipt(reading: later[index], waiting: false)
+                                        }
                                         if !attempt.answer.isEmpty {
                                             Text(attempt.answer).textSelection(.enabled)
                                         }
@@ -292,6 +296,30 @@ struct WorkerThread: View {
                         .font(.footnote)
                 } else {
                     Text("Clear this reply to prepare the device result here.").font(.footnote)
+                }
+            }
+            if worker.phase == .blocked, let site = worker.pageRequest, store.channel.webPages == nil,
+                !store.identityMismatch, store.channel.archived != true
+            {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Let Blot open public web pages in " + store.channel.name + "?")
+                        .font(.headline).foregroundStyle(.primary)
+                    Text(
+                        "ChatGPT asked to read " + site
+                            + ". Blot fetches the page from this iPhone without cookies or sign-in and sends its text to ChatGPT as untrusted evidence. Only addresses you wrote or attached can be opened. Each page appears in Review activity. Turn this off anytime in channel settings."
+                    ).font(.footnote)
+                    HStack(spacing: 12) {
+                        Button("Allow in this channel") {
+                            store.allowWebPages(true)
+                            store.reviewRetry(worker, in: route.turn)
+                        }
+                        .buttonStyle(.borderedProminent).tint(.primary)
+                        .accessibilityIdentifier("allow-web-pages")
+                        .accessibilityHint("Turns on page reading here, then shows the retry for review.")
+                        Button("Not now") { store.allowWebPages(false) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("decline-web-pages")
+                    }
                 }
             }
             recoveryActions(worker)
@@ -758,7 +786,19 @@ struct ToolReceipt: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                if let calculation = reading.calculation {
+                if let page = reading.page {
+                    Text(page.title).fontWeight(.medium)
+                    if let url = page.url {
+                        Text(verbatim: url).foregroundStyle(.primary).textSelection(.enabled)
+                    }
+                    Text(
+                        verbatim: [
+                            page.status.map { "Status \($0)" },
+                            page.bytes.map { $0.formatted(.byteCount(style: .file)) },
+                            page.failure.map { "Not read: " + $0 },
+                        ].compactMap { $0 }.joined(separator: " · ")
+                    ).monospacedDigit()
+                } else if let calculation = reading.calculation {
                     Text("Calculated on this iPhone").fontWeight(.medium)
                     if let steps = calculation.steps {
                         ForEach(steps.indices, id: \.self) { index in
@@ -782,7 +822,9 @@ struct ToolReceipt: View {
                 } else if reading.responseCompleted {
                     Text("Follow-up response received")
                 } else if reading.followUpWithheld == true {
-                    Text("Device result kept on this iPhone")
+                    Text(
+                        reading.page == nil
+                            ? "Device result kept on this iPhone" : "Page text kept on this iPhone")
                 } else if let started = reading.followUpStarted {
                     Text("Follow-up started " + started.formatted())
                     if !waiting { Text("Completion unconfirmed") }
@@ -791,7 +833,9 @@ struct ToolReceipt: View {
                 }
             }
         } icon: {
-            Image(systemName: reading.calculation == nil ? "clock" : "equal.circle")
+            Image(
+                systemName: reading.page != nil
+                    ? "globe" : reading.calculation == nil ? "clock" : "equal.circle")
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 }

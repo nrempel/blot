@@ -391,6 +391,13 @@ final class Store: ObservableObject {
         clearPublicChange(channel.repositoryCheck?.id)
     }
 
+    /// The person's answer for this channel. Turning it off stops any page
+    /// still being opened before its text reaches the model.
+    func allowWebPages(_ allowed: Bool) {
+        channel.webPages = allowed
+        save()
+    }
+
     func muteResults(_ muted: Bool) {
         channel.muteResults = muted
         if muted {
@@ -425,6 +432,7 @@ final class Store: ObservableObject {
     private(set) var returnPass: Task<Void, Never>?
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
+    var pages = PageReader.system
     @Published private(set) var responseWindow: ResponseWindow?
     @Published private(set) var windowAlert: UUID?
     private var endWindow: (@MainActor () -> Void)?
@@ -4022,6 +4030,54 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Declined channels never see the tool. An unanswered channel sees it
+    /// so the first request can ask inline. Permission is read from the
+    /// live channel before the fetch and again before the text is used.
+    private func pageOpener(
+        for worker: Worker, in channel: Channel, input: [[String: String]], check: @escaping () throws -> Void
+    ) -> (@MainActor (String, Date) async throws -> PageOutcome)? {
+        guard channel.webPages != false else { return nil }
+        // Only addresses the person wrote or attached.
+        let texts = input.filter { $0["role"] == "user" }.compactMap { $0["content"] }
+        return { [weak self] address, date in
+            guard let self else { throw CancellationError() }
+            try Task.checkCancellation()
+            @MainActor func allowed() -> Bool {
+                self.state.channels.first(where: { $0.id == channel.id })?.webPages == true
+            }
+            guard allowed() else { throw PagePermission(host: PageReader.destination(address)?.host) }
+            guard !self.away else {
+                throw Problem(
+                    "ChatGPT requested a web page while Blot was in the background. Nothing was opened. Keep Blot open if you retry.",
+                    recovery: .toolNeedsForeground)
+            }
+            try check()
+            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+            if self.state.update(worker.id, generation: worker.generation, { $0.note = "Opening a web page" })
+            {
+                self.scheduleSave()
+            }
+            let outcome = try await self.pages.open(address, mentionedIn: texts, now: date)
+            try Task.checkCancellation()
+            try check()
+            guard allowed() else { throw PagePermission(host: outcome.receipt.host) }
+            guard
+                self.state.update(
+                    worker.id, generation: worker.generation,
+                    { current in
+                        current.recordTool(date, page: outcome.receipt)
+                        if let index = current.readings?.indices.last {
+                            current.readings?[index].followUpWithheld = true
+                        }
+                    })
+            else { throw CancellationError() }
+            guard self.save() else {
+                throw Problem("Couldn’t save the page receipt. No follow-up request was sent.")
+            }
+            return outcome
+        }
+    }
+
     private func run(_ worker: Worker, in next: Channel, review: ReplyReview?, allowSecondTool: Bool = false)
     {
         jobs[worker.id]?.cancel()
@@ -4162,6 +4218,8 @@ final class Store: ObservableObject {
                             }
                             return calculation
                         },
+                        openPage: self.pageOpener(
+                            for: worker, in: next, input: input, check: { try grant.check() }),
                         deliver: { text in
                             change {
                                 $0.note = "Writing"
@@ -4170,6 +4228,7 @@ final class Store: ObservableObject {
                         })
                     change {
                         $0.completeToolResponse()
+                        $0.citePages()
                         $0.phase =
                             (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
                             ? .partial : .finished
@@ -4185,6 +4244,14 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if let request = error as? PagePermission {
+                        $0.pageRequest = request.host ?? "a web page"
+                        $0.retryable = true
+                        $0.note =
+                            "ChatGPT asked to open " + (request.host ?? "a web page")
+                            + ". Nothing was opened. Web pages are off in this channel."
+                        return
+                    }
                     if let pending = error as? PendingDeviceTool {
                         $0.pendingTool = pending
                         $0.retryable = true

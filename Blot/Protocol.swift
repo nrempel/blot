@@ -1144,22 +1144,59 @@ struct DeviceCall {
         case clock
         case calculate([String: Any])
         case worksheet([String: Any])
+        case page(String)
     }
     private let action: Action
 
-    init?(output: [[String: Any]], round: Int, allowSecond: Bool = false) throws {
+    /// The address of an `open_page` request, not yet validated.
+    var page: String? {
+        if case .page(let address) = action { return address }
+        return nil
+    }
+
+    static let pageDefinition: [String: Any] = [
+        "type": "function", "name": "open_page",
+        "description":
+            "Read the text of one public HTTPS page whose address already appears in the conversation. Read-only. No sign-in, forms or scripts.",
+        "strict": true,
+        "parameters": [
+            "type": "object", "properties": ["url": ["type": "string"]], "required": ["url"],
+            "additionalProperties": false,
+        ] as [String: Any],
+    ]
+
+    /// `round` counts clock and calculator calls already made. `pagesLeft`
+    /// is how many more pages this request may open.
+    init?(
+        output: [[String: Any]], round: Int, allowSecond: Bool = false, pagesLeft: Int = 0,
+        pagesOpened: Int = 0
+    ) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
         let invalid = Problem(
-            round == 0
+            round == 0 && pagesOpened == 0
                 ? "Unsupported tool request. Nothing was executed."
                 : "Blot stopped before running another device check.")
-        guard round == 0 || (round == 1 && allowSecond), calls.count == 1, let call = calls.first,
+        guard calls.count == 1, let call = calls.first,
             call["namespace"] as? String == "blot",
             let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
             let args = call["arguments"] as? String, args.utf8.count <= 2048,
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }
+        if call["name"] as? String == "open_page" {
+            guard pagesLeft > 0 else {
+                throw pagesOpened == 0
+                    ? invalid
+                    : Problem(
+                        "ChatGPT asked for more than \(pagesOpened) web pages. Blot stopped before opening another."
+                    )
+            }
+            guard object.count == 1, let address = object["url"] as? String else { throw invalid }
+            action = .page(address)
+            self.id = id
+            return
+        }
+        guard round == 0 || (round == 1 && allowSecond) else { throw invalid }
         switch call["name"] as? String {
         case "utc_now" where object.isEmpty: action = .clock
         case "calculate": action = .calculate(object)
@@ -1185,6 +1222,7 @@ struct DeviceCall {
                 steps.append(step)
             }
             return .calculator(steps)
+        case .page: return nil
         }
     }
 
@@ -1193,6 +1231,7 @@ struct DeviceCall {
         switch action {
         case .clock: tool = "the device clock"
         case .calculate, .worksheet: tool = "the calculator"
+        case .page: tool = "a web page"
         }
         return Problem(
             "ChatGPT requested " + tool
@@ -1202,16 +1241,16 @@ struct DeviceCall {
 
     func calculate() throws -> Calculation? {
         switch action {
-        case .clock: nil
+        case .clock, .page: nil
         case .calculate(let arguments): try Calculation(arguments: arguments)
         case .worksheet(let arguments): try Calculation(worksheet: arguments)
         }
     }
 
-    func result(now: Date, calculation: Calculation? = nil) -> [String: String] {
+    func result(now: Date, calculation: Calculation? = nil, page: PageOutcome? = nil) -> [String: String] {
         [
             "type": "function_call_output", "call_id": id,
-            "output": calculation?.equation ?? ISO8601DateFormatter().string(from: now),
+            "output": page?.content ?? calculation?.equation ?? ISO8601DateFormatter().string(from: now),
         ]
     }
 }
