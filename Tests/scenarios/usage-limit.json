@@ -1,0 +1,21 @@
+{
+  "rules": [
+    {
+      "match": "Check plan allowance",
+      "steps": [
+        {
+          "error": {
+            "status": 429,
+            "code": "subscription_sharing_usage_limit_exceeded"
+          }
+        },
+        {
+          "chunks": [
+            "Plan allowance ",
+            "recovered."
+          ]
+        }
+      ]
+    }
+  ]
+}

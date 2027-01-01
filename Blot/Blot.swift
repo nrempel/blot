@@ -30,7 +30,9 @@ struct BlotApp: App {
                             if phase == .active { store.refreshShare() }
                             await store.loadAccount()
                             #if DEBUG || targetEnvironment(simulator)
-                                if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                                if !store.testServerMode,
+                                    ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
+                                {
                                     await BrowserTickets.shared.removeExpired()
                                 }
                             #endif
@@ -231,12 +233,14 @@ struct Conversation: View {
     @State private var freshRepo: String?
     @State private var consent = false
     @State private var welcomingPlan = false
+    @State private var voiceChannel: UUID?
     @State private var enableAfterDetails = false
     @State private var resume = false
     @State private var importing = false
     @State private var selectionID: UUID?
     @State private var document: DocumentChoice?
     @State private var photo: PhotoChoice?
+    @State private var capturingPhoto = false
     @State private var preview = false
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
@@ -269,6 +273,20 @@ struct Conversation: View {
     }
     private var ineligible: Bool { store.state.requestPause == .ineligible }
     private var checkingAccess: Bool { store.state.requestPause == .access || ineligible }
+    private var resumeMessage: String {
+        #if DEBUG
+            if store.testServerMode {
+                return "The next request goes to the test server. Nothing will be sent now."
+            }
+        #endif
+        if ineligible {
+            return
+                "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
+        }
+        return checkingAccess
+            ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
+            : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+    }
 
     private var conversationNavigation: some View {
         NavigationStack(path: $path) {
@@ -278,7 +296,7 @@ struct Conversation: View {
                         if store.identityMismatch {
                             accounts = true
                         } else if store.label == nil {
-                            consent = true
+                            connect()
                         } else if store.suspended {
                             resume = true
                         } else {
@@ -309,7 +327,8 @@ struct Conversation: View {
                                 ).lineLimit(
                                     1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
-                                    .secondary)
+                                    .secondary
+                                ).accessibilityHidden(true)
                             }
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
@@ -323,7 +342,8 @@ struct Conversation: View {
                                     accounts = true
                                 }
                             }
-                            if store.label != nil && !store.tour && !store.sourceTour {
+                            if store.label != nil && !store.tour && !store.sourceTour && !store.testServerMode
+                            {
                                 Section("Using ChatGPT plan") {
                                     if !store.models.isEmpty {
                                         PlanModelMenu()
@@ -332,6 +352,8 @@ struct Conversation: View {
                                         Label("Manage usage", systemImage: "arrow.up.right")
                                     }
                                 }
+                            } else if store.testServerMode && !store.models.isEmpty {
+                                PlanModelMenu()
                             } else if !store.models.isEmpty {
                                 Picker("Model", selection: $store.model) {
                                     ForEach(store.models) { Text($0.displayName).tag($0.slug) }
@@ -343,6 +365,9 @@ struct Conversation: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
+                    #if DEBUG
+                        if store.testServerMode { TestServerBadge().padding(.vertical, 4) }
+                    #endif
                     if !channel.turns.isEmpty {
                         TimelineView(.everyMinute) { timeline in
                             let changes = channel.changes
@@ -417,14 +442,46 @@ struct Conversation: View {
             .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
             .sheet(item: $photo) { PhotoReview(choice: $0) }
             .sheet(item: $document) { DocumentImport(choice: $0) }
+            .sheet(
+                isPresented: Binding(
+                    get: { voiceChannel != nil }, set: { if !$0 { voiceChannel = nil } })
+            ) {
+                if let voiceChannel { VoiceConversationSheet(channelID: voiceChannel) }
+            }
+            .fullScreenCover(isPresented: $capturingPhoto) {
+                CameraCapture { bytes in
+                    capturingPhoto = false
+                    guard let id = selectionID else { return }
+                    selectionID = nil
+                    guard let bytes else {
+                        store.cancelFileSelection(id)
+                        return
+                    }
+                    Task {
+                        if await store.attachFile(id, read: { try await CameraImage.passage(from: bytes) }) {
+                            if channel.passage != nil { preview = true }
+                        }
+                    }
+                }
+                .ignoresSafeArea()
+                .onDisappear {
+                    if let id = selectionID {
+                        selectionID = nil
+                        store.cancelFileSelection(id)
+                    }
+                }
+            }
             .sheet(isPresented: $preview) {
                 if let passage = channel.passage {
                     NavigationStack {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
+                                let subject =
+                                    passage.cameraImage == nil
+                                    ? "this text"
+                                    : (passage.text.isEmpty ? "this photo" : "this photo and recognized text")
                                 Text(
-                                    "On send, this text goes to OpenAI with your message in " + channel.name
-                                        + "."
+                                    "On send, \(subject) goes to OpenAI with your message in \(channel.name)."
                                 )
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 Divider()
@@ -517,7 +574,9 @@ struct Conversation: View {
 
     private var channelSheets: some View {
         sourceSheets
-            .sheet(isPresented: $accounts) { AccountPicker() }
+            .sheet(isPresented: $accounts) {
+                if !store.testServerMode { AccountPicker() }
+            }
             .sheet(item: $returnReview, onDismiss: finishReturnReview) { snapshot in
                 ReturnReviewSheet(review: snapshot) { choice in
                     returnChoice = (snapshot, choice)
@@ -637,11 +696,11 @@ struct Conversation: View {
                 if store.state.waitingToResume { resume = false }
             }
             .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
-                if ineligible {
+                if ineligible && !store.testServerMode {
                     Button("Choose account") { accounts = true }
                 }
                 Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
-                if store.state.requestPause == .access {
+                if store.state.requestPause == .access && !store.testServerMode {
                     Button("Sign in again") {
                         guard store.state.requestPause == .access, store.label != nil,
                             !store.identityMismatch,
@@ -654,17 +713,7 @@ struct Conversation: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                if ineligible {
-                    Text(
-                        "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
-                    )
-                } else {
-                    Text(
-                        checkingAccess
-                            ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
-                            : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
-                    )
-                }
+                Text(resumeMessage)
             }
             .onChange(of: canWelcome, initial: true) { _, ready in
                 if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
@@ -750,7 +799,19 @@ struct Conversation: View {
         consent = false
     }
 
+    private func connect() {
+        focused = false
+        #if DEBUG
+            if store.testServerMode {
+                Task { await store.loadAccount() }
+                return
+            }
+        #endif
+        consent = true
+    }
+
     private func signIn() {
+        guard !store.testServerMode else { return }
         focused = false
         guard store.save() else { return }
         #if targetEnvironment(simulator)
@@ -1005,7 +1066,7 @@ struct Conversation: View {
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(
                     horizontal: false, vertical: true
-                ).lineLimit(5)
+                ).lineLimit(typeSize.isAccessibilitySize ? nil : 5)
                 if let remit {
                     roleSummary(remit)
                 }
@@ -1022,7 +1083,7 @@ struct Conversation: View {
                         roleSummary(remit)
                     } else {
                         Text(
-                            store.accountStatus == .signedOut && !store.tour
+                            store.accountStatus == .signedOut && !store.tour && !store.testServerMode
                                 ? "Draft a question or a plan. Signing in won’t send it."
                                 : "Bring me a question, a loose end or the beginning of a plan."
                         )
@@ -1054,7 +1115,9 @@ struct Conversation: View {
             .font(.subheadline.weight(.medium))
             .accessibilityIdentifier("channel-role-status")
             Text(role.text).font(.body).foregroundStyle(.secondary).lineSpacing(3)
-                .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 4).fixedSize(
+                    horizontal: false, vertical: true
+                )
                 .accessibilityIdentifier("channel-role")
         }
     }
@@ -1083,6 +1146,66 @@ struct Conversation: View {
         let count: Int
     }
 
+    private struct TranscriptTurns: View, Equatable {
+        let channelID: UUID
+        let turns: [Turn]
+        let writes: [WriteProposal]
+        let expanded: Set<UUID>
+        let keep: (BriefItem) -> Void
+        let followUp: (AnswerCapture) -> Void
+        let remind: (Turn) -> Void
+        let showSource: (ResultLink) -> Void
+        let edit: (Worker) -> Void
+        let toggleExpanded: (UUID, Bool) -> Void
+        let reply: (Worker) -> Void
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
+                lhs.writes == rhs.writes, lhs.turns.count == rhs.turns.count
+            else { return false }
+            if lhs.turns.isEmpty { return true }
+            let sameBuffer = lhs.turns.withUnsafeBufferPointer { a in
+                rhs.turns.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+            }
+            return sameBuffer || lhs.turns == rhs.turns
+        }
+
+        /// The decisions that belong under one request, or the ones with no request left to sit under.
+        private func reviews(_ items: [WriteProposal]) -> some View {
+            ForEach(items) { item in
+                WriteReview(item: item).padding(.horizontal, 20).id(item.id)
+            }
+        }
+
+        var body: some View {
+            LazyVStack(alignment: .leading, spacing: 26) {
+                ForEach(turns) { turn in
+                    Assignment(
+                        turn: turn,
+                        keep: keep,
+                        followUp: followUp,
+                        remind: { remind(turn) },
+                        showSource: showSource,
+                        edit: edit,
+                        expanded: Binding(
+                            get: { expanded.contains(turn.id) },
+                            set: { toggleExpanded(turn.id, $0) })
+                    ) { worker in
+                        reply(worker)
+                    }
+                    .padding(.horizontal, 20)
+                    .id(turn.id)
+                    if !writes.isEmpty { reviews(writes.filter { $0.origin == turn.id }) }
+                }
+                if !writes.isEmpty {
+                    let known = Set(turns.map(\.id))
+                    reviews(writes.filter { $0.origin.map(known.contains) != true })
+                }
+                Color.clear.frame(height: 16)
+            }.scrollTargetLayout().padding(.top, 16)
+        }
+    }
+
     private var timeline: some View {
         let channelID = channel.id
         let latest = channel.turns.last
@@ -1094,71 +1217,63 @@ struct Conversation: View {
                         opening(at: time.date)
                     }.padding(.vertical, 16).id(channel.id)
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 26) {
-                        ForEach(channel.turns) { turn in
-                            Assignment(
-                                turn: turn,
-                                keep: { item in
-                                    focused = false
-                                    capture = Capture(channel: channel.id, draft: nil, item: item)
-                                },
-                                followUp: { selection in
-                                    focused = false
-                                    answerCapture = selection
-                                },
-                                remind: {
-                                    focused = false
-                                    reminderRequest = turn
-                                },
-                                showSource: { link in
-                                    guard store.state.reviewed(link, in: channel.id) != nil else { return }
-                                    store.open(link.channel)
-                                    destination = link.turn
-                                },
-                                edit: { worker in
-                                    if store.channel.editCopy(worker.id) {
-                                        store.save()
-                                        focused = true
-                                    } else {
-                                        store.issue = "Finish your draft first. It hasn’t been replaced."
-                                    }
-                                },
-                                expanded: Binding(
-                                    get: { expanded.contains(turn.id) },
-                                    set: { open in
-                                        withAnimation(reduceMotion ? nil : .snappy) {
-                                            if open {
-                                                expanded.insert(turn.id)
-                                            } else {
-                                                expanded.remove(turn.id)
-                                            }
-                                        }
-                                    })
-                            ) { worker in
-                                guard
-                                    channel.passage == nil && !channel.includeSource
-                                        && channel.reference == nil
-                                        && channel.parallelReview != true
-                                else {
-                                    store.issue =
-                                        "Remove the draft source before replying. Replies use the original evidence."
-                                    return
-                                }
-                                store.channel.address(worker.id)
+                    TranscriptTurns(
+                        channelID: channel.id,
+                        turns: channel.turns,
+                        writes: channel.writes ?? [],
+                        expanded: expanded,
+                        keep: { item in
+                            focused = false
+                            capture = Capture(channel: channel.id, draft: nil, item: item)
+                        },
+                        followUp: { selection in
+                            focused = false
+                            answerCapture = selection
+                        },
+                        remind: { turn in
+                            focused = false
+                            reminderRequest = turn
+                        },
+                        showSource: { link in
+                            guard store.state.reviewed(link, in: channel.id) != nil else { return }
+                            store.open(link.channel)
+                            destination = link.turn
+                        },
+                        edit: { worker in
+                            if store.channel.editCopy(worker.id) {
+                                store.save()
                                 focused = true
+                            } else {
+                                store.issue = "Finish your draft first. It hasn’t been replaced."
                             }
-                            .padding(.horizontal, 20)
-                            .id(turn.id)
+                        },
+                        toggleExpanded: { id, open in
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                if open { expanded.insert(id) } else { expanded.remove(id) }
+                            }
+                        },
+                        reply: { worker in
+                            let current = store.channel
+                            guard
+                                current.passage == nil && !current.includeSource
+                                    && current.reference == nil
+                                    && current.parallelReview != true
+                            else {
+                                store.issue =
+                                    "Remove the draft source before replying. Replies use the original evidence."
+                                return
+                            }
+                            store.channel.address(worker.id)
+                            focused = true
                         }
-                        Color.clear.frame(height: 16)
-                    }.scrollTargetLayout().padding(.top, 16)
+                    ).equatable()
                 }
             }
             .accessibilityIdentifier("conversation-transcript")
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition($position, anchor: .top)
             .onChange(of: position.viewID(type: UUID.self)) { _, id in
-                if let id, channel.turns.contains(where: { $0.id == id }) { store.channel.anchor = id }
+                if let id, !channel.turns.isEmpty, id != channel.id { store.setAnchor(id) }
             }
             .onChange(of: channel.id, initial: true) { _, _ in
                 focused = false
@@ -1244,6 +1359,18 @@ struct Conversation: View {
                 }
                 if channel.passage == nil && !store.readingFile {
                     if !store.tour && !store.sourceTour {
+                        Button("Camera", systemImage: "camera") {
+                            focused = false
+                            let origin = channel.id
+                            Task {
+                                if let problem = await CameraAccess.request() {
+                                    store.issue = problem
+                                } else if store.channel.id == origin, let id = store.beginFileSelection() {
+                                    selectionID = id
+                                    capturingPhoto = true
+                                }
+                            }
+                        }
                         Button("Text from photo", systemImage: "text.viewfinder") {
                             focused = false
                             photo = PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner)
@@ -1391,23 +1518,30 @@ struct Conversation: View {
                 } else if store.loading || login.busy {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
-                    Button("Choose another account") { accounts = true }
-                } else if store.label == nil {
                     Button {
-                        focused = false
-                        consent = true
+                        accounts = true
                     } label: {
-                        Text(store.accountStatus.action).font(.headline)
+                        Text("Choose another account").frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                } else if store.label == nil {
+                    Button(action: connect) {
+                        Text(store.connectTitle)
+                            .font(.headline)
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .background(Color(uiColor: .label), in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
-                        .accessibilityHint("Review plan access. Your draft stays unsent.")
+                        .accessibilityHint(
+                            store.testServerMode
+                                ? "Your draft stays unsent." : "Review plan access. Your draft stays unsent.")
                 } else {
                     if let deadline = store.renewalDeadline {
                         RenewalNotice(deadline: deadline)
                     } else if let reason = store.state.requestPause {
-                        PlanNotice(reason: reason, retryAfter: store.state.planRetryAfter) { resume = true }
+                        PlanNotice(
+                            reason: reason, retryAfter: store.state.planRetryAfter,
+                            testServer: store.testServerMode
+                        ) { resume = true }
                     } else if store.needsModelChoice {
                         PlanModelMenu()
                     } else {
@@ -1416,7 +1550,9 @@ struct Conversation: View {
                 }
             }
             #if DEBUG || targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("--verify-private-browser") {
+                if !store.testServerMode,
+                    ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
+                {
                     // Preserve the in-memory grant and status task for each pending job.
                     // Only the selected channel can present controls or start a read.
                     ForEach(
@@ -1495,14 +1631,21 @@ struct Conversation: View {
                 HStack {
                     ProgressView("Reading file…")
                     Spacer()
-                    Button("Cancel") { store.cancelFileSelection() }
+                    Button {
+                        store.cancelFileSelection()
+                    } label: {
+                        Text("Cancel").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             if let passage = channel.passage {
                 HStack {
-                    Button(passage.name, systemImage: passage.symbol) {
+                    Button {
                         preview = true
-                    }.lineLimit(1)
+                    } label: {
+                        Label(passage.name, systemImage: passage.symbol)
+                            .lineLimit(1).frame(minHeight: 44).contentShape(Rectangle())
+                    }
                     Spacer()
                     Button {
                         _ = store.removeAttachment(passage, from: channel.id)
@@ -1544,15 +1687,18 @@ struct Conversation: View {
                                     : String(sources.count) + " earlier answers", systemImage: "text.quote")
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                    }.lineLimit(2).contentShape(Rectangle())
+                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                    }.lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
                     .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
                         "attached-answers")
             }
             if channel.parallelReview == true {
-                Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {
+                Button {
                     store.channel.parallelReview = nil
+                } label: {
+                    Label("Answer + independent review · 2 requests", systemImage: "xmark.circle")
+                        .frame(minHeight: 44).contentShape(Rectangle())
                 }.font(.subheadline).accessibilityHint("Remove the second worker")
             }
             if let targetLabel = channel.recipientLabel {
@@ -1573,12 +1719,14 @@ struct Conversation: View {
                 }.padding(.horizontal, 8)
             } else if let snapshot = channel.selection {
                 HStack {
-                    Button(
-                        snapshot.repo + " · " + String(snapshot.items.count) + " commits",
-                        systemImage: "doc.text"
-                    ) {
+                    Button {
                         reviewSource = true
-                    }.lineLimit(2).accessibilityIdentifier("selection")
+                    } label: {
+                        Label(
+                            snapshot.repo + " · " + String(snapshot.items.count) + " commits",
+                            systemImage: "doc.text"
+                        ).lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("selection")
                     Spacer()
                     Button {
                         declined[channel.id] = snapshot.repo
@@ -1597,10 +1745,14 @@ struct Conversation: View {
                         Button("Stop") { store.endRepositoryCheck(check.id) }
                             .frame(minHeight: 44)
                     } else {
-                        Button(check.summary, systemImage: "doc.text.magnifyingglass") {
+                        Button {
                             focused = false
                             reviewSource = true
-                        }.disabled(channel.parallelReview == true).accessibilityIdentifier("review-check")
+                        } label: {
+                            Label(check.summary, systemImage: "doc.text.magnifyingglass")
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }.disabled(channel.parallelReview == true)
+                            .accessibilityIdentifier("review-check")
                         Spacer()
                         Button {
                             store.endRepositoryCheck(check.id, discard: true)
@@ -1614,19 +1766,30 @@ struct Conversation: View {
                 declined[channel.id] != "multiple"
             {
                 HStack {
-                    Button("Choose a public repository", systemImage: "point.3.connected.trianglepath.dotted")
-                    {
+                    Button {
                         focused = false
                         reviewSource = true
+                    } label: {
+                        Label(
+                            "Choose a public repository",
+                            systemImage: "point.3.connected.trianglepath.dotted"
+                        ).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     Spacer()
-                    Button("Later") { declined[channel.id] = "multiple" }
+                    Button {
+                        declined[channel.id] = "multiple"
+                    } label: {
+                        Text("Later").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
-                    Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {
+                    Button {
                         focused = false
                         reviewSource = true
+                    } label: {
+                        Label("Review changes in " + repo, systemImage: "doc.text.magnifyingglass")
+                            .frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityIdentifier("suggested-source")
                     Spacer()
                     Button(proposal == nil ? "Later" : "Skip check") { declined[channel.id] = repo }
@@ -1644,13 +1807,24 @@ struct Conversation: View {
                 if !store.tour && channel.target == nil { contextActions }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
-                    text: $store.channel.draft, axis: .vertical
+                    text: $store.draft, axis: .vertical
                 )
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
                     .vertical, 12
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
                     "draft")
+                if (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic {
+                    Button {
+                        focused = false
+                        voiceChannel = channel.id
+                    } label: {
+                        Image(systemName: "waveform")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("voice-mode")
+                    .accessibilityLabel("Voice conversation")
+                }
                 ComposerKey(
                     available: available, enabled: enabled, icon: key.icon, label: key.label,
                     identifier: answerToStop == nil ? "send" : "composer-stop", focus: $focused
@@ -1925,9 +2099,21 @@ struct RenewalNotice: View {
     }
 }
 
+#if DEBUG
+    struct TestServerBadge: View {
+        var body: some View {
+            Text("Test server").font(.caption.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.primary.opacity(0.08), in: Capsule())
+                .accessibilityIdentifier("test-server-badge")
+        }
+    }
+#endif
+
 struct PlanNotice: View {
     let reason: PlanPause
     let retryAfter: Date?
+    var testServer = false
     let resume: () -> Void
     var body: some View {
         VStack(spacing: 6) {
@@ -1959,7 +2145,7 @@ struct PlanNotice: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("plan-retry-wait")
-                        if reason == .limit {
+                        if reason == .limit && !testServer {
                             Link("Manage usage", destination: PlanPause.usage)
                                 .font(.subheadline).frame(minHeight: 44)
                         }
@@ -1973,7 +2159,16 @@ struct PlanNotice: View {
         }.frame(maxWidth: .infinity)
     }
     private var title: String {
-        switch reason {
+        #if DEBUG
+            if testServer {
+                switch reason {
+                case .access, .ineligible: return "Check test server access"
+                case .limit: return "Test server usage limit reached"
+                case .unavailable: return "Test server availability unknown"
+                }
+            }
+        #endif
+        return switch reason {
         case .access: "Check your ChatGPT account"
         case .ineligible: "This workspace isn’t eligible for ChatGPT plan use"
         case .limit: "Usage limit reached"
@@ -1988,12 +2183,18 @@ struct PlanNotice: View {
     }
     @ViewBuilder private var actions: some View {
         if reason == .access || reason == .ineligible {
-            Button("Check access…", action: resume)
+            Button(action: resume) {
+                Text("Check access…").frame(minHeight: 44).contentShape(Rectangle())
+            }
         } else {
-            Link(destination: PlanPause.usage) {
-                Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
-            }.buttonStyle(.borderedProminent)
-            Button("Resume requests…", action: resume)
+            if !testServer {
+                Link(destination: PlanPause.usage) {
+                    Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
+                }.buttonStyle(.borderedProminent)
+            }
+            Button(action: resume) {
+                Text("Resume requests…").frame(minHeight: 44).contentShape(Rectangle())
+            }
         }
     }
 }
