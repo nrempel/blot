@@ -3003,7 +3003,7 @@ final class Store: ObservableObject {
                 if result == .scheduled, let due = job.scheduledDate {
                     guard due.timeIntervalSince1970 < grant.expires else { return result }
                     let wait = due.timeIntervalSinceNow
-                    if wait > 0 { try await Task.sleep(for: .seconds(min(610, wait))) }
+                    if wait > 0 { try await Task.sleep(for: .seconds(min(86400, wait))) }
                     continue
                 }
                 if result != .running { return result }
@@ -3017,14 +3017,14 @@ final class Store: ObservableObject {
             _ grant: LocalBrowserGrant, job: SnapshotJob, action: LocalBrowserGrant.Action,
             recoverAfterClose: Bool = false, control: (BrowserScreen.Command, BrowserScreen)? = nil
         ) async throws -> SnapshotJob.Outcome {
-            let request: URLRequest
+            var request: URLRequest
             if let (command, screen) = control {
                 guard action == .check, pendingBrowser(grant) == job, channel.id == job.channel,
                     channel.snapshotProgress?.screen == screen, channel.snapshotStopPending == nil
                 else { throw Problem("Check the current screen in its original channel.") }
                 request = try grant.control(command, screen: screen, job: job)
             } else {
-                request = try grant.request(action, job: job)
+                request = try grant.request(action, job: job, recoverAfterClose: recoverAfterClose)
             }
             try Task.checkCancellation()
             guard !locked, !tour, !identityMismatch, state.owner == job.owner else { throw Problem.invalid }
@@ -3048,6 +3048,8 @@ final class Store: ObservableObject {
                     do {
                         try await BrowserTickets.shared.save(grant.ticket(for: job, onAppReturn: true))
                     } catch {
+                        // Do not ask the host to keep a read window open without a saved key.
+                        request = try grant.request(action, job: job)
                         issue = "Keep Blot open or pair again later. This iPhone couldn’t save status access."
                     }
                     guard session == browserSession, pendingBrowser(grant) == job, !Task.isCancelled else {

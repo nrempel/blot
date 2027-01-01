@@ -76,6 +76,44 @@ import Foundation
     let laterRequest = try delayed.request(.start, job: later)
     assert(laterRequest.url!.path.hasSuffix("/at/" + String(due)))
     assert(laterRequest.httpBody == start.httpBody)
+    do {
+        let old = try delayed.request(.start, job: later, recoverAfterClose: true)
+        assert(old.url == laterRequest.url)
+        var extended = delayed
+        extended.allowReturn = true
+        let normal = try extended.request(.start, job: later)
+        let short = try extended.ticket(for: later)
+        assert(normal.url == laterRequest.url && short.expires == delayed.expires)
+        let approved = try extended.request(.start, job: later, recoverAfterClose: true)
+        assert(approved.url!.path == normal.url!.path + "/return")
+        let data = try JSONEncoder().encode(extended.ticket(for: later, onAppReturn: true))
+        let saved = try JSONDecoder().decode(LocalBrowserGrant.Ticket.self, from: data)
+        assert(saved.expires == Double(due) + 3600)
+        let resumed = try LocalBrowserGrant.restore(saved, for: later, now: now.addingTimeInterval(700))
+        let get = try resumed.request(.check, job: later)
+        assert(
+            get.httpMethod == "GET" && get.value(forHTTPHeaderField: "Authorization") == "Bearer " + recovery)
+        rejects { _ = try resumed.request(.stop, job: later) }
+        rejects { _ = try resumed.request(.start, job: later) }
+        rejects {
+            _ = try LocalBrowserGrant.restore(
+                saved, for: later, now: Date(timeIntervalSince1970: saved.expires))
+        }
+        var changed = later
+        changed.scheduledFor = due + 1
+        rejects { _ = try LocalBrowserGrant.restore(saved, for: changed) }
+        for field in ["expires", "scheduledReturn", "onAppReturn"] {
+            var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            if field == "expires" {
+                object[field] = saved.expires + 1
+            } else {
+                object.removeValue(forKey: field)
+            }
+            let invalid = try JSONDecoder().decode(
+                LocalBrowserGrant.Ticket.self, from: JSONSerialization.data(withJSONObject: object))
+            rejects { _ = try LocalBrowserGrant.restore(invalid, for: later) }
+        }
+    }
     let queued = Store(localFolder: root.appendingPathComponent("later"))
     later = SnapshotJob(
         id: job.id, address: article, channel: queued.channel.id, owner: queued.state.owner,
@@ -491,6 +529,7 @@ import Foundation
         struct Exchange: Decodable {
             let invitation: Data
             let due: Int?
+            let recoverAfterClose: Bool?
             let inspection: Bool?
             let command: String?
             let result: Data?
@@ -511,11 +550,15 @@ import Foundation
                 id: grant.id, address: grant.url, channel: selected,
                 owner: store.state.owner, computer: grant.host, scheduledFor: exchange.due,
                 inspection: exchange.inspection)
-        let request = try grant.request(start ? .start : .check, job: job)
+        let request = try grant.request(
+            start ? .start : .check, job: job, recoverAfterClose: exchange.recoverAfterClose == true)
+        let schedulePath =
+            (exchange.due.map { "/at/" + String($0) } ?? "")
+            + (exchange.recoverAfterClose == true ? "/return" : "")
         let suffix = exchange.inspection == true && start ? "/inspect" : ""
         guard action == "private-inspect" || grant.canStart == start,
             request.url?.absoluteString == "https://test-node.example.ts.net:8443/v1/snapshots/"
-                + job.id.uuidString.lowercased() + suffix + (exchange.due.map { "/at/" + String($0) } ?? ""),
+                + job.id.uuidString.lowercased() + suffix + schedulePath,
             request.httpMethod == (start ? "PUT" : "GET"),
             request.httpBody == (start ? Data(grant.url.utf8) : nil)
         else { throw Problem.invalid }

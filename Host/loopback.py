@@ -13,6 +13,29 @@ from uuid import UUID
 from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule, control
 
 
+class ScheduledReturns:
+    """Only a job accepted with both permissions extends its GET window."""
+
+    def __init__(self):
+        self._deadlines = {}
+        self._lock = Lock()
+
+    def reserve(self, root, identifier, url, due, expires):
+        # Serialize the last accepted reservation with the listener's expiry check.
+        with self._lock:
+            if time.time() >= expires:
+                return None
+            reservation = schedule(root, identifier, url, due)
+            self._deadlines[identifier] = reservation["scheduledFor"] + 3600
+            return reservation
+
+    def deadline(self, identifier=None):
+        with self._lock:
+            if identifier is None:
+                return max(self._deadlines.values(), default=0)
+            return self._deadlines.get(identifier, 0)
+
+
 @contextmanager
 def session(root, identifier, url, *, private=None):
     with sessions(root, [(identifier, url)], private=private) as grants:
@@ -20,7 +43,7 @@ def session(root, identifier, url, *, private=None):
 
 
 @contextmanager
-def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=False):
+def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=False, returns=None):
     """Share a listener, never an authorization, between two private jobs."""
     if len(jobs) not in (1, 2) or len({key for key, _ in jobs}) != len(jobs):
         raise ValueError("Expected one or two distinct jobs")
@@ -49,6 +72,8 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
             grants[-1]["allowInspection"] = True
         if on_schedule and private and can_start:
             grants[-1]["allowLater"] = True
+            if returns is not None:
+                grants[-1]["allowReturn"] = True
     attempts = 5
     claimed = set()
 
@@ -147,26 +172,33 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
             grant = next((g for g in grants if secrets.compare_digest(
                 authorization, ("Bearer " + g["secret"]).encode())), None)
             # The phone may retain only a GET capability for relaunch.
-            # It expires with this listener and cannot start or stop a job.
+            # Only that capability can outlast the pairing window.
+            deadline = expires
             if grant is None and private and self.command == "GET":
                 grant = next((g for g in grants if secrets.compare_digest(
                     authorization, ("Bearer " + g["readSecret"]).encode())), None)
-            if grant is None or time.time() >= expires or (self.command == "PUT" and not grant["canStart"]):
+                if grant and returns is not None:
+                    deadline = max(deadline, returns.deadline(grant["id"]))
+            if grant is None or time.time() >= deadline or (self.command == "PUT" and not grant["canStart"]):
                 return self.reply(403)
             identifier = grant["id"]
             path = "/v1/snapshots/" + identifier
             self.due = None
+            self.recover = False
             self.inspecting = self.command == "PUT" and self.path == path + "/inspect"
             if self.inspecting or self.command == "PATCH":
                 if not grant.get("allowInspection") or (not self.inspecting and self.path != path):
                     return self.reply(403)
             elif self.path != path:
-                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})", self.path)
+                match = re.fullmatch(re.escape(path) + r"/at/([0-9]{10})(/return)?", self.path)
                 if not match or self.command != "PUT" or not grant.get("allowLater"):
                     return self.reply(404)
                 self.due = int(match[1])
+                self.recover = bool(match[2])
+                if self.recover and not grant.get("allowReturn"):
+                    return self.reply(403)
             with operations[identifier]:
-                if self.server.closing or time.time() >= expires:
+                if self.server.closing or time.time() >= deadline:
                     return self.reply(403)
                 return self.operate(identifier)
 
@@ -190,7 +222,12 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                     # when the client never sees our acknowledgement.
                     selections[identifier] = selected = requested
                     if self.due is not None:
-                        reservation = schedule(root, identifier, selected, self.due)
+                        if self.recover:
+                            reservation = returns.reserve(root, identifier, selected, self.due, expires)
+                            if reservation is None:
+                                return self.reply(403)
+                        else:
+                            reservation = schedule(root, identifier, selected, self.due)
                         on_schedule(reservation)
                         return self.reply(202, reservation)
                     if self.inspecting:

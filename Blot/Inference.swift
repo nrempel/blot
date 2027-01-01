@@ -460,11 +460,13 @@ extension Inference {
         private let readSecret: String?
         private var restoredJob: SnapshotJob? = nil
         private enum CodingKeys: String, CodingKey {
-            case id, url, port, secret, readSecret, expires, canStart, host, allowLater, allowInspection
+            case id, url, port, secret, readSecret, expires, canStart, host, allowLater, allowInspection,
+                allowReturn
         }
         let expires: Double
         let canStart: Bool
         var allowLater: Bool? = nil
+        var allowReturn: Bool? = nil
         var allowInspection: Bool? = nil
         let host: String?
 
@@ -478,10 +480,18 @@ extension Inference {
             fileprivate let key: String
             // Older invitations only disclosed recovery in the original channel.
             var onAppReturn: Bool?
+            var scheduledReturn: Bool?
 
             func allowsRecovery(selected: UUID) -> Bool {
                 selected == job.channel || onAppReturn == true
             }
+        }
+
+        func returnDeadline(for due: Int?) -> Double? {
+            guard let due, allowReturn == true, allowLater == true, supportsRecovery, canStart else {
+                return nil
+            }
+            return Double(due) + 3600
         }
 
         func ticket(for job: SnapshotJob, onAppReturn: Bool = false) throws -> Ticket {
@@ -489,15 +499,26 @@ extension Inference {
                 readSecret.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem.invalid }
             _ = try request(.check, job: job)
-            return Ticket(job: job, expires: expires, key: readSecret, onAppReturn: onAppReturn ? true : nil)
+            let deadline = onAppReturn ? returnDeadline(for: job.scheduledFor) : nil
+            if deadline != nil { _ = try request(.start, job: job, recoverAfterClose: true) }
+            return Ticket(
+                job: job, expires: deadline ?? expires, key: readSecret,
+                onAppReturn: onAppReturn ? true : nil, scheduledReturn: deadline == nil ? nil : true)
         }
 
         static func restore(_ ticket: Ticket, for job: SnapshotJob, now: Date = .now) throws -> Self {
             guard ticket.job == job, let host = job.computer, validHost(host),
                 BrowserSource.supports(job.address), ticket.expires > now.timeIntervalSince1970,
-                ticket.expires <= now.timeIntervalSince1970 + 610,
                 ticket.key.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil
             else { throw Problem.invalid }
+            if ticket.scheduledReturn == true {
+                guard ticket.onAppReturn == true, job.inspection != true, let due = job.scheduledFor,
+                    Double(due) <= now.timeIntervalSince1970 + 86410,
+                    ticket.expires == Double(due) + 3600
+                else { throw Problem.invalid }
+            } else if ticket.expires > now.timeIntervalSince1970 + 610 {
+                throw Problem.invalid
+            }
             return Self(
                 id: job.id, url: job.address, port: 8443, secret: ticket.key,
                 readSecret: nil, restoredJob: job, expires: ticket.expires, canStart: false, host: host)
@@ -601,7 +622,8 @@ extension Inference {
             return request
         }
 
-        func request(_ action: Action, job: SnapshotJob) throws -> URLRequest {
+        func request(_ action: Action, job: SnapshotJob, recoverAfterClose: Bool = false) throws -> URLRequest
+        {
             if let restoredJob, action != .check || restoredJob != job { throw Problem.invalid }
             let base: String
             if let host {
@@ -626,6 +648,7 @@ extension Inference {
                 guard allowLater == true, host != nil, Double(due) > now, Double(due) <= now + 86400
                 else { throw Problem("Choose a later time within the next 24 hours.") }
                 suffix = "/at/" + String(due)
+                if recoverAfterClose, returnDeadline(for: due) != nil { suffix += "/return" }
             }
             guard now < expires, job.id == id, job.address == url,
                 job.computer == host,

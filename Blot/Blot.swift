@@ -1504,7 +1504,8 @@ struct PlanNotice: View {
             VStack(spacing: 0) {
                 if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
-                    grant.flatMap(candidate) == nil || grant?.readOnly == true || disconnected != nil
+                    grant.flatMap(candidate) == nil || disconnected != nil
+                        || (grant?.readOnly == true && store.channel.snapshotProgress?.step != .scheduled)
                         || (grant?.expires ?? 0) <= Date().timeIntervalSince1970
                 {
                     if let recovery = store.channel.browserRecovery(owner: store.state.owner, now: .now) {
@@ -1536,6 +1537,7 @@ struct PlanNotice: View {
                     Button {
                         failure = nil
                         inspecting = false
+                        recoverAfterClose = false
                         later = false
                         readDate = Date(
                             timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600)
@@ -1635,6 +1637,7 @@ struct PlanNotice: View {
         }
 
         @ViewBuilder private func startOptions(_ grant: LocalBrowserGrant, job: SnapshotJob) -> some View {
+            let deadline = grant.returnDeadline(for: later ? Int(readDate.timeIntervalSince1970) : nil)
             if grant.allowInspection == true && !later {
                 Toggle("Choose a screen", isOn: $inspecting)
                 if inspecting {
@@ -1646,6 +1649,7 @@ struct PlanNotice: View {
             }
             if grant.allowLater == true && !inspecting {
                 Toggle("Read later", isOn: $later)
+                    .onChange(of: later) { _, _ in recoverAfterClose = false }
                 if later {
                     DatePicker(
                         "Read once", selection: $readDate,
@@ -1655,26 +1659,33 @@ struct PlanNotice: View {
                         "Keep the computer awake and the host open. Blot can close. A read missed by more than a minute is skipped."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
-                    if readDate.timeIntervalSince1970 >= grant.expires {
+                    if readDate.timeIntervalSince1970 >= grant.expires
+                        && !(recoverAfterClose && deadline != nil)
+                    {
                         Text(
-                            "Access expires before this read. Pair again with the same job to check or cancel it."
+                            "Access expires before this read. Use the job ID on your computer or pair again after the host closes."
                         )
                         .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }
             if grant.supportsRecovery
-                && (!later || readDate.timeIntervalSince1970 < grant.expires)
+                && (!later || deadline != nil || readDate.timeIntervalSince1970 < grant.expires)
             {
                 Toggle("Reconnect after closing", isOn: $recoverAfterClose)
                 if recoverAfterClose {
+                    let until = Date(timeIntervalSince1970: deadline ?? grant.expires).formatted(
+                        .dateTime.month().day().hour().minute().timeZone())
                     Text(
-                        "When you reopen Blot, even in another channel, it checks this job using read-only access saved in Keychain until "
-                            + Date(timeIntervalSince1970: grant.expires).formatted(
-                                date: .omitted, time: .shortened)
-                            + ". Keep the computer connected."
+                        "Reopening Blot in any channel checks this job. Read-only access stays in Keychain until \(until)."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
+                    if deadline != nil {
+                        let end = Date(timeIntervalSince1970: grant.expires).formatted(
+                            date: .omitted, time: .shortened)
+                        Text("After \(end), use the job ID on your computer to stop the read.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             Button(later ? "Schedule one read" : "Read on my computer") {
@@ -1786,7 +1797,12 @@ struct PlanNotice: View {
                                 Button("Check status") { perform(.check, grant, job) }
                             }
                             if grant.readOnly {
-                                Text("Read-only access. Pair again to stop this browser.")
+                                LabeledContent("Read-only until") {
+                                    Text(
+                                        Date(timeIntervalSince1970: grant.expires),
+                                        format: .dateTime.month().day().hour().minute().timeZone())
+                                }
+                                Text("Use the job ID on your computer to stop this browser.")
                                     .foregroundStyle(.secondary)
                                 Button("Forget saved access") {
                                     Task {
@@ -1877,7 +1893,10 @@ struct PlanNotice: View {
             if action == .start && inspecting { submission.inspection = true }
             if action == .start && later { submission.scheduledFor = Int(readDate.timeIntervalSince1970) }
             let job = submission
-            let recover = recoverAfterClose && Double(job.scheduledFor ?? 0) < grant.expires
+            let recover =
+                recoverAfterClose
+                && (grant.returnDeadline(for: job.scheduledFor) != nil
+                    || Double(job.scheduledFor ?? 0) < grant.expires)
             busy = true
             failure = nil
             Task {

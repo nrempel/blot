@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile
 from live_client import CHECK, client
-from loopback import session, sessions
+from loopback import ScheduledReturns, session, sessions
 from private_phone import device, tls, watch
 
 HOST = "test-node.example.ts.net"
@@ -101,6 +101,7 @@ class Pairing(unittest.TestCase):
             read = "Bearer " + grant["readSecret"]
             self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=read)[0], 403)
             self.assertEqual(self.request(path, "PUT", PAGES[1], Authorization=auth)[0], 400)
+            self.assertEqual(self.request(path + "/return", "PUT", PAGES[0], Authorization=auth)[0], 403)
             self.assertEqual(reservations, [])
             status, receipt = self.request(path, "PUT", PAGES[0], Authorization=auth)
             self.assertEqual(status, 202)
@@ -111,6 +112,101 @@ class Pairing(unittest.TestCase):
             self.assertEqual(self.request(self.path, "DELETE", None, Authorization=auth)[1]["status"], "interrupted")
             watch(self.root, receipt, Event())
             self.assertFalse((self.root / self.job / "claimed.json").exists())
+
+    def reserve_with_ticket(self, archive, **options):
+        # Use a private pipe in place of device Keychain in this Linux test.
+        # Only the Swift reservation client sees the paired invitation.
+        incoming, outgoing = os.pipe()
+        with os.fdopen(incoming, "rb") as reader:
+            with os.fdopen(outgoing, "wb"):
+                process = subprocess.run(
+                    [str(CHECK), "--loopback-check", "private-reserve", archive],
+                    input=json.dumps({"invitation": self.payload, **options}), text=True,
+                    capture_output=True, timeout=30, pass_fds=(outgoing,),
+                    env={**os.environ, "BLOT_TEST_TICKET_FD": str(outgoing)},
+                )
+                self.assertEqual(process.returncode, 0)
+            ticket = reader.read(2048)
+        return process.stdout.strip(), ticket
+
+    def test_scheduled_return_is_read_only_and_job_scoped(self):
+        windows = ScheduledReturns()
+        reservations = []
+        due = int(time.time()) + 1200
+        second = str(uuid4())
+        other = "/v1/snapshots/" + second
+        jobs = [(self.job, PAGES[0]), (second, PAGES[1])]
+        with sessions(self.root, jobs, private=(*self.private, "87654321"),
+                      on_schedule=reservations.append, returns=windows):
+            first = self.request()[1]
+            sibling = self.request(body="87654321")[1]
+            self.assertTrue(first["allowReturn"])
+            control = "Bearer " + first["secret"]
+            read = "Bearer " + first["readSecret"]
+            suffix = "/at/" + str(due)
+            approved = self.path + suffix + "/return"
+            self.assertEqual(self.request(approved, "PUT", PAGES[1], Authorization=control)[0], 400)
+            self.assertEqual(windows.deadline(), 0)
+            self.assertEqual(self.request(approved, "PUT", PAGES[0], Authorization=control)[0], 202)
+            self.assertEqual(self.request(other + suffix, "PUT", PAGES[1],
+                                          Authorization="Bearer " + sibling["secret"])[0], 202)
+            self.assertNotEqual(self.request(other + suffix + "/return", "PUT", PAGES[1],
+                                             Authorization="Bearer " + sibling["secret"])[0], 202)
+            self.assertEqual(windows.deadline(second), 0)
+            self.assertEqual(windows.deadline(), due + 3600)
+            with patch("loopback.time") as clock:
+                clock.time.return_value = first["expires"] + 1
+                self.assertEqual(self.request()[0], 403)
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=read), (200, reservations[0]))
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=control)[0], 403)
+                self.assertEqual(self.request(other, "GET", None, Authorization="Bearer " + sibling["readSecret"])[0], 403)
+                self.assertNotEqual(self.request(other, "GET", None, Authorization=read)[0], 200)
+                for key in (control, read):
+                    for method in ("PUT", "DELETE", "PATCH"):
+                        self.assertEqual(self.request(self.path, method, PAGES[0], Authorization=key)[0], 403)
+                clock.time.return_value = due + 3600
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 403)
+
+    @unittest.skipUnless(LIVE, "Pass --live for scheduled recovery")
+    def test_return_live(self):
+        archive = self.root / "swift"
+        archive.mkdir()
+        cancel = Event()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                workers = []
+                def queue(record):
+                    workers.append(pool.submit(watch, self.root, record, cancel))
+                with sessions(self.root, [(self.job, PAGES[0])], private=self.private,
+                              on_schedule=queue, returns=ScheduledReturns()):
+                    grant = self.request()[1]
+                    due = int(time.time()) + 5
+                    path, ticket = self.reserve_with_ticket(archive, due=due, recoverAfterClose=True)
+                    self.assertEqual(path, self.path + "/at/" + str(due) + "/return")
+                    self.assertEqual(json.loads(ticket)["expires"], due + 3600)
+                    self.assertTrue(grant["secret"].encode() not in ticket)
+                    self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization="Bearer " + grant["secret"])[0], 202)
+                    workers[0].result(timeout=120)
+                    with patch("loopback.time") as clock:
+                        clock.time.return_value = grant["expires"] + 1
+                        for _ in range(60):
+                            status, receipt = self.request(self.path, "GET", None,
+                                                           Authorization="Bearer " + json.loads(ticket)["key"])
+                            if receipt.get("status") != "running":
+                                break
+                            time.sleep(1)
+                    self.assertEqual((status, receipt["status"]), (200, "finished"))
+                    self.assertEqual(client("private-read", archive, {
+                        "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
+                    }), "recovered read-only")
+                    print("Scheduled Chromium result recovered after simulated control expiry without re-pairing")
+        finally:
+            cancel.set()
+            if (self.root / self.job / "source.json").exists():
+                reconcile(self.root, self.job, "stop")
+                container, state = inspect(self.root / self.job)
+                if state["Status"] == "exited":
+                    subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
     @unittest.skipUnless(LIVE, "Pass --live for deferred Chromium")
     def test_scheduled_live(self):
@@ -470,20 +566,8 @@ class Pairing(unittest.TestCase):
                 status, grant = self.request()
                 self.assertEqual(status, 200)
                 original = grant["secret"]
-                # Use a private pipe in place of device Keychain in this Linux test.
-                # Only the Swift reservation client sees the paired invitation.
-                incoming, outgoing = os.pipe()
-                with os.fdopen(incoming, "rb") as reader:
-                    with os.fdopen(outgoing, "wb"):
-                        process = subprocess.run(
-                            [str(CHECK), "--loopback-check", "private-reserve", archive],
-                            input=json.dumps({"invitation": self.payload}), text=True,
-                            capture_output=True, timeout=30, pass_fds=(outgoing,),
-                            env={**os.environ, "BLOT_TEST_TICKET_FD": str(outgoing)},
-                        )
-                        self.assertEqual(process.returncode, 0)
-                        self.assertEqual(process.stdout.strip(), "reserved")
-                    ticket = reader.read(2048)
+                path, ticket = self.reserve_with_ticket(archive)
+                self.assertEqual(path, "reserved")
                 read = json.loads(ticket)["key"]
                 self.assertTrue(original.encode() not in ticket and read == grant["readSecret"])
                 auth = "Bearer " + original

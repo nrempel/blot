@@ -1164,3 +1164,9 @@ Local Swift tests with fictional credentials covered 20 concurrent callers, canc
 [Native build and macOS tests](https://github.com/nrempel/blot/actions/runs/53092133934) and [portable CI](https://github.com/nrempel/blot/actions/runs/53092134919) passed at 1f66ab5.
 
 A live browser returned 503 on the status request after confirming Finish. The HTTP response alone did not identify the underlying Docker error. Status collection now tolerates a truncated reply or failed status process during container exit by rechecking the container identity and exit state with bounded delays. It still fails if the browser remains running without a valid response. No commands are repeated. All 13 offline host job tests passed, including interrupted status and delayed exit.
+
+## Retrieve a scheduled page after pairing expires
+
+The private Debug browser now offers optional read-only recovery until one hour after a single scheduled read. Both the host and the phone have to opt in. The phone shows the deadline and requests an extended window only after saving the read key. All control and pairing still end after ten minutes. A second job has its own deadline. A channel can collect the result while another draft remains open. No model call or recurring work runs on the computer.
+
+The complete local Swift suite, strict formatting, syntax and project checks passed. The rerun passed all 15 private HTTPS tests, including the interactive handback, plus eight loopback and one simulator launcher test. The scheduled test used a real public page, isolated Chromium and separate Swift processes. It advanced the listener clock past control expiry and passed the read key through a private pipe in place of Keychain. The normal fresh invitation path also passed. Check [Keychain, real timing and the interface](device-checks.md#one-scheduled-browser-read) on a paired iPhone. No hosted screenshot or sign-in run.

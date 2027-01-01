@@ -15,7 +15,7 @@ import time
 from uuid import UUID, uuid4
 
 from jobs import WIKIPEDIA, page_arg, read_source, supported, scheduled, INSPECTION_IMAGE
-from loopback import sessions
+from loopback import ScheduledReturns, sessions
 
 
 def device(status):
@@ -59,9 +59,13 @@ def main():
     mode.add_argument("--resume", type=UUID, action="append", help="One job ID per option, up to two")
     parser.add_argument("--allow-later", action="store_true",
                         help="Allow one phone-approved read per new job within 24 hours")
+    parser.add_argument("--allow-return", action="store_true",
+                        help="With --allow-later, offer read-only recovery until one hour after the chosen time")
     parser.add_argument("--allow-inspection", action="store_true",
                         help="Allow the paired phone to scroll an isolated public page before capture")
     args = parser.parse_args()
+    if args.allow_return and not args.allow_later:
+        parser.error("Use --allow-return with --allow-later.")
     if args.allow_later and args.resume:
         parser.error("Resume only checks an existing job.")
     if len(args.page or args.resume or []) > 2:
@@ -98,6 +102,7 @@ def main():
         if code not in codes:
             codes.append(code)
     cancel = Event()
+    returns = ScheduledReturns() if args.allow_return else None
     with ThreadPoolExecutor(max_workers=2) as pool:
         watchers = []
         def queue(reservation):
@@ -106,7 +111,7 @@ def main():
         try:
             with sessions(folder, jobs, private=(host, address, context, *codes),
                           on_schedule=queue if args.allow_later else None,
-                          allow_inspection=args.allow_inspection) as grants:
+                          allow_inspection=args.allow_inspection, returns=returns) as grants:
                 if any(grant["canStart"] == bool(args.resume) for grant in grants):
                     raise SystemExit("Job reservation changed.")
                 print("Computer", host)
@@ -114,11 +119,17 @@ def main():
                     print("Job", identifier, "One English Wikipedia article chosen on the phone"
                           if args.wikipedia else url)
                     print("One-time code", code)
-                print("Pairing and access expire in ten minutes.")
+                print("Pairing and browser control expire in ten minutes.")
+                if returns:
+                    print("If selected on the phone, status access lasts until one hour after the read.")
                 if args.allow_later:
                     print("Keep this terminal open for scheduled reads. Control-C cancels waiting jobs.")
                 while time.time() < grants[0]["expires"]:
                     time.sleep(1)
+                if returns and time.time() < returns.deadline():
+                    print("Pairing closed. Keeping read-only access open for approved jobs.")
+                    while time.time() < returns.deadline():
+                        time.sleep(1)
             if watchers:
                 print("Access closed. Waiting for any scheduled reads. Use --resume to reconnect.")
             for watcher in watchers:
