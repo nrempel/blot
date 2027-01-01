@@ -21,7 +21,8 @@ struct BlotApp: App {
                             .primary
                         )
                         .preferredColorScheme(
-                            store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour") ? .dark : nil
+                            store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
+                                ? .dark : nil
                         )
                         .task(id: presented ? store.account.slot : nil) {
                             // A cold system wake must never start a ChatGPT catalog request.
@@ -105,12 +106,14 @@ private struct IntentScene: ViewModifier {
                 if !store.usesFictionalIntentWorkspace { coordinator.donateChannels(donations) }
             }
             .onReceive(
-                NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)
+                NotificationCenter.default.publisher(
+                    for: UIApplication.protectedDataWillBecomeUnavailableNotification)
             ) { _ in
                 protectedData = false
             }
             .onReceive(
-                NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+                NotificationCenter.default.publisher(
+                    for: UIApplication.protectedDataDidBecomeAvailableNotification)
             ) { _ in
                 protectedData = true
                 if phase == .active { coordinator.resumePendingRoute() }
@@ -531,8 +534,10 @@ struct Conversation: View {
                     openAttention()
                 }
             ) {
-                Channels(needs: $channelsNeeds, selection: $attentionTarget, pageDestination: $pageDestination)
-                    .id(channelsPresentation)
+                Channels(
+                    needs: $channelsNeeds, selection: $attentionTarget, pageDestination: $pageDestination
+                )
+                .id(channelsPresentation)
             }
             .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
                 ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)

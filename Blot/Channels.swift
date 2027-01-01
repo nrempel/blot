@@ -1182,7 +1182,8 @@ struct Details: View {
                     }
                 }
                 .confirmationDialog(
-                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.", isPresented: $signOut,
+                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.",
+                    isPresented: $signOut,
                     titleVisibility: .visible
                 ) {
                     Button("Sign out", role: .destructive) {
