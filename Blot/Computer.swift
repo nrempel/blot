@@ -592,7 +592,8 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
         {
             guard let range = Range($0.range, in: text) else { return nil }
             let address = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:)]'"))
-            guard let url = URL(string: address), url.host?.isEmpty == false, seen.insert(address).inserted
+            guard let url = URL(string: address), Untrusted.publicHost(url) != nil,
+                seen.insert(address).inserted
             else { return nil }
             return url
         }
