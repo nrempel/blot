@@ -1300,6 +1300,14 @@ struct Worker: Codable, Identifiable, Equatable {
     var phase = Phase.running
     var note = "Preparing request"
     var answer = ""
+    private static let writingNote = "Writing"
+    var isWriting: Bool { phase == .running && note == Self.writingNote }
+
+    mutating func appendStreamText(_ text: String) {
+        note = Self.writingNote
+        answer += text
+    }
+
     var previous: [String] = []
     var isConversationContext: Bool { specialist == nil && phase == .finished && !answer.isEmpty }
     var contextRequest: String { instructions.joined(separator: "\n") }

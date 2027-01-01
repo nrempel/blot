@@ -2571,6 +2571,32 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
+    static func checkComposerStopAnswer() {
+        var channel = Channel(name: "Field notes")
+        assert(channel.composerStopAnswer == nil)
+        channel.draft = "Summarize the survey"
+        channel.parallelReview = true
+        let main = channel.submit()!
+        let independent = channel.turns[0].workers[1]
+        assert(channel.composerStopAnswer == nil)
+
+        channel.turns[0].workers[1].appendStreamText("An independent finding")
+        assert(channel.composerStopAnswer == nil)
+        channel.turns[0].workers[0].appendStreamText("Opening finding")
+        assert(channel.composerStopAnswer?.id == main.id)
+        channel.draft = "Keep this draft"
+        assert(channel.composerStopAnswer?.id == main.id)
+        assert(Channel(name: "Travel").composerStopAnswer == nil)
+
+        channel.address(independent.id)
+        assert(channel.composerStopAnswer == nil && channel.composerSendLabel == "Send to Independent review")
+        channel.address(nil)
+        assert(channel.composerStopAnswer?.id == main.id && channel.draft == "Keep this draft")
+        channel.turns[0].workers[0].phase = .stopped
+        assert(channel.composerStopAnswer == nil && channel.composerSendLabel == "Send")
+        print("Composer Stop selects only the current channel’s writing answer and preserves targeted Send")
+    }
+
     static func checkReadingPosition() {
         let id = UUID()
         func sample(_ key: UUID, count: Int, remaining: CGFloat, running: Bool = true) -> StreamViewport {
