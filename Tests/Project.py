@@ -40,8 +40,11 @@ assert os.access("scripts/doctor.sh", os.X_OK)
 assert info["ITSAppUsesNonExemptEncryption"] is False
 # iCloud sync is opt-in at build time. A fresh clone builds without an iCloud capability or container.
 assert "BLOT_ICLOUD_SYNC = NO" in base
-assert "BLOT_ENTITLEMENTS_SYNC_NO = Share/Blot.entitlements" in base
-assert "BLOT_ENTITLEMENTS_NO = $(BLOT_ENTITLEMENTS_SYNC_$(BLOT_ICLOUD_SYNC))" in base
+assert "BLOT_ENTITLEMENTS_NO = Share/Blot.entitlements" in base
+assert "BLOT_APP_ENTITLEMENTS_NO = $(BLOT_ENTITLEMENTS)" in base
+project_text = Path("Blot.xcodeproj/project.pbxproj").read_text()
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_APP_ENTITLEMENTS)";') == 2
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_ENTITLEMENTS)";') == 2
 assert "BLOT_CLOUD_YES = $(BLOT_CLOUD_TEAM_$(BLOT_FREE_TEAM))" in base
 assert not any(line.startswith("BLOT_CLOUD_NO") for line in base)
 assert info["BlotCloudContainer"] == "$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))"
