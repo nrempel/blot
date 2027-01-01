@@ -212,7 +212,7 @@ struct Conversation: View {
     private var ineligible: Bool { store.state.requestPause == .ineligible }
     private var checkingAccess: Bool { store.state.requestPause == .access || ineligible }
 
-    var body: some View {
+    private var conversationNavigation: some View {
         NavigationStack(path: $path) {
             timeline
                 .navigationDestination(for: WorkerRoute.self) { route in
@@ -324,257 +324,282 @@ struct Conversation: View {
                 picker = nil
             }
         }
-        .sheet(item: $picker, onDismiss: finishChoice) { choice in
-            RunningTaskPicker(choice: choice) { action in
-                if let id = choice.direction {
-                    selectedDirection = (id, action)
-                } else if case .browserControls = action {
-                    selectedBrowser = choice.reads
-                } else if case .task(let task) = action {
-                    store.confirmStop(task)
-                }
-                picker = nil
-            }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in
-            guard let id = selectionID else { return }
-            selectionID = nil
-            if case .success(let url) = result, url.pathExtension.lowercased() == "pdf" {
-                document = DocumentChoice(id: id, url: url, channel: channel.id, owner: store.state.owner)
-                return
-            }
-            Task {
-                if await store.attachFile(id, read: { try await Passage.read(result.get()) }) {
-                    if channel.passage != nil { preview = true } else { pageReview = store.pageReview }
-                }
-            }
-        }
-        .sheet(isPresented: $showDocumentation) {
-            DocumentationPicker(channel: channel.id, owner: store.state.owner)
-        }
-        .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
-        .sheet(item: $photo) { PhotoReview(choice: $0) }
-        .sheet(item: $document) { DocumentImport(choice: $0) }
-        .sheet(isPresented: $preview) {
-            if let passage = channel.passage {
-                NavigationStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text(
-                                "On send, this text goes to OpenAI with your message in " + channel.name + "."
-                            )
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            Divider()
-                            AttachmentContent(file: passage)
-                        }.padding()
+    }
+
+    private var importSheets: some View {
+        conversationNavigation
+            .sheet(item: $picker, onDismiss: finishChoice) { choice in
+                RunningTaskPicker(choice: choice) { action in
+                    if let id = choice.direction {
+                        selectedDirection = (id, action)
+                    } else if case .browserControls = action {
+                        selectedBrowser = choice.reads
+                    } else if case .task(let task) = action {
+                        store.confirmStop(task)
                     }
-                    .navigationTitle(passage.name).navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Remove") {
-                                if store.removeAttachment(passage, from: channel.id) { preview = false }
+                    picker = nil
+                }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in
+                guard let id = selectionID else { return }
+                selectionID = nil
+                if case .success(let url) = result, url.pathExtension.lowercased() == "pdf" {
+                    document = DocumentChoice(id: id, url: url, channel: channel.id, owner: store.state.owner)
+                    return
+                }
+                Task {
+                    if await store.attachFile(id, read: { try await Passage.read(result.get()) }) {
+                        if channel.passage != nil { preview = true } else { pageReview = store.pageReview }
+                    }
+                }
+            }
+            .sheet(isPresented: $showDocumentation) {
+                DocumentationPicker(channel: channel.id, owner: store.state.owner)
+            }
+            .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
+            .sheet(item: $photo) { PhotoReview(choice: $0) }
+            .sheet(item: $document) { DocumentImport(choice: $0) }
+            .sheet(isPresented: $preview) {
+                if let passage = channel.passage {
+                    NavigationStack {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                Text(
+                                    "On send, this text goes to OpenAI with your message in " + channel.name
+                                        + "."
+                                )
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                Divider()
+                                AttachmentContent(file: passage)
+                            }.padding()
+                        }
+                        .navigationTitle(passage.name).navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Remove") {
+                                    if store.removeAttachment(passage, from: channel.id) { preview = false }
+                                }
+                            }
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = false } }
+                        }
+                    }
+                }
+            }
+            .sheet(
+                item: Binding(
+                    get: { store.draftReview }, set: { if $0 == nil { store.dismissDraftReview() } })
+            ) {
+                DraftReviewSheet(review: $0)
+            }
+            .sheet(
+                item: Binding(get: { store.pendingReview }, set: { if $0 == nil { store.dismissReview() } })
+            ) {
+                review in
+                ReplyReviewSheet(review: review)
+            }
+            .sheet(isPresented: $choosingResult) {
+                #if DEBUG
+                    if store.tour && ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
+                        ResultPicker(channel: store.channel).dynamicTypeSize(.accessibility1)
+                    } else {
+                        ResultPicker(channel: store.channel)
+                    }
+                #else
+                    ResultPicker(channel: store.channel)
+                #endif
+            }
+            .alert(
+                "Search the web?",
+                isPresented: Binding(
+                    get: { searchConsent != nil }, set: { if !$0 { searchConsent = nil } }
+                ), presenting: searchConsent
+            ) { consent in
+                Button("Search") { store.search(consent) }
+                Button("Cancel", role: .cancel) {}
+            } message: { consent in
+                Text(
+                    "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
+                        + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+            }
+    }
+
+    private func finishRevisit() {
+        if freshRepo != nil { reviewSource = true }
+    }
+
+    private func finishSourceReview() {
+        freshRepo = nil
+        sourceAlert = nil
+    }
+
+    private var sourceSheets: some View {
+        importSheets
+            .sheet(item: $revisit, onDismiss: finishRevisit) { proposal in
+                RevisitSheet(review: proposal) { freshRepo = $0 }
+            }
+            .sheet(isPresented: $reviewSource, onDismiss: finishSourceReview) {
+                if let sourceAlert,
+                    store.identityMismatch || store.channel.selection != nil
+                        || store.state.publicDestination(for: sourceAlert) != store.channel.id
+                {
+                    ContentUnavailableView {
+                        Label("Review unavailable", systemImage: "bell.slash")
+                    } description: {
+                        Text("This check changed. Open the channel to review current changes.")
+                    } actions: {
+                        Button("Close") { reviewSource = false }
+                    }
+                } else {
+                    SourceReview(
+                        channel: store.channel, owner: store.state.owner, continuing: freshRepo,
+                        alert: sourceAlert)
+                }
+            }
+    }
+
+    private var channelSheets: some View {
+        sourceSheets
+            .sheet(isPresented: $accounts) { AccountPicker() }
+            .sheet(item: $returnReview, onDismiss: finishReturnReview) { snapshot in
+                ReturnReviewSheet(review: snapshot) { choice in
+                    returnChoice = (snapshot, choice)
+                    returnReview = nil
+                }
+            }
+            .sheet(item: $homeReview, onDismiss: openAttention) { request in
+                HomeReview(request: request, skip: { skippedHome = request }) { target in
+                    attentionTarget = target
+                }
+            }
+            .sheet(isPresented: $channels, onDismiss: openAttention) {
+                Channels(selection: $attentionTarget, pageDestination: $pageDestination)
+            }
+            .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
+                ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
+            }
+            .sheet(item: $roleReview) { change in
+                RoleChangeSheet(change: change) { skippedRole = change }
+            }
+            .sheet(item: $capture) { selection in
+                BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
+            }
+    }
+
+    private var planningSheets: some View {
+        channelSheets
+            .sheet(item: $planReview) { FollowUpDraftSheet(review: $0) }
+            .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
+            .sheet(item: $formatReview) { request in
+                FormatReviewSheet(request: request) { skippedFormat = request }
+            }
+            .sheet(item: $weeklyReview) { proposal in
+                WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }
+            }
+            .sheet(item: $recurringReview) { proposal in
+                ReminderSheet(
+                    id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
+                    previewOnly: false, proposal: proposal)
+            }
+            .sheet(item: $reminderRequest) { request in
+                ReminderSheet(
+                    id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
+            }
+            .sheet(item: $reviewingShare) { ShareReview(item: $0) }
+            .sheet(isPresented: $showingDrafts) {
+                NavigationStack {
+                    SavedDraftList(channel: channel.id, owner: store.state.owner) { showingDrafts = false }
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close") { showingDrafts = false }
                             }
                         }
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = false } }
-                    }
                 }
             }
-        }
-        .sheet(
-            item: Binding(get: { store.draftReview }, set: { if $0 == nil { store.dismissDraftReview() } })
-        ) {
-            DraftReviewSheet(review: $0)
-        }
-        .sheet(item: Binding(get: { store.pendingReview }, set: { if $0 == nil { store.dismissReview() } })) {
-            review in
-            ReplyReviewSheet(review: review)
-        }
-        .sheet(isPresented: $choosingResult) {
-            #if DEBUG
-                if store.tour && ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
-                    ResultPicker(channel: store.channel).dynamicTypeSize(.accessibility1)
-                } else {
-                    ResultPicker(channel: store.channel)
-                }
-            #else
-                ResultPicker(channel: store.channel)
-            #endif
-        }
-        .alert(
-            "Search the web?",
-            isPresented: Binding(
-                get: { searchConsent != nil }, set: { if !$0 { searchConsent = nil } }
-            ), presenting: searchConsent
-        ) { consent in
-            Button("Search") { store.search(consent) }
-            Button("Cancel", role: .cancel) {}
-        } message: { consent in
-            Text(
-                "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                    + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
-        }
-        .sheet(
-            item: $revisit,
-            onDismiss: {
-                if freshRepo != nil { reviewSource = true }
-            }
-        ) { proposal in
-            RevisitSheet(review: proposal) { freshRepo = $0 }
-        }
-        .sheet(
-            isPresented: $reviewSource,
-            onDismiss: {
-                freshRepo = nil
-                sourceAlert = nil
-            }
-        ) {
-            if let sourceAlert,
-                store.identityMismatch || store.channel.selection != nil
-                    || store.state.publicDestination(for: sourceAlert) != store.channel.id
-            {
-                ContentUnavailableView {
-                    Label("Review unavailable", systemImage: "bell.slash")
-                } description: {
-                    Text("This check changed. Open the channel to review current changes.")
-                } actions: {
-                    Button("Close") { reviewSource = false }
-                }
-            } else {
-                SourceReview(
-                    channel: store.channel, owner: store.state.owner, continuing: freshRepo,
-                    alert: sourceAlert)
-            }
-        }
-        .sheet(isPresented: $accounts) { AccountPicker() }
-        .sheet(item: $returnReview, onDismiss: finishReturnReview) { snapshot in
-            ReturnReviewSheet(review: snapshot) { choice in
-                returnChoice = (snapshot, choice)
-                returnReview = nil
-            }
-        }
-        .sheet(item: $homeReview, onDismiss: openAttention) { request in
-            HomeReview(request: request, skip: { skippedHome = request }) { target in
-                attentionTarget = target
-            }
-        }
-        .sheet(isPresented: $channels, onDismiss: openAttention) {
-            Channels(selection: $attentionTarget, pageDestination: $pageDestination)
-        }
-        .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
-            ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
-        }
-        .sheet(item: $roleReview) { change in
-            RoleChangeSheet(change: change) { skippedRole = change }
-        }
-        .sheet(item: $capture) { selection in
-            BriefEditor(channelID: selection.channel, item: selection.item, draft: selection.draft)
-        }
-        .sheet(item: $planReview) { FollowUpDraftSheet(review: $0) }
-        .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
-        .sheet(item: $formatReview) { request in
-            FormatReviewSheet(request: request) { skippedFormat = request }
-        }
-        .sheet(item: $weeklyReview) { proposal in
-            WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }
-        }
-        .sheet(item: $recurringReview) { proposal in
-            ReminderSheet(
-                id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
-                previewOnly: false, proposal: proposal)
-        }
-        .sheet(item: $reminderRequest) { request in
-            ReminderSheet(
-                id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)
-        }
-        .sheet(item: $reviewingShare) { ShareReview(item: $0) }
-        .sheet(isPresented: $showingDrafts) {
-            NavigationStack {
-                SavedDraftList(channel: channel.id, owner: store.state.owner) { showingDrafts = false }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Close") { showingDrafts = false }
+            .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
+    }
+
+    var body: some View {
+        planningSheets
+            .sheet(
+                isPresented: $details,
+                onDismiss: {
+                    if let proposal = historyRequest {
+                        historyRequest = nil
+                        if store.revisit(proposal.id, choice: proposal.choice) == proposal {
+                            revisit = proposal
+                        } else {
+                            store.issue = "This request changed. Open the answer again."
                         }
+                    } else if enableAfterDetails {
+                        enableAfterDetails = false
+                        consent = true
                     }
+                }
+            ) {
+                Details(
+                    destination: $destination, enablePlan: $enableAfterDetails,
+                    historyRequest: $historyRequest)
             }
-        }
-        .sheet(item: $movingDraft) { draft in ChannelFromDraft(draft: draft) }
-        .sheet(
-            isPresented: $details,
-            onDismiss: {
-                if let proposal = historyRequest {
-                    historyRequest = nil
-                    if store.revisit(proposal.id, choice: proposal.choice) == proposal {
-                        revisit = proposal
-                    } else {
-                        store.issue = "This request changed. Open the answer again."
+            .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+            .onChange(of: store.state.planRetryAfter) { _, _ in
+                if store.state.waitingToResume { resume = false }
+            }
+            .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
+                if ineligible {
+                    Button("Choose account") { accounts = true }
+                }
+                Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
+                if store.state.requestPause == .access {
+                    Button("Sign in again") {
+                        guard store.state.requestPause == .access, store.label != nil,
+                            !store.identityMismatch,
+                            !store.loading
+                        else {
+                            return
+                        }
+                        signIn()
                     }
-                } else if enableAfterDetails {
-                    enableAfterDetails = false
-                    consent = true
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if ineligible {
+                    Text(
+                        "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
+                    )
+                } else {
+                    Text(
+                        checkingAccess
+                            ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
+                            : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+                    )
                 }
             }
-        ) {
-            Details(
-                destination: $destination, enablePlan: $enableAfterDetails, historyRequest: $historyRequest)
-        }
-        .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
-        .onChange(of: store.state.planRetryAfter) { _, _ in
-            if store.state.waitingToResume { resume = false }
-        }
-        .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
-            if ineligible {
-                Button("Choose account") { accounts = true }
+            .onChange(of: canWelcome, initial: true) { _, ready in
+                if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
             }
-            Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
-            if store.state.requestPause == .access {
-                Button("Sign in again") {
-                    guard store.state.requestPause == .access, store.label != nil, !store.identityMismatch,
-                        !store.loading
-                    else {
-                        return
-                    }
-                    signIn()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if ineligible {
+            .alert("You’re using your ChatGPT plan", isPresented: $welcomingPlan) {
+                Button("Got it") { planWelcome.acknowledge() }
+            } message: {
                 Text(
-                    "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
-                )
-            } else {
-                Text(
-                    checkingAccess
-                        ? "Check access reloads the model list. If that fails, sign in again with the same ChatGPT account to renew plan access and check its models. Neither action sends a message."
-                        : "No messages will be sent now. Your next request will use your ChatGPT plan and may still be limited."
+                    "Eligible requests in Blot use your ChatGPT plan. Choose Manage usage in the conversation menu to review your limits in ChatGPT settings."
                 )
             }
-        }
-        .onChange(of: canWelcome, initial: true) { _, ready in
-            if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
-        }
-        .alert("You’re using your ChatGPT plan", isPresented: $welcomingPlan) {
-            Button("Got it") { planWelcome.acknowledge() }
-        } message: {
-            Text(
-                "Eligible requests in Blot use your ChatGPT plan. Choose Manage usage in the conversation menu to review your limits in ChatGPT settings."
-            )
-        }
-        .alert("Use your ChatGPT plan?", isPresented: $consent) {
-            Button("Continue") { signIn() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
-                "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference, brief entries enabled for replies and any selected evidence. Signing in won’t send your draft."
-            )
-        }
-        .alert(
-            "Blot", isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })
-        ) {
-            Button("OK") { store.issue = nil }
-        } message: {
-            Text(store.issue ?? "")
-        }
+            .alert("Use your ChatGPT plan?", isPresented: $consent) {
+                Button("Continue") { signIn() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference, brief entries enabled for replies and any selected evidence. Signing in won’t send your draft."
+                )
+            }
+            .alert(
+                "Blot",
+                isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })
+            ) {
+                Button("OK") { store.issue = nil }
+            } message: {
+                Text(store.issue ?? "")
+            }
     }
 
     private func signIn() {
