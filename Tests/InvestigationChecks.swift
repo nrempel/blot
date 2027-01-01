@@ -468,10 +468,10 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let (end, finish) = AsyncStream<Void>.makeStream()
             let prior = "Checkout changed."
             let correction = "Only include confirmation changes."
-            var requests = 0
-            let task = try store.investigate(question, source: source) { _, _, _, started, deliver in
-                requests += 1
-                if requests == 1 {
+            var inputs = [[[String: String]]]()
+            let task = try store.investigate(question, source: source) { _, _, input, started, deliver in
+                inputs.append(input)
+                if inputs.count == 1 {
                     started()
                     deliver(prior)
                     ready.finish()
@@ -499,6 +499,25 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             assert(stopped.instructions.last == correction && stopped.previous == [prior])
             assert(stopped.savedAnswers.map(\.text) == [prior])
             assert(stopped.priorContextAnswer?.position == 0)
+
+            assert(inputs.count == 2 && !inputs[0].contains { $0["role"] == "assistant" })
+            let reviewed = inputs[1]
+            let correctionIndex = reviewed.firstIndex { $0["content"] == correction }!
+            assert(reviewed[correctionIndex - 1] == ["role": "assistant", "content": prior])
+            await github.recover()
+            let live = route.resolve(in: store.channel)!
+            let retried = try store.retryInvestigation(live, at: route, source: source) {
+                _, _, input, started, deliver in
+                assert(input == reviewed)
+                started()
+                deliver("Checkout now requires confirmation.")
+            }
+            await retried.value
+            let calls = await github.calls
+            assert(calls.isEmpty)
+            let finished = route.resolve(in: store.channel)!
+            assert(finished.phase == .finished && finished.answer == "Checkout now requires confirmation.")
+            assert(finished.previous == [prior])
         }
     }
 

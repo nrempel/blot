@@ -282,7 +282,6 @@ struct ReadOnlyInvestigation {
         var sourceStatus = metadata
         sourceStatus.modelPending = false
         reviewed.coverage = sourceStatus.coverage(for: worker.evidence)
-        reviewed.previous = []
         reviewed.answer = ""
         return Channel(name: "").context(for: reviewed) + [
             [

@@ -2836,10 +2836,8 @@ final class Store: ObservableObject {
                     }
                 var info = gathered
                 let sourceRetry = retry != nil && retry != .modelSynthesis
-                if sourceRetry
-                    && (rows != worker.evidence || info != metadata
-                        || (try current().instructions) != worker.instructions)
-                {
+                let wasSteered = try current().instructions != worker.instructions
+                if sourceRetry && (rows != worker.evidence || info != metadata || wasSteered) {
                     info.modelPending = true
                     info.modelAttempted = false
                 } else if !sourceRetry && info.modelPending && !info.modelRetryDenied {
