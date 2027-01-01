@@ -221,13 +221,15 @@ struct ComputerSetup: Identifiable, Equatable {
         let task = ComputerTask(
             prompt: pending.prompt, environment: services.configuration.environment, testServer: testServer)
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
-        if store.state.channels[index].draft == pending.prompt { store.state.channels[index].draft = "" }
+        let draft = store.state.channels[index].draft
+        if draft == pending.prompt { store.state.channels[index].draft = "" }
         setup = nil
         let permit = services.permit
         Task { await permit() }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }
+            store.state.channels[index].draft = draft
             store.issue = "Couldn’t save the task, so nothing was sent to OpenAI."
             return
         }
