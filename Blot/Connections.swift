@@ -10,6 +10,8 @@ final class KeychainVault: OAuthVault {
     private func query(_ key: String?) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+            // Stated, not assumed: never in iCloud Keychain.
+            kSecAttrSynchronizable as String: false, kSecUseDataProtectionKeychain as String: true,
         ]
         if let key { query[kSecAttrAccount as String] = key }
         return query
@@ -61,7 +63,7 @@ extension OAuthConnections {
     /// The redirect scheme is this build’s bundle identifier, so a fork
     /// returns to itself. The metadata document address is empty until the
     /// maintainer hosts one. See docs/providers.md.
-    static let scheme = Bundle.main.bundleIdentifier ?? "com.nrempel.blot"
+    static let scheme = (Bundle.main.bundleIdentifier ?? "com.nrempel.blot").lowercased()
     static let device = OAuthConnections(
         vault: KeychainVault(),
         document: OAuthClient.document(
@@ -71,7 +73,7 @@ extension OAuthConnections {
 
 /// Connections the person added by address. Reached from channel details.
 struct ConnectionList: View {
-    @State private var grants = [OAuthGrant]()
+    @State private var grants = [OAuthAccount]()
     @State private var problem: String?
     @State private var adding = false
     @State private var loaded = false
@@ -116,7 +118,7 @@ struct ConnectionList: View {
 
     private func reload() async {
         do {
-            grants = try await OAuthConnections.device.grants()
+            grants = try await OAuthConnections.device.accounts()
             problem = nil
         } catch { problem = error.localizedDescription }
         loaded = true
@@ -125,7 +127,7 @@ struct ConnectionList: View {
 
 /// Address, then the consent card, then the system sign-in sheet.
 struct ConnectionSetup: View {
-    let reconnecting: OAuthGrant?
+    let reconnecting: OAuthAccount?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var browser
     @State private var address = ""
@@ -198,33 +200,54 @@ struct ConnectionSetup: View {
         Section("Before the browser opens") {
             LabeledContent("Server", value: plan.endpoint.absoluteString)
             LabeledContent("Signs in at", value: plan.signIn)
+            if !plan.others.isEmpty {
+                LabeledContent("Also contacts", value: plan.others.joined(separator: ", "))
+            }
             LabeledContent("Account", value: account)
-            LabeledContent("Access", value: "Read-only tools")
+            LabeledContent("Blot will use", value: plan.calls)
+            LabeledContent("The sign-in permits", value: plan.permits)
         }.accessibilityIdentifier("connection-consent")
         Section {
             if plan.scopes.isEmpty {
-                Text("The server named none. Its sign-in page decides.").foregroundStyle(.secondary)
+                Text(
+                    "Blot asks for none by name. The server decides, and Blot refuses anything beyond reading."
+                )
+                .foregroundStyle(.secondary)
             }
-            ForEach(plan.scopes.filter { !plan.unconfirmed.contains($0) }, id: \.self) {
-                Text($0).font(.body.monospaced())
+            ForEach(plan.scopes.filter { !plan.unconfirmed.contains($0) }, id: \.self) { scope in
+                LabeledContent {
+                    Text(OAuthScope.meaning(scope) ?? "")
+                } label: {
+                    Text(scope).font(.body.monospaced())
+                }
             }
         } header: {
             Text("Permissions Blot will ask for")
         } footer: {
-            Text("Only what the server said this connection needs. The names are the server’s own.")
+            Text(
+                "The names are the server’s own. Blot picks the ones that read, and can’t check what the server does with them."
+            )
         }
-        if !plan.unconfirmed.isEmpty {
+        if let warning = plan.warning {
             Section {
+                Text(warning).font(.headline).accessibilityIdentifier("connection-write-warning")
                 ForEach(plan.unconfirmed, id: \.self) { Text($0).font(.body.monospaced()) }
-                Toggle("Allow these permissions", isOn: $accepted)
+                Toggle("Allow access that can make changes", isOn: $accepted)
                     .accessibilityIdentifier("connection-accept-scopes")
             } header: {
-                Text("May allow changes")
+                Text("Can make changes")
             } footer: {
                 Text(
-                    "This server offers no permission Blot can tell is read-only, so signing in grants these. They may let an app change or delete things in your account. Blot still hides every tool that isn’t read-only, but the permission itself is broader than Blot needs."
+                    "Blot will only use read-only tools, but the sign-in itself would permit more. Anything holding it could change or delete things in your account on this server. Blot can’t narrow it."
                 )
             }.accessibilityIdentifier("connection-write-scopes")
+        }
+        if reconnecting != nil {
+            Section {
+                Text(
+                    "Blot can’t check that you sign in to the same account as before. Choose the same one, or disconnect and add the other separately."
+                )
+            }
         }
         Section {
             Text(
@@ -253,7 +276,9 @@ struct ConnectionSetup: View {
         problem = nil
         Task {
             accepted = false
-            do { plan = try await OAuthConnections.device.plan(for: endpoint) } catch {
+            do {
+                plan = try await OAuthConnections.device.plan(for: endpoint, reconnecting: reconnecting?.id)
+            } catch {
                 problem = error.localizedDescription
             }
             busy = false
@@ -266,7 +291,7 @@ struct ConnectionSetup: View {
         problem = nil
         work = Task {
             do {
-                let attempt = try await OAuthConnections.device.begin(plan)
+                let attempt = try await OAuthConnections.device.begin(plan, accepting: accepted)
                 let callback: URL
                 do {
                     // A private session shares no cookies, so a second account stays separate.
@@ -292,9 +317,10 @@ struct ConnectionDetail: View {
     let id: UUID
     let changed: () async -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var grant: OAuthGrant?
+    @State private var grant: OAuthAccount?
     @State private var tools = [String]()
     @State private var unannotated = [String]()
+    @State private var prints = [String: String]()
     @State private var withheld = 0
     @State private var partial = false
     @State private var checking = false
@@ -309,7 +335,7 @@ struct ConnectionDetail: View {
                 Section {
                     LabeledContent("Server", value: grant.endpoint.absoluteString)
                     LabeledContent("Account", value: grant.label)
-                    LabeledContent("Signs in at", value: grant.issuer.authorization.host ?? "")
+                    LabeledContent("Signs in at", value: grant.signIn)
                     LabeledContent(
                         "Permissions",
                         value: grant.scopes.isEmpty ? "Server default" : grant.scopes.joined(separator: " "))
@@ -329,7 +355,7 @@ struct ConnectionDetail: View {
                     Button("Disconnect", role: .destructive) { confirming = true }
                 } footer: {
                     Text(
-                        grant.issuer.revocation == nil
+                        !grant.revocable
                             ? "Removes the sign-in from this iPhone. This server doesn’t offer a way to revoke it, so also remove Blot in your account settings there."
                             : "Removes the sign-in from this iPhone and asks the server to revoke it.")
                 }
@@ -351,11 +377,11 @@ struct ConnectionDetail: View {
         }
     }
 
-    @ViewBuilder private func toolSections(_ grant: OAuthGrant) -> some View {
+    @ViewBuilder private func toolSections(_ grant: OAuthAccount) -> some View {
         Section {
             if tools.isEmpty, !checking { Text("None yet.").foregroundStyle(.secondary) }
             ForEach(tools, id: \.self) { name in
-                if grant.marked.contains(name) {
+                if grant.marked[name] != nil {
                     Toggle(name, isOn: mark(name))
                 } else {
                     Text(name)
@@ -387,11 +413,12 @@ struct ConnectionDetail: View {
 
     private func mark(_ name: String) -> Binding<Bool> {
         Binding(
-            get: { grant?.marked.contains(name) == true },
+            get: { grant?.marked[name] != nil },
             set: { value in
                 Task {
                     do {
-                        try await OAuthConnections.device.mark(id, tool: name, readOnly: value)
+                        try await OAuthConnections.device.mark(
+                            id, tool: name, print: value ? prints[name] : nil)
                     } catch { problem = error.localizedDescription }
                     await load()
                 }
@@ -402,7 +429,7 @@ struct ConnectionDetail: View {
 
     private func load() async {
         do {
-            grant = try await OAuthConnections.device.grant(id)
+            grant = try await OAuthConnections.device.account(id)
         } catch { problem = error.localizedDescription }
         guard let grant, grant.connected, !checking,
             let entry = ConnectorEntry(custom: grant.endpoint, account: id)
@@ -416,6 +443,7 @@ struct ConnectionDetail: View {
         do {
             tools = try await connector.tools(for: .custom).map(\.remote)
             unannotated = connector.unannotated
+            prints = connector.fingerprints
             withheld = connector.withheld
             partial = !connector.discoveryComplete
             problem = nil
@@ -427,14 +455,14 @@ struct ConnectionDetail: View {
             if case ConnectorFailure.unauthorized = error { try? await OAuthConnections.device.expire(id) }
         }
         await connector.disconnect()
-        self.grant = try? await OAuthConnections.device.grant(id)
+        self.grant = try? await OAuthConnections.device.account(id)
         await changed()
     }
 
     private func disconnect() {
         Task {
             do {
-                let revocable = grant?.issuer.revocation != nil
+                let revocable = grant?.revocable == true
                 let confirmed = try await OAuthConnections.device.disconnect(id)
                 await changed()
                 if revocable, !confirmed {

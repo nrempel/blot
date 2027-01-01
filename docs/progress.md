@@ -675,6 +675,8 @@ Verified on macOS: `scripts/test.sh` with stub authorization and resource server
 
 Discovery alone, with no credentials or registration, also completed against the real Linear, Notion and Sentry servers.
 
+After an independent security review, sign-in now: never requests a write or unclassifiable scope without a plain warning and a separate confirmation; requires the resource to equal the endpoint; binds reconnect to the same issuer and resource; revokes and discards a grant wider than requested; uses each attempt once; revokes tokens from a cancelled, unsaved or raced sign-in; refuses private and local hosts by name and by resolved address; parses `WWW-Authenticate` properly; keeps tokens out of view state; and gives each account its own tool namespace with marks bound to a schema fingerprint. Each finding has a stub test in `Tests/OAuthChecks.swift`. The resolved-address check uses Darwin name resolution and connection metrics and is unverified on a device.
+
 Unverified: registration, sign-in and tokens with any real authorization server, the sign-in sheet, the Keychain store and the new screens on an iPhone or Simulator. The Client ID Metadata Document is not hosted, so that path is off. Visual checks to add: the consent card and the server screen at large Dynamic Type and in dark mode.
 
 ## Read-only MCP client and curated directory

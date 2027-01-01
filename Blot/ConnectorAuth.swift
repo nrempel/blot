@@ -12,7 +12,7 @@ import Foundation
 /// Everything a resource or authorization server returns is untrusted.
 enum OAuthFailure: LocalizedError, Equatable {
     case notProtected, needsRegistration, unsupported, invalid, stateMismatch, issuerMismatch
-    case wrongAudience, denied, reconnect, unavailable, storage, busy
+    case wrongAudience, denied, reconnect, unavailable, storage, busy, excess, moved, unconfirmed
 
     var errorDescription: String? {
         switch self {
@@ -31,6 +31,10 @@ enum OAuthFailure: LocalizedError, Equatable {
         case .unavailable: return "The sign-in service couldn’t complete this. Try again later."
         case .storage: return "Unlock Keychain and try again."
         case .busy: return "Another sign-in is in progress."
+        case .excess:
+            return "The server granted more access than Blot asked for. Blot discarded it and saved nothing."
+        case .moved: return "This server now signs in somewhere else. Disconnect and add it again."
+        case .unconfirmed: return "Confirm the access that can make changes before signing in."
         }
     }
 }
@@ -150,7 +154,8 @@ enum PKCE {
 /// list exactly this address. A fork uses its own bundle identifier.
 enum OAuthRedirect {
     static let path = "/oauth/callback"
-    static func address(scheme: String) -> String { scheme + ":" + path }
+    /// Schemes compare without case, so the redirect always uses lowercase.
+    static func address(scheme: String) -> String { scheme.lowercased() + ":" + path }
     static let standard = address(scheme: "com.nrempel.blot")
 }
 
@@ -251,10 +256,24 @@ enum OAuthScope {
     }
 
     /// What to ask for when the 401 named no scope: the read-only ones
-    /// when any can be told apart, otherwise everything the resource lists.
+    /// when any can be told apart. Otherwise everything the resource
+    /// lists, which the plan then holds back for explicit confirmation.
     static func fallback(_ supported: [String]) -> [String] {
         let reads = supported.filter(readOnly)
         return reads.isEmpty ? supported : reads
+    }
+
+    /// Granted scopes the person never saw. Sign-in plumbing doesn’t
+    /// count. With nothing requested, only read-only names are expected.
+    static func excess(granted: [String], requested: [String]) -> [String] {
+        granted.filter { scope in
+            !requested.contains(scope) && !neutral(scope) && !(requested.isEmpty && readOnly(scope))
+        }
+    }
+
+    /// Plain words for the one scope name people can’t be expected to know.
+    static func meaning(_ scope: String) -> String? {
+        scope == "offline_access" ? "Stays signed in" : nil
     }
 }
 
@@ -275,6 +294,26 @@ struct OAuthPlan: Equatable {
     /// Requested scopes whose names don’t show they are read-only. The
     /// person must accept these by name before the browser opens.
     var unconfirmed: [String] { scopes.filter { !OAuthScope.neutral($0) && !OAuthScope.readOnly($0) } }
+    /// Said plainly above the confirmation, or nil when every scope reads.
+    var warning: String? {
+        guard !unconfirmed.isEmpty else { return nil }
+        return scopes.contains(where: OAuthScope.readOnly)
+            ? "This server asks for access that can make changes."
+            : "This server only offers access that can make changes."
+    }
+    /// What Blot does with the sign-in, apart from what the sign-in permits.
+    var calls: String { "Read-only tools only" }
+    var permits: String {
+        if !unconfirmed.isEmpty { return "May include changes" }
+        return scopes.contains(where: OAuthScope.readOnly) ? "Reading" : "Whatever the server decides"
+    }
+    /// Hosts that receive sign-in requests besides the two named on the card.
+    var others: [String] {
+        var seen = Set([server, signIn])
+        return [issuer.token, issuer.registration, issuer.revocation].compactMap { $0?.host }.filter {
+            seen.insert($0).inserted
+        }
+    }
 }
 
 /// One authorization request. Lives in memory only and is used once.
@@ -299,7 +338,8 @@ struct OAuthAttempt {
     /// The authorization code from the address the browser returned. State
     /// is checked first, then the issuer (RFC 9207), before any error is read.
     func code(from callback: String) throws -> String {
-        guard callback.utf8.count <= 8192, callback.hasPrefix(plan.redirect + "?"),
+        guard callback.utf8.count <= 8192, let colon = callback.firstIndex(of: ":"),
+            (callback[..<colon].lowercased() + callback[colon...]).hasPrefix(plan.redirect + "?"),
             let parts = URLComponents(string: callback), parts.fragment == nil, let items = parts.queryItems
         else { throw OAuthFailure.stateMismatch }
         func values(_ name: String) -> [String] { items.filter { $0.name == name }.compactMap(\.value) }
@@ -332,11 +372,35 @@ struct OAuthGrant: Codable, Equatable {
     var access: String?
     var refresh: String?
     var expires: Date?
-    /// Tools without a read-only annotation that the person chose to trust.
-    var marked = Set<String>()
+    /// Tools without a read-only annotation that the person chose to
+    /// trust, each bound to the fingerprint of the inputs it took then.
+    var marked = [String: String]()
     let added: Date
 
     var connected: Bool { access != nil }
+}
+
+/// What screens may hold about a grant. It carries no token.
+struct OAuthAccount: Equatable, Identifiable {
+    let id: UUID
+    let label: String
+    let endpoint: URL
+    let signIn: String
+    let scopes: [String]
+    let connected: Bool
+    let revocable: Bool
+    let marked: [String: String]
+
+    init(_ grant: OAuthGrant) {
+        id = grant.id
+        label = grant.label
+        endpoint = grant.endpoint
+        signIn = grant.issuer.authorization.host ?? ""
+        scopes = grant.scopes
+        connected = grant.connected
+        revocable = grant.issuer.revocation != nil
+        marked = grant.marked
+    }
 }
 
 /// Where grants and registrations live. The app uses Keychain items that
@@ -365,6 +429,8 @@ actor OAuthConnections {
     private let document: OAuthClient?
     private let redirect: String
     private var refreshing = [UUID: Task<String, Error>]()
+    /// States of sign-ins in progress. Each is spent by its first reply.
+    private var pending = [String: Date]()
 
     init(
         vault: OAuthVault, document: OAuthClient? = nil, redirect: String = OAuthRedirect.standard,
@@ -389,7 +455,23 @@ actor OAuthConnections {
 
     /// Asks the server without credentials and follows its 401 to protected
     /// resource metadata (RFC 9728), then to one authorization server.
-    func plan(for endpoint: URL) async throws -> OAuthPlan {
+    /// `reconnecting` refuses a server that changed where it signs in.
+    func plan(for endpoint: URL, reconnecting: UUID? = nil) async throws -> OAuthPlan {
+        let plan = try await discover(endpoint)
+        if let reconnecting { try same(plan, as: try grant(reconnecting)) }
+        return plan
+    }
+
+    /// A reconnect keeps the account’s name and marks, so it must reach
+    /// the same issuer for the same resource.
+    private func same(_ plan: OAuthPlan, as previous: OAuthGrant?) throws {
+        guard let previous else { throw OAuthFailure.reconnect }
+        guard previous.endpoint == plan.endpoint, previous.issuer.issuer == plan.issuer.issuer,
+            previous.resource == plan.resource
+        else { throw OAuthFailure.moved }
+    }
+
+    private func discover(_ endpoint: URL) async throws -> OAuthPlan {
         guard ConnectorEntry.safe(endpoint) else { throw OAuthFailure.invalid }
         var probe = URLRequest(url: endpoint, timeoutInterval: 15)
         probe.httpMethod = "POST"
@@ -412,9 +494,14 @@ actor OAuthConnections {
             resource: endpoint, status: 401, header: http.value(forHTTPHeaderField: "WWW-Authenticate"))
         let origin = "https://" + (endpoint.host ?? "") + "/.well-known/oauth-protected-resource"
         let path = endpoint.path == "/" ? "" : endpoint.path
-        let places =
-            challenge.metadata.map { [$0] }
-            ?? ((path.isEmpty ? [] : [origin + path]) + [origin]).compactMap { URL(string: $0) }
+        // Only the well-known addresses this endpoint implies are read. A
+        // header may pick one of them. It may not point anywhere else.
+        var places = ((path.isEmpty ? [] : [origin + path]) + [origin]).compactMap { URL(string: $0) }
+        guard !challenge.malformed else { throw OAuthFailure.invalid }
+        if let named = challenge.metadata {
+            guard places.contains(named) else { throw OAuthFailure.invalid }
+            places = [named]
+        }
         var described: [String: Any]?
         for place in places {
             guard let data = try await fetch(place) else { continue }
@@ -456,12 +543,13 @@ actor OAuthConnections {
             redirect: redirect)
     }
 
-    /// The published resource must be this endpoint or a parent path on
-    /// the same origin. Anything else could bind a token to another server.
+    /// The published resource must be this endpoint (RFC 9728 section
+    /// 3.3), give or take one trailing slash. A parent path would bind the
+    /// token to every server on the host.
     static func covers(_ resource: String, _ endpoint: URL) -> Bool {
-        guard let url = OAuthText.url(resource), url.host == endpoint.host else { return false }
-        let base = url.path.hasSuffix("/") ? url.path : url.path + "/"
-        return (endpoint.path + "/").hasPrefix(base)
+        guard OAuthText.url(resource) != nil else { return false }
+        func plain(_ text: String) -> String { text.hasSuffix("/") ? String(text.dropLast()) : text }
+        return plain(resource) == plain(endpoint.absoluteString)
     }
 
     // MARK: Registration and sign-in
@@ -474,7 +562,24 @@ actor OAuthConnections {
     /// Registers after consent and before the browser. A dynamic client is
     /// kept per issuer and resource, since its registered scopes are that
     /// resource’s, and never reused with another issuer.
-    func begin(_ plan: OAuthPlan) async throws -> OAuthAttempt {
+    /// `accepting` is the person’s separate yes to scopes that may allow
+    /// changes. Without it such a plan goes nowhere.
+    func begin(_ plan: OAuthPlan, accepting: Bool = false, now: Date = .now) async throws -> OAuthAttempt {
+        guard plan.unconfirmed.isEmpty || accepting else { throw OAuthFailure.unconfirmed }
+        let attempt = try await register(plan)
+        pending = pending.filter { now.timeIntervalSince($0.value) < Self.patience }
+        // Abandoned sign-ins give way to new ones, oldest first.
+        while pending.count >= 8, let oldest = pending.min(by: { $0.value < $1.value }) {
+            pending[oldest.key] = nil
+        }
+        pending[attempt.state] = now
+        return attempt
+    }
+
+    /// How long a sign-in may take before its reply is refused.
+    static let patience: TimeInterval = 600
+
+    private func register(_ plan: OAuthPlan) async throws -> OAuthAttempt {
         switch plan.registration {
         case .document:
             guard let document else { throw OAuthFailure.needsRegistration }
@@ -519,15 +624,19 @@ actor OAuthConnections {
     func finish(
         _ attempt: OAuthAttempt, callback: String, label: String = "", reconnecting: UUID? = nil,
         now: Date = .now
-    ) async throws -> OAuthGrant {
+    ) async throws -> OAuthAccount {
+        // One reply per attempt. A duplicate or late callback is refused.
+        guard let began = pending.removeValue(forKey: attempt.state),
+            now.timeIntervalSince(began) < Self.patience
+        else { throw OAuthFailure.stateMismatch }
         let code = try attempt.code(from: callback)
         let plan = attempt.plan
         let previous = try reconnecting.flatMap(grant)
-        guard previous == nil || previous?.endpoint == plan.endpoint else { throw OAuthFailure.invalid }
+        if reconnecting != nil { try same(plan, as: previous) }
         var grant = OAuthGrant(
             id: previous?.id ?? UUID(), label: previous?.label ?? Self.label(label), endpoint: plan.endpoint,
             resource: plan.resource, issuer: plan.issuer,
-            client: attempt.client, scopes: plan.scopes, marked: previous?.marked ?? [],
+            client: attempt.client, scopes: plan.scopes, marked: previous?.marked ?? [:],
             added: previous?.added ?? now)
         do {
             try await exchange(
@@ -539,10 +648,17 @@ actor OAuthConnections {
         } catch OAuthFailure.reconnect {
             throw OAuthFailure.denied
         }
-        // A cancelled sign-in saves nothing.
-        try Task.checkCancellation()
-        try save(grant)
-        return grant
+        // A cancelled or unsaved sign-in keeps nothing, here or upstream.
+        do {
+            try Task.checkCancellation()
+            try save(grant)
+        } catch {
+            // A new task, because a cancelled one can’t send the revocation.
+            let dropped = grant
+            _ = await Task { await self.revoke(dropped) }.value
+            throw error
+        }
+        return OAuthAccount(grant)
     }
 
     /// Printable, bounded and never empty.
@@ -580,17 +696,38 @@ actor OAuthConnections {
             access.allSatisfy({ $0.isLetter || $0.isNumber || "-._~+/=".contains($0) }),
             (reply["token_type"] as? String)?.lowercased() == "bearer"
         else { throw OAuthFailure.invalid }
-        guard Self.audience(of: access, allows: grant) else { throw OAuthFailure.wrongAudience }
+        var issued = grant
+        issued.access = access
+        issued.refresh = nil
+        var failure: OAuthFailure?
         if let rotated = reply["refresh_token"] {
-            guard let rotated = rotated as? String, OAuthText.token(rotated) else {
-                throw OAuthFailure.invalid
+            if let rotated = rotated as? String, OAuthText.token(rotated) {
+                issued.refresh = rotated
+            } else {
+                failure = .invalid
             }
-            grant.refresh = rotated
         }
+        let stated = reply["scope"] as? String
+        let granted = OAuthText.scopes(stated)
+        if !Self.audience(of: access, allows: grant) {
+            failure = .wrongAudience
+        } else if let stated, let granted,
+            granted.count != stated.split(separator: " ").count
+                || !OAuthScope.excess(granted: granted, requested: grant.scopes).isEmpty
+        {
+            // Wider than the person approved, or not readable as scopes.
+            failure = .excess
+        }
+        if let failure {
+            // Tokens Blot won’t keep shouldn’t stay live upstream either.
+            _ = await revoke(issued)
+            throw failure
+        }
+        if let rotated = issued.refresh { grant.refresh = rotated }
         grant.access = access
         let life = (reply["expires_in"] as? NSNumber)?.doubleValue
         grant.expires = life.flatMap { (1...31_536_000).contains($0) ? now.addingTimeInterval($0) : nil }
-        if let granted = OAuthText.scopes(reply["scope"]) { grant.scopes = granted }
+        if let granted { grant.scopes = granted }
     }
 
     /// An opaque token cannot be inspected. A readable one that names an
@@ -644,7 +781,7 @@ actor OAuthConnections {
     /// Removes tokens the server refused, keeping the account’s record.
     /// The refresh token may still be live upstream, so it is revoked too.
     func expire(_ id: UUID) async throws {
-        _ = try? await refreshing[id]?.value
+        while let running = refreshing[id] { _ = try? await running.value }
         guard var grant = try grant(id) else { return }
         let held = grant
         grant.access = nil
@@ -668,12 +805,14 @@ actor OAuthConnections {
         }
         let current = grant
         let task = Task { () throws -> String in
+            // Cleared here, so disconnect can wait until no refresh is left.
+            defer { self.refreshing[id] = nil }
             var next = current
             do {
                 try await self.exchange(
                     &next, [("grant_type", "refresh_token"), ("refresh_token", secret)], now: .now)
             } catch let failure as OAuthFailure
-                where [.reconnect, .wrongAudience, .invalid].contains(failure)
+                where [.reconnect, .wrongAudience, .invalid, .excess].contains(failure)
             {
                 // A refused or unusable refresh ends the grant. An outage does not.
                 next.access = nil
@@ -682,12 +821,15 @@ actor OAuthConnections {
                 try self.settle(next)
                 throw OAuthFailure.reconnect
             }
-            try self.settle(next)
+            do { try self.settle(next) } catch {
+                // Disconnected meanwhile: the rotated tokens have no home.
+                _ = await self.revoke(next)
+                throw error
+            }
             guard let access = next.access else { throw OAuthFailure.reconnect }
             return access
         }
         refreshing[id] = task
-        defer { refreshing[id] = nil }
         return try await task.value
     }
 
@@ -709,6 +851,11 @@ actor OAuthConnections {
         do { try vault.write(key, value) } catch { throw OAuthFailure.storage }
     }
 
+    /// Token-free summaries for screens.
+    func accounts() throws -> [OAuthAccount] { try grants().map(OAuthAccount.init) }
+    func account(_ id: UUID) throws -> OAuthAccount? { try grant(id).map(OAuthAccount.init) }
+
+    /// The whole record with its tokens. Never hand this to a view.
     func grant(_ id: UUID) throws -> OAuthGrant? {
         guard let data = try stored(grantKey(id)) else { return nil }
         guard let grant = try? JSONDecoder().decode(OAuthGrant.self, from: data), grant.id == id else {
@@ -733,9 +880,11 @@ actor OAuthConnections {
         }.sorted { ($0.added, $0.id.uuidString) < ($1.added, $1.id.uuidString) }
     }
 
-    func mark(_ id: UUID, tool: String, readOnly: Bool) throws {
+    /// `print` binds the mark to the tool’s inputs as listed just now.
+    func mark(_ id: UUID, tool: String, print: String?) throws {
         guard var grant = try grant(id), ConnectorEntry.identifier(tool) else { return }
-        if readOnly { grant.marked.insert(tool) } else { grant.marked.remove(tool) }
+        guard print.map({ OAuthText.token($0, limit: 64) }) != false else { return }
+        grant.marked[tool] = print
         try save(grant)
     }
 
@@ -743,16 +892,15 @@ actor OAuthConnections {
     /// advertises it (RFC 7009). Returns whether the server confirmed.
     @discardableResult
     func disconnect(_ id: UUID) async throws -> Bool {
-        // Let a running refresh land first, so its rotated token is revoked too.
-        _ = try? await refreshing[id]?.value
+        // Let every running refresh land first, so its rotated token is revoked too.
+        while let running = refreshing[id] { _ = try? await running.value }
         guard let grant = try grant(id) else { return false }
         do { try vault.remove(grantKey(id)) } catch { throw OAuthFailure.storage }
-        if case .dynamic = grant.client,
-            try !grants().contains(where: {
-                $0.issuer.issuer == grant.issuer.issuer && $0.resource == grant.resource
-            })
-        {
-            try? vault.remove(registrationKey(grant.issuer.issuer, grant.resource))
+        // Registrations no remaining account uses go too, including ones an
+        // abandoned sign-in left behind.
+        let used = Set(try grants().map { registrationKey($0.issuer.issuer, $0.resource) })
+        for key in (try? vault.keys()) ?? [] where key.hasPrefix("client ") && !used.contains(key) {
+            try? vault.remove(key)
         }
         return await revoke(grant)
     }

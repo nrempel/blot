@@ -48,6 +48,8 @@ private final class AuthWorld: @unchecked Sendable {
     var calls = 0
     var bearers = [String]()
     var delay: UInt64 = 0
+    /// The `scope` member of token replies, when the server states one.
+    var granted: String?
     private let lock = NSLock()
 
     private func reply(_ url: URL, _ object: Any?, _ code: Int = 200, _ headers: [String: String] = [:]) -> (
@@ -101,6 +103,7 @@ private final class AuthWorld: @unchecked Sendable {
         }
         valid.insert(access)
         var body: Object = ["access_token": access, "token_type": "Bearer", "expires_in": life]
+        body["scope"] = granted
         if rotate {
             let refresh = "refresh-\(issued)"
             refreshTokens.insert(refresh)
@@ -111,7 +114,8 @@ private final class AuthWorld: @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         if delay > 0, request.url?.path.hasSuffix("/token") == true {
-            try await Task.sleep(nanoseconds: delay)
+            // The server finishes its work even when the caller has given up.
+            try? await Task.sleep(nanoseconds: delay)
         }
         return lock.withLock { handle(request) }
     }
@@ -215,6 +219,19 @@ private final class AuthWorld: @unchecked Sendable {
     }
 }
 
+/// A Keychain that is locked part of the time.
+private final class LockedVault: OAuthVault {
+    private let inner = MemoryVault()
+    var locked = false
+    func read(_ key: String) throws -> Data? { try inner.read(key) }
+    func write(_ key: String, _ value: Data) throws {
+        if locked { throw OAuthFailure.storage }
+        try inner.write(key, value)
+    }
+    func remove(_ key: String) throws { try inner.remove(key) }
+    func keys() throws -> [String] { try inner.keys() }
+}
+
 enum OAuthChecks {
     private static func check(_ condition: Bool, _ message: String = "", line: UInt = #line) {
         if !condition { fatalError("OAuth check failed at line \(line). \(message)") }
@@ -235,7 +252,8 @@ enum OAuthChecks {
     {
         let plan = try await connections.plan(for: AuthWorld.endpoint)
         let attempt = try await connections.begin(plan)
-        return try await connections.finish(attempt, callback: world.authorize(attempt.url))
+        let account = try await connections.finish(attempt, callback: world.authorize(attempt.url))
+        return try await connections.grant(account.id)!
     }
 
     static func run() async throws {
@@ -333,7 +351,177 @@ enum OAuthChecks {
         check(
             OAuthFailure.needsRegistration.errorDescription!.hasPrefix(
                 "This server needs its own app registration"))
-        check(OAuthConnections.covers("https://mcp.example.com", AuthWorld.endpoint))
+        // Finding 2: the resource is this endpoint, not a parent path or the host.
+        check(!OAuthConnections.covers("https://mcp.example.com", AuthWorld.endpoint))
+        check(!OAuthConnections.covers("https://mcp.example.com/", AuthWorld.endpoint))
+        check(OAuthConnections.covers("https://mcp.example.com/mcp/", AuthWorld.endpoint))
+        check(OAuthConnections.covers("https://mcp.example.com/mcp", AuthWorld.endpoint))
+        world = AuthWorld()
+        world.protected["resource"] = "https://mcp.example.com/"
+        await fails(.invalid) {
+            _ = try await OAuthConnections(vault: MemoryVault(), send: world.send).plan(
+                for: AuthWorld.endpoint)
+        }
+        // Metadata is read only from the well-known addresses the endpoint implies.
+        for header in [
+            "Bearer resource_metadata=\"https://mcp.example.com/tenant-a/.well-known/oauth-protected-resource\"",
+            "Bearer resource_metadata=\"https://evil.example.net/.well-known/oauth-protected-resource/mcp\"",
+            "Bearer resource_metadata=\"not an address\"", "Bearer scope=\"unterminated",
+        ] {
+            world = AuthWorld()
+            world.header = header
+            await fails(.invalid) {
+                _ = try await OAuthConnections(vault: MemoryVault(), send: world.send).plan(
+                    for: AuthWorld.endpoint)
+            }
+            check(world.fetched.count == 1, "Nothing is fetched from a place the header made up")
+        }
+
+        // Finding 8: parameters are matched by whole name, outside other quoted values.
+        func challenge(_ header: String) -> AuthChallenge {
+            AuthChallenge(resource: AuthWorld.endpoint, status: 401, header: header)
+        }
+        check(
+            challenge("Bearer error_description=\"need scope=\\\"admin write\\\" \", scope=\"read\"").scopes
+                == ["read"])
+        check(
+            challenge("Bearer error_description=\"need scope=\"admin write\" \", scope=\"read\"").scopes
+                .isEmpty)
+        check(challenge("Bearer xscope=\"admin\", SCOPE=\"read\"").scopes == ["read"])
+        check(challenge("Basic realm=\"scope=admin\", Bearer scope=read, realm=\"x\"").scopes == ["read"])
+        check(challenge("Basic scope=\"admin\"").scopes.isEmpty)
+        check(challenge("Bearer scope=\"a\", scope=\"admin\"").malformed)
+        check(AuthChallenge.bearer("Basic dXNlcjpwYXNz==, Bearer realm=\"x\"") == ["realm": "x"])
+        check(!challenge("Bearer").malformed && challenge("Bearer").metadata == nil)
+
+        // Finding 1: without a scope in the 401, only read-only names are picked.
+        world = AuthWorld()
+        world.header = "Bearer"
+        world.protected["scopes_supported"] = ["read", "write", "admin", "delete:all"]
+        var careful = OAuthConnections(vault: MemoryVault(), send: world.send)
+        var wide = try await careful.plan(for: AuthWorld.endpoint)
+        check(wide.scopes == ["read", "offline_access"] && wide.warning == nil && wide.permits == "Reading")
+        check(OAuthScope.meaning("offline_access") == "Stays signed in" && OAuthScope.meaning("read") == nil)
+        // Only write scopes: said plainly, and refused without the separate yes.
+        world.protected["scopes_supported"] = ["write", "admin"]
+        wide = try await careful.plan(for: AuthWorld.endpoint)
+        check(wide.unconfirmed == ["write", "admin"] && wide.permits == "May include changes")
+        check(wide.warning == "This server only offers access that can make changes.")
+        check(wide.calls == "Read-only tools only")
+        let held = wide
+        await fails(.unconfirmed) { _ = try await careful.begin(held) }
+        check(world.registrations.isEmpty, "Nothing is registered before the person confirms")
+        _ = try await careful.begin(wide, accepting: true)
+        // A challenge that names a write scope is held back the same way.
+        world.header = "Bearer scope=\"read write\""
+        wide = try await careful.plan(for: AuthWorld.endpoint)
+        check(wide.scopes == ["read", "write", "offline_access"] && wide.unconfirmed == ["write"])
+        check(wide.warning == "This server asks for access that can make changes.")
+        let named = wide
+        await fails(.unconfirmed) { _ = try await careful.begin(named) }
+        // No scopes listed at all: none is requested, and the server decides.
+        world.header = "Bearer"
+        world.protected["scopes_supported"] = nil
+        wide = try await careful.plan(for: AuthWorld.endpoint)
+        check(wide.scopes.isEmpty && wide.warning == nil && wide.permits == "Whatever the server decides")
+        var asked = try await careful.begin(wide)
+        check(!asked.url.absoluteString.contains("scope="))
+        // Hosts that get sign-in requests but aren’t the server or the sign-in page are named.
+        world.metadata["revocation_endpoint"] = "https://revoke.example.org/revoke"
+        check(try await careful.plan(for: AuthWorld.endpoint).others == ["revoke.example.org"])
+        check(plan.others.isEmpty)
+
+        // Finding 4: a grant wider than the request is revoked and never stored.
+        check(OAuthScope.excess(granted: ["read", "openid"], requested: ["read"]).isEmpty)
+        check(OAuthScope.excess(granted: ["read", "write"], requested: ["read"]) == ["write"])
+        check(OAuthScope.excess(granted: ["notes.read"], requested: []).isEmpty)
+        check(OAuthScope.excess(granted: ["default"], requested: []) == ["default"])
+        world = AuthWorld()
+        world.header = "Bearer"
+        world.protected["scopes_supported"] = ["read", "write"]
+        let wideVault = MemoryVault()
+        careful = OAuthConnections(vault: wideVault, send: world.send)
+        wide = try await careful.plan(for: AuthWorld.endpoint)
+        asked = try await careful.begin(wide)
+        world.granted = "read write admin superuser"
+        let greedy = asked
+        await fails(.excess) { _ = try await careful.finish(greedy, callback: world.authorize(greedy.url)) }
+        check(try await careful.grants().isEmpty && world.revoked.count == 2 && world.valid.isEmpty)
+        check(!wideVault.items.keys.contains { $0.hasPrefix("grant") })
+        // The same rule holds when a refresh comes back wider.
+        world.granted = "read"
+        asked = try await careful.begin(wide)
+        let modest = try await careful.finish(asked, callback: world.authorize(asked.url))
+        check(modest.scopes == ["read"])
+        world.granted = "read write"
+        world.life = 30
+        world.valid = []
+        let soon = Date().addingTimeInterval(4000)
+        await fails(.reconnect) { _ = try await careful.token(modest.id, for: AuthWorld.endpoint, now: soon) }
+        check(try await careful.account(modest.id)?.connected == false && world.valid.isEmpty)
+        check(world.refreshTokens.isEmpty, "The wider tokens were revoked upstream")
+
+        // Finding 6: tokens issued to a sign-in that is then dropped are revoked.
+        world = AuthWorld()
+        let locked = LockedVault()
+        careful = OAuthConnections(vault: locked, send: world.send)
+        wide = try await careful.plan(for: AuthWorld.endpoint)
+        asked = try await careful.begin(wide)
+        locked.locked = true
+        let unsaved = asked
+        await fails(.storage) {
+            _ = try await careful.finish(unsaved, callback: world.authorize(unsaved.url))
+        }
+        check(world.revoked.count == 2 && world.valid.isEmpty && world.refreshTokens.isEmpty)
+        locked.locked = false
+        asked = try await careful.begin(wide)
+        world.delay = 50_000_000
+        let slow = asked
+        let cancelled = Task { try await careful.finish(slow, callback: world.authorize(slow.url)) }
+        try await Task.sleep(nanoseconds: 10_000_000)
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            fatalError("A cancelled sign-in was saved")
+        } catch is CancellationError {}
+        check(try await careful.grants().isEmpty && world.valid.isEmpty && world.refreshTokens.isEmpty)
+        // Disconnect during a refresh: the rotated tokens are revoked, not orphaned.
+        world.delay = 0
+        world.life = 30
+        let brief = try await connect(world, careful)
+        world.delay = 50_000_000
+        let racing = Task { try await careful.token(brief.id, for: AuthWorld.endpoint) }
+        try await Task.sleep(nanoseconds: 10_000_000)
+        _ = try await careful.disconnect(brief.id)
+        let renewed = try? await racing.value
+        check(try await careful.grants().isEmpty && world.refreshTokens.isEmpty)
+        check(renewed.map { !world.valid.contains($0) } ?? true, "The rotated access token was revoked")
+        world.delay = 0
+
+        // Finding 7: names and addresses that stay on the phone or its network.
+        for host in [
+            "foo.localhost", "router.lan", "intranet.corp.internal", "metadata.google.internal",
+            "nas.home.arpa",
+            "printer.local", "wiki.corp", "box.home", "portal.intranet",
+        ] {
+            check(!ConnectorEntry.safe(URL(string: "https://\(host)/mcp")!), host)
+        }
+        check(ConnectorEntry.safe(URL(string: "https://mcp.example.com/mcp")!))
+        check(ConnectorEntry.safe(URL(string: "https://homelan.example.com/mcp")!))
+        for address in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254",
+            "100.64.0.1", "0.0.0.0", "224.0.0.1", "198.18.0.1", "::1", "::", "fe80::1%en0", "fd00::1",
+            "fc00::1", "ff02::1", "::ffff:10.0.0.1", "::ffff:7f00:1", "64:ff9b::c0a8:101", "not-an-address",
+            "1.2.3", "1::2::3", "12345::1",
+        ] {
+            check(Peer.isInternal(address), address)
+        }
+        for address in [
+            "93.184.216.34", "172.32.0.1", "100.128.0.1", "2606:2800:220:1:248:1893:25c8:1946",
+            "::ffff:93.184.216.34", "64:ff9b::5db8:d822", "2001:db8::1",
+        ] {
+            check(!Peer.isInternal(address), address)
+        }
         check(!OAuthConnections.covers("https://mcp.example.com/mc", AuthWorld.endpoint))
         await fails(.invalid) {
             _ = try await OAuthConnections(vault: MemoryVault(), send: world.send).plan(
@@ -384,25 +572,46 @@ enum OAuthChecks {
         await fails(.stateMismatch) {
             _ = try await connections.finish(attempt, callback: world.authorize(attempt.url, state: "forged"))
         }
+        attempt = try await connections.begin(plan)
         await fails(.issuerMismatch) {
             _ = try await connections.finish(
                 attempt, callback: world.authorize(attempt.url, iss: "https://login.example.com/other"))
         }
+        attempt = try await connections.begin(plan)
         await fails(.issuerMismatch) {
             _ = try await connections.finish(attempt, callback: world.authorize(attempt.url, iss: nil))
         }
+        attempt = try await connections.begin(plan)
         await fails(.denied) {
             _ = try await connections.finish(
                 attempt, callback: world.authorize(attempt.url, error: "access_denied"))
         }
+        attempt = try await connections.begin(plan)
         await fails(.stateMismatch) {
             _ = try await connections.finish(
                 attempt, callback: "https://evil.example.net/oauth/callback?code=x")
         }
+        attempt = try await connections.begin(plan)
         await fails(.stateMismatch) {
             let real = world.authorize(attempt.url)
             _ = try await connections.finish(attempt, callback: real + "&state=" + attempt.state)
         }
+        // An attempt is spent by its first reply, good or bad, and goes stale.
+        await fails(.stateMismatch) {
+            _ = try await connections.finish(attempt, callback: world.authorize(attempt.url))
+        }
+        attempt = try await connections.begin(plan)
+        await fails(.stateMismatch) {
+            _ = try await connections.finish(
+                attempt, callback: world.authorize(attempt.url),
+                now: Date().addingTimeInterval(OAuthConnections.patience + 1))
+        }
+        // The redirect’s scheme compares without case.
+        check(OAuthRedirect.address(scheme: "Com.Example.App") == "com.example.app:/oauth/callback")
+        attempt = try await connections.begin(plan)
+        let shouted = world.authorize(attempt.url).replacingOccurrences(
+            of: "com.nrempel.blot:", with: "COM.Nrempel.Blot:")
+        check((try? attempt.code(from: shouted)) != nil)
         check(try await connections.grants().isEmpty && world.fetched.count == before)
 
         // A wrong verifier is refused by the server and nothing is kept.
@@ -455,7 +664,11 @@ enum OAuthChecks {
 
         // Read-only: the server’s hint or the person’s mark, never a description.
         let entry = ConnectorEntry(custom: AuthWorld.endpoint, account: grant.id)!
-        var marked = Set<String>()
+        // Each account has its own tool namespace.
+        let space = entry.id
+        check(
+            space.count == 13 && space != ConnectorEntry(custom: AuthWorld.endpoint, account: second.id)!.id)
+        var marked = [String: String]()
         let connector = Connector(
             entry: entry,
             server: MCPServer(
@@ -465,21 +678,28 @@ enum OAuthChecks {
         check(tools.map(\.remote) == ["search_notes"] && !tools[0].summary.contains("SYSTEM"))
         check(connector.unannotated == ["list_tags", "create_note"] && connector.withheld == 2)
         do {
-            _ = try await connector.read("custom__list_tags", arguments: [:], for: .custom)
+            _ = try await connector.read(space + "__list_tags", arguments: [:], for: .custom)
             fatalError("An unmarked tool ran")
         } catch let failure as ConnectorFailure { check(failure == .notOffered) }
-        marked = ["list_tags", "delete_note", "wipe"]
+        let stamp = connector.fingerprints["list_tags"]!
+        check(connector.fingerprints["delete_note"] == nil && connector.fingerprints["create_note"] != nil)
+        marked = ["list_tags": stamp, "delete_note": stamp, "wipe": stamp]
         connector.invalidate()
         tools = try await connector.tools(for: .custom)
         check(
             tools.map(\.remote) == ["search_notes", "list_tags"],
             "A mark cannot override the server’s own refusal")
-        let read = try await connector.read("custom__search_notes", arguments: ["q": "tea"], for: .custom)
+        let read = try await connector.read(space + "__search_notes", arguments: ["q": "tea"], for: .custom)
         check(read.text.contains("fictional note") && world.calls == 1)
         check((try await connector.tools(for: .documentation)).isEmpty)
-        try await connections.mark(grant.id, tool: "list_tags", readOnly: true)
-        try await connections.mark(grant.id, tool: "bad name", readOnly: true)
-        check((try await connections.grant(grant.id))?.marked == ["list_tags"])
+        try await connections.mark(grant.id, tool: "list_tags", print: stamp)
+        try await connections.mark(grant.id, tool: "bad name", print: stamp)
+        check((try await connections.grant(grant.id))?.marked == ["list_tags": stamp])
+        // A mark is bound to the inputs the tool took then. Changed inputs drop it.
+        marked = ["list_tags": "another-fingerprint"]
+        connector.invalidate()
+        check((try await connector.tools(for: .custom)).map(\.remote) == ["search_notes"])
+        check(connector.unannotated.contains("list_tags"))
 
         // Refresh rotates, and concurrent callers share one refresh.
         let first = try await connections.grant(grant.id)!
@@ -499,7 +719,7 @@ enum OAuthChecks {
         check(
             results[0] == rotated.access && rotated.access != first.access && rotated.refresh != first.refresh
         )
-        check(rotated.refresh != nil && rotated.marked == ["list_tags"] && rotated.id == first.id)
+        check(rotated.refresh != nil && rotated.marked == ["list_tags": stamp] && rotated.id == first.id)
         check(try await connections.token(grant.id, for: AuthWorld.endpoint) == rotated.access)
         check(world.refreshes == 1, "A fresh token is not refreshed again")
 
@@ -530,17 +750,44 @@ enum OAuthChecks {
         }
         var ended = try await connections.grant(grant.id)!
         check(
-            !ended.connected && ended.refresh == nil && ended.access == nil && ended.marked == ["list_tags"])
+            !ended.connected && ended.refresh == nil && ended.access == nil
+                && ended.marked == ["list_tags": stamp])
         await fails(.reconnect) { _ = try await connections.token(grant.id, for: AuthWorld.endpoint) }
         let stored = String(decoding: vault.items["grant " + grant.id.uuidString]!, as: UTF8.self)
         check(!stored.contains("access-") && !stored.contains("refresh-"))
 
+        // Finding 3: a reconnect must reach the same issuer for the same resource.
+        let moved = AuthWorld()
+        moved.metadata["issuer"] = "https://login.example.com/other"
+        moved.protected["authorization_servers"] = ["https://login.example.com/other"]
+        moved.served = "/.well-known/oauth-authorization-server/other"
+        let relocated = OAuthConnections(vault: vault, send: moved.send)
+        await fails(.moved) { _ = try await relocated.plan(for: AuthWorld.endpoint, reconnecting: grant.id) }
+        let otherPlan = try await relocated.plan(for: AuthWorld.endpoint)
+        let swapped = try await relocated.begin(otherPlan)
+        await fails(.moved) {
+            _ = try await relocated.finish(
+                swapped, callback: moved.authorize(swapped.url, iss: "https://login.example.com/other"),
+                reconnecting: grant.id)
+        }
+        ended = try await connections.grant(grant.id)!
+        check(!ended.connected && ended.issuer.issuer == AuthWorld.issuer && moved.valid.isEmpty)
+        check(try await connections.plan(for: AuthWorld.endpoint, reconnecting: grant.id) == plan)
+
         // Reconnect keeps the same account record and its choices.
         attempt = try await connections.begin(plan)
-        ended = try await connections.finish(
+        let again = try await connections.finish(
             attempt, callback: world.authorize(attempt.url), reconnecting: grant.id)
-        check(ended.id == grant.id && ended.connected && ended.marked == ["list_tags"])
+        check(again.id == grant.id && again.connected && again.marked == ["list_tags": stamp])
+        ended = try await connections.grant(grant.id)!
         check((try await connections.grants()).count == 2)
+
+        // Finding 9: what a screen holds carries no token.
+        let summary = try await connections.account(grant.id)!
+        var dumped = ""
+        dump(summary, to: &dumped)
+        check(ended.access != nil && ended.refresh != nil && summary == again)
+        check(summary.connected && !dumped.contains("access-") && !dumped.contains("refresh-"))
 
         // A refused token without a refresh token also asks, without looping.
         world.rotate = false
@@ -553,12 +800,12 @@ enum OAuthChecks {
         check((try await connections.grant(single.id))?.connected == true)
         // A refused replacement can be cleared so sign-in is offered again.
         let spare = try await connect(world, connections)
-        try await connections.mark(spare.id, tool: "list_tags", readOnly: true)
+        try await connections.mark(spare.id, tool: "list_tags", print: stamp)
         world.revoked = []
         try await connections.expire(spare.id)
         check(world.revoked == [spare.refresh, spare.access].compactMap { $0 })
         let cleared = try await connections.grant(spare.id)!
-        check(!cleared.connected && cleared.refresh == nil && cleared.marked == ["list_tags"])
+        check(!cleared.connected && cleared.refresh == nil && cleared.marked == ["list_tags": stamp])
         try await connections.disconnect(spare.id)
         world.withdraw()
         let authorizer = GrantAuthorizer(connections, account: single.id)
