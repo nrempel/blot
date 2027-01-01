@@ -204,6 +204,7 @@ struct AnswerReview: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(source).font(.subheadline.weight(.medium))
                         Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
+                        CitationWarning(review: worker.citations(in: answer.text))
                     }
                 }
                 if !worker.evidence.isEmpty {

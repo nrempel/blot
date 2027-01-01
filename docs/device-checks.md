@@ -249,6 +249,7 @@ Use a normal build with no tour arguments. A public read requires no account.
 2. Refine the question and switch channels while the read runs. Start another draft. Open Channels and check the original channel’s status. Verify that the result never opens itself over the second draft.
 3. Return to the original channel and review the check. Check the exact dates, commit count and number of linked pull request lookups. Deselect a commit, remove a lookup and attach. Inspect **Review before sending** with a connected test account. Verify the reviewed subset and the revised question. Cancel the send.
 4. Repeat while taking Blot out of the foreground during the read. Verify the interrupted status after relaunch, no automatic retry and access to any completed lookups. While offline, confirm a failed read is distinguishable from a successful empty window.
+5. With a controlled response, include one reviewed commit, a reviewed PR and an unreviewed PR. Verify the first two open the correct GitHub pages. The unreviewed PR should stay plain text with a warning after streaming finishes. Check the warning in the channel, thread and saved version with VoiceOver and large text. Verify that a different version with only reviewed references has no warning and the exported text is unchanged.
 
 ## Plan my day
 

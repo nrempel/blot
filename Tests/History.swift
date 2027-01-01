@@ -123,8 +123,22 @@ extension HistoryChecks {
         let encoded = try JSONEncoder().encode(worker)
         let restored = try JSONDecoder().decode(Worker.self, from: encoded)
         assert(restored.evidence == [row])
-        let citations = restored.cited("PR #17, PR #18 and dddddddd")
-        assert(citations.runs.compactMap { $0.link } == [review.items[0].url, commit.url])
+        let text = "PR #17, PR #18 and dddddddd"
+        let citations = restored.citations(in: text)
+        assert(citations.text.runs.compactMap { $0.link } == [review.items[0].url, commit.url])
+        assert(String(citations.text.characters) == text && citations.unmatched == ["PR #18"])
+        let named = restored.citations(in: "Commit DDDDDDDD, pr #17 and SHA dddddddd")
+        assert(
+            named.warning == nil
+                && named.text.runs.compactMap(\.link) == [commit.url, review.items[0].url, commit.url])
+        var noSources = restored
+        noSources.evidence = []
+        let missing = noSources.citations(in: "PR #17, pr #17, commit dddddddd, PR #18, PR #19, PR #20")
+        assert(missing.warning?.contains("and more") == true && missing.unmatched.count == 4)
+        assert(missing.text.runs.allSatisfy { $0.link == nil })
+        print(
+            "Unmatched GitHub citations are disclosed without changing the answer or linking invented sources"
+        )
         assert(approved.incompleteCommits == false)
         let excluded = Evidence(id: "another", title: "Example", url: commit.url)
         let choices = [row, excluded]
@@ -180,7 +194,23 @@ extension HistoryChecks {
             throw Problem(
                 "Expected public association no longer available. Check the Swift project on GitHub.")
         }
-        print("Verified public association with merged swiftlang/swift #95757")
+        var reviewed = commit
+        reviewed.pulls = check
+        let selection = try SourceSelection(
+            repo: history.repo, rows: [reviewed], selected: [sha],
+            range: history.range, incomplete: false)
+        var channel = Channel(
+            name: "Public review", draft: "Check links", repo: history.repo, selection: selection)
+        let worker = channel.submit()!
+        let sample = worker.citations(in: "commit 6228f666, PR #95757 and PR #999999999")
+        assert(sample.unmatched == ["PR #999999999"])
+        assert(
+            sample.text.runs.compactMap(\.link).map(\.absoluteString) == [
+                commit.url.absoluteString, "https://github.com/swiftlang/swift/pull/95757",
+            ])
+        print(
+            "Verified public association with merged swiftlang/swift #95757 and local matching of sample references"
+        )
     }
 }
 

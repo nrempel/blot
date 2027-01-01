@@ -129,6 +129,8 @@ Return to the original channel and open the result. Choose the titles to include
 
 Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
+**Check an answer’s references.** After streaming stops, tap a linked commit ID or pull request number to open the reviewed GitHub source. Blot checks named references such as “commit 1234abcd”, “SHA 1234abcd” and “PR #17” against the selection for that task. If a reference is missing or ambiguous, a warning appears below the answer and when reviewing that version before sharing. A link confirms the ID matches. Read the source to check the claim. Blot leaves the original answer unchanged.
+
 To narrow a long review, choose **Select by title** and enter a phrase. Blot searches the commit titles and any pull request titles already loaded on your phone. Choose **Select only matches** to replace the selection. Scan the full list for changes described differently. Attaching a subset marks coverage as partial. The search itself makes no network request.
 
 For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Reviewed before** marks a commit that also appeared in a complete review in this channel. A commit without a label may still be familiar. **Preview earlier half** narrows a partial result.

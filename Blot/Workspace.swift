@@ -1613,40 +1613,67 @@ struct ReminderSchedule {
     }
 }
 
+struct GitHubCitations {
+    let text: AttributedString
+    let unmatched: [String]
+
+    var warning: String? {
+        guard !unmatched.isEmpty else { return nil }
+        let examples = unmatched.prefix(3).joined(separator: ", ")
+        return "Blot couldn’t find a unique match for " + examples
+            + (unmatched.count > 3 ? " and more" : "") + " in the reviewed sources."
+    }
+}
+
 extension Worker {
-    /// Only link exact, unambiguous commit references from the confirmed selection.
-    /// Model text is never parsed as Markdown or used as a destination.
-    func cited(_ text: String) -> AttributedString {
-        guard !evidence.isEmpty, let repo, (try? PublicHistory(repo)) != nil else {
-            return AttributedString(text)
+    /// Resolve references only within this worker's reviewed selection. A
+    /// matching identifier says nothing about the truth of the surrounding claim.
+    func citations(in text: String) -> GitHubCitations {
+        guard let repo, !coverage.isEmpty || !evidence.isEmpty, (try? PublicHistory(repo)) != nil else {
+            return GitHubCitations(text: AttributedString(text), unmatched: [])
         }
         var result = AttributedString()
         var cursor = text.startIndex
+        var unmatched = [String]()
         let reviewedPulls = Set(evidence.flatMap { $0.pulls?.items.map(\.id) ?? [] })
-        for match in text.matches(of: #/PR #[1-9][0-9]{0,15}\b|\b[0-9a-fA-F]{8,40}\b/#) {
-            let destination: URL
-            if match.output.hasPrefix("PR #") {
-                guard let number = Int(match.output.dropFirst(4)), reviewedPulls.contains(number),
-                    let link = URL(string: "https://github.com/\(repo)/pull/\(number)")
-                else { continue }
-                destination = link
+        for match in text.matches(of: #/\b(?i:PR #[1-9][0-9]{0,15}|(?:commit |SHA )?[0-9a-f]{8,40})\b/#) {
+            let reference = String(match.output)
+            let destination: URL?
+            let named = reference.contains(" ")
+            if reference.lowercased().hasPrefix("pr #") {
+                let number = Int(reference.dropFirst(4))
+                destination = number.flatMap { id in
+                    reviewedPulls.contains(id) ? URL(string: "https://github.com/\(repo)/pull/\(id)") : nil
+                }
             } else {
-                let prefix = match.output.lowercased()
+                guard let prefix = reference.split(separator: " ").last?.lowercased() else { continue }
                 let rows = evidence.filter { $0.id.lowercased().hasPrefix(prefix) }
-                guard rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
+                if rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
                     item.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
                     item.url.absoluteString == "https://github.com/\(repo)/commit/\(item.id)"
-                else { continue }
-                destination = item.url
+                {
+                    destination = item.url
+                } else {
+                    destination = nil
+                }
+            }
+            guard let destination else {
+                // Bare hexadecimal strings may be dates, amounts or colors.
+                if named, unmatched.count < 4,
+                    !unmatched.contains(where: { $0.lowercased() == reference.lowercased() })
+                {
+                    unmatched.append(reference)
+                }
+                continue
             }
             result.append(AttributedString(String(text[cursor..<match.range.lowerBound])))
-            var citation = AttributedString(String(match.output))
+            var citation = AttributedString(reference)
             citation.link = destination
             result.append(citation)
             cursor = match.range.upperBound
         }
         result.append(AttributedString(String(text[cursor...])))
-        return result
+        return GitHubCitations(text: result, unmatched: unmatched)
     }
 }
 

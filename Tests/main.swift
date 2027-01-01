@@ -474,7 +474,7 @@ assert(!reminderRoom.reminderTarget(upcomingTarget.id, prompt: upcomingTarget.te
 assert(!reminderRoom.reminderTarget(closedTarget.id, prompt: closedTarget.text, due: following))
 print("Reminder scope, order, one-shot expiry, completion, unknown IDs and stale edits passed")
 let supplied = "📦 See 01234567, then 0123456789. Skip abcdefab and x01234567. [Open](https://example.org)"
-let cited = report.cited(supplied)
+let cited = report.citations(in: supplied).text
 assert(String(cited.characters) == supplied)
 assert(cited.runs.compactMap { $0.link } == [evidence[0].url, evidence[0].url])
 var collision = report
@@ -482,9 +482,14 @@ collision.evidence.append(
     Evidence(
         id: "01234567" + String(repeating: "f", count: 32),
         title: "Other", url: URL(string: "https://github.com")!))
-assert(collision.cited("01234567").runs.allSatisfy { $0.link == nil })
+assert(collision.citations(in: "01234567").text.runs.allSatisfy { $0.link == nil })
+let ambiguous = collision.citations(in: "Commit 01234567, commit 01234567, SHA 0123456789")
+assert(ambiguous.unmatched == ["Commit 01234567"])
+assert(ambiguous.text.runs.compactMap(\.link) == [evidence[0].url])
+assert(clean.citations(in: "PR #12 and commit 12345678").warning == nil)
+assert(report.citations(in: "20261201, deadbeef, xPR #12").warning == nil)
 collision.evidence[0].url = URL(string: "https://example.org")!
-assert(collision.cited("0123456789").runs.allSatisfy { $0.link == nil })
+assert(collision.citations(in: "0123456789").text.runs.allSatisfy { $0.link == nil })
 print("Inline citations preserve text and only link unique reviewed GitHub commits")
 try await WorkerChecks.checkErasure()
 try await WorkerChecks.checkCombinedAnswers()

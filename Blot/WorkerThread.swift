@@ -313,12 +313,27 @@ struct ResultText: View {
         Group {
             if let web = worker.webAnswer, text == web.plain {
                 Text(web.cited).tint(.blue)
-            } else if worker.phase == .running || worker.evidence.isEmpty {
+            } else if worker.phase == .running || worker.repo == nil {
                 Text(text)
             } else {
-                Text(worker.cited(text))
+                let review = worker.citations(in: text)
+                Text(review.text)
+                CitationWarning(review: review)
             }
         }.lineSpacing(3).textSelection(.enabled)
+    }
+}
+
+struct CitationWarning: View {
+    let review: GitHubCitations
+
+    var body: some View {
+        if let warning = review.warning {
+            Label(warning, systemImage: "exclamationmark.triangle")
+                .font(.footnote.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+        }
     }
 }
 
