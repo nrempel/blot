@@ -118,11 +118,11 @@ The caption appears only when there is a draft. Without one, the keyboard stays 
 │   What's on your                     │
 │   mind?                              │
 │                                      │
-│   Find something out                 │
-│   Searches the web, with sources     │
-│   ────────────────────────────────   │
 │   Read a document                    │
 │   You choose one PDF or text file    │
+│   ────────────────────────────────   │
+│   Make sense of this                 │
+│   Paste something confusing          │
 │   ────────────────────────────────   │
 │   Look at my week                    │
 │   Asks for your calendar first       │
@@ -137,6 +137,8 @@ The caption appears only when there is a draft. Without one, the keyboard stays 
 │                                      │
 └──────────────────────────────────────┘
 ```
+
+This is the order until web search is verified. **Look at my week** appears only once Calendar reading works. When web search is verified, **Find something out** takes first place and **Make sense of this** drops out.
 
 A starter fills the composer. It never sends. Starters hide at the first typed letter, and do not return after the first finished answer.
 
@@ -245,12 +247,12 @@ Show only starters that work on this build, account and model. If one is unavail
 
 | Starter | Text placed in the composer | Needs | Ready today? |
 | --- | --- | --- | --- |
-| **Find something out** | "What's the best time of year to visit **Kyoto**? Show your sources." The place is selected, ready to replace. | Plan, web search | No. Search is [limited to a private Simulator check](../device-checks.md). |
 | **Read a document** | After the person picks a file: "Give me the five main points and every date. Say which page each came from." | Plan. No iOS permission, because the person picks the file. | Mostly. PDF text keeps page numbers. Say "section" for plain text. |
+| **Find something out** | "What's the best time of year to visit **Kyoto**? Show your sources." The place is selected, ready to replace. | Plan, web search | No. Search is [limited to a private Simulator check](../device-checks.md). |
 | **Look at my week** | "What's on my calendar this week? Point out clashes and busy days." | Plan, full Calendar access | Not as one step. Main copies chosen events into a brief. [PR #48](https://github.com/nrempel/blot/pull/48) proposes reading them when asked. |
 | **Make sense of this** (fallback) | "Explain this in plain words and tell me what I need to do:" followed by the person's pasted text | Plan | Yes |
 
-- Order them as shown. Web search gives the clearest proof that an answer can be checked. Until it works, lead with **Read a document**: its page references are the only citations a new user can check today.
+- Lead with **Read a document** until web search is verified: its page references are the only citations a new user can check today. After that, lead with **Find something out**, which gives the clearest proof that an answer can be checked.
 - For a PDF, the person also chooses pages, and Blot caps attached text at 32 KB. Offer the first pages that fit, and say what was left out before sending.
 - Choose examples with a stable answer that is easy to check. Avoid health, money, politics and breaking news.
 - Put nothing in these prompts that implies Blot already knows the person.
@@ -341,14 +343,14 @@ D3, D6 and D8 carry most of this. Owners follow [the file table](../design.md#wh
 
 The sign-in alerts live in files frozen until D9. D1 should move them to `Consent.swift` so D8 can change them.
 
-### Small changes to the design plan
+### Changes made to the design plan
 
-Adopting this means editing four lines in [design.md](../design.md) in the PR that builds each part:
+Approved on January 1, 2027 and applied to [design.md](../design.md):
 
-1. First launch stays "nothing else", but a signed-in, empty General shows up to three starters.
+1. First launch stays "nothing else", but a signed-in, empty General shows up to three starters. **Read a document** leads until web search is verified.
 2. The sheet's button is **Continue with ChatGPT**, not **Continue**.
-3. The plan sheet also covers web search, so a first web question doesn't open a second sheet.
-4. The composer line gains a lowest-priority plan label.
+3. The plan sheet also covers web search once it is available, so a first web question doesn't open a second sheet.
+4. The composer line gains a lowest-priority plan label, also shown in Settings.
 
 Two other documents need a check when the API key ships. The [sign-in runbook](../verify-sign-in.md) says Blot never asks for one, and README.md says there isn't one. [PR #49](https://github.com/nrempel/blot/pull/49) proposes the wider wording change.
 
