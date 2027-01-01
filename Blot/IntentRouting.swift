@@ -92,13 +92,18 @@ enum IntentRouting {
             guard !text.isEmpty else { return apply(.openChannel(id), to: store) }
 
             channel.address(nil)
-            if channel.draft == text { return store.openSettingIntentDraft(channel) }
+            let owner = store.state.owner
+            if channel.draft == text {
+                guard channel.preparedFollowUps == nil, channel.draftToSave(owner: owner) != nil else {
+                    return false
+                }
+                return store.openSettingIntentDraft(channel)
+            }
             if channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 channel.preparedFollowUps == nil
             {
                 channel.draft = ""
             }
-            let owner = store.state.owner
             guard channel.makeRoom(saving: channel.draftToSave(owner: owner), owner: owner) else {
                 return false
             }

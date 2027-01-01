@@ -79,6 +79,7 @@ import Foundation
     assert(IntentRouting.apply(.askChannel(channelID: studio.id, prompt: "Shortcut question"), to: store))
     assert(store.channel.target == nil && store.channel.parkedDrafts?[worker.id] == "Worker reply")
     store.channel.passage = try Passage(name: "Private file", bytes: Data("Private contents".utf8))
+    assert(!IntentRouting.apply(.askChannel(channelID: studio.id, prompt: "Shortcut question"), to: store))
     assert(!IntentRouting.apply(.askChannel(channelID: studio.id, prompt: "Replace with this"), to: store))
     assert(store.channel.passage != nil && store.channel.draft == "Shortcut question")
     assert(IntentRouting.apply(.whatNeedsMe, to: store))
