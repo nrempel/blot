@@ -433,6 +433,9 @@ final class Store: ObservableObject {
     private var writing = false
     private var dirty = false
     private var checkpoint: UInt64 = 0
+    #if targetEnvironment(simulator) || !os(iOS)
+        var recordCatalogMilestone: (SessionMilestone) -> Void = { $0.record() }
+    #endif
     private var catalogTask: Task<Void, Never>?
     private var locked = false
     #if DEBUG || targetEnvironment(simulator) || !os(iOS)
@@ -1696,9 +1699,11 @@ final class Store: ObservableObject {
             } else if afterSignIn && state.requestPause == .access && !state.waitingToResume {
                 // A fresh grant is not evidence that the selected workspace
                 // accepts requests. Only a successful catalog read lifts this pause.
-                loadCatalog(checkingAccess: true, loadModels: loadModels)
+                loadCatalog(checkingAccess: true, newGrantOwner: state.owner, loadModels: loadModels)
             } else if !suspended {
-                loadCatalog(checkingAccess: false, loadModels: loadModels)
+                loadCatalog(
+                    checkingAccess: false, newGrantOwner: afterSignIn ? state.owner : nil,
+                    loadModels: loadModels)
             }
         } catch {
             loading = false
@@ -1773,7 +1778,10 @@ final class Store: ObservableObject {
         modelCheckIssue = nil
     }
 
-    private func loadCatalog(checkingAccess: Bool, loadModels: @escaping (Account) async throws -> [Model]) {
+    private func loadCatalog(
+        checkingAccess: Bool, newGrantOwner: UUID? = nil,
+        loadModels: @escaping (Account) async throws -> [Model]
+    ) {
         cancelCatalog()
         // A previous list cannot establish availability for a new grant.
         models = []
@@ -1808,8 +1816,12 @@ final class Store: ObservableObject {
                     } else {
                         model = first.slug
                     }
-                    #if targetEnvironment(simulator)
-                        SessionMilestone.modelsLoaded.record()
+                    #if targetEnvironment(simulator) || !os(iOS)
+                        recordCatalogMilestone(.modelsLoaded)
+                        // A restored session or a later retry cannot prove a fresh connection.
+                        if let newGrantOwner, newGrantOwner == state.owner {
+                            recordCatalogMilestone(.planConnected)
+                        }
                     #endif
                 }
             } catch {

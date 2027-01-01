@@ -385,7 +385,11 @@ extension Inference {
     private static func checkModelRecovery() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let store = Store(localFolder: folder)
+        let account = Account(slot: AccountSlot(id: UUID()))
+        await account.confirm()
+        let store = Store(localFolder: folder, account: account)
+        var milestones = [SessionMilestone]()
+        store.recordCatalogMilestone = { milestones.append($0) }
         let previous = Model(slug: "previous", displayName: "Old", visibility: "list")
         let current = Model(slug: "current", displayName: "New", visibility: "list")
         store.channel.draft = "Keep this question"
@@ -399,7 +403,7 @@ extension Inference {
         assert(!store.planReady && !store.canRequest && store.models.isEmpty && store.model.isEmpty)
         assert(store.label != nil && store.channel.draft == "Keep this question")
         var pending: CheckedContinuation<[Model], Never>?
-        store.discover { _ in await withCheckedContinuation { pending = $0 } }
+        await store.loadAccount(afterSignIn: true) { _ in await withCheckedContinuation { pending = $0 } }
         store.discover { _ in fatalError("Repeated discovery") }
         try await Responses.waitFor { pending != nil }
         assert(store.checkingModels && store.modelCheckIssue == nil)
@@ -410,6 +414,10 @@ extension Inference {
         pending!.resume(returning: [previous])
         try await Task.sleep(for: .milliseconds(20))
         assert(store.model == current.slug && store.models.map { $0.slug } == [current.slug])
+        assert(milestones == [.modelsLoaded, .modelsLoaded])
+        await store.loadAccount(afterSignIn: true) { _ in [current] }
+        try await Responses.waitFor { !store.loading }
+        assert(milestones == [.modelsLoaded, .modelsLoaded, .modelsLoaded, .planConnected])
         store.discover { _ in
             var problem = Problem("No usable models", recovery: .catalog)
             problem.diagnostic = RequestDiagnostic(status: 200, shape: .unknown, code: nil, parameter: nil)
@@ -421,7 +429,7 @@ extension Inference {
         try await Responses.waitFor { !store.loading }
         assert(store.modelCheckIssue == nil && store.label == nil && !store.canRequest)
         store.discover { _ in fatalError("Missing consent") }
-        let restored = Store(localFolder: folder)
+        let restored = Store(localFolder: folder, account: account)
         assert(restored.channel.draft == "Keep this question" && restored.channel.turns.isEmpty)
         assert(Responses.calls.isEmpty)
         print("Model discovery failure, cancelled late result, retry, consent loss and draft recovery passed")

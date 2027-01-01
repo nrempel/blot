@@ -144,6 +144,7 @@ import tempfile
 from unittest.mock import patch
 
 assert flags(["--verify-session"]) == ["--verify-session"]
+assert flags(["--verify-connection"]) == ["--verify-connection"]
 events = launcher["EVENTS"]
 swift_events = Path("Blot/Session.swift").read_text().split("enum SessionMilestone:", 1)[1].split("func record(", 1)[0]
 assert tuple(label or name for name, label in re.findall(r'case (\w+)(?: = "([a-z-]+)")?', swift_events)) == events
@@ -178,4 +179,15 @@ with tempfile.TemporaryDirectory() as directory:
         launcher["verify_session"](["simctl"], udid, bundle)
     assert set(output.getvalue().splitlines()) == {"Observed callback", "Observed models-unavailable", "Observed models-loaded"}
     assert not list((root / "tmp").iterdir())
+    for fresh in (False, True):
+        def connect(command, **kwargs):
+            folder = root / "tmp" / ("blot-check-" + command[-1])
+            for name in ("models-loaded", "callback", "plan-granted"):
+                (folder / name).touch()
+            if fresh:
+                (folder / "plan-connected").touch()
+        with (patch("subprocess.check_output", return_value=str(root)), patch("subprocess.run", side_effect=connect),
+              patch("time.sleep", side_effect=KeyboardInterrupt), redirect_stdout(StringIO())):
+            assert launcher["verify_session"](["simctl"], udid, bundle, connection_only=True) == fresh
+        assert not list((root / "tmp").iterdir())
 print("Custom simulator product identifiers, private milestone filtering and cleanup passed")

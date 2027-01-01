@@ -619,6 +619,7 @@ struct SignInPresentation {
         case planGranted = "plan-granted"
         case modelsUnavailable = "models-unavailable"
         case modelsLoaded = "models-loaded"
+        case planConnected = "plan-connected"
         case sessionRenewed = "session-renewed"
         case textDelta = "text-delta"
         case answerComplete = "answer-complete"

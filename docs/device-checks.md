@@ -22,6 +22,16 @@ The launcher builds Release and installs it in a simulator named **Blot Sign-In*
 
 This is an interactive test. Keep recording off and use the reporting precautions above. No live grant has been verified in Simulator yet. The automated Safari refusal test uses only a local redirect. A successful Simulator run still leaves real-device suspension, Keychain protection and browser handoff to verify on iPhone.
 
+### Verify just the connection
+
+Quit Blot in **Blot Sign-In** before launching the check. Start signed out for a fresh grant. If you want to keep an existing session, use the session check below to observe model loading on relaunch instead.
+
+```sh
+python3 scripts/sign-in.py --verify-connection
+```
+
+Choose **Continue with ChatGPT** and approve plan access in the browser. No question is needed. The command exits successfully when Blot reports `plan-connected`. It leaves Blot open. Control-C or a 15-minute timeout without this milestone leaves the connection unverified. A restored model list, identity alone or a separate manual retry cannot pass this check. A successful check does not establish remaining usage or streaming.
+
 ### Observe a private session
 
 For local verification with fixed milestone names, quit the app on **Blot Sign-In** and run this instead of the ordinary launcher.
@@ -41,6 +51,7 @@ Keep the terminal open and do the sign-in steps yourself. First enter a fictiona
 | `plan-granted` | Sign-in saved a verified registration with the required plan scope. |
 | `models-unavailable` | A network, catalog or server failure left the model list unavailable for a connected account. No failure details are collected. |
 | `models-loaded` | Blot loaded a usable model list. This can also happen on a subsequent launch with a saved session. |
+| `plan-connected` | Blot loaded eligible models for the same workspace directly after a new plan grant. |
 | `text-delta` | At least one streamed text fragment arrived. |
 | `answer-complete` | A response reached the completion event with text. |
 | `clock-round-trip` | The model requested the local UTC clock and the request sequence returned a completed answer. |

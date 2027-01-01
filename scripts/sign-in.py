@@ -36,9 +36,9 @@ def target(devices, name=NAME):
 
 
 def verification_args(arguments):
-    if arguments in ([], ["--verify-web-search"], ["--verify-session"], ["--verify-continuation"]):
+    if arguments in ([], ["--verify-web-search"], ["--verify-session"], ["--verify-connection"], ["--verify-continuation"]):
         return arguments
-    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search | --verify-session | --verify-continuation]")
+    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search | --verify-session | --verify-connection | --verify-continuation]")
 
 
 def product_id(app):
@@ -74,7 +74,7 @@ def install(name):
 # Check only fixed filenames. Never read app logs, preferences or workspace files.
 EVENTS = (
     "browser-closed", "cancelled-draft", "callback", "identity-only", "plan-granted",
-    "models-unavailable", "models-loaded", "session-renewed",
+    "models-unavailable", "models-loaded", "plan-connected", "session-renewed",
     "text-delta", "answer-complete", "clock-round-trip", "two-tool-round-trip",
     "pair-responding", "pair-restored", "steering-restored", "answer-restored", "revision-restored", "evidence-restored",
     "investigation-restored", "revocation-confirmed",
@@ -88,7 +88,7 @@ def report(folder, seen):
             seen.add(name)
 
 
-def verify_session(sim, device, bundle):
+def verify_session(sim, device, bundle, *, connection_only=False):
     data = subprocess.check_output(sim + ["get_app_container", device, bundle, "data"], text=True)
     session = str(uuid4()).upper()
     folder = Path(data.strip()) / "tmp" / ("blot-check-" + session)
@@ -97,10 +97,16 @@ def verify_session(sim, device, bundle):
     try:
         subprocess.run(sim + ["launch", device, bundle, "--verify-session", session], check=True)
         print("Observing this launch for 15 minutes. Press Control-C to end the check.", flush=True)
-        print("Sign in manually. Sending a question is optional and uses your plan.", flush=True)
+        if connection_only:
+            print("Sign in with ChatGPT and allow plan access. No message is needed.", flush=True)
+            print("A previously saved session alone cannot verify a new sign-in.", flush=True)
+        else:
+            print("Sign in manually. Sending a question is optional and uses your plan.", flush=True)
         deadline = time.monotonic() + 900
         while time.monotonic() < deadline:
             report(folder, seen)
+            if connection_only and "plan-connected" in seen:
+                break
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass
@@ -115,6 +121,7 @@ def verify_session(sim, device, bundle):
             folder.rmdir()
         if not seen:
             print("No milestones observed. Check that Blot launched in the dedicated simulator.")
+    return "plan-connected" in seen
 
 
 def main():
@@ -122,8 +129,13 @@ def main():
         raise SystemExit("Use a private Mac with Xcode 26 or later. Live sign-in requires your interaction.")
     flags = verification_args(sys.argv[1:])
     sim, device, bundle = install(NAME)
-    if flags == ["--verify-session"]:
-        verify_session(sim, device, bundle)
+    if flags in (["--verify-session"], ["--verify-connection"]):
+        connection_only = flags == ["--verify-connection"]
+        connected = verify_session(sim, device, bundle, connection_only=connection_only)
+        if connection_only:
+            if not connected:
+                raise SystemExit("Fresh connection unverified. The simulator retains local data and any saved session.")
+            print("Verified a fresh ChatGPT plan grant and model discovery.")
     else:
         subprocess.run(sim + ["launch", device, bundle] + flags, check=True)
         print("In Blot Sign-In, choose Continue with ChatGPT. See docs/device-checks.md.")
