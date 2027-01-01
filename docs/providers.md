@@ -74,7 +74,7 @@ The client uses [List commits](https://docs.github.com/en/rest/commits/commits#l
 
 Blot checks GitHub’s [pagination links](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api) for a next page, building every request locally. A repeated full SHA within a read can indicate that pages shifted. Blot shows one copy and marks the read partial. A full second page also stays partial. These checks cannot detect every change to a moving default branch.
 
-The optional [associated pull requests](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) check uses the selected commit’s full SHA on the same fixed origin. A single page contains at most ten entries. Additional pages and failed checks have explicit partial coverage. The anonymous adapter verified both an empty association in Blot and [Swift PR 95757](https://github.com/swiftlang/swift/pull/95757).
+The optional [associated pull requests](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) check uses the selected commit’s full SHA on the same fixed origin. A single page contains at most ten entries. Additional pages and failed checks have explicit partial coverage. A confirmed group checks up to five selected commits in order. It skips successful lookups and stops on the first failure. An empty result describes the associations returned for that commit. It cannot rule out other related work. The anonymous adapter verified an empty association in Blot and merged Swift PRs [95757](https://github.com/swiftlang/swift/pull/95757) and [95783](https://github.com/swiftlang/swift/pull/95783).
 
 ## Public OpenAI Docs
 

@@ -1173,3 +1173,47 @@ extension PublicHistory {
         return PullReview(items: items, limited: more || rows.count > 10)
     }
 }
+
+/// The review sheet approves a fixed list. Never replace a deselected
+/// commit with a different one or follow links returned by the provider.
+struct PullLookup: Identifiable {
+    let id = UUID()
+    let repo: String
+    let commits: [Evidence]
+
+    init(repo: String, commit: Evidence) {
+        self.repo = repo
+        commits = [commit]
+    }
+
+    init(repo: String, selected: [Evidence]) {
+        self.repo = repo
+        commits = Array(
+            selected.lazy.filter {
+                $0.pulls == nil || $0.pulls?.unavailable == true
+            }.prefix(5))
+    }
+
+    @MainActor
+    func run(
+        using read: PublicHistory.Read = { try await NoRedirect.session.data(for: $0) },
+        current: (Evidence) -> Bool, starting: (Int) -> Void,
+        received: (Evidence, PullReview) -> Void
+    ) async {
+        guard let source = try? PublicHistory(repo) else { return }
+        for (index, commit) in commits.enumerated() {
+            guard !Task.isCancelled, current(commit) else { return }
+            starting(index)
+            let result: PullReview
+            do {
+                result = try await source.pulls(for: commit, using: read)
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                result = PullReview(items: [], limited: true, unavailable: true)
+            }
+            guard !Task.isCancelled, current(commit) else { return }
+            received(commit, result)
+            if result.unavailable == true { return }
+        }
+    }
+}

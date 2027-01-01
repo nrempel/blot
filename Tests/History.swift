@@ -92,7 +92,64 @@ struct HistoryChecks {
 }
 
 extension HistoryChecks {
+    @MainActor static func selectedPulls() async throws {
+        let repo = "example/project"
+        var rows = (0..<10).map { index in
+            let sha = String(format: "%040x", index)
+            return Evidence(
+                id: sha, title: "Title \(index)",
+                url: URL(string: "https://github.com/\(repo)/commit/\(sha)")!)
+        }
+        rows[1].pulls = PullReview(items: [], limited: false)
+        rows[2].pulls = PullReview(items: [], limited: true)
+        rows[3].pulls = PullReview(items: [], limited: true, unavailable: true)
+        let lookup = PullLookup(repo: repo, selected: Array(rows.dropFirst()))
+        assert(lookup.commits == Array(rows[3...7]))
+        var requests = [String]()
+        var progress = [Int]()
+        var approved = true
+        func page(_ request: URLRequest, status: Int) -> (Data, URLResponse) {
+            assert(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == nil)
+            let url = request.url!
+            requests.append(url.deletingLastPathComponent().lastPathComponent)
+            return (
+                Data("[]".utf8),
+                HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        await lookup.run(
+            using: { page($0, status: requests.count == 2 ? 429 : 200) },
+            current: { rows.contains($0) }, starting: { progress.append($0) },
+            received: { commit, pulls in rows[rows.firstIndex(of: commit)!].pulls = pulls })
+        assert(requests == rows[3...5].map(\.id) && progress == [0, 1, 2])
+        assert(rows[3].pulls == rows[1].pulls && rows[4].pulls == rows[1].pulls)
+        assert(rows[5].pulls?.unavailable == true && rows[6].pulls == nil)
+        let retry = PullLookup(repo: repo, selected: Array(rows.dropFirst()))
+        assert(retry.commits == Array(rows[5...9]))
+        await retry.run(
+            using: { request in
+                approved = false
+                return page(request, status: 200)
+            }, current: { _ in approved }, starting: { _ in }, received: { _, _ in assertionFailure() })
+        assert(requests.count == 4 && requests.last == rows[5].id)
+        await retry.run(
+            using: { _ in fatalError() }, current: { _ in false },
+            starting: { _ in assertionFailure() }, received: { _, _ in assertionFailure() })
+        let selection = try SourceSelection(
+            repo: repo, rows: rows,
+            selected: Set(rows[3...6].map(\.id)), range: "Today", incomplete: false)
+        var channel = Channel(name: "Studio", draft: "Check these", repo: repo, selection: selection)
+        let worker = channel.submit()!
+        let message = channel.context(for: worker).description
+        assert(
+            message.contains("Couldn’t check linked pull requests")
+                && message.contains("pull requests unchecked"))
+        assert(message.contains("No linked pull requests returned") && !message.contains("Title 2"))
+        print("Selected pull checks skip reviewed commits, stop at a limit and reject stale receipts")
+    }
+
     static func checkPulls() async throws {
+        try await selectedPulls()
         let history = try PublicHistory("example/project")
         let sha = String(repeating: "d", count: 40)
         let commit = Evidence(
@@ -186,32 +243,49 @@ extension HistoryChecks {
 }
 
 extension HistoryChecks {
-    static func liveAssociation() async throws {
-        let history = try PublicHistory("swiftlang/swift")
-        let sha = "6228f6664b2322eb531f7f50b416650618600585"
-        let commit = Evidence(
-            id: sha, title: "", url: URL(string: "https://github.com/swiftlang/swift/commit/" + sha)!)
-        let check = try await history.pulls(for: commit)
-        guard check.items.contains(where: { $0.id == 95757 && $0.status == "merged" }) else {
-            throw Problem(
-                "Expected public association no longer available. Check the Swift project on GitHub.")
+    @MainActor static func liveAssociation() async throws {
+        let iso = ISO8601DateFormatter()
+        let history = try PublicHistory(
+            "swiftlang/swift",
+            since: iso.date(from: "2026-12-23T10:15:00Z")!, until: iso.date(from: "2026-12-23T10:30:00Z")!)
+        let expected = [
+            "6228f6664b2322eb531f7f50b416650618600585": 95757,
+            "c43c58274e7ee3626481f2121f08001f87b4247a": 95783,
+        ]
+        let response = try await history.read()
+        var rows = response.rows
+        let lookup = PullLookup(repo: history.repo, selected: rows.filter { expected[$0.id] != nil })
+        guard lookup.commits.count == expected.count else {
+            throw Problem("Expected public commits were missing from the Swift project.")
         }
-        var reviewed = commit
-        reviewed.pulls = check
+        await lookup.run(
+            current: { rows.contains($0) }, starting: { _ in },
+            received: { commit, result in rows[rows.firstIndex(of: commit)!].pulls = result })
         let selection = try SourceSelection(
-            repo: history.repo, rows: [reviewed], selected: [sha],
-            range: history.range, incomplete: false)
+            repo: history.repo, rows: rows, selected: Set(expected.keys),
+            range: history.range, incomplete: response.incomplete, window: history.window)
         var channel = Channel(
             name: "Public review", draft: "Check links", repo: history.repo, selection: selection)
         let worker = channel.submit()!
-        let sample = worker.citations(in: "commit 6228f666, PR #95757 and PR #999999999")
-        assert(sample.unmatched == ["PR #999999999"])
-        assert(
-            sample.text.runs.compactMap(\.link).map(\.absoluteString) == [
-                commit.url.absoluteString, "https://github.com/swiftlang/swift/pull/95757",
-            ])
+        let restored = try JSONDecoder().decode(Worker.self, from: JSONEncoder().encode(worker))
+        for item in restored.evidence {
+            let number = expected[item.id]!
+            guard item.pulls?.items.contains(where: { $0.id == number && $0.status == "merged" }) == true
+            else {
+                throw Problem(
+                    "Expected public association no longer available. Check the Swift project on GitHub.")
+            }
+            let sample = restored.citations(
+                in: "commit " + String(item.id.prefix(8)) + ", PR #\(number) and PR #999999999")
+            assert(sample.unmatched == ["PR #999999999"])
+            assert(
+                sample.text.runs.compactMap(\.link).map(\.absoluteString) == [
+                    item.url.absoluteString, "https://github.com/swiftlang/swift/pull/\(number)",
+                ])
+        }
+        assert(restored.evidence.count == expected.count)
         print(
-            "Verified public association with merged swiftlang/swift #95757 and local matching of sample references"
+            "Verified merged swiftlang/swift #95757 and #95783 in a selected public review and restored sample citations"
         )
     }
 }

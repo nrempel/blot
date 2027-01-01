@@ -39,6 +39,7 @@ private struct TitleSelection: View {
 struct SourceReview: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var repo: String
     @State private var dates: PublicHistory.ReviewDates
     private let suggestions: [String]
@@ -59,7 +60,10 @@ struct SourceReview: View {
     @State private var preview: Preview?
     @State private var problem: String?
     @State private var request: PublicHistory?
-    @State private var lookup: Lookup?
+    @State private var lookup: PullLookup?
+    @State private var lookupIndex = 0
+    @State private var proposedLookup: PullLookup?
+    @State private var lookupWarning: String?
     @State private var check: Check?
 
     private struct Check {
@@ -69,11 +73,6 @@ struct SourceReview: View {
         let owner: UUID?
     }
 
-    private struct Lookup: Identifiable {
-        let id = UUID()
-        let repo: String
-        let commit: Evidence
-    }
     @FocusState private var editing: Bool
     private let channelID: UUID
     private let savedCheck: RepositoryCheck?
@@ -352,19 +351,27 @@ struct SourceReview: View {
             }
             .task(id: lookup?.id) {
                 guard let current = lookup else { return }
-                let pulls: PullReview
-                do {
-                    pulls = try await PublicHistory(current.repo).pulls(for: current.commit)
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    pulls = PullReview(items: [], limited: true, unavailable: true)
-                }
-                guard !Task.isCancelled, lookup?.id == current.id, store.channel.id == channelID,
-                    current.repo == repo, selection.contains(current.commit.id),
-                    let index = preview?.rows.firstIndex(where: { $0.id == current.commit.id })
-                else { return }
-                preview?.rows[index].pulls = pulls
-                lookup = nil
+                defer { if lookup?.id == current.id { lookup = nil } }
+                lookupWarning = nil
+                await current.run(
+                    current: { commit in
+                        lookup?.id == current.id && store.channel.id == channelID
+                            && store.state.owner == destination.owner && !store.identityMismatch
+                            && store.historyAvailable && !store.wasInBackground && current.repo == repo
+                            && selection.contains(commit.id) && preview?.rows.contains(commit) == true
+                    }, starting: { lookupIndex = $0 },
+                    received: { commit, result in
+                        guard let index = preview?.rows.firstIndex(of: commit) else { return }
+                        if result.unavailable == true, let previous = commit.pulls,
+                            previous.unavailable != true
+                        {
+                            lookupWarning =
+                                "Couldn’t refresh " + String(commit.id.prefix(8))
+                                + ". Showing the previous lookup."
+                        } else {
+                            preview?.rows[index].pulls = result
+                        }
+                    })
             }
             .onChange(of: dates) { _, _ in
                 defaultDates = false
@@ -692,6 +699,7 @@ struct SourceReview: View {
                 self.lookup = nil
                 choosingTitles = false
                 self.preview = nil
+                lookupWarning = nil
                 self.problem = nil
             } label: {
                 HStack {
@@ -804,7 +812,7 @@ struct SourceReview: View {
                     HStack(alignment: .top, spacing: 12) {
                         Button {
                             if !selection.insert(row.id).inserted {
-                                if lookup?.commit.id == row.id { lookup = nil }
+                                if lookup?.commits.contains(row) == true { lookup = nil }
                                 selection.remove(row.id)
                             }
                         } label: {
@@ -845,24 +853,66 @@ struct SourceReview: View {
     @ViewBuilder private func pullRequests(_ snapshot: Preview) -> some View {
         let selected = snapshot.rows.filter { selection.contains($0.id) }
         if !selected.isEmpty {
+            let batch = PullLookup(repo: repo, selected: selected)
             Section {
-                if let lookup {
-                    HStack {
-                        ProgressView()
-                        Text("Checking " + String(lookup.commit.id.prefix(8)) + "…")
-                        Spacer()
+                if let lookup, lookup.commits.indices.contains(lookupIndex) {
+                    let layout =
+                        typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    layout {
+                        HStack {
+                            ProgressView().accessibilityHidden(true)
+                            let prefix = String(lookup.commits[lookupIndex].id.prefix(8))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Checking " + prefix)
+                                if lookup.commits.count > 1 {
+                                    Text("Commit \(lookupIndex + 1) of \(lookup.commits.count)")
+                                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                }
+                            }.accessibilityElement(children: .combine)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                         Button("Stop") { self.lookup = nil }
+                            .buttonStyle(.borderless).frame(minHeight: 44)
+                            .accessibilityLabel("Stop pull request checks")
                     }
                 } else {
                     Menu {
+                        if batch.commits.count > 1 {
+                            Button("Check next \(batch.commits.count)…", systemImage: "checklist") {
+                                proposedLookup = batch
+                            }
+                            Divider()
+                        }
                         ForEach(selected) { row in
                             Button(String(row.id.prefix(8)) + " · " + row.title) {
-                                lookup = Lookup(repo: repo, commit: row)
+                                lookupIndex = 0
+                                lookup = PullLookup(repo: repo, commit: row)
                             }
                         }
                     } label: {
                         Label("Check linked pull requests", systemImage: "arrow.triangle.branch")
                     }
+                    .confirmationDialog(
+                        "Check these commits?",
+                        isPresented: Binding(
+                            get: { proposedLookup != nil }, set: { if !$0 { proposedLookup = nil } }
+                        ), titleVisibility: .visible, presenting: proposedLookup
+                    ) { proposal in
+                        Button("Check \(proposal.commits.count) commits") {
+                            guard proposal.repo == repo, proposal.commits == batch.commits else { return }
+                            lookupIndex = 0
+                            lookup = proposal
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { proposal in
+                        let ids = proposal.commits.map { String($0.id.prefix(8)) }.joined(separator: ", ")
+                        Text(
+                            verbatim: "GitHub receives " + proposal.repo + " and the full IDs for " + ids
+                                + ". Blot stops at the first failed lookup. Nothing goes to OpenAI.")
+                    }
+                }
+                if let lookupWarning {
+                    Text(lookupWarning).font(.footnote).foregroundStyle(.secondary)
                 }
                 ForEach(selected) { row in
                     if let pulls = row.pulls {
@@ -871,7 +921,8 @@ struct SourceReview: View {
                                 .font(.subheadline.weight(.medium))
                             PullLinks(review: pulls)
                             Button("Remove lookup") {
-                                if lookup?.commit.id == row.id { lookup = nil }
+                                if lookup?.commits.contains(row) == true { lookup = nil }
+                                lookupWarning = nil
                                 if let i = preview?.rows.firstIndex(where: { $0.id == row.id }) {
                                     preview?.rows[i].pulls = nil
                                 }
@@ -881,7 +932,7 @@ struct SourceReview: View {
                 }
             } footer: {
                 Text(
-                    "Choose a selected commit to send its ID to GitHub. Each lookup includes up to 10 pull request numbers, titles and statuses in your next message to OpenAI. Remove a lookup to leave it out."
+                    "GitHub receives each full commit ID. Sending shares up to 10 linked pull request numbers, titles and statuses per commit with OpenAI. Remove a lookup to leave it out."
                 )
             }
         }

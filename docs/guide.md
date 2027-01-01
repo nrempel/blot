@@ -194,7 +194,7 @@ Return to the original channel and open the result. Complete checks with a saved
 
 **Finish an interrupted check.** If Blot already has the commit list, open the check and choose **Resume pull request checks**. Review the remaining commit IDs and tap **Continue in channel**. Blot asks GitHub only about missing or unavailable lookups among the first five commits. Completed lookups, the original question and your current draft stay on your phone. If you’ve narrowed the selection or edited the preview, use individual lookups instead.
 
-Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
+Use **Check linked pull requests** to add titles and statuses before signing in to ChatGPT. Pick one commit, or choose **Check next** when two or more selected commits still need a lookup. Review the repository and short IDs before confirming. GitHub receives the full IDs for up to five commits, one at a time. **Stop** keeps completed lookups in the open preview. A failed lookup also stops the group. Try again to check missing or unavailable results. A successful check that returned no linked pull requests counts as complete.
 
 **Check an answer’s references.** After streaming stops, tap a linked commit ID or pull request number to open the reviewed GitHub source. Blot checks named references such as “commit 1234abcd”, “SHA 1234abcd” and “PR #17” against the selection for that task. If a reference is missing or ambiguous, a warning appears below the answer and when reviewing that version before sharing. A link confirms the ID matches. Read the source to check the claim. Blot leaves the original answer unchanged.
 
