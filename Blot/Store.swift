@@ -4063,7 +4063,11 @@ final class Store: ObservableObject {
         failures[worker.id] = nil
         #if DEBUG
             if tour {
-                finishExample(worker)
+                if ProcessInfo.processInfo.arguments.contains("--stream-tour") {
+                    streamExample(worker)
+                } else {
+                    finishExample(worker)
+                }
                 return
             }
         #endif
@@ -4208,10 +4212,7 @@ final class Store: ObservableObject {
                             return calculation
                         },
                         deliver: { text in
-                            change {
-                                $0.note = "Writing"
-                                $0.answer += text
-                            }
+                            change { $0.appendStreamText(text) }
                         })
                     change {
                         $0.completeToolResponse()
@@ -4327,6 +4328,7 @@ final class Store: ObservableObject {
 #if DEBUG
     extension Workspace {
         static var example: Workspace {
+            if ProcessInfo.processInfo.arguments.contains("--stream-tour") { return Workspace() }
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
             let funnel = Worker(
@@ -4430,6 +4432,29 @@ final class Store: ObservableObject {
     }
 
     extension Store {
+        private func streamExample(_ worker: Worker) {
+            jobs[worker.id] = Task {
+                for line in 1...240 {
+                    guard !Task.isCancelled,
+                        state.update(
+                            worker.id, generation: worker.generation,
+                            { current in
+                                current.requestWithheld = true
+                                current.appendStreamText(
+                                    "Field note \(line): The tide was low when the shorebird survey began.\n\n"
+                                )
+                            })
+                    else { return }
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                }
+                state.update(worker.id, generation: worker.generation) {
+                    $0.phase = .finished
+                    $0.note = "Example complete"
+                }
+                jobs[worker.id] = nil
+            }
+        }
+
         func finishExample(_ worker: Worker) {
             state.update(worker.id, generation: worker.generation) {
                 $0.phase = .finished

@@ -252,7 +252,9 @@ struct Conversation: View {
     @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
-    @State private var position: UUID?
+    @State private var position = ScrollPosition(idType: UUID.self)
+    @State private var pausedFollowing = Set<UUID>()
+    @State private var followNewTurn: UUID?
     @State private var path = [WorkerRoute]()
     @State private var destination: UUID?
     @FocusState private var focused: Bool
@@ -860,7 +862,7 @@ struct Conversation: View {
         case .reviewNewAnswers: store.reviewNewAnswers(id)
         case .task(let task):
             if let turn = store.directDraft(id, to: task) {
-                withAnimation(reduceMotion ? nil : .snappy) { position = turn }
+                withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: turn, anchor: .top) }
             }
         case .combine(let pair):
             if let route = store.combineDrafts(id, pair: pair) {
@@ -1077,7 +1079,10 @@ struct Conversation: View {
     }
 
     private var timeline: some View {
-        ScrollViewReader { reader in
+        let channelID = channel.id
+        let latest = channel.turns.last
+        let running = latest?.workers.contains { $0.phase == .running } == true
+        return Group {
             ScrollView {
                 if channel.turns.isEmpty {
                     TimelineView(.everyMinute) { time in
@@ -1140,23 +1145,33 @@ struct Conversation: View {
                             .padding(.horizontal, 20)
                             .id(turn.id)
                         }
-                        Color.clear.frame(height: 16).id("end")
+                        Color.clear.frame(height: 16)
                     }.scrollTargetLayout().padding(.top, 16)
                 }
             }
+            .accessibilityIdentifier("conversation-transcript")
             .scrollDismissesKeyboard(.interactively)
-            .scrollPosition(id: $position, anchor: .top)
-            .onChange(of: position) { _, id in
+            .scrollPosition($position, anchor: .top)
+            .onChange(of: position.viewID(type: UUID.self)) { _, id in
                 if let id, channel.turns.contains(where: { $0.id == id }) { store.channel.anchor = id }
             }
             .onChange(of: channel.id, initial: true) { _, _ in
                 focused = false
-                position = channel.anchor ?? channel.turns.last?.id
+                followNewTurn = nil
+                if let id = channel.anchor ?? channel.turns.last?.id {
+                    position.scrollTo(id: id, anchor: .top)
+                } else {
+                    position.scrollTo(edge: .top)
+                }
             }
             .onChange(of: destination) { _, id in
                 guard let id else { return }
+                if id != latest?.id {
+                    followNewTurn = nil
+                    if running { pausedFollowing.insert(channelID) }
+                }
                 expanded.insert(id)
-                reader.scrollTo(id, anchor: .top)
+                position.scrollTo(id: id, anchor: .top)
                 destination = nil
             }
             .onChange(of: channel.target) { _, target in
@@ -1164,19 +1179,31 @@ struct Conversation: View {
                     let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } })
                 else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-                    reader.scrollTo(turn.id, anchor: .bottom)
+                    position.scrollTo(id: turn.id, anchor: .bottom)
                 }
             }
             .onChange(of: TimelineCount(channel: channel.id, count: channel.turns.count)) { old, new in
                 if old.channel == new.channel && new.count > old.count {
-                    reader.scrollTo("end", anchor: .bottom)
+                    pausedFollowing.remove(new.channel)
+                    followNewTurn = channel.turns.last?.id
+                    position.scrollTo(edge: .bottom)
                 }
             }
             .modifier(
                 FollowStream(
-                    reader: reader, assignment: channel.turns.last?.id,
-                    bytes: channel.turns.last?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
-                    running: channel.turns.last?.workers.contains(where: { $0.phase == .running }) == true))
+                    scrollToEnd: { position.scrollTo(edge: .bottom) }, assignment: latest?.id,
+                    bytes: latest?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
+                    running: running,
+                    followOnArrival: followNewTurn,
+                    paused: Binding(
+                        get: { pausedFollowing.contains(channelID) },
+                        set: { paused in
+                            if paused {
+                                pausedFollowing.insert(channelID)
+                            } else {
+                                pausedFollowing.remove(channelID)
+                            }
+                        })))
         }
     }
 
@@ -1304,17 +1331,20 @@ struct Conversation: View {
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
         let reminder = store.recurringRevisit
         let schedule = channel.timingProposal()
+        let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
         let plan = channel.followUpReview
         let available =
-            ready || stop || role != nil || home != nil || routeCorrection || format != nil
+            answerToStop != nil || ready || stop || role != nil || home != nil || routeCorrection
+            || format != nil
             || weekly != nil || reminder != nil || schedule != nil || proposal != nil || plan != nil
         let enabled =
-            stop
+            answerToStop != nil || stop
             || (!login.busy && !store.loading && !store.readingFile
                 && !store.identityMismatch
                 && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let key: (icon: String, label: String) = {
+            if answerToStop != nil { return ("stop.fill", "Stop answer") }
             if stop { return ("stop.fill", "Stop task") }
             if role != nil { return ("pencil", "Review channel role") }
             if let home { return (home.icon, home.label) }
@@ -1618,9 +1648,11 @@ struct Conversation: View {
                     "draft")
                 ComposerKey(
                     available: available, enabled: enabled, icon: key.icon, label: key.label,
-                    identifier: "send", focus: $focused
+                    identifier: answerToStop == nil ? "send" : "composer-stop", focus: $focused
                 ) {
-                    if stop {
+                    if let answerToStop {
+                        store.stop(answerToStop)
+                    } else if stop {
                         let options = channel.stopOptions
                         let reads = store.readStops
                         if reads != nil || options.count > 1
