@@ -27,11 +27,21 @@ struct Problem: LocalizedError {
     }
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
+    var planRetryAfter: Date?
 
-    func received(_ response: URLResponse) -> Self {
+    func received(_ response: URLResponse, now: Date = .now) -> Self {
         var problem = self
         let http = response as? HTTPURLResponse
         problem.retryDenied = http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
+        // A retry delay is a lower bound for another attempt. It says
+        // nothing about the account’s remaining allowance or reset time.
+        if let http, http.statusCode == 429 || http.statusCode == 503,
+            recovery == .pause(.limit) || recovery == .pause(.unavailable),
+            let value = http.value(forHTTPHeaderField: "Retry-After"),
+            let seconds = AuthorizationUnavailable.retryDelay(value, now: now)
+        {
+            problem.planRetryAfter = now.addingTimeInterval(TimeInterval(seconds))
+        }
         problem.diagnostic =
             (diagnostic ?? RequestDiagnostic(status: nil, shape: .stream, code: nil, parameter: nil))
             .identified(by: response)

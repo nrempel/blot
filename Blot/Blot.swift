@@ -518,6 +518,9 @@ struct Conversation: View {
                 destination: $destination, enablePlan: $enableAfterDetails, historyRequest: $historyRequest)
         }
         .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+        .onChange(of: store.state.planRetryAfter) { _, _ in
+            if store.state.waitingToResume { resume = false }
+        }
         .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
             if ineligible {
                 Button("Choose account") { accounts = true }
@@ -1193,7 +1196,7 @@ struct Conversation: View {
                     if let deadline = store.renewalDeadline {
                         RenewalNotice(deadline: deadline)
                     } else if let reason = store.state.requestPause {
-                        PlanNotice(reason: reason) { resume = true }
+                        PlanNotice(reason: reason, retryAfter: store.state.planRetryAfter) { resume = true }
                     } else if store.needsModelChoice {
                         PlanModelMenu()
                     } else {
@@ -1650,15 +1653,37 @@ struct RenewalNotice: View {
 
 struct PlanNotice: View {
     let reason: PlanPause
+    let retryAfter: Date?
     let resume: () -> Void
     var body: some View {
         VStack(spacing: 6) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 24) { actions }
-                VStack { actions }
-            }.font(.subheadline)
+            if let retryAfter, retryAfter > Date.now {
+                TimelineView(.explicit([Date.now, retryAfter])) { context in
+                    if context.date < retryAfter {
+                        let time = retryAfter.formatted(
+                            date: Calendar.current.isDateInToday(retryAfter) ? .omitted : .abbreviated,
+                            time: .standard)
+                        VStack(spacing: 4) {
+                            Label("Try again after " + time, systemImage: "clock")
+                                .font(.subheadline)
+                            Text("Nothing will send automatically.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("plan-retry-wait")
+                        if reason == .limit {
+                            Link("Manage usage", destination: PlanPause.usage)
+                                .font(.subheadline).frame(minHeight: 44)
+                        }
+                    } else {
+                        controls
+                    }
+                }
+            } else {
+                controls
+            }
         }.frame(maxWidth: .infinity)
     }
     private var title: String {
@@ -1668,6 +1693,12 @@ struct PlanNotice: View {
         case .limit: "ChatGPT plan limit reached"
         case .unavailable: "ChatGPT plan availability unknown"
         }
+    }
+    private var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 24) { actions }
+            VStack { actions }
+        }.font(.subheadline)
     }
     @ViewBuilder private var actions: some View {
         if reason == .access || reason == .ineligible {

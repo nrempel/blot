@@ -323,7 +323,7 @@ struct WorkerThread: View {
                 } else if let deadline = store.renewalDeadline, store.label != nil {
                     RenewalNotice(deadline: deadline)
                 } else if let reason = store.state.requestPause, store.label != nil {
-                    PlanNotice(reason: reason, resume: connect)
+                    PlanNotice(reason: reason, retryAfter: store.state.planRetryAfter, resume: connect)
                 } else if store.needsModelChoice {
                     PlanModelMenu()
                 } else {

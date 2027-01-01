@@ -1640,7 +1640,7 @@ final class Store: ObservableObject {
             if label == nil {
                 models = []
                 model = ""
-            } else if afterSignIn && state.requestPause == .access {
+            } else if afterSignIn && state.requestPause == .access && !state.waitingToResume {
                 // A fresh grant is not evidence that the selected workspace
                 // accepts requests. Only a successful catalog read lifts this pause.
                 loadCatalog(checkingAccess: true, loadModels: loadModels)
@@ -1662,17 +1662,21 @@ final class Store: ObservableObject {
             try await Inference(account: $0).catalog()
         }
     ) {
-        guard suspended, renewalDeadline == nil, !loading, !identityMismatch, label != nil else { return }
+        guard suspended, !state.waitingToResume, renewalDeadline == nil, !loading, !identityMismatch,
+            label != nil
+        else { return }
         if state.requestPause == .access || state.requestPause == .ineligible {
             loadCatalog(checkingAccess: true, loadModels: loadModels)
             return
         }
-        let pause = state.planPause
-        state.planPause = nil
-        guard save() else {
-            state.planPause = pause
+        var next = state
+        next.planPause = nil
+        next.planRetryAfter = nil
+        guard checkpointState(next) else {
+            issue = "Couldn’t save the change. Requests are still paused."
             return
         }
+        state = next
         if model.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
     }
 
@@ -1711,9 +1715,12 @@ final class Store: ObservableObject {
                     throw Problem("No eligible models were listed for this account.", recovery: .catalog)
                 }
                 waitForRenewal(until: nil)
-                if checkingAccess, reviewedPause == state.requestPause, label != nil, !identityMismatch {
+                if checkingAccess, reviewedPause == state.requestPause, !state.waitingToResume, label != nil,
+                    !identityMismatch
+                {
                     var next = state
                     next.planEligibilityDenied = nil
+                    next.planRetryAfter = nil
                     if next.planPause != .limit { next.planPause = nil }
                     if checkpointState(next) {
                         state = next
@@ -1758,6 +1765,9 @@ final class Store: ObservableObject {
             model = ""
             models = []
         case .pause(let reason):
+            if let date = failure.planRetryAfter, date > (state.planRetryAfter ?? .distantPast) {
+                state.planRetryAfter = date
+            }
             if reason == .access || reason == .ineligible {
                 model = ""
                 models = []

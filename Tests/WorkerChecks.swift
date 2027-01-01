@@ -289,6 +289,61 @@ extension Inference {
         print("Grouped results and per-thread reading survive switching and relaunch")
     }
 
+    private static func checkPlanDelay() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = Model(slug: "available", displayName: "Available", visibility: "list")
+        let store = Store(localFolder: folder)
+        await store.loadAccount { _ in [model] }
+        try await Responses.waitFor { !store.loading }
+        let base = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        func response(_ code: Int, _ value: String) -> HTTPURLResponse {
+            HTTPURLResponse(
+                url: URL(string: "https://api.openai.com/v1/responses")!,
+                statusCode: code, httpVersion: nil, headerFields: ["Retry-After": value])!
+        }
+        for value in ["0", "-1", "invalid", "3601"] {
+            assert(Problem.limit.received(response(429, value), now: base).planRetryAfter == nil)
+        }
+        assert(Problem.limit.received(response(200, "70"), now: base).planRetryAfter == nil)
+        assert(Problem.login.received(response(503, "70"), now: base).planRetryAfter == nil)
+        store.channel.draft = "Investigate"
+        store.channel.parallelReview = true
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 2 }
+        let delay = AccessFailure.unavailable.problem.received(response(503, "120"), now: base)
+        let limit = Problem.limit.received(response(429, "60"), now: base)
+        Responses.calls.removeValue(forKey: "Investigate")!.continuation.resume(throwing: delay)
+        try await Responses.waitFor { store.state.requestPause == .unavailable }
+        assert(store.state.waitingToResume)
+        store.resumePlan()
+        assert(!store.canRequest)
+        Responses.calls.removeValue(forKey: "Investigate-review")!.continuation.resume(throwing: limit)
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(
+            store.state.requestPause == .limit && store.state.planRetryAfter == base.addingTimeInterval(120))
+        store.channel.draft = "Keep this draft"
+        store.submit()
+        assert(store.channel.turns.count == 1 && store.channel.draft == "Keep this draft" && store.save())
+        let reopened = Store(localFolder: folder)
+        await reopened.loadAccount(afterSignIn: true) { _ in fatalError("Reload bypassed pause") }
+        assert(reopened.state.planRetryAfter == store.state.planRetryAfter && reopened.state.waitingToResume)
+        reopened.resumePlan { _ in fatalError("Early resume contacted the provider") }
+        assert(reopened.suspended && !reopened.loading && Responses.calls.isEmpty)
+        reopened.state.planRetryAfter = base.addingTimeInterval(-1)
+        assert(!reopened.state.waitingToResume && reopened.suspended && !reopened.canRequest)
+        reopened.resumePlan { _ in [model] }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.canRequest && reopened.state.planRetryAfter == nil && Responses.calls.isEmpty)
+        let final = Store(localFolder: folder)
+        assert(
+            !final.suspended && final.state.planRetryAfter == nil && final.channel.draft == "Keep this draft")
+        assert(final.channel.workers.count == 2 && final.channel.workers.allSatisfy { $0.phase == .blocked })
+        print(
+            "Plan delays survive relaunch, honor the longer sibling wait and require explicit resume without replay"
+        )
+    }
+
     private static func checkRenewalWait() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -371,6 +426,7 @@ extension Inference {
 
     static func run() async throws {
         try await checkModelChoice()
+        try await checkPlanDelay()
         try await checkRenewalWait()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
