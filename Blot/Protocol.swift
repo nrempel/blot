@@ -66,12 +66,16 @@ enum Untrusted {
         return host
     }
 
-    /// Rejects deeply nested JSON before recursive decoders touch the stack.
+    /// Rejects non-UTF-8 or deeply nested JSON before recursive decoders touch the stack.
     static func withinDepth(_ data: Data, limit: Int = 64) -> Bool {
+        // Require valid UTF-8 with no NUL bytes so Foundation cannot reinterpret
+        // the payload as UTF-16/UTF-32 and bypass the UTF-8 byte scan below.
+        guard String(data: data, encoding: .utf8) != nil else { return false }
         var depth = 0
         var inString = false
         var escaped = false
         for byte in data {
+            if byte == 0 { return false }
             if inString {
                 if escaped {
                     escaped = false

@@ -750,6 +750,10 @@ enum PropertyChecks {
         }
         assert(!Untrusted.withinDepth(deepNestedArray(depth: 600)))
         assert(!Untrusted.withinDepth(deepNestedObject(depth: 600)))
+        let utf16Nested = String(repeating: "[", count: 100) + String(repeating: "]", count: 100)
+        assert(!Untrusted.withinDepth(utf16Nested.data(using: .utf16LittleEndian)!))
+        assert(!Untrusted.withinDepth(utf16Nested.data(using: .utf16BigEndian)!))
+        assert(!Untrusted.withinDepth(utf16Nested.data(using: .utf16)!))
         let bracketsInString = #"{"s":""# + String(repeating: "[", count: 80) + #""}"#
         assert(Untrusted.withinDepth(Data(bracketsInString.utf8)))
 
