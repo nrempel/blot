@@ -272,6 +272,25 @@ extension HistoryChecks {
         assert(calls == 1 && waitingForPulls?.stage == .ready && waitingForPulls?.incomplete == false)
         assert(waitingForPulls?.message == primaryLimit.message && waitingForPulls?.partial == true)
         assert(waitingForPulls?.unfinishedPulls == usedLast.rows)
+        let saved = SourceDestination(store.channel, owner: store.state.owner)
+        var completed = usedLast.rows
+        completed[0].pulls = PullReview(items: [], limited: false)
+        try store.saveCommitReview(completed, selected: Set(completed.map(\.id)), to: saved)
+        let ready = Store(localFolder: root).channel.repositoryCheck
+        assert(ready?.message == nil && ready?.partial == false && ready?.unfinishedPulls.isEmpty == true)
+        assert(ready?.rows == usedLast.rows && ready?.reviewRows == completed)
+
+        var failedLookup = waitingForPulls!
+        failedLookup.rows?[0].pulls = PullReview(items: [], limited: true, unavailable: true)
+        let selected = Set(completed.map(\.id))
+        let stillWaiting = try failedLookup.savingReview(failedLookup.rows!, selected: selected)
+        assert(stillWaiting.partial && stillWaiting.message == primaryLimit.message)
+        let recovered = try failedLookup.savingReview(completed, selected: selected)
+        assert(!recovered.partial && recovered.message == nil && recovered.unfinishedPulls.isEmpty)
+        completed[0].pulls = PullReview(items: [], limited: true)
+        let capped = try failedLookup.savingReview(completed, selected: selected)
+        assert(capped.partial && capped.message == nil && capped.unfinishedPulls.isEmpty)
+        print("Saving completed GitHub lookups clears stale rate notices without hiding capped coverage")
 
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")

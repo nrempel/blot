@@ -2908,7 +2908,9 @@ final class Store: ObservableObject {
                 // A partial commit read can be caused by rate limiting. Stop there.
                 if checkLinks, !check.incomplete, let rows = check.rows {
                     let batch = PullLookup(repo: source.repo, selected: Array(rows.prefix(5)))
+                    let pending = resumeLinks ? Set(replacing?.unfinishedPulls.map(\.id) ?? []) : nil
                     for commit in batch.commits {
+                        guard pending?.contains(commit.id) ?? true else { continue }
                         if let limit {
                             check.message = limit.message
                             break
