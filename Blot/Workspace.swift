@@ -1573,14 +1573,25 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
     var incomplete = false
     var message: String?
     var active: Bool { stage == .reading || stage == .linking }
-    var partial: Bool { incomplete || rows?.contains(where: { $0.pulls?.limited == true }) == true }
+    var partial: Bool {
+        incomplete || (stage == .ready && message != nil)
+            || rows?.contains(where: { checkedPulls(for: $0)?.limited == true }) == true
+    }
     // Only a manual investigation can resume its original five lookups.
     // A successful, capped page is still a result. Never refetch it here.
     var unfinishedPulls: [Evidence] {
         guard permission == nil, !incomplete, let rows,
-            stage == .paused || (stage == .ready && rows.prefix(5).contains { $0.pulls?.unavailable == true })
+            stage == .paused
+                || (stage == .ready
+                    && (message != nil
+                        || rows.prefix(5).contains {
+                            checkedPulls(for: $0)?.unavailable == true
+                        }))
         else { return [] }
-        return rows.prefix(5).filter { $0.pulls == nil || $0.pulls?.unavailable == true }
+        return rows.prefix(5).filter {
+            guard let lookup = checkedPulls(for: $0) else { return true }
+            return lookup.unavailable == true
+        }
     }
 
     // Keep the original source response intact for coverage, alerts and retries.
@@ -1592,13 +1603,19 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
     }
     var review: Review?
 
+    private func checkedPulls(for row: Evidence) -> PullReview? {
+        let lookup = review?.lookups[row.id]
+        if let lookup, lookup.unavailable != true { return lookup }
+        return row.pulls ?? lookup
+    }
+
     var reviewRows: [Evidence]? {
         guard let review else { return rows }
         return rows?.map { original in
             var row = original
             if review.removed.contains(row.id) {
                 row.pulls = nil
-            } else if let lookup = review.lookups[row.id] {
+            } else if let lookup = review.lookups[original.id] {
                 row.pulls = lookup
             }
             return row
@@ -1637,6 +1654,9 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
         }
         var updated = self
         updated.review = Review(selected: selected, lookups: lookups, removed: removed)
+        if stage == .ready, permission == nil, !incomplete, updated.unfinishedPulls.isEmpty {
+            updated.message = nil
+        }
         return updated
     }
 

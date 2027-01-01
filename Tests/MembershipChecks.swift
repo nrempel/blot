@@ -83,7 +83,9 @@ func checkMembership() throws {
     for config in references(projectConfigs, "buildConfigurations") {
         let settings = config["buildSettings"] as! Record
         assert(settings["IPHONEOS_DEPLOYMENT_TARGET"] as? String == "26.0")
-        assert(settings["BLOT_BUNDLE_ID"] as? String == "com.nrempel.blot")
+        let baseConfiguration = objects[config["baseConfigurationReference"] as! String]!
+        assert(baseConfiguration["path"] as? String == "Config/Base.xcconfig")
+        assert(settings["BLOT_BUNDLE_ID"] == nil)
     }
     let targetEntries = (root["targets"] as! [String]).map { ($0, objects[$0]!) }
     let shareEntry = targetEntries.first { $0.1["name"] as? String == "BlotShare" }!
@@ -98,6 +100,7 @@ func checkMembership() throws {
     for item in references(shareConfigs, "buildConfigurations") {
         let settings = item["buildSettings"] as! Record
         assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID).share")
+        assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "$(BLOT_ENTITLEMENTS)")
     }
 
     for name in ["Blot", "BlotUITests"] {
@@ -110,18 +113,23 @@ func checkMembership() throws {
         assert(
             resolved.sources == expected,
             "Check \(name) sources. Expected \(expected), found \(resolved.sources)")
+        let config = objects[target["buildConfigurationList"] as! String]!
         guard name == "Blot" else {
             assert(resolved.resources.isEmpty, "Unexpected BlotUITests resources: \(resolved.resources)")
+            for item in references(config, "buildConfigurations") {
+                let settings = item["buildSettings"] as! Record
+                assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID).uitests")
+            }
             continue
         }
         assert(explicitMembership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex"])
         assert(
             resolved.resources == ["Blot/Assets.xcassets", "Blot/PrivacyInfo.xcprivacy"],
             "Unexpected Blot resources: \(resolved.resources)")
-        let config = objects[target["buildConfigurationList"] as! String]!
         for item in references(config, "buildConfigurations") {
             let settings = item["buildSettings"] as! Record
             assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID)")
+            assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "$(BLOT_ENTITLEMENTS)")
             let usage = settings["INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription"] as? String
             assert(usage?.isEmpty == false, "Missing Calendar usage description")
             let reminders = settings["INFOPLIST_KEY_NSRemindersFullAccessUsageDescription"] as? String
