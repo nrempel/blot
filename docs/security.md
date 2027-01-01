@@ -1,6 +1,6 @@
 # Security
 
-This is Blot's threat model, the controls that enforce it and the risks that remain. It complements [privacy.md](privacy.md), which says what leaves the phone, and [ARCHITECTURE.md](../ARCHITECTURE.md), which defines the provider boundaries. Report a suspected vulnerability privately through the repository's security advisories. Never put credentials or real conversations in issues, screenshots or logs.
+This is Blot's threat model, the controls that enforce it and the risks that remain. It complements [privacy.md](privacy.md), which says what leaves the phone, and [ARCHITECTURE.md](../ARCHITECTURE.md), which defines the provider boundaries. To report a vulnerability, follow the [security policy](../SECURITY.md).
 
 ## What Blot protects
 
