@@ -287,16 +287,19 @@ final class MCPServer: ToolServer {
             throw ConnectorFailure.toolFailed
         }
         guard let content = result["content"] as? [Object] else { throw ConnectorFailure.invalid }
-        return content
+        // Structured results are not read, so the caller must see an omission.
+        return result["structuredContent"] == nil ? content : content + [["type": "structured"]]
     }
 
     func close() async {
         guard let session else { return }
+        let agreed = version
         self.session = nil
         version = nil
         var request = URLRequest(url: endpoint, timeoutInterval: 10)
         request.httpMethod = "DELETE"
         request.setValue(session, forHTTPHeaderField: "Mcp-Session-Id")
+        if let agreed { request.setValue(agreed, forHTTPHeaderField: "MCP-Protocol-Version") }
         if let token = try? await token() {
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         }
