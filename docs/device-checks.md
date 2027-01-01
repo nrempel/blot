@@ -179,6 +179,8 @@ Test a small iPhone, dark mode, accessibility text sizes, Reduce Motion and Voic
 
 ## Repeating a report by hand
 
+After a correction, type “Do this every day at 09:30 in America/New_York”. Check VoiceOver reads **Review daily reminder**. Check the preview, local time and correction. Cancel and verify the draft remains. Confirm, relaunch and edit in Reminders. Daily should have no weekday field. Switch to Weekly and back, verify only one pending alert and open it after revising the answer. Expect the original instructions and no model call. Check an existing weekly alert still opens with its original weekday.
+
 After a correction, type “Do this every Friday. Only bother me if something changed.” Verify that the composer announces **Review weekly reminder**. Check the sample, 9 AM suggestion, time zone and disclosure that every week gets an alert. Cancel and deny permission in separate attempts. The draft should survive both. Try again, change the time and confirm. Check that only the matching draft clears and no request is sent. Repeat with an existing alert and verify the replacement time. Attach a file or address one worker directly and confirm Send retains its ordinary meaning.
 
 With the phone set to Los Angeles, try “Do this every Friday at 00:15 in UTC”. Verify a Friday picker in GMT and a Thursday local preview, including the correct date. Edit the time and check both update. Save, relaunch and verify the same instant under **Reminders**. Repeat with “at noon” and no zone. Check the picker uses local noon. “At 5” alone should leave the composer on Send.

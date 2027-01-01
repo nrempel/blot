@@ -1881,19 +1881,30 @@ extension Worker {
 
 /// Persisted by iOS in the notification request, independent of ChatGPT grants.
 struct ReminderSchedule {
+    enum Frequency: String, CaseIterable {
+        case once = "Once"
+        case daily = "Daily"
+        case weekly = "Weekly"
+
+        init(repeats: Bool, components: DateComponents) {
+            self = !repeats ? .once : (components.weekday == nil ? .daily : .weekly)
+        }
+    }
+
     let date: Date
-    let weekly: Bool
+    let frequency: Frequency
     let zone: TimeZone
 
     var components: DateComponents {
         var calendar = Calendar(identifier: .gregorian)
-        // One-time reminders use a fixed instant. Weekly reminders keep wall time
-        // in the confirmed zone across daylight saving transitions.
-        calendar.timeZone = weekly ? zone : TimeZone(secondsFromGMT: 0)!
-        let fields: Set<Calendar.Component> =
-            weekly
-            ? [.weekday, .hour, .minute, .calendar, .timeZone]
-            : [.year, .month, .day, .hour, .minute, .calendar, .timeZone]
+        // Single alerts pin an instant. Repeating alerts keep local wall time.
+        calendar.timeZone = frequency == .once ? TimeZone(secondsFromGMT: 0)! : zone
+        var fields: Set<Calendar.Component> = [.hour, .minute, .calendar, .timeZone]
+        switch frequency {
+        case .once: fields.formUnion([.year, .month, .day])
+        case .daily: break
+        case .weekly: fields.insert(.weekday)
+        }
         return calendar.dateComponents(fields, from: date)
     }
 }
@@ -2911,10 +2922,11 @@ struct Revisit: Identifiable, Equatable {
 }
 
 /// An explicit local reminder proposal. Its sample never enters the notification.
-struct WeeklyRevisit: Identifiable, Equatable {
+struct RecurringRevisit: Identifiable, Equatable {
+    var frequency: ReminderSchedule.Frequency { weekday == nil ? .daily : .weekly }
     let sample: Revisit
     let draft: String
-    let weekday: Int
+    let weekday: Int?
     let hour: Int
     let minute: Int
     let timeZone: TimeZone?
@@ -2929,9 +2941,9 @@ struct WeeklyRevisit: Identifiable, Equatable {
         let qualifier = ". only bother me if something changed"
         if phrase.hasSuffix(qualifier) { phrase.removeLast(qualifier.count) }
         guard
-            let prefix = ["do this every ", "remind me to do this every ", "run this every "]
+            let prefix = ["do this ", "remind me to do this ", "run this "]
                 .first(where: { phrase.hasPrefix($0) }),
-            let parsed = WeeklyTime(String(phrase.dropFirst(prefix.count)))
+            let parsed = RecurringTime(String(phrase.dropFirst(prefix.count)))
         else { return nil }
         self.sample = sample
         self.draft = draft
@@ -2944,7 +2956,7 @@ struct WeeklyRevisit: Identifiable, Equatable {
     func suggestion(after now: Date, zone: TimeZone) -> Date? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone ?? zone
-        // The picker derives every week's wall time from this date. A nonexistent
+        // The picker derives the repeating reminder’s wall time from this date. A nonexistent
         // spring-forward time must never shift all future reminders to 3 AM.
         return calendar.nextDate(
             after: now, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
@@ -2952,18 +2964,31 @@ struct WeeklyRevisit: Identifiable, Equatable {
     }
 }
 
-private struct WeeklyTime {
-    let weekday: Int
+private struct RecurringTime {
+    let weekday: Int?
     let hour: Int
     let minute: Int
     let timeZone: TimeZone?
 
     init?(_ phrase: String) {
         let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        guard let day = phrase.split(separator: " ").first, phrase.hasPrefix(day),
-            let index = days.firstIndex(of: String(day))
-        else { return nil }
-        let suffix = phrase.dropFirst(day.count)
+        let suffix: Substring
+        if phrase == "daily" || phrase.hasPrefix("daily at ") {
+            weekday = nil
+            suffix = phrase.dropFirst("daily".count)
+        } else {
+            guard phrase.hasPrefix("every ") else { return nil }
+            let rest = phrase.dropFirst("every ".count)
+            guard let day = rest.split(separator: " ").first, rest.hasPrefix(day) else { return nil }
+            if day == "day" {
+                weekday = nil
+            } else if let index = days.firstIndex(of: String(day)) {
+                weekday = index + 1
+            } else {
+                return nil
+            }
+            suffix = rest.dropFirst(day.count)
+        }
         var clock = (9, 0)
         var zone: TimeZone?
         if !suffix.isEmpty {
@@ -2986,7 +3011,6 @@ private struct WeeklyTime {
                 }
             }
         }
-        weekday = index + 1
         (hour, minute) = clock
         timeZone = zone
     }
@@ -3173,9 +3197,10 @@ extension Channel {
             action = .frequency(nil)
         case let text where text.hasPrefix("check every "):
             guard repositoryCheck?.active != true,
-                let parsed = WeeklyTime(String(text.dropFirst("check every ".count))),
+                let parsed = RecurringTime(String(text.dropFirst("check ".count))),
+                let weekday = parsed.weekday,
                 let schedule = WeeklyCheck(
-                    weekday: parsed.weekday, hour: parsed.hour, minute: parsed.minute,
+                    weekday: weekday, hour: parsed.hour, minute: parsed.minute,
                     zone: parsed.timeZone ?? calendar.timeZone, after: now)
             else { return nil }
             action = .frequency(schedule)

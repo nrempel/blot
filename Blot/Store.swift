@@ -605,20 +605,20 @@ final class Store: ObservableObject {
         else { throw Problem("The draft, day or answer changed. Review the example again.") }
     }
 
-    var weeklyRevisit: WeeklyRevisit? {
+    var recurringRevisit: RecurringRevisit? {
         guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
             channel.archived != true, channel.target == nil, channel.reference == nil,
             channel.additionalReferences?.isEmpty != false, channel.passage == nil,
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
             let latest = channel.turns.last, let sample = revisit(latest.id)
         else { return nil }
-        return WeeklyRevisit(sample: sample, draft: channel.draft)
+        return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
     // Scheduling belongs to iOS. Only consume the reviewed phrase after the
     // notification center has accepted the request, never on cancellation.
-    func finishRevisitReminder(_ proposal: WeeklyRevisit) {
-        guard weeklyRevisit == proposal,
+    func finishRevisitReminder(_ proposal: RecurringRevisit) {
+        guard recurringRevisit == proposal,
             let index = state.channels.firstIndex(where: { $0.id == proposal.sample.channel })
         else { return }
         var next = state
@@ -947,7 +947,7 @@ final class Store: ObservableObject {
                 && state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true
         }
         guard item.kind == .commitment, let due = item.due, current() else { throw changed }
-        let schedule = ReminderSchedule(date: due, weekly: false, zone: .current)
+        let schedule = ReminderSchedule(date: due, frequency: .once, zone: .current)
         let late = Problem("Choose a future minute in the brief.")
         guard let minute = schedule.components.date, minute > now() else { throw late }
         guard try await authorize() else {
@@ -2622,7 +2622,7 @@ final class Store: ObservableObject {
         try Task.checkCancellation()
         guard session == dueAlertSession else { throw Problem("Check the active account and try again.") }
         let moved = try moveFollowUp(move, now: now())
-        let schedule = ReminderSchedule(date: move.date, weekly: false, zone: .current)
+        let schedule = ReminderSchedule(date: move.date, frequency: .once, zone: .current)
         do {
             try await installDueAlert(
                 moved, in: move.entry.channel, owner: move.owner, session: session,

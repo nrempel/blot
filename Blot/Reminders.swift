@@ -125,10 +125,16 @@ extension View {
     }
 }
 
+extension UNCalendarNotificationTrigger {
+    fileprivate var reminderFrequency: ReminderSchedule.Frequency {
+        .init(repeats: repeats, components: dateComponents)
+    }
+}
+
 struct ReminderSheet: View {
     @EnvironmentObject private var store: Store
     private let due: Date?
-    private let proposal: WeeklyRevisit?
+    private let proposal: RecurringRevisit?
     @State private var version: String?
     private var pinned: Revisit? {
         guard let version else { return nil }
@@ -137,7 +143,7 @@ struct ReminderSheet: View {
     private var canSchedule: Bool { available && (version == nil || pinned != nil) }
     private var available: Bool {
         !previewOnly && !store.tour && !store.sourceTour
-            && (proposal == nil || proposal == store.weeklyRevisit)
+            && (proposal == nil || proposal == store.recurringRevisit)
             && store.channel.reminderTarget(id, prompt: prompt, due: due)
     }
     let id: UUID
@@ -145,7 +151,7 @@ struct ReminderSheet: View {
 
     init(
         id: UUID, prompt: String, channel: String, previewOnly: Bool, initial: Date? = nil,
-        proposal: WeeklyRevisit? = nil, generation: UUID? = nil
+        proposal: RecurringRevisit? = nil, generation: UUID? = nil
     ) {
         self.proposal = proposal
         _version = State(initialValue: (generation ?? proposal?.sample.options.first?.generation)?.uuidString)
@@ -157,7 +163,7 @@ struct ReminderSheet: View {
         let now = Date()
         let suggested = proposal?.suggestion(after: now, zone: .current)
         _zone = State(initialValue: proposal?.timeZone ?? .current)
-        _weekly = State(initialValue: proposal != nil)
+        _frequency = State(initialValue: proposal?.frequency ?? .once)
         _day = State(initialValue: proposal?.weekday)
         _date = State(
             initialValue: suggested
@@ -167,7 +173,7 @@ struct ReminderSheet: View {
     let previewOnly: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date().addingTimeInterval(3600)
-    @State private var weekly = false
+    @State private var frequency = ReminderSchedule.Frequency.once
     @State private var zone = TimeZone.current
     @State private var day: Int?
     @State private var existing: Date?
@@ -183,9 +189,9 @@ struct ReminderSheet: View {
     }
 
     private var trigger: UNCalendarNotificationTrigger {
-        var parts = ReminderSchedule(date: date, weekly: weekly, zone: zone).components
-        if weekly, let day { parts.weekday = day }
-        return UNCalendarNotificationTrigger(dateMatching: parts, repeats: weekly)
+        var parts = ReminderSchedule(date: date, frequency: frequency, zone: zone).components
+        if frequency == .weekly, let day { parts.weekday = day }
+        return UNCalendarNotificationTrigger(dateMatching: parts, repeats: frequency != .once)
     }
 
     var body: some View {
@@ -220,11 +226,12 @@ struct ReminderSheet: View {
                     }
                 }
                 Section {
-                    Picker("Repeat", selection: $weekly) {
-                        Text("Once").tag(false)
-                        Text("Weekly").tag(true)
+                    Picker("Repeat", selection: $frequency) {
+                        ForEach(ReminderSchedule.Frequency.allCases, id: \.self) { choice in
+                            Text(choice.rawValue).tag(choice)
+                        }
                     }.pickerStyle(.segmented)
-                    if weekly {
+                    if frequency == .weekly {
                         Picker(
                             "Every",
                             selection: Binding(
@@ -237,6 +244,8 @@ struct ReminderSheet: View {
                                 Text(calendar.weekdaySymbols[index]).tag(index + 1)
                             }
                         }
+                    }
+                    if frequency != .once {
                         DatePicker("At", selection: $date, displayedComponents: .hourAndMinute)
                             .environment(\.timeZone, zone)
                         if let next = trigger.nextTriggerDate() {
@@ -257,7 +266,9 @@ struct ReminderSheet: View {
                         }
                     }
                 } footer: {
-                    if weekly && version != nil {
+                    if frequency == .daily {
+                        Text("You’ll get a reminder every day, even if nothing changed.")
+                    } else if frequency == .weekly {
                         Text("You’ll get a reminder every week, even if nothing changed.")
                     }
                     Text("On this iPhone, the notification says “Open Blot to revisit a request.”")
@@ -310,8 +321,8 @@ struct ReminderSheet: View {
                     }
                     if proposal == nil {
                         date = scheduled
-                        weekly = trigger.repeats
-                        if weekly {
+                        frequency = trigger.reminderFrequency
+                        if frequency != .once {
                             day = trigger.dateComponents.weekday
                             zone = trigger.dateComponents.timeZone ?? .current
                         }
@@ -409,7 +420,7 @@ struct ChannelReminders: View {
         .task(id: revision) {
             await refresh()
             while !Task.isCancelled, let first = pending?.map({ $0.schedule.date }).min() {
-                // Once an alert fires, ask iOS for the next occurrence of weekly alerts.
+                // Once an alert fires, ask iOS for the next occurrence of repeating alerts.
                 let wait = max(1, min(86400, first.timeIntervalSinceNow + 1))
                 do { try await Task.sleep(for: .seconds(wait)) } catch { return }
                 await refresh()
@@ -422,8 +433,8 @@ struct ChannelReminders: View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
                 Label(
-                    row.schedule.weekly ? "Weekly" : "Once",
-                    systemImage: row.schedule.weekly ? "repeat" : "bell"
+                    row.schedule.frequency.rawValue,
+                    systemImage: row.schedule.frequency == .once ? "bell" : "repeat"
                 )
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text(row.prompt).font(.body.weight(.medium)).lineLimit(3)
@@ -452,7 +463,8 @@ struct ChannelReminders: View {
             else { return nil }
             let zone = trigger.repeats ? (trigger.dateComponents.timeZone ?? .current) : TimeZone.current
             return PendingReminder(
-                id: id, schedule: ReminderSchedule(date: next, weekly: trigger.repeats, zone: zone))
+                id: id,
+                schedule: ReminderSchedule(date: next, frequency: trigger.reminderFrequency, zone: zone))
         }
     }
 }

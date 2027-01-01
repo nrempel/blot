@@ -356,7 +356,8 @@ extension HistoryChecks {
         let text = proposal.text(for: worker)
         assert(text == "Check\n\nKeep it short")
         for text in [
-            "Do this every day", "Run this every Friday at 5",
+            "Do this every day at 5", "Run this every daily", "Do this daily and send it",
+            "Run this every Friday at 5",
             "Run this every Friday at 5:00", "Run this every Friday at 13 PM",
             "Run this every Friday at 5 pm in CST", "Run this every Friday at 5 pm in Earth/Moon",
             "Do this every Friday at 24:00", "Do this every Friday at 09:60",
@@ -366,14 +367,26 @@ extension HistoryChecks {
             "Remind me to do this every Thursday and Monday", "Do this every Friday and send it",
         ] {
             store.channel.draft = text
-            assert(store.weeklyRevisit == nil)
+            assert(store.recurringRevisit == nil)
         }
         store.channel.draft = "Do this every Friday. Only bother me if something changed."
-        let weekly = store.weeklyRevisit!
+        let weekly = store.recurringRevisit!
         assert(weekly.sample == proposal && weekly.weekday == 6)
         let zone = TimeZone(identifier: "America/Los_Angeles")!
         let clock = ISO8601DateFormatter()
         let friday = clock.date(from: "2026-03-06T17:00:00Z")!
+        store.channel.draft = "Do this every day. Only bother me if something changed."
+        let daily = store.recurringRevisit!
+        assert(daily.frequency == .daily && daily.sample.text(for: worker) == text)
+        let saturday = daily.suggestion(after: friday, zone: zone)!
+        assert(saturday == clock.date(from: "2026-03-07T17:00:00Z"))
+        assert(daily.suggestion(after: saturday, zone: zone) == clock.date(from: "2026-03-08T16:00:00Z"))
+        store.channel.draft = "Run this daily at noon"
+        assert(store.recurringRevisit?.hour == 12)
+        store.channel.draft = "Remind me to do this every day at 02:30 in America/Los_Angeles"
+        assert(
+            store.recurringRevisit?.suggestion(after: saturday, zone: TimeZone(secondsFromGMT: 0)!)
+                == clock.date(from: "2026-03-09T09:30:00Z"))
         assert(weekly.suggestion(after: friday.addingTimeInterval(-1), zone: zone) == friday)
         let nextFriday = weekly.suggestion(after: friday, zone: zone)!
         assert(nextFriday == clock.date(from: "2026-03-13T16:00:00Z"))
@@ -382,37 +395,37 @@ extension HistoryChecks {
             ("9am", 9, 0), ("2:45 PM", 14, 45), ("23:59", 23, 59), ("00:00", 0, 0),
         ] {
             store.channel.draft = "Run this every Friday at " + time
-            let timed = store.weeklyRevisit!
+            let timed = store.recurringRevisit!
             assert(timed.hour == hour && timed.minute == minute && timed.timeZone == nil)
         }
         store.channel.draft =
             "Do this every Friday at 9 AM in America/Los_Angeles. Only bother me if something changed."
-        let pacific = store.weeklyRevisit!
+        let pacific = store.recurringRevisit!
         let utc = TimeZone(secondsFromGMT: 0)!
         assert(pacific.timeZone == zone && pacific.suggestion(after: friday, zone: utc) == nextFriday)
         store.channel.draft = "Do this every Friday at 18:45 in UTC"
         assert(
-            store.weeklyRevisit!.suggestion(after: friday, zone: zone)
+            store.recurringRevisit!.suggestion(after: friday, zone: zone)
                 == clock.date(from: "2026-03-06T18:45:00Z"))
         store.channel.draft = "Remind me to do this every Sunday at 2:30 am"
         assert(
-            store.weeklyRevisit!.suggestion(after: friday, zone: zone)
+            store.recurringRevisit!.suggestion(after: friday, zone: zone)
                 == clock.date(from: "2026-03-15T09:30:00Z"))
         store.channel.draft = weekly.draft
-        let parts = ReminderSchedule(date: nextFriday, weekly: true, zone: zone).components
+        let parts = ReminderSchedule(date: nextFriday, frequency: .weekly, zone: zone).components
         assert(parts.weekday == 6 && parts.hour == 9 && parts.minute == 0 && parts.timeZone == zone)
         store.channel.passage = try Passage(name: "Note", bytes: Data("Keep".utf8))
-        assert(store.weeklyRevisit == nil)
+        assert(store.recurringRevisit == nil)
         store.channel.passage = nil
         store.channel.turns[0].workers.append(worker)
-        assert(store.weeklyRevisit == nil)
+        assert(store.recurringRevisit == nil)
         store.channel.turns = [turn]
         store.channel.turns[0].workers[0].phase = .running
-        assert(store.weeklyRevisit == nil)
+        assert(store.recurringRevisit == nil)
         store.channel.turns = [turn]
         store.channel.address(worker.id)
         store.channel.draft = weekly.draft
-        assert(store.weeklyRevisit == nil)
+        assert(store.recurringRevisit == nil)
         store.channel.setReply("", for: worker.id)
         store.channel.address(nil)
         store.state.owner = UUID()
@@ -421,7 +434,7 @@ extension HistoryChecks {
         store.state.owner = proposal.owner
         store.channel.draft = "Remind me to do this every Sunday!"
         store.finishRevisitReminder(weekly)
-        assert(store.weeklyRevisit?.weekday == 1)
+        assert(store.recurringRevisit?.weekday == 1)
         store.channel.draft = weekly.draft
         store.channel.turns[0].workers[0].generation = UUID()
         store.finishRevisitReminder(weekly)

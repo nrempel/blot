@@ -427,9 +427,16 @@ print("Channel return summaries, revision cleanup, paused tasks and independent 
 
 let pacific = TimeZone(identifier: "America/Los_Angeles")!
 let regular = ISO8601DateFormatter().date(from: "2026-03-06T17:00:00Z")!
-let once = ReminderSchedule(date: regular, weekly: false, zone: pacific).components
+let once = ReminderSchedule(date: regular, frequency: .once, zone: pacific).components
 assert(once.date == regular && once.weekday == nil)
-let weekly = ReminderSchedule(date: regular, weekly: true, zone: pacific).components
+let weekly = ReminderSchedule(date: regular, frequency: .weekly, zone: pacific).components
+let dailyAlert = ReminderSchedule(date: regular, frequency: .daily, zone: pacific).components
+assert(
+    dailyAlert.weekday == nil && dailyAlert.year == nil && dailyAlert.month == nil && dailyAlert.day == nil)
+assert(dailyAlert.hour == weekly.hour && dailyAlert.minute == weekly.minute && dailyAlert.timeZone == pacific)
+assert(ReminderSchedule.Frequency(repeats: true, components: dailyAlert) == .daily)
+assert(ReminderSchedule.Frequency(repeats: true, components: weekly) == .weekly)
+assert(ReminderSchedule.Frequency(repeats: false, components: once) == .once)
 assert(weekly.weekday == 6 && weekly.hour == 9 && weekly.minute == 0)
 assert(weekly.year == nil && weekly.month == nil && weekly.day == nil)
 let following = weekly.calendar!.nextDate(after: regular, matching: weekly, matchingPolicy: .nextTime)
@@ -483,8 +490,8 @@ assert(notifications.reminderDestination(upcomingTarget.id) == .unavailable)
 assert(
     notifications.channels[0].draft == "Unfinished" && notifications.selected == notifications.channels[0].id)
 print("Archived reminder routing, completion, converted notes, account isolation and deletion passed")
-let oneShot = ReminderSchedule(date: regular, weekly: false, zone: pacific)
-let repeating = ReminderSchedule(date: following!, weekly: true, zone: pacific)
+let oneShot = ReminderSchedule(date: regular, frequency: .once, zone: pacific)
+let repeating = ReminderSchedule(date: following!, frequency: .weekly, zone: pacific)
 let alerts = [
     PendingReminder(id: UUID(), schedule: oneShot),
     PendingReminder(id: requestTarget.id, schedule: repeating),

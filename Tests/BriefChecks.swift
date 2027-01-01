@@ -511,7 +511,7 @@ import Foundation
     assert(store.state.reminderDestination(changed.reminderID) == destination)
     let pending = [item, changed].map {
         PendingReminder(
-            id: $0.reminderID, schedule: ReminderSchedule(date: now, weekly: false, zone: .current))
+            id: $0.reminderID, schedule: ReminderSchedule(date: now, frequency: .once, zone: .current))
     }
     let restored = Store(localFolder: folder)
     let rows = restored.channel.reminders(pending, now: now.addingTimeInterval(-1))
@@ -884,7 +884,7 @@ import Foundation
     try await store.scheduleDueAlert(
         item, in: id, owner: nil, authorize: { true },
         add: { key, schedule in
-            assert(!schedule.weekly && schedule.components.date == item.due)
+            assert(schedule.frequency == .once && schedule.components.date == item.due)
             added.append(key)
         }, clear: { cleared.append($0) }, now: { now })
     assert(added == [item.reminderID] && cleared.isEmpty)
@@ -924,7 +924,7 @@ import Foundation
     store.addDueAlert = { key, schedule in
         let saved = Store(localFolder: folder)
         let successor = saved.state.channels.first { $0.id == id }!.upcoming.first!
-        assert(successor.reminderID == key && !schedule.weekly && schedule.date == successor.due)
+        assert(successor.reminderID == key && schedule.frequency == .once && schedule.date == successor.due)
         assert(saved.state.reminderDestination(item.reminderID) == .completed)
         added.append(key)
     }

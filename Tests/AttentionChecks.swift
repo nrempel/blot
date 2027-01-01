@@ -594,7 +594,7 @@ func checkAttention() throws {
             let moved = saved.state.channels[1].brief[0]
             assert(saved.channel.id == home && saved.channel.draft == "Plan my day")
             assert(moved.id == task.id && moved.due == move.date && moved.reminderID == key)
-            assert(schedule.components.date == move.date && !schedule.weekly)
+            assert(schedule.components.date == move.date && schedule.frequency == .once)
             assert(key != task.reminderID && cleared == [task.reminderID])
             requests.append(key)
             if outcome == .failed { throw Problem.invalid }

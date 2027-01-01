@@ -160,7 +160,7 @@ struct Conversation: View {
     @State private var separateQuestions = [QuestionAddition]()
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
-    @State private var weeklyReview: WeeklyRevisit?
+    @State private var recurringReview: RecurringRevisit?
     @State private var formatReview: FormatRequest?
     @State private var homeReview: HomeRequest?
     @State private var skippedHome: HomeRequest?
@@ -447,7 +447,7 @@ struct Conversation: View {
         .sheet(item: $formatReview) { request in
             FormatReviewSheet(request: request) { skippedFormat = request }
         }
-        .sheet(item: $weeklyReview) { proposal in
+        .sheet(item: $recurringReview) { proposal in
             ReminderSheet(
                 id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
                 previewOnly: false, proposal: proposal)
@@ -581,7 +581,7 @@ struct Conversation: View {
             movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
-            reminderRequest == nil, weeklyReview == nil, formatReview == nil, revisit == nil,
+            reminderRequest == nil, recurringReview == nil, formatReview == nil, revisit == nil,
             historyRequest == nil,
             freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
@@ -960,14 +960,16 @@ struct Conversation: View {
 
     private var sendIcon: String {
         if channel.requestsStop { return "stop.fill" }
-        if store.weeklyRevisit != nil { return "bell.badge" }
+        if store.recurringRevisit != nil { return "bell.badge" }
         if channel.timingProposal() != nil { return "calendar.badge.clock" }
         return channel.needsFollowUpReview ? "doc.text.magnifyingglass" : "arrow.up"
     }
 
     private var sendLabel: String {
         if channel.requestsStop { return "Stop task" }
-        if store.weeklyRevisit != nil { return "Review weekly reminder" }
+        if let proposal = store.recurringRevisit {
+            return proposal.frequency == .daily ? "Review daily reminder" : "Review weekly reminder"
+        }
         if let proposal = channel.timingProposal() {
             if case .once = proposal.action { return "Review one-time public check" }
             return "Review automatic checks"
@@ -976,7 +978,7 @@ struct Conversation: View {
     }
 
     private var canSend: Bool {
-        if channel.timingProposal() != nil || store.weeklyRevisit != nil {
+        if channel.timingProposal() != nil || store.recurringRevisit != nil {
             return !store.identityMismatch && !login.busy && !store.loading && !store.readingFile
         }
         if channel.requestsStop { return true }
@@ -1178,7 +1180,7 @@ struct Conversation: View {
                     focused = false
                     roleReview = role
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            } else if store.weeklyRevisit == nil, let item = channel.capture {
+            } else if store.recurringRevisit == nil, let item = channel.capture {
                 Button(
                     item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
                     systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
@@ -1384,9 +1386,9 @@ struct Conversation: View {
                     } else if let format {
                         focused = false
                         formatReview = format
-                    } else if let proposal = store.weeklyRevisit {
+                    } else if let proposal = store.recurringRevisit {
                         focused = false
-                        weeklyReview = proposal
+                        recurringReview = proposal
                     } else if let proposal = channel.timingProposal() {
                         focused = false
                         timing = proposal
