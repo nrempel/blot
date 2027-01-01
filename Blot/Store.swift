@@ -991,6 +991,21 @@ final class Store: ObservableObject {
             && draftReview == nil
     }
 
+    func preparePageQuestion(_ question: PageQuestion, saving: DraftToSave? = nil) throws {
+        guard canChangeDraft, channel.archived != true, pageReview == question.review,
+            channel.comparisonPage == question.saved,
+            let index = state.channels.firstIndex(where: { $0.id == question.review.id })
+        else { throw Problem("The page or channel changed. Review both copies again.") }
+        var next = state
+        guard next.channels[index].makeRoom(saving: saving, owner: state.owner) else {
+            throw Problem("Check the existing draft before preparing this question.")
+        }
+        next.channels[index].draft = PageQuestion.question
+        next.channels[index].passage = question.file
+        // Both originals stay available until the user explicitly keeps or discards a copy.
+        try saveSnapshot(next)
+    }
+
     /// Use only the locally reviewed result. No new host request or automatic send.
     func finishSnapshot(_ review: PageReview, choice: SnapshotChoice) throws {
         guard pageReview == review,

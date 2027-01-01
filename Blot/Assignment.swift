@@ -511,6 +511,14 @@ struct AttachmentContent: View {
     let file: Passage
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let address = file.comparisonAddress, BrowserSource.supports(address),
+                let link = URL(string: address)
+            {
+                Link("Open source page", destination: link)
+                Text("Unverified copies. Only the text below is included. Images stay on this device.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
             if file.dayPlan == true {
                 Text(
                     "Saved copy. Check the dates before sending. Changes to the originals won’t appear here."
@@ -604,6 +612,77 @@ private struct SnapshotComparisonView: View {
     }
 }
 
+private struct PageQuestionReview: View {
+    @EnvironmentObject private var store: Store
+    let review: PageReview
+    let saved: Passage
+    let close: () -> Void
+    @State private var fullText = false
+    @State private var problem: String?
+
+    var body: some View {
+        let saving = store.draftToSave(in: review.id)
+        let canPrepare =
+            (store.channel.emptyComposer || saving != nil)
+            && store.channel.archived != true && store.pageReview == review
+            && store.channel.comparisonPage == saved
+        let result = Result { try PageQuestion(review: review, saved: saved, fullText: fullText) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Question in " + store.channel.name).font(.headline)
+                Text(PageQuestion.question)
+                Toggle("Include all captured text", isOn: $fullText)
+                Text(
+                    fullText
+                        ? "Review both copies below. Captures may be incomplete."
+                        : "Only the titles and the first text difference, if any, are included."
+                )
+                .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+                switch result {
+                case .success(let question):
+                    AttachmentContent(file: question.file)
+                case .failure(let error):
+                    Text(error.localizedDescription).font(.callout)
+                }
+            }.padding()
+        }
+        .navigationTitle("Ask about changes")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            if case .success(let question) = result {
+                VStack(spacing: 10) {
+                    if canPrepare {
+                        Text("Both copies stay here. You can edit the question before sending to OpenAI.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            do {
+                                try store.preparePageQuestion(question, saving: saving)
+                                close()
+                            } catch { problem = error.localizedDescription }
+                        } label: {
+                            Text(saving == nil ? "Prepare draft" : "Save draft and prepare")
+                                .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(.glassProminent)
+                            .accessibilityIdentifier("prepare-page-question")
+                    } else {
+                        Text("Check that the channel is active and finish the current draft first.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }.frame(maxWidth: .infinity).padding().background(.bar)
+            }
+        }
+        .alert(
+            "Draft unchanged",
+            isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+        ) {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+}
+
 struct PageReviewSheet: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -626,6 +705,16 @@ struct PageReviewSheet: View {
                         let comparison = PageComparison(saved: saved, incoming: review.file)
                     {
                         SnapshotComparisonView(saved: saved, incoming: review.file, comparison: comparison)
+                        if comparison.title != nil || comparison.body != nil {
+                            NavigationLink {
+                                PageQuestionReview(review: review, saved: saved) { dismiss() }
+                            } label: {
+                                Label("Ask about changes", systemImage: "text.bubble")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.glass)
+                            .accessibilityIdentifier("ask-page-changes")
+                        }
                     }
                     Button("Keep for comparison", systemImage: "bookmark") {
                         replacing = store.channel.comparisonPage

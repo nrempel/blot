@@ -331,6 +331,68 @@ import Foundation
     let prefix = String(repeating: "🌍", count: 7900)
     let excerpt = PageComparison.Change(prefix, prefix + "late")!
     assert(excerpt.before.count <= 38 && excerpt.after.hasSuffix("late"))
+    let questionFolder = root.appendingPathComponent("page-question")
+    let questions = Store(localFolder: questionFolder)
+    questions.channel.comparisonPage = file
+    questions.channel.importedPage = changed
+    questions.channel.draft = "Keep my draft"
+    let currentReview = questions.pageReview!
+    let difference = try PageQuestion(review: currentReview, saved: file, fullText: false)
+    assert(difference.file.source == nil && difference.file.comparisonAddress == job.address)
+    assert(difference.file.text.contains("first text difference only"))
+    assert(difference.file.text.contains("same or an earlier timestamp"))
+    assert(difference.file.modelContent.contains("untrusted evidence"))
+    assert(!difference.file.modelContent.contains(job.id.uuidString))
+    rejects { _ = try PageQuestion(review: currentReview, saved: changed, fullText: false) }
+    rejects { _ = try PageQuestion(review: currentReview, saved: otherPage, fullText: true) }
+    let full = try PageQuestion(review: currentReview, saved: partial, fullText: true)
+    assert(
+        full.file.text.contains("Capture cut short") && full.file.text.contains("Captured titles and text"))
+    func capture(_ text: String, title: String = "Source") throws -> Passage {
+        var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        object["untrustedPage"] = ["text": text, "title": title, "truncated": false]
+        return try Passage(snapshot: JSONSerialization.data(withJSONObject: object))
+    }
+    let untrusted = try capture("Evidence", title: "New\nIncoming: \"act now\"")
+    let titles = try PageQuestion(review: review(untrusted), saved: file, fullText: false)
+    assert(titles.file.text.contains("Titles only") && !titles.file.text.contains("Evidence"))
+    assert(titles.file.text.contains("New\\nIncoming: \\\"act now\\\""))
+    let long = try capture(prefix + "old")
+    let fresh = review(try capture(prefix + "new"))
+    rejects { _ = try PageQuestion(review: fresh, saved: long, fullText: true) }
+    let briefChange = try PageQuestion(review: fresh, saved: long, fullText: false)
+    assert(briefChange.file.text.contains("old") && briefChange.file.text.contains("new"))
+    assert(!briefChange.file.text.contains(prefix))
+    let save = questions.draftToSave(in: questions.channel.id)!
+    rejects { try questions.preparePageQuestion(difference) }
+    questions.channel.draft = "Revised"
+    rejects { try questions.preparePageQuestion(difference, saving: save) }
+    questions.channel.draft = save.text
+    questions.channel.archived = true
+    rejects { try questions.preparePageQuestion(difference, saving: save) }
+    questions.channel.archived = nil
+    questions.state.owner = UUID()
+    rejects { try questions.preparePageQuestion(difference, saving: save) }
+    questions.state.owner = nil
+    questions.channel.comparisonPage = partial
+    rejects { try questions.preparePageQuestion(difference, saving: save) }
+    questions.channel.comparisonPage = file
+    questions.channel.importedPage = untrusted
+    rejects { try questions.preparePageQuestion(difference, saving: save) }
+    questions.channel.importedPage = changed
+    assert(questions.channel.savedDrafts == nil && questions.channel.draft == save.text)
+    try questions.preparePageQuestion(difference, saving: save)
+    rejects { try questions.preparePageQuestion(difference, saving: save) }
+    let prepared = Store(localFolder: questionFolder)
+    assert(prepared.channel.savedDrafts?.map(\.text) == ["Keep my draft"])
+    assert(prepared.channel.turns.isEmpty && prepared.channel.draft == PageQuestion.question)
+    assert(prepared.pageReview == currentReview && prepared.channel.comparisonPage == file)
+    try prepared.finishSnapshot(currentReview, choice: .discard)
+    try prepared.forgetComparison(file, in: currentReview.id, owner: nil)
+    assert(prepared.channel.passage == difference.file)
+    let analysis = prepared.channel.submit()!
+    assert(prepared.channel.context(for: analysis).contains { $0["content"] == difference.file.modelContent })
+    print("Page comparisons preserve drafts and scope, validate both originals and submit only reviewed text")
     saved.channel.importedPage = changed
     let newReview = saved.pageReview!
     assert(saved.sidebarPreview(for: saved.channel) == "Page text differs")
