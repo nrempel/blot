@@ -730,7 +730,6 @@ final class Archive: @unchecked Sendable {
         let encoder = JSONEncoder()
         let options: Data.WritingOptions = [.atomic, .completeFileProtection]
         var staged = [UUID]()
-        var structureChanged = false
         do {
             for (i, channel) in state.channels.enumerated() {
                 index.workspace.channels[i].turns = []
@@ -775,10 +774,8 @@ final class Archive: @unchecked Sendable {
                         staged.append(id)
                         ids.append(id)
                         next[id] = page
-                        structureChanged = true
                     }
                 }
-                if ids.count != old.count { structureChanged = true }
                 references[channel.id] = ids
                 nextTurns[channel.id] = channel.turns
                 index.pages.append(ids)
@@ -787,8 +784,11 @@ final class Archive: @unchecked Sendable {
             index.summaries = nextSummaries
             let indexData = try encoder.encode(index)
             try writeData(indexData, file, options)
-            if structureChanged || !fs.fileExists(atPath: backupFile.path) {
-                try? writeData(indexData, backupFile, options)
+            do {
+                try writeData(indexData, backupFile, options)
+            } catch {
+                // Never leave a stale backup behind that could roll back newer drafts or point to deleted pages.
+                try? fs.removeItem(at: backupFile)
             }
         } catch {
             for id in staged { try? fs.removeItem(at: url(id)) }
