@@ -577,6 +577,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 // Registered suites — one call per line, sorted alphabetically by symbol.
 try await ConnectorChecks.run()
 try await DocsChecks.run()
+try await FakeResponsesChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.checkContinuation()
@@ -604,6 +605,7 @@ try await InferenceChecks.checkBrokenResponses()
 try await InferenceChecks.checkWeb()
 try await InferenceChecks.run()
 try await MicrosoftChecks.run()
+try await OAuthChecks.run()
 try await PropertyChecks.run()
 try await RecoveryChecks.run()
 try await SecondMessageChecks.run()
@@ -682,12 +684,17 @@ try await checkSnapshots()
 try checkSoloPlan()
 try await checkSuccessorAlerts()
 try checkTextComparison()
+try await checkVoiceConversation()
 
 // Optional remote checks run last so a network outage cannot mask local failures.
 do {
     if CommandLine.arguments.contains("--live-identity") { try await PublicIdentityCheck.run() }
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live-connector") { try await ConnectorChecks.live() }
+    if let flag = CommandLine.arguments.firstIndex(of: "--live-oauth"), CommandLine.arguments.count > flag + 1
+    {
+        try await OAuthChecks.live(CommandLine.arguments[flag + 1])
+    }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
     if CommandLine.arguments.contains("--live-resume") { try await HistoryChecks.resumePulls(live: true) }

@@ -46,11 +46,7 @@ enum MicrosoftChecks {
         // RFC 7636 appendix B.
         let sample = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
         assert(PKCE.challenge(sample) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-        assert(Data(PKCE.portableSHA256(Data(sample.utf8))).urlEncoded == PKCE.challenge(sample))
-        assert(
-            PKCE.portableSHA256(Data(repeating: 97, count: 200))
-                == PKCE.sha256(Data(repeating: 97, count: 200)))
-        assert(PKCE.verifier().utf8.count == 43 && PKCE.verifier() != PKCE.verifier())
+        assert(OAuthText.random().utf8.count == 43 && OAuthText.random() != OAuthText.random())
 
         let clock = TestClock()
         let server = MicrosoftTestServer()
@@ -82,7 +78,7 @@ enum MicrosoftChecks {
         // Forged, mismatched and refused replies connect nothing and do not spend the attempt.
         let good = server.authorize(attempt.url)
         for forged in [
-            good.replacingOccurrences(of: attempt.state, with: PKCE.verifier()),
+            good.replacingOccurrences(of: attempt.state, with: OAuthText.random()),
             good.replacingOccurrences(of: "msauth.", with: "blot."),
             good.replacingOccurrences(of: "://auth", with: "://other"),
             good + "&state=" + attempt.state, good + "&unknown=1", good + "#fragment",
@@ -112,13 +108,13 @@ enum MicrosoftChecks {
         attempt = try await accounts.begin(owner: owner)
         var reply = server.authorize(attempt.url, as: "other@example.com")
         let swapped = MicrosoftAttempt(
-            client: client, state: attempt.state, nonce: attempt.nonce, verifier: PKCE.verifier(),
+            client: client, state: attempt.state, nonce: attempt.nonce, verifier: OAuthText.random(),
             reconnecting: nil, hint: nil)
         await fails(.reconnect) { try await accounts.finish(swapped, callback: reply, owner: owner) }
         attempt = try await accounts.begin(owner: owner)
         reply = server.authorize(attempt.url, as: "other@example.com")
         let replayed = MicrosoftAttempt(
-            client: client, state: attempt.state, nonce: PKCE.verifier(), verifier: attempt.verifier,
+            client: client, state: attempt.state, nonce: OAuthText.random(), verifier: attempt.verifier,
             reconnecting: nil, hint: nil)
         await fails(.invalid) { try await accounts.finish(replayed, callback: reply, owner: owner) }
         let held1 = try vault.all().count == 1

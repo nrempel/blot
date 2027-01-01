@@ -6,52 +6,29 @@ import SwiftUI
 /// used by nothing else, readable only on this unlocked iPhone and never
 /// synced or included in device transfers.
 struct MicrosoftKeychain: MicrosoftVault {
-    private static func query(_ id: UUID? = nil) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.nrempel.blot.microsoft",
-            kSecAttrSynchronizable as String: false,
-        ]
-        if let id { query[kSecAttrAccount as String] = id.uuidString }
-        return query
-    }
+    private var vault: KeychainVault { KeychainVault(service: "com.nrempel.blot.microsoft") }
 
     func all() throws -> [MicrosoftRecord] {
-        var query = Self.query()
-        query[kSecReturnData as String] = true
-        query[kSecReturnAttributes as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitAll
-        var value: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &value)
-        if status == errSecItemNotFound { return [] }
-        guard status == errSecSuccess, let items = value as? [[String: Any]] else {
-            throw MicrosoftFailure.storage
-        }
-        return items.compactMap { item in
-            guard let data = item[kSecValueData as String] as? Data,
-                let record = try? JSONDecoder().decode(MicrosoftRecord.self, from: data),
-                item[kSecAttrAccount as String] as? String == record.id.uuidString
-            else { return nil }
-            return record
-        }.sorted { $0.username < $1.username }
+        do {
+            let vault = vault
+            return try vault.keys().compactMap { key in
+                guard let data = try vault.read(key),
+                    let record = try? JSONDecoder().decode(MicrosoftRecord.self, from: data),
+                    record.id.uuidString == key
+                else { return nil }
+                return record
+            }.sorted { $0.username < $1.username }
+        } catch { throw MicrosoftFailure.storage }
     }
 
     func save(_ record: MicrosoftRecord) throws {
-        let values: [String: Any] = [
-            kSecValueData as String: try JSONEncoder().encode(record),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]
-        let query = Self.query(record.id)
-        var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(values) { _, new in new } as CFDictionary, nil)
+        do { try vault.write(record.id.uuidString, try JSONEncoder().encode(record)) } catch {
+            throw MicrosoftFailure.storage
         }
-        guard status == errSecSuccess else { throw MicrosoftFailure.storage }
     }
 
     func delete(_ id: UUID) throws {
-        let status = SecItemDelete(Self.query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw MicrosoftFailure.storage }
+        do { try vault.remove(id.uuidString) } catch { throw MicrosoftFailure.storage }
     }
 }
 
