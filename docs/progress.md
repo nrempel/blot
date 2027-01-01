@@ -1437,6 +1437,12 @@ Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cove
 
 Converted `Blot`, `Share` and `BlotUITests` to Xcode buildable folders (`objectVersion 77`), moved the portable source list to `scripts/portable-files.txt`, and sorted suite registration in `Tests/main.swift` one call per line with matching membership checks. Verified locally on macOS with `scripts/test.sh`, strict `swift-format lint`, unsigned `xcodebuild build-for-testing` and `--tour` launch in an iPhone Simulator; no app behavior changed.
 
+## Self-install on iPhone
+
+Local signing settings now derive the app and extension IDs and the App Group from one bundle ID. The Personal Team switch removes the App Group entitlement and makes the Share extension report that sharing is unavailable. Widgets, iCloud sync and remote push aren't implemented.
+
+On macOS with Xcode 26.6, the doctor setup checks, portable suite, strict Swift lint, unsigned build-for-testing and free-team simulator build with a placeholder Team ID passed. The fictional chat rendered and its composer routing and draft-continuity UI test passed on an iPhone 17 simulator running iOS 26.5. Physical-device installation, signing, the system Share sheet and live ChatGPT remain unverified.
+
 ## Keep concurrent answers out of a correction
 
 [Xcode 26.6](https://github.com/nrempel/blot/actions/runs/53120826092) and [portable checks](https://github.com/nrempel/blot/actions/runs/53120826922) passed on 471222a after the Sources.swift change.
