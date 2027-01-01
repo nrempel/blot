@@ -254,6 +254,8 @@ If there’s nothing new, look under **Saved checks**. Otherwise, open the revie
 
 **Since you left** shows what finished while you were in another channel or reading a different thread. Tap a single update to open its thread. When several updates are waiting, tap the summary to see them grouped by request, with each task’s status and time. Tap a follow-up to open that entry in the brief.
 
+When answers and follow-ups are both waiting, the summary shows both counts. Use the up arrow on a grouped summary or follow-up to make room for the conversation. Tap the counts to bring the details back. Minimizing leaves updates unread and keeps reminders scheduled. A changed update, an edited follow-up or a deadline becoming overdue brings the details back after you finish typing.
+
 Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Choose **Done** to keep the list for later. Choose **Mark these updates as read** to clear only the results shown when you opened it. A single update has an **×** shortcut. Decisions and follow-ups stay open until you handle them.
 
 In **Channels**, tap the status icon beside a channel to open the item in its preview. The clock opens a follow-up, the exclamation mark opens a blocker and the tray opens a result for review. Tap the channel name to open the conversation. A dot marks unread updates.

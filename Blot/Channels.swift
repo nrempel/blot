@@ -1362,44 +1362,88 @@ struct ReturnSummary: View {
     let window: FollowUpWindow
     private var followUp: BriefItem? { window.first }
     let now: Date
+    let writing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var minimized = false
     let open: (ChannelChange) -> Void
     let review: () -> Void
     let showBrief: (UUID) -> Void
     let dismiss: () -> Void
 
     var body: some View {
-        if let first = changes.first {
-            let groups = ChannelChange.grouped(changes)
-            HStack(spacing: 8) {
-                if changes.count == 1 && followUp == nil {
+        let overview = ReturnOverview(changes: changes, window: window)
+        VStack(spacing: 0) {
+            if !writing && (!changes.isEmpty || followUp != nil) {
+                if minimized {
                     Button {
-                        open(first)
+                        minimize(false)
                     } label: {
-                        headline(first, count: 1)
+                        HStack(spacing: 8) {
+                            if changes.first?.needsAttention == true {
+                                Image(systemName: "exclamationmark.circle")
+                            } else if !window.overdue.isEmpty {
+                                Image(systemName: "clock")
+                            }
+                            Text(overview.counts).font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.down").font(.caption.bold())
+                        }
                     }
-                    Button(action: dismiss) {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Dismiss summary")
-                        .accessibilityHint("Keeps decisions in Needs you.")
-                        .foregroundStyle(.secondary)
+                    .buttonStyle(.glass).controlSize(.large)
+                    .accessibilityLabel("Show details for " + overview.counts)
+                    .accessibilityValue(overview.priority ?? "")
+                    .accessibilityIdentifier("expand-updates")
+                    .padding(.horizontal, 12).padding(.vertical, 4)
                 } else {
-                    Button(action: review) {
-                        headline(first, count: groups.count)
-                    }
-                    .accessibilityHint("Shows updates grouped by request and upcoming follow-ups.")
-                    .accessibilityIdentifier("review-channel-updates")
+                    expanded(overview)
                 }
             }
-            .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 6)
-            .background(.regularMaterial)
-        } else if let followUp, let due = followUp.due {
-            Button {
-                if window.count > 1 { review() } else { showBrief(followUp.id) }
-            } label: {
-                row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: window.count > 1)
-                    .padding(.horizontal, 20).padding(.vertical, 6).background(.regularMaterial)
-            }.buttonStyle(.plain).accessibilityIdentifier("due")
         }
+        .onChange(of: overview) { _, _ in minimized = false }
+    }
+
+    private func minimize(_ value: Bool) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { minimized = value }
+    }
+
+    private func expanded(_ overview: ReturnOverview) -> some View {
+        let single = changes.count == 1 && followUp == nil
+        return HStack(spacing: 8) {
+            if let first = changes.first {
+                Button {
+                    if single { open(first) } else { review() }
+                } label: {
+                    headline(first, overview: overview)
+                }
+                .accessibilityHint(single ? "Open this thread." : "Review updates and upcoming follow-ups.")
+                .accessibilityIdentifier(single ? "open-channel-update" : "review-channel-updates")
+            } else if let followUp, let due = followUp.due {
+                Button {
+                    if window.count > 1 { review() } else { showBrief(followUp.id) }
+                } label: {
+                    row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: window.count > 1)
+                }.accessibilityIdentifier("due")
+            }
+            if single {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Dismiss summary")
+                    .accessibilityHint("Keeps decisions in Needs you.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Button {
+                    minimize(true)
+                } label: {
+                    Image(systemName: "chevron.up").font(.subheadline.weight(.semibold))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Minimize summary")
+                    .accessibilityHint("Keeps updates unread and follow-ups scheduled.")
+                    .accessibilityIdentifier("minimize-updates")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 6)
+        .background(.regularMaterial)
     }
 
     private func dueTitle(_ due: Date) -> String {
@@ -1407,19 +1451,21 @@ struct ReturnSummary: View {
         return (due < now ? "Overdue" : "Coming up") + " · " + due.formatted(.relative(presentation: .named))
     }
 
-    private func headline(_ first: ChannelChange, count: Int) -> some View {
-        let title =
-            count > 1
-            ? "Since you left · \(count) requests"
-            : changes.count > 1 ? "Since you left · \(changes.count) updates" : "Since you left"
-        if window.leads(over: first), let followUp, let due = followUp.due {
-            return row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: true)
+    private func headline(_ first: ChannelChange, overview: ReturnOverview) -> some View {
+        let detail = first.summary.isEmpty ? first.prompt : first.summary
+        if let followUp {
+            let dueFirst = window.leads(over: first)
+            let prefix = overview.priority.map { $0 + " · " } ?? ""
+            return row(
+                icon: dueFirst ? "clock" : "exclamationmark.circle", title: overview.counts,
+                detail: prefix + (dueFirst ? followUp.text : detail), menu: true)
         }
+        let count = ChannelChange.grouped(changes).count
+        let title = count > 1 ? "\(count) requests" : changes.count > 1 ? overview.counts : "Since you left"
         return row(
             icon: first.needsAttention ? "exclamationmark.circle" : "text.bubble",
             title: first.needsAttention ? first.phase.rawValue + " · " + title : title,
-            detail: first.summary.isEmpty ? first.prompt : first.summary,
-            menu: changes.count > 1 || followUp != nil)
+            detail: detail, menu: changes.count > 1)
     }
 
     private func row(icon: String, title: String, detail: String, menu: Bool) -> some View {

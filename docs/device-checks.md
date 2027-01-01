@@ -538,6 +538,8 @@ Save again from a worker thread. Check the next request preview in that channel 
 
 ## Catch up in a private channel
 
+Return to a channel with two updates and a due follow-up. Confirm both counts, the blocked task first and then the overdue reminder after opening that task. Minimize the summary. Open and close the keyboard. Check that the counts return without acknowledging anything. Tap them and verify the original details. Repeat with an incoming answer and a deadline crossing into overdue while minimized. Check that the details return after typing. Inspect at large sizes on a small screen, with Reduce Transparency, Reduce Motion and VoiceOver. Check that a single update without follow-ups still opens directly and can be dismissed separately.
+
 Leave a plain draft while two replies finish in a channel with result selection off. Return and open **Since you left → Catch up on these answers**. Check that nothing starts selected. Let another reply finish. Confirm only the original answers are offered. Select them in reverse order, check VoiceOver numbering, prepare and relaunch. Verify the saved draft, ordered links, original channel and all unread updates. Check that the channel still contributes no answers to **Channels → Catch Up**.
 
 Try **What did I miss?** in a secondary channel. Check only its own pending decisions and results appear. In the first conversation check **Catch me up here** separately from **Catch me up**. Cancel and **Use chat** must leave the question intact. Check empty, muted, large text and interrupted work states.

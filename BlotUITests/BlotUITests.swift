@@ -185,6 +185,12 @@ final class BlotUITests: XCTestCase {
         app.launch()
         let summary = app.buttons["review-channel-updates"]
         XCTAssertTrue(summary.waitForExistence(timeout: 12))
+        app.buttons["minimize-updates"].tap()
+        let expand = app.buttons["expand-updates"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertFalse(summary.exists)
+        expand.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
         summary.tap()
         let decision = app.buttons["return-update-Needs you"].firstMatch
         XCTAssertTrue(decision.waitForExistence(timeout: 5))

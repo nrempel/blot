@@ -284,12 +284,12 @@ struct Conversation: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if !focused, !channel.turns.isEmpty {
+                    if !channel.turns.isEmpty {
                         TimelineView(.everyMinute) { timeline in
                             let changes = channel.changes
                             ReturnSummary(
                                 changes: changes, window: FollowUpWindow(channel, at: timeline.date),
-                                now: timeline.date
+                                now: timeline.date, writing: focused
                             ) { change in
                                 openChange(change)
                             } review: {
@@ -299,7 +299,7 @@ struct Conversation: View {
                                 brief = true
                             } dismiss: {
                                 store.acknowledge(changes)
-                            }
+                            }.id(channel.id)
                         }
                     }
                 }

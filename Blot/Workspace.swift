@@ -695,7 +695,7 @@ struct Channel: Codable, Identifiable {
     }
 }
 
-struct ChannelChange: Identifiable {
+struct ChannelChange: Identifiable, Equatable {
     let route: WorkerRoute
     let generation: UUID
     let phase: Worker.Phase
@@ -730,6 +730,39 @@ struct ChannelChange: Identifiable {
             }
         }
         return groups
+    }
+}
+
+/// A compact summary belongs to exactly the updates and deadlines on screen.
+/// A relative time ticking forward alone should not expand it again.
+struct ReturnOverview: Equatable {
+    let changes: [ChannelChange]
+    private let due: [BriefItem]
+    private let overdue: Int
+
+    init(changes: [ChannelChange], window: FollowUpWindow) {
+        self.changes = changes
+        due = Array(window.due)
+        overdue = window.overdue.count
+    }
+
+    var counts: String {
+        var parts = [String]()
+        if !changes.isEmpty {
+            parts.append(changes.count == 1 ? "1 update" : "\(changes.count) updates")
+        }
+        if !due.isEmpty {
+            parts.append(due.count == 1 ? "1 follow-up" : "\(due.count) follow-ups")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var priority: String? {
+        if changes.first?.phase == .blocked { return "Needs you" }
+        if overdue > 0 { return "Overdue" }
+        if changes.first?.phase == .paused { return "Interrupted" }
+        if !due.isEmpty { return "Coming up" }
+        return nil
     }
 }
 

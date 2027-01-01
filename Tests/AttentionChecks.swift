@@ -97,6 +97,30 @@ func checkAttention() throws {
     assert(state.channels[1].draft == "Unrelated draft")
     let channel = restored.channels[1]
     let window = FollowUpWindow(channel, at: now)
+    func overview(_ value: Channel, at time: Date) -> ReturnOverview {
+        ReturnOverview(changes: value.changes, window: FollowUpWindow(value, at: time))
+    }
+    let summary = overview(channel, at: now)
+    assert(summary.counts == "2 updates · 2 follow-ups" && summary.priority == "Needs you")
+    assert(summary == overview(channel, at: now.addingTimeInterval(0.5)))
+    assert(summary != overview(channel, at: now.addingTimeInterval(1)))
+    var edited = channel
+    edited.savedItems?[0].text = "New instructions"
+    assert(summary != overview(edited, at: now))
+    edited = channel
+    edited.turns[1].workers[1].generation = UUID()
+    assert(summary != overview(edited, at: now))
+    edited = channel
+    edited.acknowledge([channel.changes.first!])
+    assert(overview(edited, at: now).priority == "Overdue")
+    edited.savedItems = [soon]
+    let active = overview(edited, at: now)
+    assert(active.counts == "1 update · 1 follow-up" && active.priority == "Interrupted")
+    assert(active != overview(edited, at: now.addingTimeInterval(101)))
+    edited.acknowledge(edited.changes)
+    let upcoming = overview(edited, at: now)
+    assert(upcoming.counts == "1 follow-up" && upcoming.priority == "Coming up")
+    assert(upcoming != overview(edited, at: now.addingTimeInterval(101)))
     let blocked = channel.changes.first!
     assert(blocked.phase == .blocked && !window.leads(over: blocked))
     let paused = channel.changes.first { $0.phase == .paused }!
