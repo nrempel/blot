@@ -4218,6 +4218,7 @@ final class Store: ObservableObject {
                         recovery == .interrupted, problem?.retryDenied != true
                     {
                         $0.phase = .paused
+                        $0.networkPaused = true
                         $0.retryable = true
                         $0.note = $0.pauseNote(reason.rawValue, at: .now)
                         return

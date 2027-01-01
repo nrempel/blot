@@ -1589,6 +1589,45 @@ extension WorkerChecks {
         let restored = Store(localFolder: folder)
         assert(restored.resultAlerts.isEmpty && delivered.count == 3)
         assert(restored.state.channels[0].workers.last?.phase == .paused)
+        for (prompt, timing) in [
+            ("Network pause completion alert", ResultAlert.Timing.completion),
+            ("Network pause attention alert", .needsAttention),
+        ] {
+            var alert = try await start(prompt, parallel: true)
+            alert.timing = timing
+            await store.enableResultAlert(alert) { true }
+            store.open(other.id)
+            let priorNotices = delivered.count
+            Responses.calls.removeValue(forKey: prompt)!.continuation.resume(
+                throwing: Problem.StreamInterruption.lost.problem)
+            try await Responses.waitFor {
+                store.state.channels[0].turns.last?.workers.first?.phase == .paused
+            }
+            if timing == .completion {
+                assert(store.resultAlerts[alert.id] == alert && delivered.count == priorNotices)
+            } else {
+                assert(store.resultAlerts[alert.id] == nil && delivered.count == priorNotices + 1)
+            }
+            Responses.finish(prompt + "-review", "Sibling finished")
+            try await Responses.waitFor {
+                store.state.channels[0].runningCount == 0 && delivered.count == priorNotices + 1
+            }
+            assert(store.resultAlerts[alert.id] == nil)
+            let notice = delivered.last!
+            let saved = Store(localFolder: folder).state.channels[0]
+            let pausedWorker = saved.turns.last!.workers[0]
+            assert(
+                pausedWorker.phase == .paused && notice.needsReview
+                    && notice.attempt == pausedWorker.generation)
+            let tap = ReminderTap(identifier: notice.identifier, attempt: notice.attempt.uuidString)!
+            assert(saved.resultThread(for: tap)?.worker == pausedWorker.id)
+            var cancelled = store.state
+            cancelled.channels[0].turns[cancelled.channels[0].turns.count - 1].workers[0].networkPaused = nil
+            assert(alert.outcome(in: cancelled) == .quiet)
+        }
+        print(
+            "Network pauses preserve grouped completion and attention alerts and reopen the exact paused attempt"
+        )
         print(
             "Opt-in result alerts, grouped completion, stale permission, muting, blocking and interruption passed"
         )

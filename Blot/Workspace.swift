@@ -536,6 +536,7 @@ struct Channel: Codable, Identifiable {
         revised.responseStarted = nil
         revised.updated = Date()
         revised.phase = .running
+        revised.networkPaused = nil
         revised.retryable = nil
         revised.requestWithheld = nil
         revised.note = "Revising with your instruction"
@@ -572,6 +573,7 @@ struct Channel: Codable, Identifiable {
         worker.generation = UUID()
         worker.responseStarted = nil
         worker.phase = .running
+        worker.networkPaused = nil
         worker.updated = Date()
         worker.answer = ""
         worker.note = "Preparing another attempt"
@@ -1176,6 +1178,8 @@ struct Worker: Codable, Identifiable, Equatable {
         webGeneration != nil || specialist != nil || passage?.timeOnlyPlan == true
     }
     var retryable: Bool?
+    var networkPaused: Bool?
+    var isNetworkPaused: Bool { phase == .paused && networkPaused == true }
     var requestWithheld: Bool?
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
@@ -2828,7 +2832,7 @@ extension Channel {
     func resultThread(for tap: ReminderTap) -> WorkerRoute? {
         guard let attempt = tap.attempt, let turn = turns.first(where: { $0.id == tap.id }),
             let worker = turn.workers.first(where: { $0.generation == attempt }),
-            [.finished, .partial, .blocked].contains(worker.phase)
+            [.finished, .partial, .blocked].contains(worker.phase) || worker.isNetworkPaused
         else { return nil }
         return WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
     }
@@ -2919,10 +2923,13 @@ struct ResultAlert: Identifiable, Equatable {
         else { return .quiet }
         let workers = turn.workers.filter { attempts[$0.id] == $0.generation }
         guard workers.count == attempts.count,
-            !workers.contains(where: { [.stopped, .paused, .closed].contains($0.phase) })
+            !workers.contains(where: {
+                $0.phase == .stopped || $0.phase == .closed || ($0.phase == .paused && !$0.isNetworkPaused)
+            })
         else { return .quiet }
         let problem =
             workers.first(where: { $0.phase == .blocked })
+            ?? workers.first(where: \.isNetworkPaused)
             ?? workers.first(where: { $0.phase == .partial })
         // A decision can arrive while a sibling keeps working. Consume the
         // one-shot choice even if the user is already looking at the channel.
