@@ -1181,8 +1181,12 @@ struct ComputerRunner: Sendable {
             let snapshot = try await api.retrieve(session)
             let items = try await api.items(session)
             let turn = try? await api.latestTurn(session)
-            _ = await update(id) { $0.reconcile(snapshot, items: items, turn: turn) }
+            // Evidence is saved before the state can become Ready.
+            _ = await update(id) { task in
+                for item in items { task.apply(.item(item, done: item.finished)) }
+            }
             await keep(items, task: id)
+            _ = await update(id) { $0.reconcile(snapshot, items: items, turn: turn) }
             if task.environment.publishesArtifacts, let list = try? await api.artifacts(session) {
                 _ = await update(id) { task in
                     task.files = list.prefix(40).map { file in
