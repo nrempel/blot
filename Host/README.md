@@ -133,6 +133,8 @@ Write a plain question in the channel before reviewing a private browser invitat
 
 When the page arrives, review the source and choose **Attach to saved question**. Blot sets aside your current plain draft, restores the question and attaches the page locally. Check the composer before sending. **Attach** in the toolbar uses the current composer instead. Opening or deleting the saved question separately removes the shortcut. A stopped or missed read leaves the question in Saved Drafts.
 
+If you kept an earlier copy of this page and the captures differ, choose **Ask about changes** to pair the comparison with the saved question. Choose **General comparison** to leave your question in Saved Drafts. Review the attachment and prepare the draft before sending.
+
 ### Close the terminal before a scheduled read
 
 For a read that survives closing the pairing terminal, use a new invitation on your private computer.

@@ -553,6 +553,46 @@ import Foundation
     assert(saved.channel.comparisonPage == file && saved.channel.draft == "Keep")
     assert(saved.channel.passage == nil && saved.channel.turns.isEmpty && saved.pageReview == nil)
     let changed = try Passage(snapshot: replacement)
+    for resume in [true, false] {
+        let folder = root.appendingPathComponent(resume ? "original-question" : "generic-question")
+        let client = Store(localFolder: folder)
+        let read = SnapshotJob(
+            id: job.id, address: job.address, channel: client.channel.id, owner: client.state.owner)
+        client.channel.comparisonPage = file
+        client.channel.draft = "Do these changes affect my deadline?"
+        try client.reserveSnapshot(read, question: client.draftToSave(in: read.channel)!)
+        let original = client.channel.snapshotQuestion!
+        try client.recordSnapshot(read, response: replacement, status: 200)
+        let review = client.pageReview!
+        let comparison = try PageQuestion(review: review, saved: file, fullText: false)
+        client.channel.draft = "A separate question"
+        let saving = client.draftToSave(in: read.channel)!
+        let wrong = SavedDraft(text: original.text)
+        client.channel.savedDrafts?.append(wrong)
+        rejects { try client.preparePageQuestion(comparison, resuming: wrong, saving: saving) }
+        client.channel.draft = "Edited"
+        rejects { try client.preparePageQuestion(comparison, resuming: original, saving: saving) }
+        assert(client.channel.snapshotQuestion == original && client.channel.passage == nil)
+        client.channel.draft = saving.text
+        try client.preparePageQuestion(comparison, resuming: resume ? original : nil, saving: saving)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.draft == (resume ? original.text : PageQuestion.question))
+        assert(restored.channel.snapshotQuestion == (resume ? nil : original))
+        assert(restored.channel.savedDrafts?.first?.text == saving.text)
+        assert(restored.channel.savedDrafts?.contains(wrong) == true)
+        assert(restored.pageReview == review && restored.channel.comparisonPage == file)
+        assert(restored.channel.turns.isEmpty && restored.channel.passage == comparison.file)
+        assert(!comparison.file.modelContent.contains(original.text))
+        if resume {
+            assert(restored.channel.snapshotQuestionID == nil)
+            assert(restored.channel.savedDrafts?.contains(original) == false)
+            let worker = restored.channel.submit()!
+            let input = restored.channel.context(for: worker).compactMap { $0["content"] }
+            assert(input.contains(original.text) && input.contains(comparison.file.modelContent))
+            assert(!input.contains(saving.text))
+        }
+    }
+    print("Browser comparisons can resume the exact saved question or leave it for later")
     let comparison = PageComparison(saved: file, incoming: changed)!
     assert(
         comparison.title == nil && comparison.body?.before == "Evidence"

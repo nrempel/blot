@@ -1428,3 +1428,9 @@ Local Swift checks inspected outgoing messages for a new question, a correction 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53121895762) passed on 06bf69e. In the developer browser flow, Channels now groups confirmed future reads under **Scheduled reads**, earliest first. The rows show the channel, public domain and local time with zone. A due read awaits confirmation before the existing stale-status check moves it to Needs you. Opening a row returns to the original channel, with the original job and account checked again.
 
 Local Swift checks covered unconfirmed requests, relaunch, time order across channels, stop requests, account and archive changes, and the 90-second transition. All 19 host tests, Swift lint, parsing and project checks passed. Pending native checks include Dynamic Type, time zone, VoiceOver and tapping a row while a result arrives. No hosted tour or new remote permissions.
+
+## Ask the original question about a page change
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53122349996) passed on 3c59a36. **Ask about changes** now opens with the question saved with the incoming browser read when available. Choosing **General comparison** leaves the saved question linked. Preparation verifies the original draft identity, both captures and the current composer before saving locally. Both pages remain available.
+
+Local tests covered both choices through relaunch, identical text in unrelated drafts, edits during review, retention of the newer draft and the exact question and evidence in the model input. The Swift suite, 19 host tests, strict lint, parsing and project checks passed. No live model request. Pending device checks include the question menu, VoiceOver and large text with both copies present.

@@ -621,12 +621,15 @@ private struct PageQuestionReview: View {
     @EnvironmentObject private var store: Store
     let review: PageReview
     let saved: Passage
+    let original: SavedDraft?
     let close: () -> Void
+    @State private var useOriginal = true
     @State private var fullText = false
     @State private var problem: String?
 
     var body: some View {
         let saving = store.draftToSave(in: review.id)
+        let selected = useOriginal ? original : nil
         let canPrepare =
             (store.channel.emptyComposer || saving != nil)
             && store.channel.archived != true && store.pageReview == review
@@ -635,7 +638,16 @@ private struct PageQuestionReview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Question in " + store.channel.name).font(.headline)
-                Text(PageQuestion.question)
+                if original != nil {
+                    Picker("Question", selection: $useOriginal) {
+                        Text("Saved question").tag(true)
+                        Text("General comparison").tag(false)
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("comparison-question")
+                }
+                Text(verbatim: selected?.text ?? PageQuestion.question)
+                    .privacySensitive()
                 Toggle("Include all captured text", isOn: $fullText)
                 Text(
                     fullText
@@ -657,12 +669,15 @@ private struct PageQuestionReview: View {
         .safeAreaInset(edge: .bottom) {
             if case .success(let question) = result {
                 VStack(spacing: 10) {
-                    if canPrepare {
+                    if let selected, store.channel.snapshotQuestion != selected {
+                        Text("The saved question changed. Open the page again to review it.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if canPrepare {
                         Text("Both copies stay here. You can edit the question before sending to OpenAI.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button {
                             do {
-                                try store.preparePageQuestion(question, saving: saving)
+                                try store.preparePageQuestion(question, resuming: selected, saving: saving)
                                 close()
                             } catch { problem = error.localizedDescription }
                         } label: {
@@ -732,7 +747,9 @@ struct PageReviewSheet: View {
                         SnapshotComparisonView(saved: saved, incoming: review.file, comparison: comparison)
                         if comparison.title != nil || comparison.body != nil {
                             NavigationLink {
-                                PageQuestionReview(review: review, saved: saved) { dismiss() }
+                                PageQuestionReview(
+                                    review: review, saved: saved, original: store.channel.snapshotQuestion
+                                ) { dismiss() }
                             } label: {
                                 Label("Ask about changes", systemImage: "text.bubble")
                                     .frame(maxWidth: .infinity, minHeight: 44)
