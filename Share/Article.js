@@ -8,7 +8,6 @@ var ExtensionPreprocessingJS = {
             if (url.protocol !== "https:" || url.username || url.password) return;
             result.address = url.href;
             const articles = document.querySelectorAll("article");
-            if (articles.length !== 1) return;
 
             const excluded = "form, input, textarea, select, button, nav, aside, footer, dialog, [contenteditable], [hidden], [aria-hidden=true], [role=textbox], [inert]";
             const visible = element => element.checkVisibility({opacityProperty: true, visibilityProperty: true});
@@ -25,20 +24,41 @@ var ExtensionPreprocessingJS = {
             };
             const selection = document.getSelection();
             if (selection && !selection.isCollapsed) {
-                // Never widen an explicit selection to the full article. Keep
-                // only a passage within one visible paragraph or heading.
-                if (selection.rangeCount !== 1) return;
+                // A highlight never falls back to a page sample. Validate the
+                // entire span, but return only the browser's selected words.
+                if (selection.rangeCount !== 1 || articles.length > 1) return;
+                const regions = articles.length ? articles : document.querySelectorAll("main");
+                if (regions.length !== 1) return;
                 const range = selection.getRangeAt(0);
-                const root = range.commonAncestorContainer;
-                const element = root.nodeType === Node.TEXT_NODE ? root.parentElement : root;
-                const block = element.closest("p, h2, h3");
-                if (!block || !articles[0].contains(block) || !readable(block)) return;
-                const text = selection.toString().trim();
-                if (text && text.length <= 8000 && block.innerText.includes(text)) {
-                    result.selection = text;
+                const prose = "p, h2, h3";
+                const boundary = node => {
+                    const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+                    return element.closest?.(prose);
+                };
+                const start = boundary(range.startContainer);
+                const end = boundary(range.endContainer);
+                if (!start || !end || !regions[0].contains(start)
+                    || start.parentElement !== end.parentElement) return;
+
+                const parts = [];
+                let steps = 0;
+                for (let node = start; node && ++steps <= 64; node = node.nextSibling) {
+                    if (node.nodeType === Node.TEXT_NODE && !node.data.trim()) continue;
+                    if (node.nodeType !== Node.ELEMENT_NODE || !node.matches(prose)
+                        || !readable(node) || parts.length >= 16) return;
+                    parts.push(node.innerText);
+                    if (node !== end) continue;
+                    const text = selection.toString().trim();
+                    const normalize = value => value.replace(/\s+/g, " ");
+                    if (text && text.length <= 8000
+                        && normalize(parts.join(" ")).includes(normalize(text))) {
+                        result.selection = text;
+                    }
+                    return;
                 }
                 return;
             }
+            if (articles.length !== 1) return;
             const blocks = articles[0].querySelectorAll("p, h2, h3");
             let excerpt = "";
             for (let i = 0; i < Math.min(blocks.length, 128); i++) {

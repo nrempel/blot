@@ -313,7 +313,7 @@ Open your workspace once. From another app, share one HTTPS address or a plain-t
 
 If you wrote a question in the share sheet, it becomes your editable draft. When the destination has different text, **Save & Attach** moves that earlier message into Saved Drafts in the same channel. If you leave the question blank, Blot keeps the existing draft with your attachment. Neither action sends a message.
 
-In Safari on a page with one article, Blot may offer **Include article excerpt**. When Safari supplies a highlight within a single paragraph or section heading, choose **Include selected passage** for just those words. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
+In Safari on a page with one article, Blot may offer **Include article excerpt**. When Safari supplies a highlight, choose **Include selected passage** for just those words. A selection can span up to 16 neighboring paragraphs or section headings in one article, or in the main section of a page without an article. If it crosses a form or hidden section, Blot skips the passage. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
 
 **Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
 
