@@ -70,6 +70,10 @@ Run the native tests affected by your change from Xcode's Test navigator.
 
 Every pull request automatically runs [Portable checks](.github/workflows/portable.yml) on Ubuntu. Pull requests that touch build-relevant paths (`Blot/`, `Share/`, `BlotUITests/`, `Blot.xcodeproj/`, `Tests/`, `scripts/test.sh`, `.swift-format`, or the workflow itself) also run the unsigned [iOS build](.github/workflows/native.yml) on macOS (strict `swift-format` lint, `xcodebuild build-for-testing` with `CODE_SIGNING_ALLOWED=NO` and a cached Xcode module cache, and `scripts/test.sh` including PDFKit) with no credentials or secrets and concurrency cancellation, while docs-only pull requests skip it. Simulator tours and Xcode Cloud stay manual and disabled on pull requests.
 
+## Adding files
+
+`Blot/`, `Share/` and `BlotUITests/` are Xcode buildable folders, so adding or removing a `.swift` file in those folders needs no `Blot.xcodeproj/project.pbxproj` edit. If a new file in `Blot/` has no Apple UI or Keychain dependencies and should compile in the portable suite, add its path in sorted order to [scripts/portable-files.txt](scripts/portable-files.txt). Register new portable test suites as one line in the sorted block near the bottom of [Tests/main.swift](Tests/main.swift).
+
 ## Format Swift code
 
 Blot uses [swift-format](https://github.com/swiftlang/swift-format) with the repository's [.swift-format](.swift-format) configuration. Lint strictly before opening a pull request:

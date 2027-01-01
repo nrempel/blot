@@ -7,8 +7,7 @@ This page prepares Blot for TestFlight and the App Store. Nothing here runs auto
 These items are still open. Internal TestFlight testing can start once sign-in works on a device.
 
 - [ ] **Verify sign-in on an iPhone.** Complete the [sign-in runbook](verify-sign-in.md). Sign-in and live answers have not been verified on a physical iPhone.
-- [ ] **Link the privacy policy inside the app.** [Guideline 5.1.1](https://developer.apple.com/app-store/review/guidelines/#5.1.1) requires a link in the app and in App Store Connect. Blot has no in-app link yet.
-- [ ] **Publish the privacy policy.** [Privacy and recovery](privacy.md) describes the data flows. The policy also needs a contact, retention and deletion terms, and how to withdraw consent. The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) require showing users a privacy notice before their data is processed.
+- [ ] **Publish and link the privacy policy.** A [draft](privacy-policy.md) exists and needs maintainer review. Publish the final policy and add its URL in App Store Connect and in the app as required by [Guideline 5.1.1](https://developer.apple.com/app-store/review/guidelines/#5.1.1). Blot has no in-app link yet. The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) require showing users a privacy notice before their data is processed.
 - [ ] **Prepare a review account.** See [the review notes](#app-review-notes).
 - [ ] **Set the version.** It is 0.1 today. Apple expects betas to stay in TestFlight.
 
