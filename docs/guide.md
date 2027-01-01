@@ -56,6 +56,10 @@ Blot quotes up to 6,000 characters per answer. It leaves out the original attach
 
 **Stop an investigation.** Type “stop that” or “stop the investigation” in the channel. If there’s a public check or pending browser read, choose what to stop. **Stop check** ends the current GitHub read. Blot keeps the saved question and any commits already listed. Future automatic checks keep their settings. For a paired developer browser, **Open browser controls** takes you to the job. Choose **Stop browser** there, or use the job ID on your computer if you have read-only access. A stop command addressed to a particular chat worker stays in that thread.
 
+**Keep a writing style.** After a finished reply, a short direction like “Lead with the conclusion” can offer **Keep this style** in the thread or conversation. For another wording, expand the finished request and choose **Keep as writing preference**. Review the channel and its current rule. Edit the proposed text to remove anything specific to this task. **Replace** overwrites the previous rule. **Just this time** leaves it unchanged.
+
+The saved text appears with **Undo**. Future ordinary messages in this channel can include the preference. It never authorizes an action. Open the channel title to revise or forget it later. Isolated threads such as specialists and time-only plans don’t offer this shortcut.
+
 **Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. The list shows the original request, the latest correction and the attached file or repository when present. Blot never picks the latest task on your behalf.
 
 If another answer finishes while you choose, **Send as new question** uses the recent messages available when you opened the picker. Tap **Review with new answers** to see what the new question would include and choose what to share. A correction still uses the selected task’s latest available text.

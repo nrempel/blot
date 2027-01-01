@@ -503,3 +503,9 @@ Choose an earlier finished version of a revised answer under **Work and results*
 ## Find an example by weekday
 
 In a channel with several completed answers from the same day last week, type “Use last Friday’s format for this week’s report” with the appropriate weekday. Check the resolved date, channel and zone. Compare two revisions by time and preview their excerpts using VoiceOver and accessibility sizes. Cancel once. Try a day with no matching answer. Choose **Continue without an example** and verify nothing sends. Restore the original phrase, attach a version, reopen Blot and check both the draft and the example. Check removal returns the ordinary composer action.
+
+## Remember a correction in one channel
+
+Follow a finished answer with “Only show changes customers can see. Put the screenshots first.” Check that the shortcut appears after the revised answer finishes. Choose **Just this time** and check that the existing preference is unchanged. Expand the request, choose **Keep as writing preference**, edit the text and replace the rule. Check the channel name, saved wording and Undo with VoiceOver and large text. Expand and collapse the result, then undo. Verify the original rule and its source after relaunch.
+
+Save again from a worker thread. Check the next request preview in that channel and another one. Only the first should include the new rule. Verify a question, a running correction and a time-only plan never prompt to save. Change the preference separately and confirm that an older Undo cannot overwrite it.

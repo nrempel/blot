@@ -3395,3 +3395,74 @@ extension WorkerChecks {
         )
     }
 }
+
+extension WorkerChecks {
+    static func checkPreferenceReview() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("A")
+        let previous = Turn(prompt: "Original", workers: [])
+        let worker = Worker(
+            title: "Answer", instructions: ["Question", "Why?"], phase: .finished, answer: "Done")
+        let turn = Turn(prompt: "Question", workers: [worker])
+        store.channel.turns = [previous, turn]
+        store.channel.setPreference("Plain language", from: previous.id)
+        let other = Channel(name: "Other")
+        store.state.channels.append(other)
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+        for text in [
+            "Why?", "Tell Pat", "Use bullets and send this", "Lead with https://example.org",
+            "Use a table. Delete the file.", "Only show me @sam", "Keep it short this time",
+        ] {
+            store.channel.turns[1].workers[0].instructions[1] = text
+            assert(store.preferenceReview(route)?.suggestsStyle == false)
+        }
+        let correction = "Only show changes customers can see. Put the screenshots first."
+        store.channel.turns[1].workers[0].instructions[1] = correction
+        store.channel.turns[1].workers[0].phase = .running
+        assert(store.preferenceReview(route) == nil)
+        store.channel.turns[1].workers[0].phase = .finished
+        let review = store.preferenceReview(route)!
+        assert(review.suggestsStyle && review.previous == "Plain language")
+        let edited = "Put screenshots first."
+        func reject(undo: Bool = false) {
+            do {
+                try store.changePreference(review, text: edited, undo: undo)
+                fatalError()
+            } catch { assert(error is Problem) }
+        }
+        store.state.selected = other.id
+        reject()
+        assert(store.channel.preference.isEmpty)
+        store.state.selected = route.channel
+        store.accountStatus = .enabled("B")
+        reject()
+        store.accountStatus = .enabled("A")
+        store.channel.turns[1].workers[0].generation = UUID()
+        reject()
+        store.channel.turns[1].workers[0].generation = worker.generation
+        let visited = store.channel.visited
+        store.channel.visited = Date(timeIntervalSinceReferenceDate: .infinity)
+        reject()
+        assert(store.channel.preference == review.previous)
+        store.channel.visited = visited
+        try store.changePreference(review, text: " " + edited)
+        reject()
+        let saved = Store(localFolder: root)
+        assert(saved.channel.preference == edited && saved.channel.preferenceSource == turn.id)
+        assert(
+            saved.state.channels[1].preference.isEmpty
+                && saved.channel.turns[1].workers[0].instructions.last == correction)
+        store.channel.setPreference("Later edit")
+        reject(undo: true)
+        assert(store.channel.preference == "Later edit")
+        store.channel.setPreference(edited, from: turn.id)
+        try store.changePreference(review, text: edited, undo: true)
+        let restored = Store(localFolder: root)
+        assert(
+            restored.channel.preference == review.previous && restored.channel.preferenceSource == previous.id
+        )
+        print("Reviewed corrections, scoped preference edits, rollback and undo passed")
+    }
+}

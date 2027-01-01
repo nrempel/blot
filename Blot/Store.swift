@@ -184,6 +184,44 @@ struct SearchConsent: Identifiable {
     let model: String
 }
 
+struct PreferenceReview: Identifiable, Equatable {
+    let route: WorkerRoute
+    let generation: UUID
+    let owner: UUID?
+    let identity: String?
+    let name: String
+    let correction: String
+    let previous: String
+    let source: UUID?
+    var id: UUID { generation }
+
+    // This only decides whether to surface the shortcut. Saving always
+    // requires reviewing the actual text and the destination channel.
+    var suggestsStyle: Bool {
+        guard correction.count <= 400, !correction.contains("?"),
+            !correction.contains("://"), !correction.contains("@")
+        else { return false }
+        let lines = correction.lowercased().split { ".!;\n".contains($0) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return !lines.isEmpty
+            && lines.allSatisfy { line in
+                let text = line.hasPrefix("please ") ? String(line.dropFirst(7)) : line
+                guard !text.contains(" and "), !text.contains(" then "), !text.contains(",") else {
+                    return false
+                }
+                if text.hasPrefix("put ") && text.hasSuffix(" first") { return true }
+                if [
+                    "keep it short", "use bullets", "use bullet points", "use headings", "use plain language",
+                    "use a table", "make it shorter",
+                ].contains(text) {
+                    return true
+                }
+                return ["lead with ", "start with ", "end with ", "only show ", "write in ", "summarize in "]
+                    .contains { text.hasPrefix($0) }
+            }
+    }
+}
+
 struct DraftDirection: Identifiable {
     let id = UUID()
     let draft: ChannelDraft
@@ -3229,6 +3267,44 @@ final class Store: ObservableObject {
             if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
         #endif
         dispatch(assignment.workers, in: next, draftScope: scope)
+    }
+
+    func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
+        guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
+            channel.archived != true, let worker = route.resolve(in: channel),
+            !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
+            worker.instructions.count > 1, let correction = worker.instructions.last,
+            !correction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return PreferenceReview(
+            route: route, generation: worker.generation, owner: state.owner, identity: accountStatus.identity,
+            name: channel.name, correction: correction, previous: channel.preference,
+            source: channel.preferenceSource)
+    }
+
+    /// Apply the reviewed edit or restore the exact rule that it replaced.
+    /// Revalidate the source and destination even when undoing an earlier edit.
+    func changePreference(_ review: PreferenceReview, text: String, undo: Bool = false) throws {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !away, !value.isEmpty, value != review.previous,
+            let current = preferenceReview(review.route),
+            let index = state.channels.firstIndex(where: { $0.id == review.route.channel })
+        else { throw Problem("Check the correction and reopen the channel.") }
+        let expected = PreferenceReview(
+            route: review.route, generation: review.generation, owner: review.owner,
+            identity: review.identity, name: review.name, correction: review.correction,
+            previous: value, source: review.route.turn)
+        guard current == (undo ? expected : review),
+            !undo || review.source == nil || channel.turns.contains(where: { $0.id == review.source })
+        else { throw Problem("The correction or preference changed. Review it again.") }
+        var next = state
+        next.channels[index].setPreference(
+            undo ? review.previous : value, from: undo ? review.source : review.route.turn)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the preference. Check available storage.")
+        }
+        state = next
     }
 
     /// Saving and editing a specialist never starts work. Only the explicit

@@ -100,6 +100,11 @@ struct WorkerThread: View {
                             )
                             .font(.footnote).foregroundStyle(.secondary)
                         }
+                        if worker.instructions.count > 1,
+                            store.channel.turns.first(where: { $0.id == route.turn })?.omitFromContext != true
+                        {
+                            KeepPreference(route: route, expanded: false)
+                        }
                         if worker.phase == .finished, worker.instructions.count > 1,
                             worker.specialist == nil, !store.tour, !store.sourceTour, !store.identityMismatch,
                             store.channel.archived != true

@@ -1664,3 +1664,9 @@ Rechecked the [plan exclusions](https://developers.openai.com/siwc/token-sharing
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53148003676) passed for 44470c2. A request for a device clock or calculation received while away now explains why the tool did not run. The saved reply offers Review retry. This is a fresh plan request after approval. Blot does not save or replay the provider call ID or run tools while away.
 
 Local scripts/test.sh, strict lint, Swift parsing and project validation passed. Controlled clock and calculator streams verified the saved explanation, no tool receipt, no second network round and completion of the unaffected reply. A live plan and device are still needed for the private continuation walkthrough.
+
+## Keep a correction as the channel’s writing preference
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53148254722) passed on c4f0940. Short English writing directions can surface an optional shortcut after a finished reply. Expand an ordinary assignment to choose other wording. The editor shows the previous preference and channel, lets you revise the text, and requires confirmation before replacement. A saved rule shows its exact wording and Undo. No access, tool permission or source binding changes. The shortcut excludes isolated threads.
+
+Local scripts/test.sh, strict lint, Swift parsing and project validation passed. Tested channel, account and generation mismatches, one-off instructions, write failure, restoring a prior source, relaunch and a newer edit before Undo. Check the sheet, keyboard, disclosure state, VoiceOver, expanded text and undo placement in the next combined visual review. No new captures.

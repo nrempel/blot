@@ -86,6 +86,13 @@ struct Assignment: View {
             } else {
                 taskCard
             }
+            if turn.workers.count == 1, let worker = turn.workers.first,
+                worker.instructions.count > 1, turn.omitFromContext != true
+            {
+                KeepPreference(
+                    route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id),
+                    expanded: expanded)
+            }
             if let date = turn.suggestedDate, date > .now, !blocked, !running, turn.omitFromContext != true {
                 HStack {
                     Button(
@@ -281,10 +288,12 @@ struct Assignment: View {
                         if worker.instructions.count > 1, let text = worker.instructions.last {
                             Label(text, systemImage: "arrow.turn.down.right").lineLimit(3)
                         }
-                        if !store.tour, worker.instructions.count > 1,
-                            let correction = worker.instructions.last
+                        if turn.workers.count > 1, worker.instructions.count > 1, turn.omitFromContext != true
                         {
-                            KeepPreference(turn: turn.id, correction: correction)
+                            KeepPreference(
+                                route: WorkerRoute(
+                                    channel: store.channel.id, turn: turn.id, worker: worker.id),
+                                expanded: true)
                         }
                         if let reading = worker.readings?.last,
                             reading.instruction == worker.instructions.count - 1
@@ -436,51 +445,119 @@ private struct CopyAnswer: View {
     }
 }
 
-private struct KeepPreference: View {
+struct KeepPreference: View {
     @EnvironmentObject private var store: Store
-    let turn: UUID
-    let correction: String
-    @State private var reviewing = false
-    @State private var proposed = ""
-    @State private var undo: Restore?
+    let route: WorkerRoute
+    let expanded: Bool
+    @State private var reviewing: PreferenceReview?
+    @State private var applied: PreferenceReview?
+    @State private var saved = ""
+    @State private var skipped: UUID?
 
-    private struct Restore {
-        let text: String
-        let source: UUID?
-        let applied: String
+    var body: some View {
+        if let review = store.preferenceReview(route) {
+            if let applied, applied.generation == review.generation,
+                applied.owner == review.owner, applied.identity == review.identity,
+                review.source == route.turn, review.previous == saved
+            {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Saved in " + review.name, systemImage: "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                    Text(verbatim: saved).font(.subheadline)
+                    Button("Undo") {
+                        do {
+                            try store.changePreference(applied, text: saved, undo: true)
+                            self.applied = nil
+                            skipped = review.id
+                        } catch { store.issue = error.localizedDescription }
+                    }.frame(minHeight: 44)
+                }.accessibilityElement(children: .contain)
+            } else if review.correction != review.previous,
+                expanded || (review.source != route.turn && review.suggestsStyle && skipped != review.id)
+            {
+                Button {
+                    reviewing = review
+                } label: {
+                    Label(
+                        expanded ? "Keep as writing preference" : "Keep this style in " + review.name,
+                        systemImage: "bookmark"
+                    )
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.leading).frame(minHeight: 44)
+                }
+                .accessibilityHint("Review and edit before saving.")
+                .sheet(item: $reviewing) { draft in
+                    PreferenceEditor(review: draft) { text in
+                        skipped = draft.id
+                        if let text {
+                            saved = text
+                            applied = draft
+                        }
+                    }
+                }
+                .deferReminderNavigation(while: reviewing != nil)
+            }
+        }
+    }
+}
+
+private struct PreferenceEditor: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let review: PreferenceReview
+    let finish: (String?) -> Void
+    @State private var proposed: String
+    @State private var issue: String?
+
+    init(review: PreferenceReview, finish: @escaping (String?) -> Void) {
+        self.review = review
+        self.finish = finish
+        _proposed = State(initialValue: review.correction)
     }
 
     var body: some View {
-        if let undo, store.channel.preferenceSource == turn, store.channel.preference == undo.applied {
-            HStack {
-                Label("Saved in " + store.channel.name, systemImage: "checkmark")
-                Spacer()
-                Button("Undo") {
-                    store.channel.setPreference(undo.text, from: undo.source)
-                    store.save()
-                    self.undo = nil
+        let value = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+        NavigationStack {
+            Form {
+                if !review.previous.isEmpty {
+                    Section("Current preference") {
+                        Text(verbatim: review.previous).textSelection(.enabled)
+                    }
                 }
-            }
-        } else {
-            Button("Keep as writing preference", systemImage: "bookmark") {
-                proposed = correction
-                reviewing = true
-            }.deferReminderNavigation(while: reviewing)
-                .alert("Remember in " + store.channel.name + "?", isPresented: $reviewing) {
-                    TextField("Writing preference", text: $proposed)
-                    Button("Save") {
-                        undo = Restore(
-                            text: store.channel.preference, source: store.channel.preferenceSource,
-                            applied: proposed)
-                        store.channel.setPreference(proposed, from: turn)
-                        store.save()
-                    }.disabled(proposed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Just this time", role: .cancel) {}
-                } message: {
+                Section {
+                    TextField("Writing preference", text: $proposed, axis: .vertical)
+                        .lineLimit(2...10)
+                } header: {
+                    Text("For " + review.name)
+                } footer: {
                     Text(
-                        "This replaces the channel’s writing preference and goes to OpenAI with future messages here. It grants no access. You can change or forget it under the channel title."
+                        "Blot includes this writing preference in future messages to OpenAI in this channel. It grants no access or permission to act."
                     )
                 }
+                if let issue {
+                    Label(issue, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+                }
+                Button("Just this time") {
+                    finish(nil)
+                    dismiss()
+                }
+            }
+            .navigationTitle("Writing preference")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(review.previous.isEmpty ? "Save" : "Replace") {
+                        do {
+                            try store.changePreference(review, text: value)
+                            finish(value)
+                            dismiss()
+                        } catch { issue = error.localizedDescription }
+                    }.disabled(value.isEmpty || value == review.previous)
+                }
+            }
         }
     }
 }
