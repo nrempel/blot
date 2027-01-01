@@ -938,3 +938,9 @@ All 26 host checks passed on Linux including ten private HTTPS tests with live m
 [Listener restart CI](https://github.com/nrempel/blot/actions/runs/53073104789) passed. New **Reconnect after closing** grants in the private Debug build disclose read-only recovery on app return. Older tickets wait until the original channel opens. Each check validates the account, channel, job and ticket again. Archived channels stay out. A result appears under its originating channel without taking focus.
 
 The full local suite, Swift parsing and strict formatting passed. All ten HTTPS checks passed including the two real containers and the Wikipedia read. The Swift reservation process saved a second channel with its own draft before exiting. A fresh process used the reduced credential to process the returned evidence for the first channel. The unrelated draft and selection survived. Python handled TLS, a private pipe stood in for Keychain and Swift verified the GET request. [iPhone checks](device-checks.md#return-to-a-different-channel-during-a-private-browser-read) remain open.
+
+## Browser overlap and Apple verification
+
+At 8a5c1f1 [Linux CI](https://github.com/nrempel/blot/actions/runs/53073570230) and [Xcode 26.6 with macOS tests](https://github.com/nrempel/blot/actions/runs/53073568771) passed. Confirmed steering and opt-in browser recovery ran on macOS. The app and UI tests compiled without launching a simulator. No screenshot tour.
+
+A separate Linux run of `python3 Host/live_client.py --pair` used the Swift HTTP transport on loopback. Docker reported overlapping lifetimes for the two containers and both finish timestamps were after the submitting Swift process exited. A second process recovered both jobs with fresh grants. After release, late stop preserved each receipt. The two pages attached offline in reverse order. These are read-only browser jobs on user-owned compute, with no inference or interactive takeover.
