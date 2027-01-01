@@ -33,8 +33,9 @@ actor EventKitDeviceData: DeviceDataSource {
         guard !calendars.isEmpty else { return [] }
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
         return store.events(matching: predicate).compactMap { event in
-            guard let id = event.calendar?.calendarIdentifier, containers.contains(id),
-                let start = event.startDate, let end = event.endDate
+            // A canceled appointment is not on the person's schedule.
+            guard event.status != .canceled, let id = event.calendar?.calendarIdentifier,
+                containers.contains(id), let start = event.startDate, let end = event.endDate
             else { return nil }
             return DeviceEvent(
                 title: event.title ?? "", start: start, end: end, allDay: event.isAllDay,
