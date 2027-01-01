@@ -1261,3 +1261,99 @@ extension HistoryChecks {
         print("Public change alerts respect consent, phrase, quiet results, mute, relaunch and stale taps")
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func checkProblemAlerts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(localFolder: root)
+        let origin = store.channel.id
+        let repo = "example/review"
+        let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+        store.channel.repo = repo
+        store.channel.turns = [
+            Turn(
+                prompt: "Read",
+                workers: [
+                    Worker(
+                        title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                        answer: "Complete", coverage: history.range, limitedCoverage: false,
+                        sourceWindow: history.window)
+                ])
+        ]
+        store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
+        store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: origin)
+        let changes = CheckAlert("Private title")!
+        try await store.setCheckAlert(changes, permission: store.channel.onReturn!, in: origin) { true }
+        let expanded = CheckAlert(changes.phrase, includeProblems: true)!
+        do {
+            try await store.setCheckAlert(expanded, permission: store.channel.onReturn!, in: origin) { false }
+            assertionFailure()
+        } catch {}
+        assert(store.channel.onReturn?.alert == changes)
+        guard store.createChannel(named: "Elsewhere") else { throw Problem.invalid }
+        let other = store.channel.id
+        store.channel.draft = "Keep writing"
+        var notices = [CheckAlert.Notice]()
+        store.postPublicChange = { notices.append($0) }
+        var calls = 0
+        let read: PublicHistory.Read = { request in
+            calls += 1
+            let rows = [
+                ["sha": String(repeating: "e", count: 40), "commit": ["message": "Unrelated"]]
+                    as [String: Any]
+            ]
+            let firstPage = calls == 3
+            return (
+                try JSONSerialization.data(withJSONObject: rows),
+                HTTPURLResponse(
+                    url: request.url!, statusCode: firstPage ? 200 : 429, httpVersion: nil,
+                    headerFields: firstPage ? ["Link": "<ignored>; rel=\"next\""] : nil)!
+            )
+        }
+        for day in 0...2 {
+            let date = now.addingTimeInterval(Double(day) * 86400)
+            store.checkOnReturn(now: date, includingOtherChannels: true, read: read)
+            await store.returnPass?.value
+            assert(notices.count == day && store.channel.id == other && store.channel.draft == "Keep writing")
+            let restored = Store(localFolder: root)
+            let source = restored.state.channels.first { $0.id == origin }!
+            let pending = source.repositoryCheck!
+            assert(pending.window.start == history.window.end.addingTimeInterval(-1))
+            assert(pending.stage == (day == 2 ? .ready : .failed))
+            store.open(origin)
+            if day == 0 {
+                assert(source.publicNotice(owner: nil) == nil)
+                try await store.setCheckAlert(expanded, permission: store.channel.onReturn!, in: origin) {
+                    true
+                }
+                assert(store.channel.publicNotice(owner: nil) == nil)
+            } else {
+                let notice = notices.last!
+                assert(notice.outcome == (day == 1 ? .failed : .partial))
+                assert(!notice.message.contains(repo) && !notice.message.contains(changes.phrase))
+                let tap = ReminderTap(identifier: notice.identifier, attempt: notice.rule.uuidString)!
+                assert(restored.state.publicDestination(for: tap) == origin)
+                var paused = source
+                paused.repositoryCheck?.stage = .paused
+                assert(paused.publicNotice(owner: nil) == nil)
+                if day == 2 {
+                    try await store.setCheckAlert(
+                        CheckAlert(changes.phrase), permission: store.channel.onReturn!, in: origin
+                    ) {
+                        assertionFailure("Disabling problem alerts should never ask for permission")
+                        return false
+                    }
+                    assert(store.state.publicDestination(for: tap) == nil)
+                }
+                store.endRepositoryCheck(pending.id, discard: true)
+                assert(store.state.publicDestination(for: tap) == nil)
+            }
+            if day == 0 { store.endRepositoryCheck(pending.id, discard: true) }
+            store.open(other)
+        }
+        assert(calls == 4)
+        print("Failed and partial checks preserve the missed window and alert only with separate consent")
+    }
+}

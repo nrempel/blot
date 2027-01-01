@@ -2358,21 +2358,33 @@ struct ReturnCheck: Codable, Equatable {
 struct CheckAlert: Codable, Equatable {
     let id: UUID
     let phrase: String
+    // Missing on existing rules. Permission for a matching title never
+    // implies permission to interrupt for an unsuccessful check.
+    let includeProblems: Bool?
 
-    init?(_ input: String) {
+    init?(_ input: String, includeProblems: Bool = false) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= 80, !text.contains(where: { $0.isNewline }),
             input.isEmpty || !text.isEmpty
         else { return nil }
         id = UUID()
         phrase = text
+        self.includeProblems = includeProblems ? true : nil
     }
 
     struct Notice: Equatable {
         let check: UUID
         let rule: UUID
         var identifier: String { "check." + check.uuidString }
-        var message: String { "New changes are ready to review in Blot." }
+        enum Outcome: Equatable { case changes, failed, partial }
+        var outcome: Outcome = .changes
+        var message: String {
+            switch outcome {
+            case .changes: "New changes are ready to review in Blot."
+            case .failed: "Blot couldn’t complete a check. Open to review."
+            case .partial: "Blot could only check part of a source. Open to review."
+            }
+        }
     }
 
     func matches(_ row: Evidence) -> Bool {
@@ -2385,19 +2397,28 @@ extension Channel {
         guard muteResults != true, archived != true, let permission = onReturn,
             permission.owner == owner, permission.onAppReturn == true, permission.repo == repo,
             let alert = permission.alert, let check = repositoryCheck,
-            check.permission == permission.id, check.alertID == alert.id, check.repo == permission.repo,
-            check.stage == .ready,
-            !check.partial, check.rows?.contains(where: alert.matches) == true
+            check.permission == permission.id, check.alertID == alert.id, check.repo == permission.repo
         else { return nil }
-        return CheckAlert.Notice(check: check.id, rule: alert.id)
+        let outcome: CheckAlert.Notice.Outcome
+        switch check.stage {
+        case .failed where alert.includeProblems == true: outcome = .failed
+        case .ready where check.partial:
+            guard alert.includeProblems == true else { return nil }
+            outcome = .partial
+        case .ready where check.rows?.contains(where: alert.matches) == true: outcome = .changes
+        default: return nil
+        }
+        return CheckAlert.Notice(check: check.id, rule: alert.id, outcome: outcome)
     }
 }
 
 extension Workspace {
     func publicDestination(for tap: ReminderTap) -> UUID? {
         guard tap.publicCheck, let rule = tap.attempt else { return nil }
-        let notice = CheckAlert.Notice(check: tap.id, rule: rule)
-        return channels.first { $0.publicNotice(owner: owner) == notice }?.id
+        return channels.first { channel in
+            guard let notice = channel.publicNotice(owner: owner) else { return false }
+            return notice.check == tap.id && notice.rule == rule
+        }?.id
     }
 }
 

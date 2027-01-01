@@ -268,6 +268,8 @@ Enable cross-channel return checks and choose **Alert me to changes**. Deny noti
 
 Repeat after relaunch, while a confirmation is presented and after reviewing the result elsewhere. A stale tap must never open a replacement check. Unchanged, partial, already reviewed and nonmatching lists should stay quiet. Mute and unmute the channel and verify alerts stay off.
 
+Enable **Also alert for failed or partial checks**. Leave a draft in another channel and return offline when the check is due. Verify a single generic failure banner. Tap it, check the source and dates, then retry with connectivity restored. An old tap must no longer open the retry. Try a partial read with a nonmatching phrase and check that the banner identifies partial results without exposing the source or error. Confirm the review covers the missed dates. Disable problem alerts with system notifications denied. The saved title filter should remain. Confirm alerts stay quiet on the source channel and that muting removes both choices.
+
 ## Verify a background public read
 
 After a complete review, enable both return options and confirm **Check in the background** starts off. Enable it before opening the source channel again. Switch apps, leave the iPhone unlocked and let iOS decide when to deliver Background App Refresh. For a controlled check use Apple’s [background task testing guidance](https://developer.apple.com/documentation/backgroundtasks/starting-and-terminating-tasks-during-development). Record a simulated wake separately from natural delivery.

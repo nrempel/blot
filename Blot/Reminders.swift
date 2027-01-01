@@ -591,6 +591,19 @@ struct CheckAlertSettings: View {
                 Label(
                     alert.phrase.isEmpty ? "Any new commit" : "Title contains “" + alert.phrase + "”",
                     systemImage: "bell")
+                Toggle(
+                    "Also alert for failed or partial checks",
+                    isOn: Binding(
+                        get: { alert.includeProblems == true },
+                        set: { enabled in
+                            if let rule = CheckAlert(alert.phrase, includeProblems: enabled) {
+                                change(rule)
+                            }
+                        }
+                    )
+                )
+                .accessibilityHint("Includes checks that couldn’t verify your title filter.")
+                .accessibilityIdentifier("alert-check-problems")
                 Button("Turn off change alerts") { change(nil) }
             } else if store.channel.muteResults == true {
                 Label("This channel is muted", systemImage: "bell.slash")
@@ -618,7 +631,9 @@ struct CheckAlertSettings: View {
             if let failure { Text(failure).font(.footnote).foregroundStyle(.secondary) }
         } footer: {
             Text(
-                "Blot alerts you only when you’re away from this channel. Incomplete checks stay in Needs you."
+                permission.alert?.includeProblems == true
+                    ? "While you’re away from this channel, a failed or partial check can alert you even without a title match. Notifications hide the details."
+                    : "Blot alerts you only when you’re away from this channel. Incomplete checks stay in Needs you."
             )
         }
         .disabled(requesting || store.identityMismatch || store.channel.archived == true)

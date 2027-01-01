@@ -139,7 +139,9 @@ To let your iPhone check while you’re using other apps, turn on **Check in the
 
 To hear about changes while you’re away, expand **Alert me to changes** under the same settings. Leave the title field empty to hear about any new commit or enter a phrase like “checkout”. Choose the alert button and allow notifications. This setting works with checks on return and with background refresh if enabled. It doesn’t change how often Blot checks.
 
-Only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. A tap opens the saved review. **Matches your alert** marks titles that matched your phrase. Review the selection before attaching. Nonmatching changes still wait for review and can hold up the next check.
+By default, only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. A tap opens the saved review. **Matches your alert** marks titles that matched your phrase. Review the selection before attaching. Nonmatching changes still wait for review and can hold up the next check.
+
+To hear when a check needs help, turn on **Also alert for failed or partial checks** after setting up change alerts. This applies to future automatic checks, even when Blot can’t confirm a title match. A tap opens the original dates and any available results. A failed read with no results lets you retry that window. The next automatic check still starts from the last complete review. Disabling the extra alerts keeps your title filter.
 
 To take a break, choose **Pause checks** under **Check when I return**, or type “pause until Monday” in a plain message in the source channel. Tap the calendar button and confirm the repository and date. You can name any weekday or tomorrow. The weekday means the next occurrence at local midnight. Use “resume checks” to lift a pause or “stop these reports” to turn automatic checks off. These exact English phrases open a local confirmation when applicable. Longer questions and replies to workers remain ordinary messages.
 

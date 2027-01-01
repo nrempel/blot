@@ -264,7 +264,10 @@ final class Store: ObservableObject {
                 && permission.onAppReturn == true && (alert == nil || channel.muteResults != true)
         }
         guard valid() else { throw Problem("Review this channel’s check settings again.") }
-        if alert != nil {
+        let narrowing =
+            permission.alert?.includeProblems == true && alert?.includeProblems != true
+            && alert?.phrase == permission.alert?.phrase
+        if alert != nil && !narrowing {
             guard try await authorize() else {
                 throw Problem("Allow notifications for Blot in Settings to receive change alerts.")
             }
@@ -1915,6 +1918,7 @@ final class Store: ObservableObject {
             throw Problem("Couldn’t save the check. Nothing was started.")
         }
         state = next
+        clearPublicChange(replacing?.id)
         let owner = state.owner
         let id = check.id
         repositoryJobs[id] = Task {

@@ -1178,3 +1178,9 @@ The complete local Swift suite, strict formatting, syntax and project checks pas
 The [device walkthrough](device-checks.md#one-scheduled-browser-read) includes quiet results, VoiceOver, unrelated decisions and removing a comparison. No new screenshot or sign-in run.
 
 The full local suite, strict formatting, syntax and project checks passed. Swift checks covered saving and reloading the scheduled job, retrieval while drafting elsewhere, preserving both drafts and the review, title and text differences, the title cutoff, partial and stale copies, other URLs, the default behavior and forgetting a baseline.
+
+## Hear when an automatic check needs help
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53094147979) passed at 4bbcbc4. An existing public change alert can now also flag failed or partial automatic reads while the person is away from that channel. The extra choice defaults off. Notifications distinguish coverage problems from a verified match and omit the source, filter, error text and draft. A tap revalidates the workspace, check, permission and rule before opening the pending review. A retry clears the previous notification. Turning off problem alerts keeps the title filter even if system notification permission has since been denied.
+
+Local Swift checks exercised a rate limit, a partial read with an unrelated title, relaunch, draft preservation, denied permission, stale taps and recovery over the original missed period. These used controlled responses and notification delivery. The full suite, strict formatting, parsing and project checks passed. Verify [notification delivery and accessibility](device-checks.md#verify-a-public-change-alert) on iPhone. No screenshot tour or signed-in run.
