@@ -5,7 +5,8 @@ import json
 import secrets
 import time
 import subprocess
-from threading import Thread
+from socketserver import ThreadingMixIn
+from threading import BoundedSemaphore, Lock, Thread
 from uuid import UUID
 
 from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported
@@ -46,18 +47,46 @@ def sessions(root, jobs, *, private=None):
     attempts = 5
     claimed = set()
 
-    class Listener(HTTPServer):
-        # Handshake timeout applies to the accepted socket, never the listener.
-        def get_request(self):
-            sock, peer = super().get_request()
-            if private:
-                sock.settimeout(5)
-                try:
-                    sock = context.wrap_socket(sock, server_side=True)
-                except OSError:
-                    sock.close()
-                    raise
-            return sock, peer
+    pairing = Lock()
+    operations = {key: Lock() for key in selections}
+    capacity = BoundedSemaphore(6)
+
+    class Listener(ThreadingMixIn, HTTPServer):
+        # Bound concurrent handshakes as well as requests. Wait for accepted
+        # work at shutdown, but never start another operation after closing.
+        closing = False
+        daemon_threads = False
+
+        def process_request(self, request, client_address):
+            if not capacity.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                capacity.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                capacity.release()
+
+        def finish_request(self, request, client_address):
+            if not private:
+                return super().finish_request(request, client_address)
+            request.settimeout(5)
+            try:
+                secured = context.wrap_socket(request, server_side=True)
+            except OSError:
+                return
+            try:
+                super().finish_request(secured, client_address)
+            finally:
+                # The TLS wrapper owns the socket. Flush the response even
+                # when a rejected request still has an unread body.
+                self.shutdown_request(secured)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 5
@@ -92,15 +121,18 @@ def sessions(root, jobs, *, private=None):
             nonlocal attempts
             if (not private or not self.direct() or self.path != "/v1/pair"
                     or self.headers.get_all("Content-Length") != ["8"]
-                    or time.time() >= expires or attempts <= 0):
+                    or time.time() >= expires):
                 return self.reply(403)
             provided = self.rfile.read(8)
-            match = next((i for i, code in enumerate(codes)
-                          if secrets.compare_digest(provided, code.encode())), None)
-            if match is None or match in claimed or time.time() >= expires:
-                attempts -= 1
-                return self.reply(403)
-            claimed.add(match)
+            with pairing:
+                if self.server.closing or attempts <= 0 or time.time() >= expires:
+                    return self.reply(403)
+                match = next((i for i, code in enumerate(codes)
+                              if secrets.compare_digest(provided, code.encode())), None)
+                if match is None or match in claimed:
+                    attempts -= 1
+                    return self.reply(403)
+                claimed.add(match)
             self.reply(200, grants[match])
 
         def request_job(self):
@@ -119,6 +151,12 @@ def sessions(root, jobs, *, private=None):
             identifier = grant["id"]
             if self.path != "/v1/snapshots/" + identifier:
                 return self.reply(404)
+            with operations[identifier]:
+                if self.server.closing or time.time() >= expires:
+                    return self.reply(403)
+                return self.operate(identifier)
+
+        def operate(self, identifier):
             selected = selections[identifier]
             try:
                 if self.command == "PUT":
@@ -132,10 +170,10 @@ def sessions(root, jobs, *, private=None):
                     requested = raw.decode("ascii")
                     if not (article(requested) if selected is None else requested == selected):
                         return self.reply(400)
-                    if time.time() >= expires:
+                    if self.server.closing or time.time() >= expires:
                         return self.reply(403)
-                    # HTTPServer is serial. Bind before the first external read,
-                    # including when the client never sees our acknowledgement.
+                    # Hold the job lock through reservation and launch, even
+                    # when the client never sees our acknowledgement.
                     selections[identifier] = selected = requested
                     submit(root, identifier, selected)
                     return self.reply(202, {"id": identifier, "url": selected, "status": "accepted"})
@@ -173,5 +211,6 @@ def sessions(root, jobs, *, private=None):
         try:
             yield grants
         finally:
+            listener.closing = True
             listener.shutdown()
             thread.join()

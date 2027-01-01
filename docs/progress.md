@@ -920,3 +920,9 @@ The local suite, strict formatting and parsing passed. A controlled two-stream t
 [Signed-out run](https://github.com/nrempel/blot/actions/runs/53070505880) compiled the plan and model changes. The test restored the draft and saw the browser. Safari reported initial load. XCTest did not recognize a login form or a matching native Close control and failed at line 445 before tapping. This does not establish why the earlier tap failed. Dismissal, live approval and plan usage remain unverified. No credentials, screenshots or distribution. Use the [private interactive check](device-checks.md#sign-in-without-a-phone) before spending more hosted time on this path.
 
 [Worker history CI](https://github.com/nrempel/blot/actions/runs/53070878072) passed at a6f3015. The latest worker thread labels still need Xcode compilation and native review.
+
+## Independent requests on one browser host
+
+The private HTTPS listener bounds concurrent connections, claims invitations under a shared lock and serializes actions separately for each job. Added a simultaneous pairing test and a controlled slow fetch while another channel pairs, starts and stops. The live check now submits two approved pages concurrently before restarting the listener and recovering each result. Browser scope remains read-only.
+
+The first local run exposed TLS disconnects on some rejected requests. Restored the server’s explicit shutdown on the wrapped socket. The cloud executor disconnected during retesting. Verify with Linux CI and the separate live Docker check.

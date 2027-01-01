@@ -1,5 +1,7 @@
 """Private HTTPS protocol on localhost. Optional real Chromium, never a public bind."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
 import http.client
 import json
 import os
@@ -126,6 +128,58 @@ class Pairing(unittest.TestCase):
                 self.assertEqual(self.request(path, "PUT", grant["url"], Authorization=auth)[0], 202)
             self.assertEqual(submit.call_count, 2)
 
+    def test_simultaneous_claims(self):
+        with session(self.root, self.job, PAGES[0], private=self.private):
+            start = Barrier(3, timeout=5)
+
+            def claim():
+                start.wait()
+                return self.request()[0]
+
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results = [pool.submit(claim) for _ in range(3)]
+                self.assertEqual(sorted(task.result() for task in results), [200, 403, 403])
+
+    @patch("loopback.reconcile")
+    @patch("loopback.submit")
+    def test_slow_fetch_does_not_block_another_job(self, submit, reconcile):
+        other = str(uuid4())
+        jobs = [(self.job, WIKIPEDIA), (other, PAGES[1])]
+        path = "/v1/snapshots/" + other
+        page = WIKIPEDIA + "Design_thinking"
+        started, release = Event(), Event()
+
+        def launch(root, key, url):
+            if key == self.job:
+                started.set()
+                if not release.wait(8):
+                    raise RuntimeError("Independent job stalled")
+            (root / key).mkdir()
+            (root / key / "source.json").write_text(json.dumps({"id": key, "url": url}))
+
+        submit.side_effect = launch
+        reconcile.return_value = {"id": other, "url": PAGES[1], "status": "interrupted"}
+        with sessions(self.root, jobs, private=(*self.private, "87654321")):
+            first = "Bearer " + self.request()[1]["secret"]
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                slow = pool.submit(self.request, self.path, "PUT", page, Authorization=first)
+                try:
+                    self.assertTrue(started.wait(3))
+                    conflict = pool.submit(self.request, self.path, "PUT", WIKIPEDIA + "Second",
+                                           Authorization=first)
+                    second = "Bearer " + pool.submit(self.request, body="87654321").result(3)[1]["secret"]
+                    self.assertEqual(pool.submit(self.request, path, "PUT", PAGES[1],
+                                                 Authorization=second).result(3)[0], 202)
+                    self.assertEqual(pool.submit(self.request, path, "DELETE", None,
+                                                 Authorization=second).result(3)[0], 200)
+                    reconcile.assert_called_once_with(self.root, other, "stop")
+                    self.assertFalse(slow.done())
+                finally:
+                    release.set()
+                self.assertEqual(slow.result()[0], 202)
+                self.assertEqual(conflict.result()[0], 400)
+                self.assertEqual(submit.call_count, 2)
+
     @unittest.skipUnless(LIVE, "Pass --live for two private jobs with rootless Docker")
     def test_pair_relaunch(self):
         archive = self.root / "swift"
@@ -140,9 +194,13 @@ class Pairing(unittest.TestCase):
                     secrets.extend([grant["secret"], grant["readSecret"]])
                     action = ["private-reserve", "private-add"][index]
                     self.assertEqual(client(action, archive, {"invitation": self.payload}), "reserved")
-                    status, _ = self.request("/v1/snapshots/" + key, "PUT", page,
-                                             Authorization="Bearer " + grant["secret"])
-                    self.assertEqual(status, 202)
+                # Both Swift clients have closed. Submit their approved pages in
+                # parallel, then end the server and recover using new invitations.
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    starts = [pool.submit(self.request, "/v1/snapshots/" + key, "PUT", page,
+                                          Authorization="Bearer " + secrets[2 * index])
+                              for index, (key, page) in enumerate(jobs)]
+                    self.assertEqual([task.result()[0] for task in starts], [202, 202])
             containers = {inspect(self.root / key)[0] for key, _ in jobs}
             self.assertEqual(len(containers), 2)
             with sessions(self.root, jobs, private=(*self.private[:3], "01357924", "24681357")):

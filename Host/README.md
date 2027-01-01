@@ -66,7 +66,7 @@ On the same private host, invite two channels at once.
 python3 Host/private_phone.py --page https://www.iana.org/help/example-domains --page https://www.python.org/
 ```
 
-The terminal prints a different job ID and one-time code per page. Use the first code in one channel, review the address and start the read. Switch channels and repeat with the second code. Each job has a separate grant, container and draft. The listener processes requests in order, so the second connection may have to wait while the computer fetches the first page. Each detached browser can finish after the app closes. A code does not authorize access to the other page. Five failed pairings across the listener close pairing for both jobs.
+The terminal prints a different job ID and one-time code per page. Use the first code in one channel, review the address and start the read. Switch channels and repeat with the second code. Each job has a separate grant, container and draft. The listener processes requests for different jobs concurrently. A slow fetch in one channel leaves the other free to pair, start or stop. Operations for the same job run one at a time. The listener accepts up to six simultaneous connections and refuses extras. Each detached browser can finish after the app closes. A code does not authorize access to the other page. Five failed pairings across the listener close pairing for both jobs.
 
 To reconnect after closing the listener, pass `--resume FIRST_ID --resume SECOND_ID` with both saved IDs. Use the matching fresh codes in their original channels. You can also resume one ID on its own. Check both source addresses before attaching the pages in either order. No attachment sends a message.
 
