@@ -128,6 +128,7 @@ struct InferenceChecks {
             deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
         print("Single function budget and stateless opaque reasoning replay passed")
+        try await checkStreamRecovery(call: call, delta: delta, done: done)
         for lines in [
             [created, following, identified(call, "first")],
             [created, identified(call, "second")], [created, call],
@@ -171,6 +172,8 @@ struct InferenceChecks {
         let joined = try StreamCompletion(
             line: done.replacingOccurrences(of: "It’s noon.", with: "👩‍🔬"), received: "👩")
         assert("👩" + joined.tail == "👩‍🔬")
+        var singleAttempt = service
+        singleAttempt.retryPolicy.maxRetries = 0
         for last in [
             incompletePart, call, done.replacingOccurrences(of: "It’s", with: "Different"),
             done.replacingOccurrences(of: #""status":"completed""#, with: #""status":"incomplete""#),
@@ -179,7 +182,7 @@ struct InferenceChecks {
         ] {
             answer = ""
             do {
-                try await service.stream(
+                try await singleAttempt.stream(
                     model: "chosen", input: [], preference: "",
                     open: { feed($0, [delta, last]) },
                     performTool: { _, _ in fatalError("Tool accepted after an inconsistent response") },
@@ -221,7 +224,7 @@ struct InferenceChecks {
             assert(problem.recovery == .pause(.limit) && rounds == 1)
         }
         for (status, lines, expected) in [
-            (200, [delta], Problem.interrupted),
+            (200, [delta], Problem.StreamInterruption.ended.problem),
             (
                 200,
                 [
@@ -240,7 +243,7 @@ struct InferenceChecks {
         ] {
             answer = ""
             do {
-                try await service.stream(
+                try await singleAttempt.stream(
                     model: "chosen", input: [], preference: "", open: { feed($0, lines, status: status) },
                     deliver: { answer += $0 })
                 fatalError("Accepted a nonterminal stream or an HTTP failure")
@@ -306,8 +309,118 @@ struct InferenceChecks {
 }
 
 extension InferenceChecks {
+    @MainActor private static func checkStreamRecovery(call: String, delta: String, done: String) async throws
+    {
+        let lost = Problem.StreamInterruption.lost.problem
+        let bounded = StreamRetryPolicy(maxRetries: 4, baseDelay: 1, maxDelay: 3, jitter: { 0.75 })
+        var attempts = StreamRetryPolicy.State()
+        assert(
+            (0...4).map { _ in attempts.delay(for: lost, policy: bounded) } == [0.75, 1.5, 2.25, 2.25, nil])
+        var sideEffect = StreamRetryPolicy.State()
+        sideEffect.record(.sideEffect)
+        assert(sideEffect.delay(for: lost, policy: bounded) == nil)
+        for refusal in [Problem.limit, .login, .planOff, .interrupted] {
+            var attempt = StreamRetryPolicy.State()
+            assert(attempt.delay(for: refusal, policy: bounded) == nil)
+        }
+
+        var service = Inference(
+            account: GrantFixture(), stallTimeout: 0.05,
+            retryPolicy: .init(sleep: { _ in try Task.checkCancellation() }))
+        var count = 0
+        var closed = 0
+        do {
+            try await service.stream(
+                model: "Fixture", input: [], preference: "",
+                open: { request in
+                    count += 1
+                    let (stream, pipe) = AsyncStream<String>.makeStream()
+                    return (
+                        stream, response(request, 200),
+                        {
+                            closed += 1
+                            pipe.finish()
+                        }
+                    )
+                }, deliver: { _ in fatalError("Unexpected text from stalled stream") })
+            fatalError("A stalled stream completed")
+        } catch let problem as Problem {
+            assert(problem.streamInterruption == .stalled && count == 3 && closed == 3)
+        }
+
+        service.stallTimeout = 30
+        var opens = 0
+        var tools = 0
+        var answer = ""
+        try await service.stream(
+            model: "Fixture", input: [["role": "user", "content": "What time is it?"]], preference: "",
+            open: { request in
+                opens += 1
+                let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                let input = body["input"] as! [[String: Any]]
+                let lines: [String]
+                switch opens {
+                case 1:
+                    assert(input.count == 1)
+                    lines = [call]
+                case 2:
+                    assert(input.last?["type"] as? String == "function_call_output")
+                    lines = [delta]
+                case 3:
+                    assert(input.filter { $0["type"] as? String == "function_call_output" }.count == 1)
+                    assert(
+                        input.contains {
+                            $0["role"] as? String == "assistant" && $0["content"] as? String == "It’s "
+                        })
+                    assert(body["store"] as? Bool == false && body["previous_response_id"] == nil)
+                    lines = [done.replacingOccurrences(of: "It’s noon.", with: "noon.")]
+                default: fatalError("Unexpected request")
+                }
+                return (
+                    AsyncThrowingStream<String, Error> { pipe in
+                        for line in lines { pipe.yield(line) }
+                        pipe.finish(throwing: opens == 2 ? URLError(.networkConnectionLost) : nil)
+                    }, response(request, 200), {}
+                )
+            },
+            performTool: { _, _ in
+                tools += 1
+                return nil
+            }, deliver: { answer += $0 })
+        assert(opens == 3 && tools == 1 && answer == "It’s noon.")
+
+        for (status, recovery, deny) in [
+            (401, Problem.Recovery.pause(.access), false), (429, .pause(.limit), false),
+            (200, .interrupted, true),
+        ] {
+            var opened = 0
+            do {
+                try await service.stream(
+                    model: "Fixture", input: [], preference: "",
+                    open: { request in
+                        opened += 1
+                        return (
+                            AsyncThrowingStream<String, Error> { pipe in
+                                pipe.finish(throwing: URLError(.networkConnectionLost))
+                            },
+                            HTTPURLResponse(
+                                url: request.url!, statusCode: status, httpVersion: nil,
+                                headerFields: deny ? ["x-should-retry": "false"] : nil)!,
+                            {}
+                        )
+                    }, deliver: { _ in fatalError("Unexpected text from failed stream") })
+                fatalError("A failed request completed")
+            } catch let problem as Problem {
+                assert(opened == 1 && problem.recovery == recovery && problem.retryDenied == deny)
+            }
+        }
+        print(
+            "Stream stalls close, retries are bounded, continuation carries partial text without rerunning tools, and denials do not retry"
+        )
+    }
+
     @MainActor static func checkBrokenResponses() async throws {
-        let service = Inference(account: GrantFixture())
+        let service = Inference(account: GrantFixture(), retryPolicy: .init(maxRetries: 0))
         let delta = #"data: {"type":"response.output_text.delta","delta":"Part"}"#
         let more = #"data: {"type":"response.output_text.delta","delta":" two"}"#
         let failure =

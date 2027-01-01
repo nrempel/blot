@@ -15,10 +15,10 @@ private enum StreamTest {
         duringAccess?()
         if let renewalDeadline { throw Problem.renewalDelayed(until: renewalDeadline) }
     }
-    var calls = [String: AsyncStream<String>.Continuation]()
+    var calls = [String: AsyncThrowingStream<String, Error>.Continuation]()
     var bodies = [String: Data]()
 
-    func open(_ request: URLRequest) throws -> InferenceChecks.Feed {
+    func open(_ request: URLRequest) throws -> (AsyncThrowingStream<String, Error>, URLResponse, () -> Void) {
         assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-stream")
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         let input = body["input"] as! [[String: Any]]
@@ -34,7 +34,7 @@ private enum StreamTest {
                 } ? "-review" : "")
         }
         precondition(calls[name] == nil)
-        let (stream, pipe) = AsyncStream<String>.makeStream()
+        let (stream, pipe) = AsyncThrowingStream<String, Error>.makeStream()
         calls[name] = pipe
         bodies[name] = request.httpBody
         return (stream, InferenceChecks.response(request, 200), { pipe.finish() })
@@ -122,7 +122,9 @@ extension Inference {
         deliver: @escaping @MainActor (String) -> Void
     ) async throws {
         if let wire = StreamTest.wire {
-            return try await stream(
+            var isolated = self
+            isolated.retryPolicy.maxRetries = 0
+            return try await isolated.stream(
                 model: model, input: input, preference: preference,
                 open: { try wire.open($0) }, started: started, performTool: performTool,
                 deliver: deliver)
@@ -150,6 +152,46 @@ extension Inference {
 }
 
 @MainActor struct WorkerChecks {
+    private static func checkNetworkPause() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            let store = Store(localFolder: root)
+            store.accountStatus = .enabled("Fictional")
+            store.model = "Fixture"
+            for (prompt, background) in [("Check a network drop", false), ("Check background pause", true)] {
+                store.channel.draft = prompt
+                store.submit()
+                try await Responses.waitFor { wire.calls[prompt] != nil }
+                let pipe = wire.calls[prompt]!
+                pipe.yield(#"data: {"type":"response.output_text.delta","delta":"The connect"}"#)
+                pipe.yield(#"data: {"type":"response.output_text.delta","delta":"ion fell mid-token"}"#)
+                try await Responses.waitFor {
+                    store.channel.workers.last?.answer == "The connection fell mid-token"
+                }
+                if background {
+                    store.enterBackground()
+                    assert(!store.canRequest)
+                    pipe.finish()
+                } else {
+                    pipe.finish(throwing: URLError(.networkConnectionLost))
+                }
+                try await Responses.waitFor { store.channel.workers.last?.phase == .paused }
+                let worker = Store(localFolder: root).channel.workers.last!
+                let note = background ? "Paused in background at " : "Connection lost at "
+                assert(worker.phase == .paused && worker.retryable == true && worker.canContinueAnswer)
+                assert(worker.answer == "The connection fell mid-token")
+                assert(worker.note.hasPrefix(note) && worker.note.hasSuffix(" — tap to continue"))
+                if background { store.enterForeground() }
+            }
+            assert(wire.calls.count == 2)
+        }
+        print(
+            "Network and background interruptions save every received delta and restore a timestamped Paused worker"
+        )
+    }
+
     private static func checkThread(_ store: Store) async throws {
         store.channel.draft = "Inspect"
         store.channel.parallelReview = true
@@ -526,6 +568,7 @@ extension Inference {
         try await checkModelChoice()
         try await checkPlanDelay()
         try await checkRenewalWait()
+        try await checkNetworkPause()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = Store(localFolder: folder)
@@ -2399,7 +2442,7 @@ extension WorkerChecks {
             restored.open(home)
             let turn = restored.channel.turns[0]
             let revised = turn.workers[0]
-            assert(revised.phase == .blocked && revised.note.contains("started responding"))
+            assert(revised.phase == .paused && revised.note.contains("started responding"))
             assert(revised.answer.isEmpty && revised.previous == ["Beginning"] && revised.canRetry)
             assert(revised.deliveryNotice.hasPrefix("OpenAI started"))
             assert(revised.requestModel == "New choice")
@@ -3116,7 +3159,7 @@ extension WorkerChecks {
             wire.calls["result-lost"]!.finish()
             try await Responses.waitFor { store.channel.runningCount == 0 }
             let blocked = Store(localFolder: root).channel.workers.last!
-            assert(blocked.phase == .blocked && blocked.deliveryNotice.contains("started the follow-up"))
+            assert(blocked.phase == .paused && blocked.deliveryNotice.contains("started the follow-up"))
             assert(blocked.currentReading?.responseCompleted == false && blocked.answer.isEmpty)
             assert(wire.calls.count == 4)
         }

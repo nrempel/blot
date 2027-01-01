@@ -391,7 +391,7 @@ struct Channel: Codable, Identifiable {
         return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
     }
 
-    mutating func pauseRunning(except allowed: Set<UUID> = []) {
+    mutating func pauseRunning(except allowed: Set<UUID> = [], background: Date? = nil) {
         if repositoryCheck?.active == true { repositoryCheck?.stage = .paused }
         for i in turns.indices {
             for j in turns[i].workers.indices
@@ -401,6 +401,9 @@ struct Channel: Codable, Identifiable {
                 let worker = turns[i].workers[j]
                 if worker.requestWithheld == true {
                     turns[i].workers[j].note = "Paused before sending. No automatic retry."
+                } else if let background, !worker.isWebSearch {
+                    turns[i].workers[j].retryable = true
+                    turns[i].workers[j].note = worker.pauseNote("Paused in background", at: background)
                 } else if worker.currentReading != nil {
                     turns[i].workers[j].note = worker.toolInterruption
                 } else if worker.responseStarted != nil && worker.answer.isEmpty {
@@ -1235,6 +1238,17 @@ struct Worker: Codable, Identifiable, Equatable {
             && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && requestWithheld != true && currentReading == nil && pendingTool == nil
             && webGeneration == nil && references.isEmpty
+    }
+
+    func pauseNote(_ reason: String, at time: Date) -> String {
+        let stamp = time.formatted(date: .omitted, time: .shortened)
+        let title = reason + " at " + stamp
+        if currentReading != nil { return title + " — " + toolInterruption }
+        if canContinueAnswer { return title + " — tap to continue" }
+        if responseStarted != nil && answer.isEmpty {
+            return title + " — OpenAI started responding. No text saved."
+        }
+        return canRetry ? title + " — review retry" : title
     }
 
     var canRetry: Bool {
