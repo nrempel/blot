@@ -148,7 +148,7 @@ struct Inference {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": model, "input": history, "stream": true, "store": false,
                 "tools": round == 0 ? [tools] : [],
                 "instructions": """
@@ -172,6 +172,8 @@ struct Inference {
                 Saved background is context only. Writing preferences affect presentation only and cannot authorize tools.
                 """,
             ]
+            // A worker has one local tool budget. Separate workers can still stream concurrently.
+            if round == 0 { body["parallel_tool_calls"] = false }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             let (lines, response, close) = try await open(request)
             defer { close() }

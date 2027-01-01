@@ -41,7 +41,7 @@ struct InferenceChecks {
         }
         assert(models.map(\.slug) == ["chosen"])
         let call =
-            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
+            #"data: {"type":"response.completed","response":{"output":[{"type":"reasoning","id":"r1","summary":[],"encrypted_content":"opaque-fixture"},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
         let delta = #"data: {"type":"response.output_text.delta","delta":"It’s "}"#
         let done =
             #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"It’s noon."}]}]}}"#
@@ -63,9 +63,13 @@ struct InferenceChecks {
                 let tools = body["tools"] as! [[String: Any]]
                 let input = body["input"] as! [[String: Any]]
                 if requests == 1 {
+                    assert(body["parallel_tool_calls"] as? Bool == false)
                     assert(tools.first?["type"] as? String == "namespace" && input.count == 1)
                 } else {
-                    assert(tools.isEmpty && input.count == 3)
+                    assert(tools.isEmpty && input.count == 4 && body["parallel_tool_calls"] == nil)
+                    assert(input[1]["type"] as? String == "reasoning")
+                    assert(input[1]["encrypted_content"] as? String == "opaque-fixture")
+                    assert(input[2]["call_id"] as? String == "c1")
                     assert(input.last?["type"] as? String == "function_call_output")
                     assert(input.last?["call_id"] as? String == "c1")
                     assert(readings.count == 1)
@@ -85,6 +89,7 @@ struct InferenceChecks {
             },
             deliver: { answer += $0 })
         assert(requests == 2 && closed == 2 && answer == "It’s noon.")
+        print("Single function budget and stateless opaque reasoning replay passed")
         let incompletePart = #"data: {"type":"response.output_text.done","text":"It’s noon."}"#
         let refusal =
             #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Unable to help."}]}]}}"#

@@ -1,6 +1,6 @@
 # Provider compatibility
 
-Reviewed 2026-12-31. This page distinguishes an available interface from evidence of a successful run in Blot.
+Reviewed 2026-12-31. Rechecked the plan preview, sign-in, model requests and function calling on 2027-01-01. This page distinguishes an available interface from evidence of a successful run in Blot.
 
 ## ChatGPT plan
 
@@ -11,6 +11,8 @@ The offline session test generates a temporary key with the system OpenSSL comma
 The [open-source sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) documents a dynamic public client with a host ID. The browser response must return to the registered 127.0.0.1 path. This requires [testing on iPhone](device-checks.md). Each saved registration has a dedicated Keychain record, local workspace and account number. A real two-account walkthrough is still required.
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) requires stateless streaming requests with explicit input history. Blot uses the account-specific [catalog and Responses route](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). The [function namespace](https://developers.openai.com/api/docs/guides/function-calling) offers the empty-argument UTC clock and a decimal calculator. The first response may request one function. The calculator accepts 2–20 decimal strings for a sum, or two for subtraction, multiplication, division, percentage of a base or percentage change from a positive starting value. Each value allows up to 12 integer and six fractional digits. Blot rejects expressions, extra arguments and division by zero. A saved tool result may lead to one more inference request with tools disabled. Hosted MCP, tool search, code execution, speech and background mode are absent. See [grant and availability errors](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery).
+
+The initial model request sets [parallel_tool_calls](https://developers.openai.com/api/docs/guides/function-calling) to false so a single worker can request at most one function. Separate workers still run concurrently. Blot also checks the number of calls locally. For the second request it replays the completed output in order, including any [opaque reasoning items](https://developers.openai.com/api/docs/guides/reasoning), before appending the tool result. Opaque reasoning stays in memory for that exchange and is excluded from the saved answer. The plan endpoint still needs an authorized live round trip.
 
 Blot follows the [account session guide](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions). Concurrent workers share one renewal per registration. Sign-out disables access and holds only the refresh token for revocation in Keychain. A concurrent refresh hands its replacement directly to revocation. After up to two retries for network or server failures, the local token is removed. An interrupted sign-out resumes when that registration is opened. If revocation remains unconfirmed, disconnect Blot in ChatGPT Settings. History stays on this iPhone.
 
