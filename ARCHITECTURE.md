@@ -57,7 +57,7 @@ Give each task one execution owner. Cloud sync is neither a distributed lock nor
 
 Keep the assistant responsive while workers run. Persist checkpoints, cap retries and delegation depth, and provide cancellation. A suspended iPhone cannot reliably serve tool calls or run a scheduler. Pause device-only steps until available. Treat push notifications as hints and reconcile from durable state on return.
 
-For later managed workers or a paired Mac, verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention. Confirm real work completes with the client terminated before claiming it. A notification relay, if needed, should route verified, deduplicated events using opaque identifiers. Keep private content out of push payloads.
+For later managed workers or a paired Mac, verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention. Confirm real work completes with the client terminated before claiming it. The [delegation decision document](docs/delegation.md) compares execution locations and proposes the first slice. None of it is enabled. A notification relay, if needed, should route verified, deduplicated events using opaque identifiers. Keep private content out of push payloads.
 
 ## Evidence for contributors
 
