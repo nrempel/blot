@@ -8,6 +8,8 @@ You can start typing in **General** before signing in. Tap the keyboard icon to 
 
 Open **Channels → New channel** and give it a name. You can also describe what Blot should look after and when to ask first. The ink seal you see beside the name stays with the channel. The role starts private. Turn on **Use in replies** to send it with messages in this channel. This grants no access to services and schedules no work.
 
+On an iPhone where Apple Intelligence is switched on and ready, **Suggest a name and shorter role** appears once you have described the role. It proposes a short name and a one-line version of the role using Apple’s model on the iPhone itself. Tap a suggestion to use it, or ignore it. Nothing happens until you tap, and the button is simply absent where the model is not available.
+
 You can also start writing in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
 
 To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
@@ -48,9 +50,10 @@ Set aside works with text addressed to Blot. A reply to a worker already has its
 
 ## Open Blot from Shortcuts or Search
 
-Find **Ask Blot in Channel**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
+Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
 
 - **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Saved drafts**. If an attachment or review is in progress, finish it or remove it before trying again.
+- **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
 

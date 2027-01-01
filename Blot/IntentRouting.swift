@@ -27,6 +27,7 @@ enum IntentRoute: Equatable, Sendable {
     case openChannel(UUID)
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
+    case newTask
 }
 
 enum IntentRouting {
@@ -48,6 +49,11 @@ enum IntentRouting {
                 $0.name.range(of: term, options: [.caseInsensitive, .anchored], locale: .current) != nil
             }
             ?? available.first { $0.name.localizedCaseInsensitiveContains(term) }
+    }
+
+    /// A new task starts where the person last was. It never picks a different channel for them.
+    static func newTaskChannel(in workspace: Workspace) -> IntentChannel? {
+        resolveChannel(id: workspace.selected, name: nil, in: workspace)
     }
 
     static func suggestedChannels(in workspace: Workspace, matching query: String = "") -> [IntentChannel] {
@@ -111,6 +117,8 @@ enum IntentRouting {
             return store.openSettingIntentDraft(channel)
         case .whatNeedsMe:
             return true
+        case .newTask:
+            return newTaskChannel(in: store.state) != nil
         }
     }
 }

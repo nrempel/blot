@@ -83,4 +83,16 @@ import Foundation
     assert(!IntentRouting.apply(.askChannel(channelID: studio.id, prompt: "Replace with this"), to: store))
     assert(store.channel.passage != nil && store.channel.draft == "Shortcut question")
     assert(IntentRouting.apply(.whatNeedsMe, to: store))
+
+    // A new task opens the composer where the person last was and changes nothing.
+    let before = store.state.selected
+    let draft = store.channel.draft
+    assert(IntentRouting.newTaskChannel(in: store.state)?.id == studio.id)
+    assert(IntentRouting.apply(.newTask, to: store))
+    assert(store.state.selected == before && store.channel.draft == draft && store.channel.passage != nil)
+    var stale = workspace
+    stale.selected = archived.id
+    assert(IntentRouting.newTaskChannel(in: stale) == nil)
+    store.state = stale
+    assert(!IntentRouting.apply(.newTask, to: store))
 }
