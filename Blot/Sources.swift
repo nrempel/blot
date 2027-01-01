@@ -260,7 +260,8 @@ struct SourceReview: View {
                         )
                     }
                     if !store.tour && !store.sourceTour && continuingFrom == nil && request == nil,
-                        privateAccount == nil, store.channel.repositoryCheck == nil, store.channel.selection == nil
+                        privateAccount == nil, store.channel.repositoryCheck == nil,
+                        store.channel.selection == nil
                     {
                         let question = store.draftToSave(in: channelID)
                         Section {
@@ -464,7 +465,8 @@ struct SourceReview: View {
             } header: {
                 Text("Private repository")
             } footer: {
-                Text("I need read access to its commits and pull requests. Blot explains what’s shared first.")
+                Text(
+                    "I need read access to its commits and pull requests. Blot explains what’s shared first.")
             }
         }
     }
@@ -786,7 +788,8 @@ struct SourceReview: View {
     @ViewBuilder private func resumePulls(_ saved: RepositoryCheck, preview: Preview) -> some View {
         let pending = saved.unfinishedPulls
         if !pending.isEmpty, !store.sourceTour, store.channel.archived != true,
-            store.anonymousCheckRefusal(in: channelID) == nil, saved == destination.check, saved.rows == preview.rows,
+            store.anonymousCheckRefusal(in: channelID) == nil, saved == destination.check,
+            saved.rows == preview.rows,
             selection == Set(preview.rows.map(\.id)), lookup == nil, !choosingTitles
         {
             let ids = pending.map { String($0.id.prefix(8)) }.joined(separator: ", ")

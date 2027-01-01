@@ -41,13 +41,16 @@ extension GitHubConnections {
                         "verification_uri": GitHubRegistration.verification.absoluteString,
                         "expires_in": 900, "interval": 5,
                     ] : ["error": "authorization_pending"]
-                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let response = HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (try JSONSerialization.data(withJSONObject: body), response)
             }
             let account = GitHubAccount(
-                id: UUID(), userID: 1, login: "fictional-reviewer", connected: Date(timeIntervalSince1970: 1_790_000_000))
+                id: UUID(), userID: 1, login: "fictional-reviewer",
+                connected: Date(timeIntervalSince1970: 1_790_000_000))
             return GitHubConnections(
-                clientID: "fictional-tour", vault: MemoryGitHubVault(), file: nil, read: read, fictional: true,
+                clientID: "fictional-tour", vault: MemoryGitHubVault(), file: nil, read: read,
+                fictional: true,
                 stored: .init(accounts: [account]))
         }
     #endif
@@ -298,7 +301,8 @@ private struct GitHubAccountDetail: View {
             Form {
                 Section {
                     LabeledContent("Account", value: "@" + account.login)
-                    LabeledContent("Connected", value: account.connected.formatted(date: .abbreviated, time: .omitted))
+                    LabeledContent(
+                        "Connected", value: account.connected.formatted(date: .abbreviated, time: .omitted))
                     LabeledContent("Channels", value: String(count))
                     if account.removing == true {
                         Text(
@@ -308,7 +312,9 @@ private struct GitHubAccountDetail: View {
                         Text("GitHub access expired or was revoked. Reconnect to read private commits again.")
                     }
                 } footer: {
-                    Text(github.fictional ? "Fictional tour. No GitHub account is connected." : "Read-only access.")
+                    Text(
+                        github.fictional
+                            ? "Fictional tour. No GitHub account is connected." : "Read-only access.")
                 }
                 Section {
                     Button("Reconnect", systemImage: "arrow.clockwise") { reconnecting = true }

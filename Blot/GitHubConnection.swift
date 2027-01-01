@@ -72,13 +72,16 @@ enum GitHubFailure: Error, Equatable, LocalizedError {
         case .expired: return "GitHub access expired or was revoked. Reconnect to read private commits."
         case .disconnected: return "This GitHub account was disconnected. Nothing more was read."
         case .forbidden:
-            return "GitHub refused this read. An organization policy or SSO may block Blot. Nothing was attached."
+            return
+                "GitHub refused this read. An organization policy or SSO may block Blot. Nothing was attached."
         case .unavailable: return "GitHub is unavailable. Try again later or paste changes."
         case .invalidResponse: return "GitHub returned an unexpected response. Nothing was saved."
         case .storage:
-            return "Couldn’t save GitHub connections on this iPhone. Nothing changed. Free up space and try again."
+            return
+                "Couldn’t save GitHub connections on this iPhone. Nothing changed. Free up space and try again."
         case .unreadable:
-            return "Blot couldn’t read its saved GitHub connections. Nothing was changed. Try again, or remove saved GitHub access in channel settings."
+            return
+                "Blot couldn’t read its saved GitHub connections. Nothing was changed. Try again, or remove saved GitHub access in channel settings."
         case .keychain:
             return "Couldn’t save renewed GitHub access to Keychain. Reconnect to read private commits."
         case .noAccess(let login):
@@ -160,7 +163,8 @@ struct GitHubDeviceFlow {
         else { throw GitHubFailure.invalidResponse }
         let interval = json["interval"] as? Int ?? 5
         return Code(
-            device: GitHubSecret(device), user: user, expires: now().addingTimeInterval(TimeInterval(lifetime)),
+            device: GitHubSecret(device), user: user,
+            expires: now().addingTimeInterval(TimeInterval(lifetime)),
             interval: min(max(interval, 1), 60))
     }
 
@@ -678,7 +682,8 @@ final class GitHubConnections: ObservableObject {
             throw GitHubFailure.wrongAccount(expected: expected.login, received: login)
         }
         let existing =
-            reconnecting.map { id in accounts.first { $0.id == id } } ?? accounts.first { $0.userID == userID }
+            reconnecting.map { id in accounts.first { $0.id == id } }
+            ?? accounts.first { $0.userID == userID }
         if reconnecting != nil && existing == nil { throw GitHubFailure.disconnected }
         var record = existing ?? GitHubAccount(id: UUID(), userID: userID, login: login, connected: now())
         record.login = login
@@ -699,7 +704,8 @@ final class GitHubConnections: ObservableObject {
                 }
                 // Approval never overrides a choice made while the code was pending.
                 if let channel,
-                    next.links.first(where: { visible.contains($0.account) && $0.channel == channel })?.account
+                    next.links.first(where: { visible.contains($0.account) && $0.channel == channel })?
+                        .account
                         == chosen
                 {
                     next.links.removeAll { visible.contains($0.account) && $0.channel == channel }
@@ -708,7 +714,11 @@ final class GitHubConnections: ObservableObject {
             }
         } catch {
             // Never keep a grant without its account record.
-            if let previous { try? vault.save(previous, for: record.id) } else { try? vault.remove(record.id) }
+            if let previous {
+                try? vault.save(previous, for: record.id)
+            } else {
+                try? vault.remove(record.id)
+            }
             throw error
         }
         generations[record.id] = UUID()
@@ -791,7 +801,9 @@ final class GitHubConnections: ObservableObject {
             parts.scheme == "https", parts.host == "api.github.com", parts.port == nil, parts.user == nil,
             parts.password == nil, parts.fragment == nil,
             let match = parts.percentEncodedPath.wholeMatch(
-                of: #/\/repos\/[A-Za-z0-9-]{1,39}\/([A-Za-z0-9_.-]{1,100})\/commits(\/[0-9a-fA-F]{40}\/pulls)?/#),
+                of:
+                    #/\/repos\/[A-Za-z0-9-]{1,39}\/([A-Za-z0-9_.-]{1,100})\/commits(\/[0-9a-fA-F]{40}\/pulls)?/#
+            ),
             match.1 != ".", match.1 != ".."
         else { return false }
         let allowed: Set<String> = match.2 == nil ? ["since", "until", "per_page", "page"] : ["per_page"]
@@ -887,7 +899,9 @@ final class GitHubConnections: ObservableObject {
                 if self.generations[lease.account] == lease.generation,
                     self.everyAccount.contains(where: { $0.id == lease.account && $0.removing != true })
                 {
-                    do { try self.vault.save(fresh, for: lease.account) } catch { throw GitHubFailure.keychain }
+                    do { try self.vault.save(fresh, for: lease.account) } catch {
+                        throw GitHubFailure.keychain
+                    }
                 }
                 guard self.isCurrent(lease) else { throw GitHubFailure.disconnected }
                 return fresh
