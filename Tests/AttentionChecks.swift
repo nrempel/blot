@@ -498,3 +498,74 @@ func checkAttention() throws {
     assert(!sent.description.contains(event.text) && !sent.description.contains(task.text))
     print("Single follow-up plans, private time blocks and rescheduling around busy times passed")
 }
+
+@MainActor func checkMovedAlerts() async throws {
+    enum Outcome: CaseIterable { case allowed, denied, changed, retired, late, failed, superseded }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let now = Date(timeIntervalSince1970: 1_793_509_200)
+    for outcome in Outcome.allCases {
+        let folder = root.appendingPathComponent(String(describing: outcome))
+        let store = Store(localFolder: folder)
+        store.channel.draft = "Plan my day"
+        let home = store.channel.id
+        var other = Channel(name: "Another", draft: "Keep")
+        let task = BriefItem(kind: .commitment, text: "Review", due: now.addingTimeInterval(-120))
+        other.savedItems = [task]
+        store.state.channels.append(other)
+        assert(store.save())
+        let available = DayPlan.available(in: store.state, at: now)
+        let move = DayPlan.overdueMoves(among: available, owner: store.state.owner, at: now)[0]
+        var clock = now
+        var cleared = [UUID]()
+        var requests = [UUID]()
+        var permissions = 0
+        store.clearDueAlert = { cleared.append($0) }
+        store.authorizeDueAlert = {
+            permissions += 1
+            switch outcome {
+            case .denied: return false
+            case .changed:
+                store.channel.savedItems = [BriefItem(kind: .commitment, text: "New", due: move.date)]
+            case .retired: assert(store.retire())
+            case .late: clock = move.date
+            default: break
+            }
+            return true
+        }
+        store.addDueAlert = { key, schedule in
+            let saved = Store(localFolder: folder)
+            let moved = saved.state.channels[1].brief[0]
+            assert(saved.channel.id == home && saved.channel.draft == "Plan my day")
+            assert(moved.id == task.id && moved.due == move.date && moved.reminderID == key)
+            assert(schedule.components.date == move.date && !schedule.weekly)
+            assert(key != task.reminderID && cleared == [task.reminderID])
+            requests.append(key)
+            if outcome == .failed { throw Problem.invalid }
+            if outcome == .superseded { store.state.channels[1].savedItems = nil }
+        }
+        do {
+            let result = try await store.moveAndAlert(move, now: { clock })
+            assert([Outcome.allowed, .failed, .superseded].contains(outcome))
+            assert((result == .scheduled) == (outcome == .allowed))
+            assert(
+                requests.count == 1 && cleared == [task.reminderID] + (outcome == .superseded ? requests : [])
+            )
+            assert(store.channel.id == home && store.state.channels[1].draft == "Keep")
+            do {
+                _ = try await store.moveAndAlert(move, now: { clock })
+                fatalError("Replayed move")
+            } catch is Problem {}
+        } catch is Problem {
+            assert([Outcome.denied, .changed, .retired, .late].contains(outcome))
+            assert(requests.isEmpty && cleared.isEmpty)
+            assert(store.state.channels[1].brief == [task])
+        }
+        assert(permissions == 1)
+        store.authorizeDueAlert = { false }
+        store.addDueAlert = { _, _ in }
+    }
+    print(
+        "Cross-channel move alerts verified permission, elapsed time, stale scheduling, recovery and no replay"
+    )
+}

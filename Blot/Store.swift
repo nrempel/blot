@@ -923,12 +923,20 @@ final class Store: ObservableObject {
         }
         guard current() else { throw changed }
         guard minute > now() else { throw late }
+        try await installDueAlert(
+            item, in: id, owner: owner, session: session, schedule: schedule, add: add, clear: clear)
+    }
+
+    private func installDueAlert(
+        _ item: BriefItem, in id: UUID, owner: UUID?, session: UUID, schedule: ReminderSchedule,
+        add: (UUID, ReminderSchedule) async throws -> Void, clear: (UUID) -> Void
+    ) async throws {
         try await add(item.reminderID, schedule)
         guard session == dueAlertSession, state.owner == owner,
             state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true
         else {
             clear(item.reminderID)
-            throw changed
+            throw Problem("The follow-up changed. Check the channel brief.")
         }
     }
 
@@ -2400,7 +2408,7 @@ final class Store: ObservableObject {
 
     /// Recompute the suggestion just before committing. A new event, a
     /// changed title or a different profile invalidates the old preview.
-    func moveFollowUp(_ move: DayPlan.Move, now: Date = .now) throws {
+    private func movePosition(_ move: DayPlan.Move, now: Date) throws -> (Int, Int) {
         let available = DayPlan.available(in: state, at: now)
         let suggestions: [DayPlan.Move]
         if move.overdue {
@@ -2414,6 +2422,11 @@ final class Store: ObservableObject {
             let index = state.channels.firstIndex(where: { $0.id == move.entry.channel }),
             let position = state.channels[index].brief.firstIndex(of: move.entry.item)
         else { throw Problem("The schedule changed. Review the new time again.") }
+        return (index, position)
+    }
+
+    @discardableResult func moveFollowUp(_ move: DayPlan.Move, now: Date = .now) throws -> BriefItem {
+        let (index, position) = try movePosition(move, now: now)
         var next = state
         var moved = move.entry.item
         moved.due = move.date
@@ -2425,6 +2438,32 @@ final class Store: ObservableObject {
         }
         state = next
         clearDueAlert(move.entry.item.reminderID)
+        return moved
+    }
+
+    enum MoveAlertResult { case scheduled, unconfirmed }
+
+    /// Permission comes before the change. Only the newly saved deadline
+    /// can receive an alert, including when its channel is not selected.
+    func moveAndAlert(_ move: DayPlan.Move, now: () -> Date = { .now }) async throws -> MoveAlertResult {
+        let session = dueAlertSession
+        _ = try movePosition(move, now: now())
+        guard try await authorizeDueAlert() else {
+            throw Problem("Allow notifications in Settings or choose Move without alert.")
+        }
+        try Task.checkCancellation()
+        guard session == dueAlertSession else { throw Problem("Check the active account and try again.") }
+        let moved = try moveFollowUp(move, now: now())
+        let schedule = ReminderSchedule(date: move.date, weekly: false, zone: .current)
+        do {
+            try await installDueAlert(
+                moved, in: move.entry.channel, owner: move.owner, session: session,
+                schedule: schedule, add: addDueAlert, clear: clearDueAlert)
+            return .scheduled
+        } catch {
+            // The deadline is durable. An uncertain delivery must never replay the move.
+            return .unconfirmed
+        }
     }
 
     var homeRequest: HomeRequest? {

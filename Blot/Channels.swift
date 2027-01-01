@@ -1720,7 +1720,9 @@ private struct PlanDay: View {
     @State private var timeOnly = Set<UUID>()
     @State private var review: DayPlan?
     @State private var moving: DayPlan.Move?
-    @State private var movedTo: Date?
+    @State private var moveStatus: String?
+    @State private var scheduling = false
+    @State private var alertUnconfirmed = false
     @State private var problem: String?
     let finish: () -> Void
 
@@ -1759,8 +1761,10 @@ private struct PlanDay: View {
                             )
                             .font(.subheadline)
                         }
-                        if let movedTo {
-                            Label("Moved to " + formatted(movedTo), systemImage: "checkmark.circle")
+                        if scheduling {
+                            ProgressView("Updating reminder…")
+                        } else if let moveStatus {
+                            Label(moveStatus, systemImage: "checkmark.circle")
                                 .font(.subheadline).privacySensitive()
                         }
                         if stale {
@@ -1839,6 +1843,9 @@ private struct PlanDay: View {
                 }
             }
         }
+        .disabled(scheduling)
+        .interactiveDismissDisabled(scheduling)
+        .navigationBarBackButtonHidden(scheduling)
         .navigationTitle("Plan my day").navigationBarTitleDisplayMode(.inline)
         .alert(
             "Move this follow-up?",
@@ -1846,20 +1853,21 @@ private struct PlanDay: View {
                 get: { moving != nil }, set: { if !$0 { moving = nil } }
             ), presenting: moving
         ) { move in
-            Button("Move follow-up") {
-                do {
-                    try store.moveFollowUp(move)
-                    chosen.removeAll { $0.id == move.entry.id }
-                    timeOnly.remove(move.entry.id)
-                    movedTo = move.date
-                } catch { problem = error.localizedDescription }
-            }
+            Button("Move and alert me") { commit(move, alert: true) }
+            Button("Move without alert") { commit(move, alert: false) }
             Button("Cancel", role: .cancel) {}
         } message: { move in
             Text(
                 verbatim: move.entry.name + " · " + move.entry.item.text + "\n" + formatted(move.entry.date)
                     + " → " + formatted(move.date)
-                    + "\n\nBlot checked only the items listed here. This removes any Blot reminder for this follow-up. Set a new alert in the brief."
+                    + "\n\nBlot checked only the items listed here. Moving clears any old reminder. Choose whether to get one alert at the new time."
+            )
+        }
+        .alert("New alert unconfirmed", isPresented: $alertUnconfirmed) {
+            Button("OK") { alertUnconfirmed = false }
+        } message: {
+            Text(
+                "Blot saved the move but couldn’t confirm the new reminder. Check Reminders in the original channel."
             )
         }
         .alert(
@@ -1869,6 +1877,26 @@ private struct PlanDay: View {
             Button("OK") { problem = nil }
         } message: {
             Text(problem ?? "")
+        }
+    }
+
+    private func commit(_ move: DayPlan.Move, alert: Bool) {
+        guard !scheduling else { return }
+        scheduling = true
+        Task {
+            defer { scheduling = false }
+            do {
+                if alert {
+                    let result = try await store.moveAndAlert(move)
+                    alertUnconfirmed = result == .unconfirmed
+                    moveStatus = result == .scheduled ? "Alert set for " + formatted(move.date) : nil
+                } else {
+                    try store.moveFollowUp(move)
+                    moveStatus = "Moved to " + formatted(move.date)
+                }
+                chosen.removeAll { $0.id == move.entry.id }
+                timeOnly.remove(move.entry.id)
+            } catch { problem = error.localizedDescription }
         }
     }
 

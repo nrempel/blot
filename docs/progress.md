@@ -1470,3 +1470,9 @@ The local suite covered both paths, relaunch, matching, edited messages, other c
 Overdue one-time follow-ups now offer a local deadline suggestion. Confirmation rechecks the account, entry, due time and visible schedule. A changed or elapsed suggestion cannot move the deadline. Calendar copies, Calendar handoffs and repeats stay excluded. The original alert is cleared only after the new time saves.
 
 The local suite passed including a single-item time-only request after relaunch, overlapping appointments, an occupied quarter hour, stale review and unrelated draft preservation. Strict lint, parsing, project checks and all 19 host checks passed. Pending combined native review covers the single row, adding a second item, accessibility sizes, VoiceOver and confirming the alert warning. No hosted tour.
+
+## Keep a reminder when moving a deadline
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53126796275) passed on 7a35fb7. **Move and alert me** now checks permission before moving, revalidates the suggested time and requests one reminder for the saved deadline in its original channel. **Move without alert** retains the quiet path. A scheduling error after saving leaves the deadline in place with an explicit warning. A changed notification target is retired after an in-flight request.
+
+The local Swift suite tested seven paths with controlled notification callbacks, including permission refusal, a schedule change, account retirement, elapsed time, an unconfirmed alert and replacement during delivery. It verified persistence before scheduling and rejected replay. All 19 host checks, strict lint, parsing and project checks passed. Device delivery, VoiceOver, large text and the permission prompt remain pending. No tour.
