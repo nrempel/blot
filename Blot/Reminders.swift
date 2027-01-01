@@ -122,15 +122,24 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
-    static func pendingProactiveIdentifiers(for owner: UUID?) async -> Set<String> {
+    static func pendingProactiveIdentifiers(
+        for owner: UUID?, channels: Set<UUID>
+    ) async -> Set<String> {
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
         let expectedOwner = owner?.uuidString
         return Set(
             requests.compactMap { request -> String? in
                 guard request.identifier.hasPrefix("proactive.") else { return nil }
                 let requestOwner = request.content.userInfo["owner"] as? String
-                guard requestOwner == expectedOwner else { return nil }
-                return request.identifier
+                if requestOwner == expectedOwner { return request.identifier }
+                if requestOwner == nil,
+                    let channelRaw = request.content.userInfo["channel"] as? String,
+                    let channelID = UUID(uuidString: channelRaw),
+                    channels.contains(channelID)
+                {
+                    return request.identifier
+                }
+                return nil
             }
         )
     }

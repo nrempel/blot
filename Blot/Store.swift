@@ -326,9 +326,9 @@ final class Store: ObservableObject {
             ReminderDelegate.cancelProactive(identifiers)
         #endif
     }
-    var pendingProactiveIdentifiers: (UUID?) async -> Set<String> = { owner in
+    var pendingProactiveIdentifiers: (UUID?, Set<UUID>) async -> Set<String> = { owner, channels in
         #if os(iOS)
-            await ReminderDelegate.pendingProactiveIdentifiers(for: owner)
+            await ReminderDelegate.pendingProactiveIdentifiers(for: owner, channels: channels)
         #else
             []
         #endif
@@ -406,7 +406,8 @@ final class Store: ObservableObject {
     ) async {
         guard !tour, !sourceTour, !locked, !identityMismatch else { return }
         let owner = state.owner
-        let existingPending = await pendingProactiveIdentifiers(owner)
+        let channelIDs = Set(state.channels.map(\.id))
+        let existingPending = await pendingProactiveIdentifiers(owner, channelIDs)
         let plan = proactiveScheduler.evaluate(
             workspace: state, now: proactiveNow(), inBackground: inBackground ?? away,
             suppressedTurns: suppressedTurns,

@@ -408,7 +408,7 @@ enum ProactiveChecks {
             otherOwner: [otherAccountID],
         ]
         var relaunchCancelled = [String]()
-        reloaded.pendingProactiveIdentifiers = { owner in pendingByOwner[owner] ?? [] }
+        reloaded.pendingProactiveIdentifiers = { owner, _ in pendingByOwner[owner] ?? [] }
         reloaded.cancelProactive = { relaunchCancelled.append(contentsOf: $0) }
         try await reloaded.setChannelNotifications(
             ChannelNotifications(), in: channelID
@@ -424,7 +424,7 @@ enum ProactiveChecks {
         // Saving a follow-up or changing a routine automatically reconciles proactive updates
         var autoScheduled = [ProactiveNotification]()
         var autoCancelled = [String]()
-        reloaded.pendingProactiveIdentifiers = { _ in [] }
+        reloaded.pendingProactiveIdentifiers = { _, _ in [] }
         reloaded.postProactive = { notice, _ in autoScheduled.append(notice) }
         reloaded.cancelProactive = { autoCancelled.append(contentsOf: $0) }
         reloaded.proactiveNow = { makeDate(2027, 1, 11, 10, 0, timeZone: pacific) }
