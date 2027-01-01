@@ -16,6 +16,9 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var due: Date?
     var done = false
     var calendarCopy: Bool?
+    // Only Plan my day uses this optional time. Ordinary brief context
+    // and Prepare keep the original title and start-only scope.
+    var calendarEnd: Date?
     var calendarReceipt: CalendarReceipt?
     var answerCopy: Bool?
     var copiedBrief: Bool?
@@ -34,7 +37,10 @@ struct BriefItem: Identifiable, Codable, Equatable {
     }
 
     var valid: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 600
+        if let calendarEnd {
+            guard calendarCopy == true, let due, calendarEnd > due else { return false }
+        }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 600
             && (answerCopy != true || (calendarCopy != true && kind != .remit))
             && (kind == .commitment) == (due != nil) && (kind == .commitment || !done)
             && (alertOnRepeat != true || recurrence != nil)
@@ -439,18 +445,23 @@ struct CalendarMoment: Equatable, Identifiable, Sendable {
     let id: UUID
     let title: String
     let start: Date
+    let finish: Date?
 
-    init?(title: String?, start: Date?, now: Date, end: Date, allDay: Bool, cancelled: Bool) {
+    init?(
+        title: String?, start: Date?, now: Date, end: Date, allDay: Bool, cancelled: Bool,
+        finish: Date? = nil
+    ) {
         guard let title, let start, !allDay, !cancelled, start >= now, start < end else { return nil }
         let clean = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard !clean.isEmpty, clean.count <= 600 else { return nil }
         self.id = UUID()
         self.title = clean
         self.start = start
+        self.finish = finish.flatMap { $0 > start ? $0 : nil }
     }
 
     func entry() -> BriefItem {
-        BriefItem(kind: .commitment, text: title, due: start, calendarCopy: true)
+        BriefItem(kind: .commitment, text: title, due: start, calendarCopy: true, calendarEnd: finish)
     }
 }
 
@@ -515,10 +526,13 @@ struct CalendarBatch {
         for item in destination.upcoming {
             if let due = item.due { taken[due, default: []].insert(item.text) }
         }
-        var available = [Date: Set<String>]()
-        for event in current { available[event.start, default: []].insert(event.title) }
+        let available = Dictionary(grouping: current, by: \.start)
         return try events.map { event in
-            guard event.start > now, available[event.start]?.contains(event.title) == true else {
+            guard event.start > now,
+                available[event.start]?.contains(where: {
+                    $0.title == event.title && $0.finish == event.finish
+                }) == true
+            else {
                 throw Problem("An event changed or started. Review Calendar again.")
             }
             guard taken[event.start, default: []].insert(event.title).inserted else {
@@ -626,12 +640,36 @@ struct DayPlan: Identifiable {
     }
 
     /// Compare absolute minutes so repeated local times at the fall clock
-    /// change remain distinct. The source has no duration information.
+    /// change remain distinct. This also covers copies without an end date.
     static func simultaneous(_ entries: [Entry]) -> Set<UUID> {
         let minutes = Dictionary(grouping: entries) {
             Int(floor($0.date.timeIntervalSinceReferenceDate / 60))
         }
         return Set(minutes.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
+    }
+
+    /// A follow-up is a point in time. A Calendar copy spans [start, end).
+    /// One active event with the latest end is enough to mark both sides
+    /// of every overlap, including nested events and equal starts.
+    static func overlaps(_ entries: [Entry]) -> Set<UUID> {
+        let ordered = entries.sorted {
+            if $0.date != $1.date { return $0.date < $1.date }
+            return ($0.item.calendarEnd ?? $0.date) > ($1.item.calendarEnd ?? $1.date)
+        }
+        var active: (id: UUID, end: Date)?
+        var matches = Set<UUID>()
+        for entry in ordered {
+            if let active, entry.date < active.end {
+                matches.insert(active.id)
+                matches.insert(entry.id)
+            }
+            if let end = entry.item.calendarEnd, end > entry.date,
+                end > (active?.end ?? .distantPast)
+            {
+                active = (entry.id, end)
+            }
+        }
+        return matches
     }
 
     static let limit = 8
@@ -682,8 +720,9 @@ struct DayPlan: Identifiable {
                 entry.item.calendarCopy == true
                 ? "Calendar start" : (entry.item.answerCopy == true ? "From an answer" : "Follow-up")
             let title = String(decoding: try encoder.encode(entry.item.text), as: UTF8.self)
-            lines.append(
-                "\(index + 1). " + formatter.string(from: entry.date) + " · " + origin + "\n" + title)
+            var when = formatter.string(from: entry.date)
+            if let end = entry.item.calendarEnd { when += " to " + formatter.string(from: end) }
+            lines.append("\(index + 1). " + when + " · " + origin + "\n" + title)
         }
         let data = Data(lines.joined(separator: "\n\n").utf8)
         guard data.count <= Passage.limit else {

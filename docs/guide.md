@@ -151,7 +151,7 @@ Opening a thread clears just its update. Other results stay marked when you swit
 
 If a public check stopped before returning any commits, open it in **Needs you**. **Check the same dates** repeats the commit read for the exact original window. You can keep chatting while it runs. **Change source or dates** lets you preview another range. For a partial result, inspect the evidence already available before requesting more. Opening the item leaves it pending. A complete read appears in the channel for review.
 
-Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. Blot flags follow-ups due in the same minute on this device. Choose up to eight across channels. Review the exact attachment, then copy it to the first channel. If you were writing there, choose **Save draft and prepare** to set that text aside first. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
+Open **Needs you → Plan my day** when at least two follow-ups are overdue or due within 24 hours in unmuted, active channels. Before you select anything, Blot flags follow-ups due in the same minute and overlaps with copied Calendar events. Back-to-back events are fine. Blot checks only the items on this list, so an empty stretch may still be busy. Choose up to eight across channels. Review the exact attachment, then copy it to the first channel. If you were writing there, choose **Save draft and prepare** to set that text aside first. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
 
 For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
 
@@ -159,7 +159,7 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - Turn on **Alert me when due** for a single local notification on a new follow-up. Allow notifications if prompted. If permission is denied, your follow-up stays saved. You can set an alert later from the brief. This choice applies to the current date only.
 - Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
 - On a future follow-up, tap the calendar-plus button to **Review in Calendar**. Blot suggests a 30-minute event starting at the due time. Check the title, duration and destination calendar in Apple’s editor. Choose **Add** or cancel. The event and your Blot follow-up stay independent. If you see **Save unconfirmed**, check Calendar first. Confirm what you found in the brief. Blot never retries on its own.
-- In **Channel brief → From Calendar**, select titles and start times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
+- In **Channel brief → From Calendar**, review titles, start times and available end times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
 - Tap **Prepare** to draft a question about one follow-up. The brief groups open items under **Overdue**, **Next 24 hours** and **Later**.
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
@@ -172,7 +172,7 @@ The alert repeats every week even if nothing changed. It takes a tap to review t
 
 Repeating keeps the same **Use in replies** setting. Turn on **Alert on future dates** to request one alert for the next date each time you mark an occurrence complete. This starts off. It leaves any alert on the current date unchanged. Review scheduled alerts under **Reminders**. If you complete a follow-up late, skipped dates get no alerts. A denied notification request leaves the follow-up in your brief.
 
-Calendar events are separate. Imported Calendar events keep their original date and can’t repeat in Blot.
+Calendar events are separate. Imported Calendar events can’t repeat in Blot. Changing a copy’s start time removes its end time and leaves Calendar unchanged.
 
 If you edit, reschedule, complete or delete a follow-up after using **Prepare** or **Plan together** in its channel, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
 

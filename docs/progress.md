@@ -1106,3 +1106,9 @@ The portable suite passed with a match beyond 6,000 characters, accent-insensiti
 A correction to a comparison previously had no retry action. The user can now retry just the interrupted correction. The previous response may quote unavailable sources, so it starts off alongside the optional numbered excerpts. The review shows the exact text available to include. Retrying the initial comparison still requires every original excerpt. Retries remain explicit and subject to provider restrictions.
 
 Portable tests inspected the input after an interruption and relaunch, fresh selection of only Answer 2, revoked access during review, an explicit previous response with no available excerpts, cancelled and duplicate confirmations, local attempt history and separate channel and thread drafts. Controlled responses, strict lint, parsing and project checks passed. Include [comparison reply recovery](device-checks.md#retry-a-comparison-reply) in the next combined native build and accessibility review. No live grant or simulator tour was used.
+
+## See overlaps before planning the day
+
+[Portable CI](https://github.com/nrempel/blot/actions/runs/53087754200) passed at 18f584d. From Calendar now shows and rechecks the [EventKit end date](https://developer.apple.com/documentation/eventkit/ekevent/enddate) when available. Plan my day flags overlapping events and follow-ups on the device before selection. Only selected ranges enter the reviewed day plan. Ordinary brief sharing and preparation keep their existing scope.
+
+The local suite, strict formatting, parsing and project checks passed. Coverage includes nested meetings, adjacent meetings, the repeated hour, revalidation before import, persistence and editing a copy. Verify real EventKit access, overnight ranges, VoiceOver and large type in the next combined [device review](device-checks.md#plan-my-day). No new screenshot tour.

@@ -2,6 +2,31 @@ import EventKit
 import EventKitUI
 import SwiftUI
 
+/// Include both zones when a meeting spans a daylight saving transition.
+struct EventTiming: View {
+    let start: Date
+    let end: Date?
+
+    private var label: String {
+        let full = Date.FormatStyle.dateTime.weekday().month().day().hour().minute().timeZone()
+        guard let end else { return start.formatted(full) }
+        guard Calendar.current.isDate(start, inSameDayAs: end) else {
+            return start.formatted(full) + " – " + end.formatted(full)
+        }
+        let clock = Date.FormatStyle.dateTime.hour().minute().timeZone()
+        let zone = TimeZone.current
+        if zone.secondsFromGMT(for: start) != zone.secondsFromGMT(for: end) {
+            return start.formatted(full) + " – " + end.formatted(clock)
+        }
+        let first = start.formatted(.dateTime.weekday().month().day().hour().minute())
+        return first + " – " + end.formatted(clock)
+    }
+
+    var body: some View {
+        Text(verbatim: label)
+    }
+}
+
 private struct CalendarChoice: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
@@ -49,7 +74,7 @@ private actor CalendarReader {
             guard event.calendar?.calendarIdentifier == choice.id else { return nil }
             return CalendarMoment(
                 title: event.title, start: event.startDate, now: now, end: end, allDay: event.isAllDay,
-                cancelled: event.status == .canceled)
+                cancelled: event.status == .canceled, finish: event.endDate)
         }
         try checkAccess()
         return rows.sorted { $0.start < $1.start }
@@ -86,7 +111,7 @@ struct CalendarImport: View {
                     Text("Copy to " + store.channel.name + "?")
                 } footer: {
                     Text(
-                        "Only titles and start times are copied. They stay on your iPhone unless you include them in a request. Calendar changes won’t update these copies."
+                        "Blot copies titles and times. End times help spot overlaps and are included only if you choose these events in Plan my day. Calendar changes won’t update these copies."
                     )
                 }
                 Button("Change selection") { self.review = nil }
@@ -238,7 +263,7 @@ struct CalendarImport: View {
     private func eventDetails(_ event: CalendarMoment) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(event.title).multilineTextAlignment(.leading)
-            Text(event.start, format: .dateTime.weekday().month().day().hour().minute().timeZone())
+            EventTiming(start: event.start, end: event.finish)
                 .font(.subheadline).foregroundStyle(.secondary)
         }.padding(.vertical, 4)
     }

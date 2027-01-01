@@ -191,6 +191,32 @@ func checkAttention() throws {
     let near = BriefItem(kind: .commitment, text: "Same minute", due: now.addingTimeInterval(59))
     simultaneous.channels[0].savedItems?.append(near)
     assert(DayPlan.simultaneous(DayPlan.available(in: simultaneous, at: now)) == [calendar.id, near.id])
+    var timeline = store.state
+    var meeting = calendar
+    meeting.calendarEnd = now.addingTimeInterval(5400)
+    let nested = BriefItem(
+        kind: .commitment, text: "Nested", due: now.addingTimeInterval(900),
+        calendarCopy: true, calendarEnd: now.addingTimeInterval(1800))
+    let adjacent = BriefItem(
+        kind: .commitment, text: "Back to back", due: meeting.calendarEnd,
+        calendarCopy: true, calendarEnd: now.addingTimeInterval(7200))
+    timeline.channels[0].savedItems = [meeting, nested, adjacent]
+    let day = DayPlan.available(in: timeline, at: now)
+    assert(DayPlan.overlaps(available).isEmpty)
+    assert(DayPlan.overlaps(day.reversed()) == [calendar.id, later.id, nested.id])
+    assert(DayPlan.simultaneous(day).isEmpty)
+    let selected = day.filter { $0.id == meeting.id || $0.id == later.id }
+    let timed = try DayPlan(selected, in: timeline, now: now, zone: zone)
+    assert(timed.file.text.contains("01:00 (-04:00) to ") && timed.file.text.contains("01:30 (-05:00)"))
+    assert(!timed.file.text.contains("Nested") && !timed.file.text.contains("Back to back"))
+    rejects { try store.prepareDay(timed, now: now) }
+    var edited = meeting
+    edited.due = now.addingTimeInterval(600)
+    let isolated = Store(localFolder: root.appendingPathComponent("moved"))
+    isolated.channel.savedItems = [meeting]
+    assert(isolated.reviseBrief(in: isolated.channel.id, replacing: meeting, with: edited))
+    assert(isolated.channel.upcoming.first?.calendarEnd == nil)
+    print("Calendar overlaps across channels, clock changes, nested events and adjacent boundaries passed")
     var many = store.state
     many.channels[0].savedItems = (0...DayPlan.limit).map {
         BriefItem(kind: .commitment, text: String($0), due: now)

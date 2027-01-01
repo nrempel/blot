@@ -1356,6 +1356,7 @@ private struct PlanDay: View {
             let available = DayPlan.available(in: store.state, at: clock.date)
             let stale = !chosen.allSatisfy(available.contains)
             let simultaneous = DayPlan.simultaneous(available)
+            let overlaps = DayPlan.overlaps(available)
             List {
                 if let review {
                     Section("Question in " + review.name) {
@@ -1388,10 +1389,10 @@ private struct PlanDay: View {
                     }
                     rows(
                         "Overdue", entries: available.filter { $0.date < clock.date },
-                        simultaneous: simultaneous)
+                        simultaneous: simultaneous, overlaps: overlaps)
                     rows(
                         "Next 24 hours", entries: available.filter { $0.date >= clock.date },
-                        simultaneous: simultaneous)
+                        simultaneous: simultaneous, overlaps: overlaps)
                     Section {
                         Text(
                             "Muted and archived channels stay out. Selecting a title lets you copy it even when Use in replies is off."
@@ -1444,7 +1445,9 @@ private struct PlanDay: View {
         }
     }
 
-    @ViewBuilder private func rows(_ title: String, entries: [DayPlan.Entry], simultaneous: Set<UUID>)
+    @ViewBuilder private func rows(
+        _ title: String, entries: [DayPlan.Entry], simultaneous: Set<UUID>, overlaps: Set<UUID>
+    )
         -> some View
     {
         if !entries.isEmpty {
@@ -1464,12 +1467,12 @@ private struct PlanDay: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: entry.name).font(.subheadline.weight(.semibold))
                                 Text(verbatim: entry.item.text)
-                                Text(
-                                    entry.date,
-                                    format: .dateTime.weekday().month().day().hour().minute().timeZone()
-                                )
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                if simultaneous.contains(entry.id) {
+                                EventTiming(start: entry.date, end: entry.item.calendarEnd)
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                if overlaps.contains(entry.id) {
+                                    Label("Overlapping times", systemImage: "calendar.badge.exclamationmark")
+                                        .font(.footnote.weight(.medium))
+                                } else if simultaneous.contains(entry.id) {
                                     Label(
                                         "Another follow-up at this time",
                                         systemImage: "clock.badge.exclamationmark"

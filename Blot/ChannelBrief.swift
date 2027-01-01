@@ -103,6 +103,18 @@ struct BriefEditor: View {
                     if item.text.count > 600 { Text("Use up to 600 characters.").font(.caption) }
                     if item.kind == .commitment {
                         DatePicker("Due", selection: $date)
+                        if let end = item.calendarEnd {
+                            if date == item.due {
+                                LabeledContent("Ends") {
+                                    Text(end, format: .dateTime.month().day().hour().minute().timeZone())
+                                }
+                            } else {
+                                Text(
+                                    "Changing the start removes the copied end time. Calendar stays unchanged."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                         Toggle("Completed", isOn: $item.done)
                         if canOfferAlert {
                             Toggle("Alert me when due", isOn: $alertAtDue)
@@ -438,9 +450,13 @@ struct ChannelBrief: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         if let date = item.due {
-                            Text(
-                                date.formatted(.relative(presentation: .named)) + " · "
-                                    + date.formatted(date: .abbreviated, time: .shortened))
+                            if let end = item.calendarEnd {
+                                EventTiming(start: date, end: end)
+                            } else {
+                                Text(
+                                    date.formatted(.relative(presentation: .named)) + " · "
+                                        + date.formatted(date: .abbreviated, time: .shortened))
+                            }
                         } else {
                             Text(item.kind.rawValue)
                         }

@@ -235,7 +235,14 @@ import Foundation
             title: title, start: now.addingTimeInterval(seconds), now: now,
             end: now.addingTimeInterval(86400), allDay: false, cancelled: false)!
     }
-    let first = event("First", 60)
+    let finish = now.addingTimeInterval(3600)
+    func timed(_ finish: Date) -> CalendarMoment {
+        CalendarMoment(
+            title: "First", start: now.addingTimeInterval(60), now: now,
+            end: now.addingTimeInterval(86400), allDay: false, cancelled: false, finish: finish)!
+    }
+    let first = timed(finish)
+    assert(timed(first.start).finish == nil && timed(now).finish == nil)
     let hidden = event("Excluded", 90)
     let second = event("Second", 120)
     let rows = [first, hidden, second]
@@ -244,7 +251,7 @@ import Foundation
     assert(CalendarBatch(channel: id, rows: rows, selected: []) == nil)
     assert(CalendarBatch(channel: id, rows: rows, selected: [first.id, UUID()]) == nil)
     assert(batch.events == [first, second])
-    let fresh = [event("Second", 120), event("First", 60)]
+    let fresh = [event("Second", 120), timed(finish)]
     store.channel.draft = "Keep"
     func refuse(_ selection: CalendarBatch, _ refreshed: [CalendarMoment], at date: Date) throws {
         let prior = store.channel.brief
@@ -255,6 +262,8 @@ import Foundation
         assert(store.channel.brief == prior)
     }
     try refuse(batch, [first], at: now)
+    try refuse(batch, [event("First", 60), second], at: now)
+    try refuse(batch, [timed(finish.addingTimeInterval(60)), second], at: now)
     try refuse(batch, [first, event("Changed", 120)], at: now)
     try refuse(batch, [first, event("Second", 125)], at: now)
     try refuse(batch, fresh, at: first.start)
@@ -266,6 +275,17 @@ import Foundation
     let saved = Store(localFolder: folder).channel
     assert(saved.draft == "Keep" && saved.turns.isEmpty)
     assert(saved.upcoming.map(\.text) == ["First", "Second"])
+    let copy = saved.upcoming[0]
+    assert(copy.calendarEnd == finish && saved.upcoming[1].calendarEnd == nil)
+    var invalid = copy
+    invalid.calendarEnd = first.start
+    assert(!invalid.valid)
+    var legacy = copy
+    legacy.calendarEnd = nil
+    let plain = try BriefItem.encodeBackground([legacy])
+    let timedBackground = try BriefItem.encodeBackground([copy])
+    assert(plain == timedBackground && copy.preparation == legacy.preparation)
+    assert(saved.preparation(for: [copy, saved.upcoming[1]]) != nil)
     assert(
         saved.sharedBrief.isEmpty
             && saved.upcoming.allSatisfy {

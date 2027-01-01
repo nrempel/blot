@@ -744,6 +744,8 @@ final class Store: ObservableObject {
         }
         if var value {
             guard value.calendarReceipt == old?.calendarReceipt else { return false }
+            // Moving an imported start never moves the original event.
+            value.calendarEnd = value.due == old?.due ? old?.calendarEnd : nil
             value.inheritReminder(from: old)
             guard value.id == key, next.channels[index].recordBrief(value, now: now, successor: &successor)
             else { return false }
