@@ -1291,7 +1291,12 @@ struct SourceDestination: Equatable {
     }
 
     func reviewableCommits(at date: Date) -> [Evidence]? {
-        guard existing == nil, let check, check.stage == .ready, !check.incomplete,
+        guard let check else { return nil }
+        return reviewableCommits(check, at: date)
+    }
+
+    private func reviewableCommits(_ check: RepositoryCheck, at date: Date) -> [Evidence]? {
+        guard existing == nil, check.stage == .ready, !check.incomplete,
             repo == nil || repo?.caseInsensitiveCompare(check.repo) == .orderedSame,
             check.window.end <= date, check.window.duration > 0,
             let source = try? PublicHistory(check.repo, since: check.window.start, until: check.window.end),
@@ -1305,6 +1310,28 @@ struct SourceDestination: Equatable {
         return rows.map { Evidence(id: $0.id, title: $0.title, url: $0.url, committed: $0.committed) }
     }
 
+    // A shorter preview may advance only from the oldest boundary of a
+    // capped read. Retain a one-second overlap, as for ordinary return checks.
+    func splitReview(_ selection: SourceSelection, now: Date) -> (CommitCheck, PublicHistory)? {
+        guard let check, check.stage == .ready, check.incomplete, check.rows != nil,
+            selection.repo == check.repo, selection.incompleteCommits == false,
+            let window = selection.window, window.start == check.window.start,
+            window.duration >= 2, window.end < check.window.end, check.window.end <= now,
+            let remaining = try? PublicHistory.continuing(
+                check.repo, from: window.end, now: check.window.end),
+            remaining.window.end == check.window.end
+        else { return nil }
+        let prefix = RepositoryCheck(
+            id: UUID(), repo: check.repo, window: window,
+            range: selection.range, stage: .ready, rows: selection.items)
+        guard let rows = reviewableCommits(prefix, at: now) else { return nil }
+        return (
+            CommitCheck(
+                id: prefix.id, repo: check.repo, window: window,
+                result: .reviewed, date: now, commits: rows), remaining
+        )
+    }
+
     var canRestoreQuestion: Bool { file == nil && answers.isEmpty && question != nil }
 }
 
@@ -1313,6 +1340,7 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
     var permission: UUID?
     var alertID: UUID?
     var questionID: UUID?
+    var remainingDates: Bool?
     enum Stage: String, Codable { case reading, linking, ready, paused, failed }
     let id: UUID
     let repo: String
@@ -2099,7 +2127,9 @@ extension Channel {
             kind = issue
         } else {
             guard check.stage == .ready, muteResults != true, archived != true else { return nil }
-            if check.permission == nil {
+            if check.remainingDates == true {
+                guard check.rows != nil else { return nil }
+            } else if check.permission == nil {
                 guard let question = check.questionID,
                     savedDrafts?.contains(where: { $0.id == question }) == true,
                     check.rows != nil

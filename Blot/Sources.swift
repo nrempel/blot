@@ -52,6 +52,7 @@ struct SourceReview: View {
     @State private var changingWindow = false
     @State private var destination: SourceDestination
     @State private var confirmingReview = false
+    @State private var confirmingRemainder = false
     @State private var useSaved = true
     @State private var preview: Preview?
     @State private var problem: String?
@@ -512,6 +513,40 @@ struct SourceReview: View {
                     "Save your place without sending to ChatGPT. You can turn on return checks from the channel title."
                 )
             }
+        } else if let savedCheck, savedCheck == destination.check, savedCheck.incomplete,
+            !store.tour, !store.sourceTour, request == nil, lookup == nil, !choosingTitles,
+            let portion = try? SourceSelection(
+                repo: repo, rows: preview.rows, selected: selection,
+                range: preview.range, incomplete: preview.incomplete, window: preview.window),
+            let (_, remaining) = destination.splitReview(portion, now: .now)
+        {
+            Section {
+                Button("Mark reviewed and continue", systemImage: "arrow.right.circle") {
+                    confirmingRemainder = true
+                }
+                .accessibilityIdentifier("review-and-continue")
+                .confirmationDialog(
+                    "Check the remaining dates?", isPresented: $confirmingRemainder,
+                    titleVisibility: .visible
+                ) {
+                    Button("Save and check remaining dates") {
+                        do {
+                            try store.reviewAndContinue(portion, to: destination)
+                            dismiss()
+                        } catch { problem = error.localizedDescription }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(
+                        "Save the complete list for " + preview.range
+                            + ". Replace the partial result with a new read of up to 40 commits from " + repo
+                            + " for " + remaining.range + ". Your drafts stay here.")
+                }
+            } footer: {
+                Text(
+                    "Keep these commits in Saved checks. GitHub receives the repository and remaining dates, including one second of overlap. Nothing goes to ChatGPT."
+                )
+            }
         }
     }
 
@@ -562,6 +597,10 @@ struct SourceReview: View {
                     Image(systemName: "pencil")
                 }.multilineTextAlignment(.leading)
             }.accessibilityHint("Change source or dates")
+            if savedCheck?.remainingDates == true {
+                Text("Attaching includes only this period. Earlier commits stay in Saved checks.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if preview.incomplete {
                 Label("Partial coverage. Other changes may exist.", systemImage: "exclamationmark.circle")
                 if let window = preview.window, let shorter = PublicHistory.earlierHalf(repo, window: window)

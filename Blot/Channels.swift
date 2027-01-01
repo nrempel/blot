@@ -588,8 +588,13 @@ private struct ReturnCheckSettings: View {
                                 systemImage: "arrow.turn.down.left")
                         }
                     }
-                    if let prior = store.channel.nextReview(for: repo, now: .now) {
+                    if let prior = store.channel.nextReview(
+                        for: repo, now: .now, watching: store.channel.onReturn?.alert)
+                    {
                         LabeledContent("Check since") { Text(prior.through.formatted()) }
+                        if let next = prior.nextReviewedStart {
+                            LabeledContent("Next reviewed period starts") { Text(next.formatted()) }
+                        }
                     } else {
                         Text("Waiting for a complete review.")
                     }

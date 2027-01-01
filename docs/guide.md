@@ -151,6 +151,8 @@ To narrow a long review, choose **Select by title** and enter a phrase. Blot sea
 
 For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Reviewed before** marks a commit that also appeared in a complete review in this channel. A commit without a label may still be familiar. **Preview earlier half** narrows a partial result.
 
+**Work through a busy period.** Open a partial commit check saved in the channel. Choose **Preview earlier half** until the earlier list is complete. Read it and leave all titles selected. **Mark reviewed and continue** shows the remaining dates before you start another read. Blot saves the reviewed list in **Saved checks** and checks only the rest of the original period, with one second of overlap. Repeat if the new list is still partial. If the next read fails, **Check the same dates** retries just that part. The original question stays in Saved drafts. Attaching a later result includes only the titles selected from that result.
+
 ### Check for changes when you return
 
 You can start without ChatGPT. Choose **Check in channel** or **Save question and check**. Open the finished check, read the commit list and leave every title selected. Choose **Mark as reviewed** and confirm. The repository stays in this channel. Open **Saved checks** under the channel title to revisit the links. Your question stays in Saved drafts if you saved it. A partial commit list can’t start a return check.

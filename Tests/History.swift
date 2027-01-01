@@ -1810,3 +1810,103 @@ extension HistoryChecks {
             "commits. Partial:", result.partial)
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func splitReview(live: Bool = false) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let repo = live ? "nrempel/blot" : "example/review"
+        let now = Date()
+        let source = try PublicHistory(repo, since: now.addingTimeInterval(-6 * 3600), until: now)
+        let id = store.channel.id
+        let question = SavedDraft(text: "What changed?")
+        store.channel.savedDrafts = [question]
+        store.channel.draft = "Keep writing"
+        let sha = String(repeating: "a", count: 40)
+        let row = Evidence(
+            id: sha, title: "Earlier", url: URL(string: "https://github.com/\(repo)/commit/\(sha)")!)
+        let first = live ? try await source.read() : PublicHistory.Result(rows: [row], incomplete: true)
+        guard first.incomplete else { throw Problem("Choose a busier period for the split review check.") }
+        store.channel.repositoryCheck = RepositoryCheck(
+            questionID: question.id, id: UUID(), repo: repo,
+            window: source.window, range: source.range, stage: .ready, rows: first.rows, incomplete: true)
+        let destination = SourceDestination(store.channel, owner: store.state.owner)
+        var prefix = PublicHistory.earlierHalf(repo, window: source.window)!
+        var data = live ? try await prefix.read() : PublicHistory.Result(rows: [row], incomplete: false)
+        for _ in 0..<3 where data.incomplete {
+            prefix = PublicHistory.earlierHalf(repo, window: prefix.window)!
+            data = try await prefix.read()
+        }
+        let selection = try SourceSelection(
+            repo: repo, rows: data.rows, selected: Set(data.rows.map(\.id)),
+            range: prefix.range, incomplete: data.incomplete, window: prefix.window)
+        var calls = 0
+        let read: PublicHistory.Read = { request in
+            calls += 1
+            let url = request.url!
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+            let iso = ISO8601DateFormatter()
+            assert(
+                query.first { $0.name == "since" }?.value
+                    == iso.string(from: prefix.window.end.addingTimeInterval(-1)))
+            assert(query.first { $0.name == "until" }?.value == iso.string(from: source.window.end))
+            assert(url.path.hasSuffix("/commits") && request.httpBody == nil)
+            if live { return try await NoRedirect.session.data(for: request) }
+            if calls == 1 { throw URLError(.notConnectedToInternet) }
+            return (
+                Data("[]".utf8),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let partial = try SourceSelection(
+            repo: repo, rows: [row], selected: [sha],
+            range: prefix.range, incomplete: true, window: prefix.window)
+        rejects { try store.reviewAndContinue(partial, to: destination, read: read) }
+        let later = try SourceSelection(
+            repo: repo, rows: [row], selected: [sha],
+            range: prefix.range, incomplete: false,
+            window: DateInterval(start: prefix.window.start.addingTimeInterval(1), end: prefix.window.end))
+        rejects { try store.reviewAndContinue(later, to: destination, read: read) }
+        store.state.owner = UUID()
+        rejects { try store.reviewAndContinue(selection, to: destination, read: read) }
+        store.state.owner = nil
+        assert(calls == 0 && store.channel.commitChecks == nil)
+        try store.reviewAndContinue(selection, to: destination, read: read)
+        rejects { try store.reviewAndContinue(selection, to: destination, read: read) }
+        func wait(_ client: Store) async throws -> RepositoryCheck {
+            let end = Date().addingTimeInterval(120)
+            while client.channel.repositoryCheck?.active == true {
+                guard Date() < end else { throw Problem.invalid }
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            return client.channel.repositoryCheck!
+        }
+        let next = try await wait(store)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.nextReview(for: repo, now: now)?.through == prefix.window.end)
+        assert(restored.channel.commitChecks?.first?.commits?.map(\.id) == data.rows.map(\.id))
+        assert(restored.channel.repositoryCheck == next && next.questionID == question.id)
+        if !live {
+            assert(next.stage == .failed && calls == 1)
+            try restored.repeatCommitRead(next, in: id, read: read)
+            _ = try await wait(restored)
+            assert(calls == 2)
+        }
+        guard let done = restored.channel.repositoryCheck, done.stage == .ready, let rows = done.rows else {
+            throw Problem(restored.channel.repositoryCheck?.message ?? "No remaining commits returned.")
+        }
+        assert(done.remainingDates == true && done.questionID == question.id && done.window == next.window)
+        assert(restored.channel.repositoryAttention(owner: nil) != nil)
+        assert(restored.channel.draft == "Keep writing" && restored.channel.savedDrafts == [question])
+        assert(restored.channel.turns.isEmpty && restored.channel.selection == nil)
+        if !done.incomplete {
+            try restored.markCommitsReviewed(
+                SourceDestination(restored.channel, owner: nil), selected: Set(rows.map(\.id)))
+            assert(restored.channel.nextReview(for: repo, now: now)?.through == source.window.end)
+        }
+        print(
+            live ? "Live" : "Fixture", "split review saved", data.rows.count, "and checked", rows.count,
+            "remaining commits. Partial:", done.incomplete)
+    }
+}

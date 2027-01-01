@@ -2050,12 +2050,25 @@ final class Store: ObservableObject {
         try startRepositoryCheck(source, in: destination, automatic: nil, replacing: check, read: read)
     }
 
+    func reviewAndContinue(
+        _ selection: SourceSelection, to reviewed: SourceDestination,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        guard !sourceTour, reviewed == SourceDestination(channel, owner: state.owner),
+            let check = reviewed.check, let (record, remaining) = reviewed.splitReview(selection, now: .now)
+        else { throw Problem("Review the complete earlier period in its original channel.") }
+        try startRepositoryCheck(
+            remaining, in: reviewed.channel, automatic: nil,
+            replacing: check, reviewedPrefix: record, read: read)
+    }
+
     private func startRepositoryCheck(
         _ source: PublicHistory, in destination: UUID,
         automatic: (
             permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date, background: Bool
         )?,
         replacing: RepositoryCheck? = nil,
+        reviewedPrefix: CommitCheck? = nil,
         command: String? = nil,
         question: DraftToSave? = nil,
         read: @escaping PublicHistory.Read
@@ -2072,6 +2085,12 @@ final class Store: ObservableObject {
         var check = RepositoryCheck(id: UUID(), repo: source.repo, window: source.window, range: source.range)
         var next = state
         check.questionID = replacing?.questionID
+        check.remainingDates = replacing?.remainingDates
+        if let reviewedPrefix {
+            check.remainingDates = true
+            next.channels[index].commitChecks = [reviewedPrefix] + (next.channels[index].commitChecks ?? [])
+            if next.channels[index].repo == nil { next.channels[index].repo = source.repo }
+        }
         if let command {
             guard next.channels[index].draft == command else { throw Problem.invalid }
             next.channels[index].draft = ""

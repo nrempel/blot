@@ -328,6 +328,7 @@ try await HistoryChecks.checkPublicRefresh()
 try await HistoryChecks.checkPause()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.quietChecks()
+try await HistoryChecks.splitReview()
 try await HistoryChecks.checkProblemAlerts()
 try await InferenceChecks.run()
 try await InferenceChecks.checkWeb()
@@ -634,6 +635,7 @@ do {
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
+    if CommandLine.arguments.contains("--live-split") { try await HistoryChecks.splitReview(live: true) }
     if CommandLine.arguments.contains("--live-question") {
         try await HistoryChecks.publicQuestion(live: true)
     }

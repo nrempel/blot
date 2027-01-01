@@ -416,3 +416,7 @@ Use the [private inspection setup](../Host/README.md#choose-a-screen) with two a
 ## Return to a private browser question (Debug)
 
 Follow the [private pairing instructions](../Host/README.md#pair-a-debug-iphone-over-private-https). Start with a plain draft and turn on **Save question with this read** and **Reconnect after closing**. Schedule a supported page, write a second draft, switch channels and reopen after the read. Verify that the selected channel and its composer stay put. In **Needs you**, review the original question and page address. With VoiceOver and large text, distinguish **Attach to saved question** from **Attach**. Choose the former and verify the original draft and reviewed page appear together, the second draft is saved and nothing sends. Repeat after deleting the saved question and check the shortcut disappears.
+
+## Catch up on a busy public source
+
+Save a question with a check spanning more than 40 public commits. Open the partial result in **Needs you**. Use **Preview earlier half** until complete. Deselect one title and verify **Mark reviewed and continue** disappears. Select all, read both ranges with VoiceOver and cancel. Reopen the original partial result, repeat and confirm. Switch channels. Check that **Saved checks** contains the earlier period and the pending result ends on the original end date. Test disconnection during the new read. After relaunch retry that range only. Check that the saved question and newer composer text survive.
