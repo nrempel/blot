@@ -7,7 +7,8 @@ enum ProactiveChecks {
         checkPrivacy()
         checkDeepLinkRouting()
         try await checkStorePermissionsAndPersistence()
-        print("Proactive updates scheduling, deduplication, quiet hours, privacy and deep-link routing passed")
+        print(
+            "Proactive updates scheduling, deduplication, quiet hours, privacy and deep-link routing passed")
     }
 
     private static func makeDate(
@@ -16,9 +17,10 @@ enum ProactiveChecks {
     ) -> Date {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
-        return cal.date(from: DateComponents(
-            timeZone: timeZone, year: year, month: month, day: day, hour: hour, minute: minute, second: 0
-        ))!
+        return cal.date(
+            from: DateComponents(
+                timeZone: timeZone, year: year, month: month, day: day, hour: hour, minute: minute, second: 0
+            ))!
     }
 
     private static func checkQuietHours() {
@@ -88,7 +90,8 @@ enum ProactiveChecks {
         let finishedTurn = Turn(prompt: "Investigate trials", workers: [w1, w2])
 
         // Decision turn: one worker blocked while sibling is still running -> needsDecision fires
-        var blockedWorker = Worker(title: "Analytics", instructions: ["Check metrics"], note: "Access expired")
+        var blockedWorker = Worker(
+            title: "Analytics", instructions: ["Check metrics"], note: "Access expired")
         blockedWorker.phase = .blocked
         let runningWorker = Worker(title: "Release notes", instructions: ["Read notes"], note: "Working")
         let decisionTurn = Turn(prompt: "Compare conversion", workers: [blockedWorker, runningWorker])
@@ -242,7 +245,8 @@ enum ProactiveChecks {
         let plan = scheduler.evaluate(workspace: workspace, now: Date())
         assert(plan.schedule.count == 2)
         for notice in plan.schedule {
-            let serialized = ([notice.identifier, notice.body] + notice.userInfo.values).joined(separator: " ")
+            let serialized = ([notice.identifier, notice.body] + notice.userInfo.values).joined(
+                separator: " ")
             assert(!serialized.contains(secret))
             assert(!serialized.contains(privateChannelName))
             assert(!serialized.contains("salary"))
@@ -261,8 +265,10 @@ enum ProactiveChecks {
         blocked.phase = .blocked
         let decisionTurn = Turn(prompt: "Check analytics", workers: [blocked])
 
-        let followUp = BriefItem(kind: .commitment, text: "Review renewal", due: Date().addingTimeInterval(3600))
-        var doneFollowUp = BriefItem(kind: .commitment, text: "Already done", due: Date().addingTimeInterval(3600))
+        let followUp = BriefItem(
+            kind: .commitment, text: "Review renewal", due: Date().addingTimeInterval(3600))
+        var doneFollowUp = BriefItem(
+            kind: .commitment, text: "Already done", due: Date().addingTimeInterval(3600))
         doneFollowUp.done = true
         studio.savedItems = [followUp, doneFollowUp]
 
@@ -395,8 +401,10 @@ enum ProactiveChecks {
         // Reload from disk verifies persistence
         let reloaded = Store(localFolder: dir)
         assert(reloaded.state.quietHours == quiet)
-        assert(reloaded.channel.notifications == ChannelNotifications(
-            workFinished: true, needsDecision: true, dueReminders: true))
+        assert(
+            reloaded.channel.notifications
+                == ChannelNotifications(
+                    workFinished: true, needsDecision: true, dueReminders: true))
 
         // Disabling all updates after relaunch cancels stale pending OS requests
         // for the active owner without cancelling another account's pending requests.

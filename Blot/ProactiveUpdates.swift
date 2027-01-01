@@ -299,14 +299,18 @@ struct ProactiveScheduler {
             if prefs.dueReminders {
                 for item in channel.upcoming {
                     guard let dueDate = item.due else { continue }
-                    let key = "due.\(channel.id.uuidString).\(item.reminderID.uuidString).\(Int(dueDate.timeIntervalSince1970))"
+                    let key =
+                        "due.\(channel.id.uuidString).\(item.reminderID.uuidString).\(Int(dueDate.timeIntervalSince1970))"
                     let deliverAt: Date?
                     if dueDate <= now {
-                        if !inBackground && workspace.selected == channel.id && !quiet.isQuiet(at: now, calendar: calendar) {
+                        if !inBackground && workspace.selected == channel.id
+                            && !quiet.isQuiet(at: now, calendar: calendar)
+                        {
                             deliveredKeys.insert(key)
                             continue
                         }
-                        deliverAt = quiet.isQuiet(at: now, calendar: calendar)
+                        deliverAt =
+                            quiet.isQuiet(at: now, calendar: calendar)
                             ? quiet.nextDeliveryDate(after: now, calendar: calendar)
                             : nil
                     } else {
@@ -325,15 +329,19 @@ struct ProactiveScheduler {
 
                 if let rule = channel.onReturn, let nextRun = rule.next {
                     let effectiveDue = max(nextRun, rule.pausedUntil ?? .distantPast)
-                    let key = "due.routine.\(channel.id.uuidString).\(rule.id.uuidString).\(Int(effectiveDue.timeIntervalSince1970))"
+                    let key =
+                        "due.routine.\(channel.id.uuidString).\(rule.id.uuidString).\(Int(effectiveDue.timeIntervalSince1970))"
                     let deliverAt: Date?
                     if effectiveDue <= now {
-                        if !inBackground && workspace.selected == channel.id && !quiet.isQuiet(at: now, calendar: calendar) {
+                        if !inBackground && workspace.selected == channel.id
+                            && !quiet.isQuiet(at: now, calendar: calendar)
+                        {
                             // User is already looking at this channel in foreground.
                             deliveredKeys.insert(key)
                             deliverAt = nil
                         } else {
-                            deliverAt = quiet.isQuiet(at: now, calendar: calendar)
+                            deliverAt =
+                                quiet.isQuiet(at: now, calendar: calendar)
                                 ? quiet.nextDeliveryDate(after: now, calendar: calendar)
                                 : nil
                             let notice = ProactiveNotification(
@@ -378,7 +386,8 @@ struct ProactiveScheduler {
                 continue
             }
 
-            let deferred = quiet.isQuiet(at: now, calendar: calendar)
+            let deferred =
+                quiet.isQuiet(at: now, calendar: calendar)
                 ? quiet.nextDeliveryDate(after: now, calendar: calendar)
                 : nil
 

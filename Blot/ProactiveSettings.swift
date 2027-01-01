@@ -120,7 +120,8 @@ struct ProactiveUpdatesSettings: View {
                             get: { quietHours.date(forMinutes: quietHours.startMinutes) },
                             set: { date in
                                 var next = quietHours
-                                next.startMinutes = QuietHours.minutes(from: date, timeZone: quietHours.timeZone)
+                                next.startMinutes = QuietHours.minutes(
+                                    from: date, timeZone: quietHours.timeZone)
                                 store.setQuietHours(next)
                             }
                         ),
@@ -134,7 +135,8 @@ struct ProactiveUpdatesSettings: View {
                             get: { quietHours.date(forMinutes: quietHours.endMinutes) },
                             set: { date in
                                 var next = quietHours
-                                next.endMinutes = QuietHours.minutes(from: date, timeZone: quietHours.timeZone)
+                                next.endMinutes = QuietHours.minutes(
+                                    from: date, timeZone: quietHours.timeZone)
                                 store.setQuietHours(next)
                             }
                         ),
