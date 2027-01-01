@@ -329,7 +329,7 @@ final class Store: ObservableObject {
     }
 
     private func cancelAttemptOptions(for workers: Set<UUID>) {
-        if let window = responseWindow, workers.contains(window.route.worker) { cancelWindow() }
+        if let window = responseWindow, !workers.isDisjoint(with: window.workers) { cancelWindow() }
         guard !resultAlerts.isEmpty else { return }
         resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
     }
@@ -1719,7 +1719,7 @@ final class Store: ObservableObject {
     ) -> Bool {
         guard !away, !tour, !sourceTour, !locked, !identityMismatch, !suspended,
             responseWindow == nil, state.selected == window.route.channel,
-            jobs[window.route.worker] != nil, window.current(in: state), save()
+            window.workers.allSatisfy({ jobs[$0] != nil }), window.current(in: state), save()
         else { return false }
         guard
             let end = begin({ [weak self] in
@@ -1737,7 +1737,7 @@ final class Store: ObservableObject {
     ) async {
         func eligible() -> Bool {
             !Task.isCancelled && !away && !locked && !identityMismatch && !suspended
-                && responseWindow == window && window.current(in: state)
+                && !window.paired && responseWindow == window && window.current(in: state)
                 && state.selected == window.route.channel && channel.muteResults != true
                 && channel.archived != true
         }
@@ -1792,12 +1792,12 @@ final class Store: ObservableObject {
     func enterBackground() {
         away = true
         guard let window = responseWindow, window.current(in: state),
-            jobs[window.route.worker] != nil, !suspended, !identityMismatch
+            window.workers.allSatisfy({ jobs[$0] != nil }), !suspended, !identityMismatch
         else {
             interrupt()
             return
         }
-        if !pauseExcept(window.route.worker) { interrupt() }
+        if !pauseExcept(window.workers) { interrupt() }
     }
 
     func enterForeground() {
@@ -1809,10 +1809,10 @@ final class Store: ObservableObject {
 
     @discardableResult func interrupt() -> Bool {
         defer { cancelWindow() }
-        return pauseExcept(nil)
+        return pauseExcept([])
     }
 
-    private func pauseExcept(_ allowed: UUID?) -> Bool {
+    private func pauseExcept(_ allowed: Set<UUID>) -> Bool {
         direction = nil
         pendingReview = nil
         draftReview = nil
@@ -1822,7 +1822,7 @@ final class Store: ObservableObject {
         returnPass = nil
         for task in repositoryJobs.values { task.cancel() }
         repositoryJobs.removeAll()
-        for id in Array(jobs.keys) where id != allowed { jobs.removeValue(forKey: id)?.cancel() }
+        for id in Array(jobs.keys) where !allowed.contains(id) { jobs.removeValue(forKey: id)?.cancel() }
         for i in state.channels.indices { state.channels[i].pauseRunning(except: allowed) }
         return save()
     }
@@ -3454,7 +3454,7 @@ final class Store: ObservableObject {
                             guard !self.away else { throw Problem.interrupted }
                             try grant.check()
                             let calculation = try call.calculate()
-                            if self.responseWindow?.route.worker == worker.id { self.cancelWindow() }
+                            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
                             guard
                                 self.state.update(
                                     worker.id, generation: worker.generation,
@@ -3532,10 +3532,10 @@ final class Store: ObservableObject {
             if !Task.isCancelled {
                 jobs[worker.id] = nil
                 let window = responseWindow
-                let covered = window?.route.worker == worker.id && window?.generation == worker.generation
+                let covered = window?.covers(worker) == true
                 if covered, away, let window,
                     let i = state.channels.firstIndex(where: { $0.id == window.route.channel }),
-                    let result = window.route.resolve(in: state.channels[i]),
+                    let result = state.channels[i].workers.first(where: { $0.id == worker.id }),
                     result.generation == worker.generation,
                     state.channels[i].muteResults != true || result.phase == .blocked
                 {
@@ -3543,7 +3543,19 @@ final class Store: ObservableObject {
                     state.channels[i].unread = state.selected != window.route.channel
                 }
                 let saved = save()
-                if covered, let window { await finishWindow(window, saved: saved) }
+                if covered, let window {
+                    if let remaining = window.remaining(after: worker) {
+                        if saved {
+                            responseWindow = remaining
+                        } else if away {
+                            interrupt()
+                        } else {
+                            cancelWindow()
+                        }
+                    } else {
+                        await finishWindow(window, saved: saved)
+                    }
+                }
                 #if targetEnvironment(simulator)
                     if saved, let archive {
                         SessionMilestone.verifyAnswer(

@@ -42,7 +42,7 @@ Apple’s [SwiftUI background tasks](https://developer.apple.com/videos/play/wwd
 
 The [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) excludes the Responses `background` field. Blot omits it. A separate [UIKit execution extension](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) can give an app a short opportunity to finish an existing network task. Time is discretionary and ends on expiration. It cannot relaunch Blot, resume after termination or run a routine.
 
-The [private continuation check](device-checks.md#finish-one-open-response) is available only with an explicit launch argument on a simulator or Debug build. It covers one acknowledged response in one thread, excludes hosted web search and does not allow another model round. A background transition pauses the other tasks. Normal builds retain foreground-only behavior. Physical device timing, expiration, lock and recovery remain unverified.
+The [private continuation check](device-checks.md#finish-one-open-response) is available only with an explicit launch argument on a simulator or Debug build. It can cover one acknowledged reply or, with explicit approval, both open replies in the same assignment. They share one UIKit allowance. A completed reply releases its place without extending the deadline. Other tasks pause when the app enters the background. Hosted web search, new tool calls and further model requests are excluded while away. Normal builds retain foreground-only behavior. Physical device timing, expiration, lock and recovery remain unverified.
 
 ## Web search in the private simulator
 

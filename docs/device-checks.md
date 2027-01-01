@@ -135,10 +135,16 @@ Select both results in reverse order. Check their numbers and excerpts at access
 
 On a private Mac use `python3 scripts/sign-in.py --verify-continuation`. For a signed Debug build on an iPhone, use the launch argument `--verify-continuation`. The simulator alone cannot prove actual iOS scheduling. Use a test account with a plan grant. These requests use the account’s allowance.
 
-1. Start a long text response with independent review. Open one worker thread after text starts. Choose **Try to finish if I leave** and confirm **Allow once**. Check that declining or turning it off leaves the foreground stream running.
+1. Start a long text response with independent review. Open one worker thread after text starts. Choose **Try to finish if I leave** and confirm **Allow once** or **Just this reply** if the review has also started. Check that declining or turning it off leaves the foreground stream running.
 2. With permission active, switch to another app. Return after a few seconds. The independent worker should pause. If the selected response finished, check its text and status. Otherwise it can continue in the foreground until your next exit. Check the separate drafts and the earlier instruction.
 3. Repeat with a response long enough to exceed the system allowance, then separately with a locked phone and with force quit. On relaunch, verify completed text or the last checkpoint and a paused request. Check that no new request starts. Ordinary suspension, denial and cancellation can all occur.
 4. Verify that steering, stopping, changing accounts or deleting the assignment ends the permission. Confirm no device-clock operation or automatic second request starts while away. Test without the flag to verify that all open streams pause.
+
+### Keep two open replies together
+
+With the same private flag, start a request with **Add independent review** and wait for both replies to start. Open either thread, choose **Try to finish if I leave → Both replies** and check that both threads let you revoke the same permission. No alert toggle should appear while both replies are pending. Start an unrelated request, then leave Blot. The unrelated request should pause.
+
+Check both completion orders. If iOS allows enough time, review both results in the original channel. If time expires after one finishes, check its complete answer and the saved partial text of the other after relaunch. Verify that a tool request while away runs no tool and sends no new request. Stop either worker before leaving and check that extra time is off for both. If one reply finishes while the confirmation is open, approving the stale pair must fail. A new attempt needs fresh consent.
 
 ### Optional alert while away
 

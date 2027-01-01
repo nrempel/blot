@@ -1056,17 +1056,26 @@ struct FollowStream: ViewModifier {
         @Environment(\.scenePhase) private var phase
         let route: WorkerRoute
         let worker: Worker
-        @State private var confirming: ResponseWindow?
+        private struct Choice {
+            let single: ResponseWindow
+            let pair: ResponseWindow?
+        }
+        @State private var confirming: Choice?
         @State private var requestingAlert = false
 
         var body: some View {
             if let active = store.responseWindow {
-                if active.route == route {
+                if active.route.turn == route.turn && active.covers(worker) {
                     Button("Turn off extra time", systemImage: "hourglass") {
                         store.cancelWindow()
                     }.buttonStyle(.bordered)
-                    Text("iOS may pause this response when time runs out.").font(.footnote)
-                    if store.channel.muteResults != true && store.channel.archived != true {
+                    if active.paired {
+                        Text("Both replies share this time. Turning it off applies to both.")
+                            .font(.footnote)
+                    } else {
+                        Text("iOS may pause this response when time runs out.").font(.footnote)
+                    }
+                    if !active.paired && store.channel.muteResults != true && store.channel.archived != true {
                         Toggle(
                             "Alert me if it finishes while I’m away",
                             isOn: Binding(
@@ -1089,21 +1098,33 @@ struct FollowStream: ViewModifier {
                 }
             } else if let window = ResponseWindow(route: route, worker: worker) {
                 Button("Try to finish if I leave", systemImage: "hourglass") {
-                    confirming = window
+                    confirming = Choice(single: window, pair: window.includingReview(in: store.channel))
                 }.buttonStyle(.bordered)
                     .deferReminderNavigation(while: confirming != nil)
                     .alert(
-                        "Allow extra time for this response?",
+                        confirming?.pair == nil
+                            ? "Allow extra time for this response?" : "Which replies can keep going?",
                         isPresented: Binding(
                             get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                         presenting: confirming
                     ) { choice in
-                        Button("Allow once") { allow(choice) }
+                        if let pair = choice.pair {
+                            Button("Both replies") { allow(pair) }
+                            Button("Just this reply") { allow(choice.single) }
+                        } else {
+                            Button("Allow once") { allow(choice.single) }
+                        }
                         Button("Cancel", role: .cancel) {}
-                    } message: { _ in
-                        Text(
-                            "This iPhone can keep receiving the current response briefly on your ChatGPT plan. Other tasks pause. No new requests or tools will start. iOS can stop it at any time. Returning to Blot ends this permission."
-                        )
+                    } message: { choice in
+                        if choice.pair != nil {
+                            Text(
+                                "This reply and its independent review have started. This iPhone can briefly receive one or both on your ChatGPT plan. Other work pauses. No new requests or tools will start. Permission ends when you return or iOS stops it."
+                            )
+                        } else {
+                            Text(
+                                "This iPhone can keep receiving the current response briefly on your ChatGPT plan. Other tasks pause. No new requests or tools will start. iOS can stop it at any time. Returning to Blot ends this permission."
+                            )
+                        }
                     }
             }
         }

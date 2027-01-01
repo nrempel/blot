@@ -2241,7 +2241,8 @@ extension WorkerChecks {
             #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Beginning"}]},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
         var ended = 0
         var expire: (@MainActor () -> Void)?
-        func start(_ text: String, parallel: Bool = false) async throws -> ResponseWindow {
+        func start(_ text: String, parallel: Bool = false, both: Bool = false) async throws -> ResponseWindow
+        {
             store.channel.draft = text
             store.channel.parallelReview = parallel
             store.submit()
@@ -2253,7 +2254,17 @@ extension WorkerChecks {
             assert(ResponseWindow(route: route, worker: turn.workers[0]) == nil)
             wire.calls[text]!.yield(partial)
             try await Responses.waitFor { route.resolve(in: store.channel)?.answer == "Beginning" }
-            let choice = ResponseWindow(route: route, worker: route.resolve(in: store.channel)!)!
+            var choice = ResponseWindow(route: route, worker: route.resolve(in: store.channel)!)!
+            assert(choice.includingReview(in: store.channel) == nil)
+            if both {
+                wire.calls[text + "-review"]!.yield(partial)
+                try await Responses.waitFor { store.channel.turns.last?.workers.last?.answer == "Beginning" }
+                choice = choice.includingReview(in: store.channel)!
+                var stale = store.state
+                let index = stale.channels[0].turns.count - 1
+                stale.channels[0].turns[index].workers[1].generation = UUID()
+                assert(!choice.current(in: stale))
+            }
             assert(!store.allowFinish(choice) { _ in nil })
             assert(
                 store.allowFinish(choice) { expiration in
@@ -2353,6 +2364,51 @@ extension WorkerChecks {
             store.enterBackground()
             assert(store.channel.runningCount == 0 && store.channel.workers.last?.phase == .paused)
             store.enterForeground()
+            let pair = try await start("Both", parallel: true, both: true)
+            await store.setWindowAlert(true, for: pair) { fatalError() }
+            store.channel.draft = "Unrelated"
+            store.submit()
+            try await Responses.waitFor { wire.calls["Unrelated"] != nil }
+            store.enterBackground()
+            assert(
+                store.channel.runningCount == 2 && store.channel.turns.last?.workers.first?.phase == .paused)
+            wire.calls["Both"]!.yield(done)
+            try await Responses.waitFor { store.responseWindow?.paired == false }
+            assert(ended == 6 && store.responseWindow?.route.worker != pair.route.worker)
+            assert(store.responseWindow?.id == pair.id)
+            wire.calls["Both-review"]!.yield(done)
+            try await Responses.waitFor { store.responseWindow == nil }
+            let restored = Store(localFolder: root).channel
+            let answers = restored.turns.first { $0.id == pair.route.turn }!.workers
+            assert(
+                answers.count == 2
+                    && answers.allSatisfy { $0.phase == .finished && $0.answer == "Beginning to end." })
+            assert(pair.workers.isSubset(of: Set(restored.changes.map { $0.route.worker })))
+            assert(ended == 7 && notices.count == 2)
+            store.enterForeground()
+
+            let expiring = try await start("One left", parallel: true, both: true)
+            store.enterBackground()
+            wire.calls["One left-review"]!.yield(done)
+            try await Responses.waitFor { store.responseWindow?.paired == false }
+            assert(store.responseWindow?.route == expiring.route)
+            expire?()
+            expire?()
+            assert(ended == 8 && store.channel.runningCount == 0)
+            let recovered = Store(localFolder: root).channel.turns.last!.workers
+            assert(recovered[0].phase == .paused && recovered[0].answer == "Beginning")
+            assert(recovered[1].phase == .finished)
+            store.enterForeground()
+            let stopping = try await start("Stop either", parallel: true, both: true)
+            store.stop(store.channel.turns.last!.workers[1])
+            assert(store.responseWindow == nil && ended == 9)
+            assert(!store.allowFinish(stopping) { _ in fatalError() })
+            store.enterBackground()
+            assert(store.channel.runningCount == 0)
+            store.enterForeground()
+            print(
+                "Paired replies share one allowance, pause unrelated work and restore either completion order"
+            )
             for pipe in wire.calls.values { pipe.finish() }
         }
         print(
