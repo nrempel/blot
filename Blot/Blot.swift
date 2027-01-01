@@ -1007,7 +1007,9 @@ struct Conversation: View {
                             }
                             .padding(.horizontal, 20)
                             .id(turn.id)
+                            WriteReviews(channel: channel, turn: turn.id)
                         }
+                        WriteReviews(channel: channel, turn: nil)
                         Color.clear.frame(height: 16).id("end")
                     }.scrollTargetLayout().padding(.top, 16)
                 }

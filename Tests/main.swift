@@ -333,6 +333,7 @@ assert(library.reviewed(newer, in: destination.id) == nil)
 print("Explicit result sharing, isolation, grant rotation and stale revision checks passed")
 
 try StorageChecks.run()
+try await WriteChecks.run()
 try await HistoryChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.resumePulls()
