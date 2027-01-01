@@ -170,7 +170,7 @@ struct AuthChallenge: Equatable {
     /// Authorization servers named by protected resource metadata. The
     /// document must describe exactly this resource.
     func authorizationServers(in document: Data) throws -> [URL] {
-        guard document.count <= 65_536,
+        guard document.count <= 65_536, Untrusted.withinDepth(document),
             let body = try? JSONSerialization.jsonObject(with: document) as? [String: Any],
             body["resource"] as? String == resource.absoluteString,
             let names = body["authorization_servers"] as? [String], (1...4).contains(names.count)
@@ -422,7 +422,8 @@ final class MCPServer: ToolServer {
             }
             var result: Object?
             for payload in payloads {
-                guard let reply = try? JSONSerialization.jsonObject(with: payload) as? Object,
+                guard Untrusted.withinDepth(payload),
+                    let reply = try? JSONSerialization.jsonObject(with: payload) as? Object,
                     reply["jsonrpc"] as? String == "2.0"
                 else { throw ConnectorFailure.invalid }
                 if reply["method"] != nil {

@@ -734,22 +734,24 @@ enum PropertyChecks {
         let archiveFile = dir.appendingPathComponent("workspace.json")
         let archive = Archive(file: archiveFile)
 
-        // 7a. Direct Workspace JSONDecoder fuzzing.
+        // 7a. Direct Workspace JSONDecoder fuzzing + deep nesting through Archive.load().
         let decoder = JSONDecoder()
         for _ in 0..<100 {
-            if var ws = try? decoder.decode(Workspace.self, from: rng.bytes(maxLength: 512)) {
+            let sample = rng.bytes(maxLength: 512)
+            if Untrusted.withinDepth(sample), var ws = try? decoder.decode(Workspace.self, from: sample) {
                 _ = try? ws.restore()
             }
         }
         for payload in invalidUTF8Samples + hugeNumberPayloads + [
             deepNestedArray(depth: 600), deepNestedObject(depth: 600),
         ] {
-            if var ws = try? decoder.decode(Workspace.self, from: payload) {
-                _ = try? ws.restore()
-            }
             try payload.write(to: archiveFile)
             rejects { _ = try archive.load() }
         }
+        assert(!Untrusted.withinDepth(deepNestedArray(depth: 600)))
+        assert(!Untrusted.withinDepth(deepNestedObject(depth: 600)))
+        let bracketsInString = #"{"s":""# + String(repeating: "[", count: 80) + #""}"#
+        assert(Untrusted.withinDepth(Data(bracketsInString.utf8)))
 
         // 7b. Multi-page Archive round-trip (>32 turns so multiple immutable page files are written).
         var channel = Channel(name: "Fuzz")

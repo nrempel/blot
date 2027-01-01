@@ -65,6 +65,35 @@ enum Untrusted {
         else { return nil }
         return host
     }
+
+    /// Rejects deeply nested JSON before recursive decoders touch the stack.
+    static func withinDepth(_ data: Data, limit: Int = 64) -> Bool {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for byte in data {
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if byte == 0x5C {
+                    escaped = true
+                } else if byte == 0x22 {
+                    inString = false
+                }
+                continue
+            }
+            switch byte {
+            case 0x22: inString = true
+            case 0x7B, 0x5B:
+                depth += 1
+                if depth > limit { return false }
+            case 0x7D, 0x5D:
+                if depth > 0 { depth -= 1 }
+            default: break
+            }
+        }
+        return true
+    }
 }
 
 enum PlanPause: String, Codable {
@@ -196,6 +225,7 @@ enum ChatGPTIdentity {
     static let keys = URL(string: issuer + "/.well-known/jwks.json")!
 
     static func revocation(in data: Data) throws -> URL {
+        guard Untrusted.withinDepth(data) else { throw Problem.invalid }
         let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
             url.scheme == "https", url.host == authorization.host, url.port == nil, url.user == nil,
@@ -567,7 +597,9 @@ struct StreamEvent: Decodable {
 
         mutating func read(_ line: String) throws -> Action {
             guard line.hasPrefix("data:") else { return .ignore }
-            let value = try JSONDecoder().decode(StreamEvent.self, from: Data(line.dropFirst(5).utf8))
+            let payload = Data(line.dropFirst(5).utf8)
+            guard Untrusted.withinDepth(payload) else { throw Problem.interrupted }
+            let value = try JSONDecoder().decode(StreamEvent.self, from: payload)
             // A denial still pauses the plan even if its envelope is inconsistent.
             let action = try StreamEvent.action(value)
             if action == .complete, value.response?.incompleteDetails != nil { throw Problem.interrupted }
@@ -620,8 +652,9 @@ struct StreamCompletion {
     let tail: String
 
     init(line: String, received: String) throws {
-        guard line.hasPrefix("data:"),
-            let event = try JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
+        let payload = Data(line.dropFirst(5).utf8)
+        guard line.hasPrefix("data:"), Untrusted.withinDepth(payload),
+            let event = try JSONSerialization.jsonObject(with: payload)
                 as? [String: Any],
             event["type"] as? String == "response.completed",
             let response = event["response"] as? [String: Any],
@@ -810,7 +843,8 @@ struct PublicHistory {
     }
 
     func decode(_ data: Data) throws -> [Evidence] {
-        try JSONDecoder().decode([Commit].self, from: data).map { item in
+        guard Untrusted.withinDepth(data) else { throw Problem("Invalid commit information.") }
+        return try JSONDecoder().decode([Commit].self, from: data).map { item in
             guard item.sha.utf8.count == 40, item.sha.allSatisfy({ $0.isASCII && $0.isHexDigit }),
                 let url = URL(string: "https://github.com/\(repo)/commit/\(item.sha)")
             else {
@@ -1159,6 +1193,7 @@ struct DeviceCall {
             call["namespace"] as? String == "blot",
             let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
             let args = call["arguments"] as? String, args.utf8.count <= 2048,
+            Untrusted.withinDepth(Data(args.utf8)),
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }
         switch call["name"] as? String {
@@ -1248,6 +1283,7 @@ extension PublicHistory {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw Problem("Couldn’t check linked pull requests. Your commit selection is unchanged.")
         }
+        guard Untrusted.withinDepth(data) else { throw Problem("GitHub returned an invalid pull request.") }
         let rows = try JSONDecoder().decode([PullRecord].self, from: data)
         var items = [PullReview.Item]()
         for row in rows.prefix(10) {
