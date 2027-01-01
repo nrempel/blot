@@ -4279,6 +4279,7 @@ final class Store: ObservableObject {
                     try await inference.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
+                        image: requestWorker.passage?.cameraImage,
                         started: {
                             // Save the start receipt before consuming more events. Text
                             // deltas still use the normal coalesced background writer.

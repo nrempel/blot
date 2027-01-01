@@ -1,6 +1,7 @@
 import AVFAudio
 import NaturalLanguage
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct Assignment: View {
@@ -19,6 +20,7 @@ struct Assignment: View {
     @State private var moving: ConversationMove?
     @State private var pair: AnswerPair?
     @State private var stopping: AssignmentStop?
+    @Environment(\.colorSchemeContrast) private var contrast
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.needsDecision != nil }
 
@@ -28,6 +30,11 @@ struct Assignment: View {
                 .background(
                     Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
                 )
+                .overlay {
+                    if contrast == .increased {
+                        RoundedRectangle(cornerRadius: 21).stroke(Color.primary.opacity(0.35), lineWidth: 1)
+                    }
+                }
                 .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
             if !expanded {
                 ForEach(turn.workers) { worker in
@@ -229,11 +236,13 @@ struct Assignment: View {
                         WorkingInk()
                     } else {
                         Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft")
+                            .accessibilityHidden(true)
                     }
                     Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer()
                     Image(systemName: "chevron.down").font(.caption.bold())
                         .rotationEffect(.degrees(expanded ? 180 : 0)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("assignment").accessibilityValue(
                 expanded ? "Expanded" : "Collapsed")
@@ -284,7 +293,8 @@ struct Assignment: View {
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
-                                    .tertiary)
+                                    .secondary
+                                ).accessibilityHidden(true)
                             }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(
                                 Rectangle())
                         }.buttonStyle(.plain).accessibilityHint("Open worker thread")
@@ -364,9 +374,12 @@ struct Assignment: View {
                         }
                         if !store.tour {
                             Spacer()
-                            Button("Delete request", systemImage: "trash", role: .destructive) {
+                            Button(role: .destructive) {
                                 deleting = true
-                            }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }.accessibilityLabel("Delete request")
                                 .confirmationDialog(
                                     "Delete this request?", isPresented: $deleting,
                                     titleVisibility: .visible
@@ -387,6 +400,11 @@ struct Assignment: View {
         }
         .padding(.horizontal, 14).padding(.vertical, expanded ? 10 : 2)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            if contrast == .increased {
+                RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.35), lineWidth: 1)
+            }
+        }
     }
 
     private func replyButton(_ worker: Worker) -> some View {
@@ -569,6 +587,7 @@ private struct PreferenceEditor: View {
 struct BrowserImage: View {
     let frame: BrowserViewport
     @State private var expanded = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if let image = UIImage(data: frame.png) {
@@ -577,7 +596,11 @@ struct BrowserImage: View {
             } label: {
                 Image(uiImage: image).resizable().scaledToFit()
                     .clipShape(.rect(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(.secondary.opacity(0.25)) }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12).stroke(
+                            contrast == .increased
+                                ? Color.primary.opacity(0.45) : Color.secondary.opacity(0.25))
+                    }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Enlarge saved browser image")
@@ -646,6 +669,21 @@ struct AttachmentContent: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
+            if let photo = file.cameraImage {
+                if let image = UIImage(data: photo.jpeg) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(.secondary.opacity(0.25)) }
+                        .accessibilityLabel("Attached camera photo")
+                }
+                Text("Photo downscaled and location metadata removed. Sent to OpenAI with your message.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if !file.text.isEmpty {
+                    Divider()
+                    Text("Recognized text (on-device). Check names and numbers.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
             if file.photoText == true {
                 Text("Text only. Photo recognition can misread numbers and layout.")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -678,7 +716,7 @@ struct AttachmentContent: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
-            if file.source?.nearby != true {
+            if file.source?.nearby != true && !file.text.isEmpty {
                 Text(verbatim: file.text).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
