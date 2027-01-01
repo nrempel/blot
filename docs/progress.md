@@ -1985,6 +1985,15 @@ Reviewed in the local iPhone 17e Simulator (iOS 26.5) with Xcode's unsigned buil
 
 Local scripts/test.sh, strict Swift lint, parsing, project and diff checks passed. Covered empty and narrowed choices, removed and added lookups, wrong repository links, changed evidence, stale review and owner, channel switch, relaunch and explicit attachment. Check the bookmark and saved label at accessibility sizes and with VoiceOver in the next combined Apple review. No hosted Apple build or tour for this change.
 
+## Milestone 3 decision document for hosted workers
+
+Documentation only. No app code, capability or provider was added or enabled.
+
+- Added the [delegation decision document](delegation.md), linked from the architecture, README and provider notes. It inventories the existing local host, compares the person's own Mac, a sandbox or browser service in the person's own account and project-operated infrastructure, and ends with a recommendation, a first slice and the maintainer's open decisions.
+- Verified by reading official pages on 2027-01-01: the Sign in with ChatGPT terms, self-hosted VM, token and preview-limitation pages; E2B, Browserbase, Steel, Daytona, Cloudflare and Fly documentation and pricing; and the licenses of the open-source components named.
+- `Tests/Delegation.py` checks the link, required sections, official sources and that no app source names a hosted provider. `scripts/test.sh` passed on Linux.
+- Still unverified: every provider capability and cost in practice, a phone-suitable provider authorization flow, lightweight VM isolation on a Mac, function-tool browser control on the plan route, transferring a ChatGPT credential to a person-controlled runtime, and OpenAI's position on remote runtimes. No account, key or paid service was used. No macOS build or simulator run was needed because no app file changed.
+
 ## Hands-on sign-in runbook and grouped device walkthrough
 
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.
