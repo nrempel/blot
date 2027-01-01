@@ -152,7 +152,9 @@ struct Inference {
     private func check(_ response: URLResponse, body: Data, truncated: Bool = false) throws {
         let status = (response as? HTTPURLResponse)?.statusCode
         if status == 200 { return }
-        let envelope = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let envelope =
+            Untrusted.withinDepth(body)
+            ? (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) : nil
         let detail = envelope?["error"] as? [String: Any]
         let code = detail?["code"] as? String
         let failure = AccessFailure.classify(code: code, status: status)
@@ -209,7 +211,7 @@ struct Inference {
                 status: 200, shape: data.isEmpty ? .empty : .unknown, code: nil, parameter: nil)
             return problem.received(response)
         }
-        guard response.url == request.url,
+        guard response.url == request.url, Untrusted.withinDepth(data),
             let catalog = try? JSONDecoder().decode(Catalog.self, from: data)
         else { throw failure("Couldn’t read the ChatGPT model list. Reload models.") }
         var models = [Model]()
@@ -606,8 +608,9 @@ struct WebAnswer: Codable, Equatable {
         }
         let missing = Problem(
             "OpenAI didn’t return a completed web search with usable citations. No search answer was saved.")
-        guard line.hasPrefix("data:"),
-            let event = try? JSONDecoder().decode(Event.self, from: Data(line.dropFirst(5).utf8)),
+        let payload = Data(line.dropFirst(5).utf8)
+        guard line.hasPrefix("data:"), Untrusted.withinDepth(payload),
+            let event = try? JSONDecoder().decode(Event.self, from: payload),
             event.type == "response.completed", event.response.status == "completed",
             event.response.error == nil
         else { throw missing }
@@ -882,7 +885,8 @@ extension Inference {
         }
 
         static func paired(_ data: Data, host: String, now: Date = Date()) throws -> Self {
-            guard data.count <= 2048, let grant = try? JSONDecoder().decode(Self.self, from: data),
+            guard data.count <= 2048, Untrusted.withinDepth(data),
+                let grant = try? JSONDecoder().decode(Self.self, from: data),
                 validHost(host), grant.host == host, grant.port == 8443,
                 grant.expires > now.timeIntervalSince1970,
                 grant.expires <= now.timeIntervalSince1970 + 610,
