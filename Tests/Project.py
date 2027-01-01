@@ -1,6 +1,7 @@
 """Offline project and tour consistency checks. Run from the repository root."""
 from fnmatch import fnmatchcase
 import json
+import os
 import plistlib
 from pathlib import Path
 import re
@@ -15,7 +16,9 @@ assert info["UIBackgroundModes"] == ["fetch"]
 # The maintainer supplies the GitHub registration at build time. Never commit a real one.
 assert info["BlotGitHubClientID"] == "$(BLOT_GITHUB_CLIENT_ID)"
 assert info["BlotGitHubAppSlug"] == "$(BLOT_GITHUB_APP_SLUG)"
-assert Path("Blot.xcodeproj/project.pbxproj").read_text().count('BLOT_GITHUB_CLIENT_ID = "";') == 2
+github = Path("Config/Base.xcconfig").read_text().splitlines()
+assert "BLOT_GITHUB_CLIENT_ID =" in github and "BLOT_GITHUB_APP_SLUG =" in github
+assert "BLOT_GITHUB" not in Path("Blot.xcodeproj/project.pbxproj").read_text()
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
@@ -30,7 +33,16 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
     "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
-assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
+assert entitlements == {"com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"]}
+base = Path("Config/Base.xcconfig").read_text().splitlines()
+assert "BLOT_APP_GROUP = group.$(BLOT_BUNDLE_ID)" in base
+assert "BLOT_ICLOUD_CONTAINER = iCloud.$(BLOT_BUNDLE_ID)" in base
+assert base[-1] == '#include? "Local.xcconfig"'
+local_example = Path("Config/Local.xcconfig.example").read_text().splitlines()
+assert "DEVELOPMENT_TEAM = YOUR_TEAM_ID" in local_example
+assert "// BLOT_FREE_TEAM = YES" in local_example
+assert "/Config/Local.xcconfig" in Path(".gitignore").read_text().splitlines()
+assert os.access("scripts/doctor.sh", os.X_OK)
 assert info["ITSAppUsesNonExemptEncryption"] is False
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []

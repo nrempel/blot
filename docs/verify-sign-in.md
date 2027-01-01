@@ -8,7 +8,7 @@ A Simulator pass never counts as a verified device login. Nothing here is verifi
 
 - A private Mac with Xcode 26 or later and an iOS 26 simulator runtime. Pull `main` and note `git rev-parse --short HEAD`.
 - A ChatGPT account you own whose plan OpenAI allows for Sign in with ChatGPT. Blot never asks for an API key or a pasted token. If it does, stop and record a Fail.
-- For Part B: an iPhone on iOS 26 with Developer Mode on, signed as described in the [README](../README.md): set `BLOT_BUNDLE_ID`, choose your team for Blot and BlotShare, and configure the App Group or clear Code Signing Entitlements. Use the Debug configuration without tour arguments. Delete any earlier install first.
+- For Part B: an iPhone on iOS 26 with Developer Mode on, signed as described in [Install it yourself](../README.md#install-it-yourself). Either signing mode works for this check. Use the Debug configuration without tour arguments. Delete any earlier install first.
 - Use fictional prompts only. Screenshots of the account sheet show your name or email, so keep those private. Never record the callback URL, authorization code, tokens, account or workspace IDs, request IDs, response text or logs in the repository.
 - The whole run uses about ten plan requests. Don't try to exhaust your allowance. On some plans the limit is shared with other apps.
 

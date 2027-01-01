@@ -1,0 +1,16 @@
+BLOT_BUNDLE_ID = com.nrempel.blot
+BLOT_APP_GROUP = group.$(BLOT_BUNDLE_ID)
+BLOT_ICLOUD_CONTAINER = iCloud.$(BLOT_BUNDLE_ID)
+
+BLOT_FREE_TEAM = NO
+BLOT_ENTITLEMENTS_NO = Share/Blot.entitlements
+BLOT_ENTITLEMENTS = $(BLOT_ENTITLEMENTS_$(BLOT_FREE_TEAM))
+BLOT_FREE_TEAM_FLAGS_YES = BLOT_FREE_TEAM
+BLOT_FREE_TEAM_FLAGS = $(BLOT_FREE_TEAM_FLAGS_$(BLOT_FREE_TEAM))
+
+// Private GitHub is off until a fork supplies its own GitHub App registration.
+// The client ID is public. Device flow uses no client secret.
+BLOT_GITHUB_CLIENT_ID =
+BLOT_GITHUB_APP_SLUG =
+
+#include? "Local.xcconfig"

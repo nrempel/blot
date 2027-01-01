@@ -122,7 +122,7 @@ The maintainer must register a GitHub App and supply its identifiers at build ti
 2. Repository permissions: **Metadata: Read-only**, **Contents: Read-only** and **Pull requests: Read-only**. No account, organization or write permissions.
 3. Keep **Expire user authorization tokens** on. Blot refreshes with the device-flow refresh grant, which needs no client secret, and rotates the refresh token.
 4. Make the app public so people can install it on their own account or organization and choose repositories.
-5. Build with `BLOT_GITHUB_CLIENT_ID=<client ID>` and optionally `BLOT_GITHUB_APP_SLUG=<app slug>` for the “Choose repositories on GitHub” link. Both default to empty in `Blot.xcodeproj` and reach `Blot/Info.plist` as `BlotGitHubClientID` and `BlotGitHubAppSlug`. An empty or malformed ID hides private access; public reads keep working. Never commit a real value.
+5. Set `BLOT_GITHUB_CLIENT_ID = <client ID>` and optionally `BLOT_GITHUB_APP_SLUG = <app slug>` (for the “Choose repositories on GitHub” link) in your untracked `Config/Local.xcconfig`, or pass them to `xcodebuild` as build settings. Both default to empty in `Config/Base.xcconfig` and reach `Blot/Info.plist` as `BlotGitHubClientID` and `BlotGitHubAppSlug`. An empty or malformed ID hides private access; public reads keep working. Never commit a real value.
 
 Behavior:
 
