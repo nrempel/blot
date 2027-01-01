@@ -250,7 +250,7 @@ final class BlotUITests: XCTestCase {
     @MainActor private func reachable(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: 12))
         let window = app.windows.firstMatch.frame
-        for _ in 0..<8 where element.frame.maxY > window.height * 0.7 {
+        for _ in 0..<30 where element.frame.maxY > window.height * 0.7 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
             usleep(500_000)
@@ -325,6 +325,27 @@ final class BlotUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "write-approve").count, 1)
         snap("unconfirmed")
         check.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+    }
+
+    /// The decision stays reachable and readable at the largest text size.
+    @MainActor func testWriteApprovalAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--write-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["write-status"].firstMatch.waitForExistence(timeout: 12))
+        app.swipeUp(velocity: .slow)
+        snap("largest-top")
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertTrue(approve.isHittable)
+        XCTAssertTrue(app.buttons["write-edit"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["write-decline"].firstMatch.isHittable)
+        snap("largest-actions")
+        approve.tap()
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
     }
 
