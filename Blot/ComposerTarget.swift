@@ -21,4 +21,11 @@ extension Channel {
     var composerSendLabel: String {
         recipientLabel.map { "Send to " + $0 } ?? "Send"
     }
+
+    var composerStopAnswer: Worker? {
+        guard target == nil else { return nil }
+        return turns.reversed().lazy.compactMap { $0.workers.first }.first {
+            $0.specialist == nil && $0.isWriting
+        }
+    }
 }

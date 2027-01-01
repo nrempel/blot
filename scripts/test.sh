@@ -20,10 +20,11 @@ if sys.platform.startswith("linux"):
     right.close()
 PYTHON
 mkdir -p .build
-swiftc -parse Share/*.swift Blot/*.swift BlotUITests/*.swift
+swiftc -parse Share/*.swift Blot/*.swift Blot/Ink/*.swift BlotUITests/*.swift
 # Compile portable code once with assertions enabled. Apple UI and Keychain still need Xcode.
+# shellcheck disable=SC2046
 swiftc -whole-module-optimization -Onone \
-    Blot/Identity.swift Blot/ShareInbox.swift Blot/Documentation.swift Blot/Connector.swift Blot/DocumentImport.swift Blot/Results.swift Blot/Brief.swift Blot/Workspace.swift Blot/ComposerTarget.swift Blot/Protocol.swift Blot/Session.swift Blot/Storage.swift Blot/Inference.swift Blot/Store.swift Blot/IntentRouting.swift \
+    $(grep -v '^[[:space:]]*$' scripts/portable-files.txt) \
     Tests/*.swift -o .build/check
 .build/check "$@"
 python3 Tests/Project.py

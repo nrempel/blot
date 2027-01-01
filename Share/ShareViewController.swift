@@ -91,7 +91,11 @@ private struct SharePreview: View {
                 }
             }
         }.task {
-            guard let workspace = ShareInbox.shared?.active else {
+            guard let inbox = ShareInbox.shared else {
+                problem = "Not available in this build. Sharing requires access to Blot’s App Group."
+                return
+            }
+            guard let workspace = inbox.active else {
                 problem = "Open Blot on this iPhone before sharing."
                 return
             }

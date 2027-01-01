@@ -26,7 +26,7 @@ cd blot
 open Blot.xcodeproj
 ```
 
-Select the **Blot** scheme and an iPhone simulator, then press **⌘R**. For a physical iPhone, set your own bundle identifier as described in [Run locally](README.md#run-locally).
+Select the **Blot** scheme and an iPhone simulator, then press **⌘R**. For a physical iPhone, follow [Install it yourself](README.md#install-it-yourself).
 
 You can work on portable code and docs on Linux or macOS with Swift 6 and Python 3.10+. Linux can't build the app or run UI tests.
 
@@ -67,6 +67,12 @@ xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot \
 ```
 
 Run the native tests affected by your change from Xcode's Test navigator.
+
+Every pull request automatically runs [Portable checks](.github/workflows/portable.yml) on Ubuntu. Pull requests that touch build-relevant paths (`Blot/`, `Share/`, `BlotUITests/`, `Blot.xcodeproj/`, `Tests/`, `scripts/test.sh`, `.swift-format`, or the workflow itself) also run the unsigned [iOS build](.github/workflows/native.yml) on macOS (strict `swift-format` lint, `xcodebuild build-for-testing` with `CODE_SIGNING_ALLOWED=NO` and a cached Xcode module cache, and `scripts/test.sh` including PDFKit) with no credentials or secrets and concurrency cancellation, while docs-only pull requests skip it. Simulator tours and Xcode Cloud stay manual and disabled on pull requests.
+
+## Adding files
+
+`Blot/`, `Share/` and `BlotUITests/` are Xcode buildable folders, so adding or removing a `.swift` file in those folders needs no `Blot.xcodeproj/project.pbxproj` edit. If a new file in `Blot/` has no Apple UI or Keychain dependencies and should compile in the portable suite, add its path in sorted order to [scripts/portable-files.txt](scripts/portable-files.txt). Register new portable test suites as one line in the sorted block near the bottom of [Tests/main.swift](Tests/main.swift).
 
 ## Format Swift code
 
