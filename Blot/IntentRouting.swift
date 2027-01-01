@@ -78,11 +78,17 @@ enum IntentRouting {
         return needs + (ready == 1 ? " and 1 is ready for review." : " and \(ready) are ready for review.")
     }
 
-    @MainActor static func apply(_ route: IntentRoute, to store: Store) -> Bool {
+    @MainActor static func apply(
+        _ route: IntentRoute, to store: Store, includingArchived: Bool = false
+    ) -> Bool {
         guard store.historyAvailable, !store.identityMismatch else { return false }
         switch route {
         case .openChannel(let id):
-            guard resolveChannel(id: id, name: nil, in: store.state) != nil else { return false }
+            guard
+                store.state.channels.contains(where: {
+                    $0.id == id && (includingArchived || $0.archived != true)
+                })
+            else { return false }
             store.open(id)
             return true
         case .askChannel(let id, let prompt):

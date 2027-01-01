@@ -142,7 +142,7 @@ struct WidgetSnapshot: Codable, Equatable {
 
     extension WidgetSnapshot {
         init(workspace: Workspace, now: Date = .now) {
-            let section = AttentionList(workspace.sidebar(at: now).attention)
+            let section = AttentionList(workspace.attention(at: now))
             let lead = section.pending.first
             needsYouCount = section.pending.count
             needsYouHeadline = lead?.title

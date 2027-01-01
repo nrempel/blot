@@ -627,10 +627,7 @@ struct Conversation: View {
             .onChange(of: intents.openNeedsYou, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
-                dismissChannelPresentations()
-                channelsPresentation = UUID()
-                channelsNeeds = true
-                channels = true
+                showNeedsYou()
             }
             .onChange(of: intents.openedChannel, initial: true) { _, opened in
                 guard opened else { return }
@@ -825,20 +822,23 @@ struct Conversation: View {
         return id
     }
 
+    private func showNeedsYou() {
+        dismissChannelPresentations()
+        accounts = false
+        channelsPresentation = UUID()
+        channelsNeeds = true
+        channels = true
+    }
+
     private func openLink(_ link: BlotLink) {
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
         let channelID: UUID
         var turnID: UUID?
         var route: WorkerRoute?
         var itemID: UUID?
         switch link {
         case .needsYou:
-            focused = false
-            brief = false
-            accounts = false
-            details = false
-            channelsPresentation = UUID()
-            channelsNeeds = true
-            channels = true
+            if IntentRouting.apply(.whatNeedsMe, to: store) { showNeedsYou() }
             return
         case .channel(let id), .repository(let id):
             channelID = id
@@ -866,14 +866,10 @@ struct Conversation: View {
             }
         }
 
-        focused = false
-        attentionTarget = nil
-        pageDestination = nil
+        guard IntentRouting.apply(.openChannel(channelID), to: store, includingArchived: true) else { return }
+        dismissChannelPresentations()
         channels = false
         accounts = false
-        details = false
-        if itemID == nil { brief = false }
-        store.open(channelID)
         path = route.map { [$0] } ?? []
         if let turnID {
             expanded.insert(turnID)
@@ -885,8 +881,6 @@ struct Conversation: View {
             brief = true
         }
         if case .repository = link {
-            freshRepo = nil
-            sourceAlert = nil
             reviewSource = true
         }
     }
