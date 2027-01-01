@@ -652,20 +652,23 @@ final class Archive: @unchecked Sendable {
                 (id, Result { try decoder.decode(Page.self, from: Data(contentsOf: url(id))) })
             }
         }
-        final class Box: @unchecked Sendable {
-            var slots: [(UUID, Result<Page, Error>)?]
-            init(count: Int) { slots = Array(repeating: nil, count: count) }
+        let count = ids.count
+        let slots = UnsafeMutableBufferPointer<(UUID, Result<Page, Error>)?>.allocate(capacity: count)
+        slots.initialize(repeating: nil)
+        defer {
+            slots.deinitialize()
+            slots.deallocate()
         }
-        let box = Box(count: ids.count)
+        guard let base = slots.baseAddress else { return [] }
         let dir = directory
-        DispatchQueue.concurrentPerform(iterations: ids.count) { index in
+        DispatchQueue.concurrentPerform(iterations: count) { index in
             let id = ids[index]
             let pageURL = dir.appendingPathComponent(id.uuidString).appendingPathExtension("json")
             let decoder = JSONDecoder()
             let result = Result { try decoder.decode(Page.self, from: Data(contentsOf: pageURL)) }
-            box.slots[index] = (id, result)
+            base.advanced(by: index).pointee = (id, result)
         }
-        return box.slots.compactMap { $0 }
+        return slots.compactMap { $0 }
     }
 
     private static func turnsUnchanged(_ current: [Turn], _ previous: [Turn]) -> Bool {
