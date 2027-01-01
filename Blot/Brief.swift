@@ -772,40 +772,42 @@ struct DayPlan: Identifiable {
         return nil
     }
 
-    /// Suggest a deadline, never a duration or a claim of availability.
-    /// Walk the sorted entries once, advancing past each busy interval.
-    static func moves(for conflict: Conflict, among available: [Entry], owner: UUID?, at now: Date) -> [Move]
-    {
-        moves(for: conflict.entries, after: max(now, conflict.date), among: available, owner: owner, at: now)
-    }
-
-    static func overdueMoves(among available: [Entry], owner: UUID?, at now: Date) -> [Move] {
-        moves(for: available.filter { $0.date < now }, after: now, among: available, owner: owner, at: now)
-    }
-
-    private static func moves(
-        for entries: [Entry], after start: Date, among available: [Entry],
-        owner: UUID?, at now: Date
-    ) -> [Move] {
-        let flexible = entries.filter(\.movable)
-        guard !flexible.isEmpty else { return [] }
-        let quarter: TimeInterval = 15 * 60
+    /// Assign distinct deadlines in due order, without assuming a task duration.
+    /// The sorted list includes fixed events and unselected deadlines. Reserve
+    /// their original times too, since the person can accept any subset.
+    static func moves(among available: [Entry], owner: UUID?, at now: Date) -> [Move] {
+        let pending = available.filter { $0.date >= now || ($0.item.calendarEnd ?? .distantPast) > now }
+        let conflicts = simultaneous(pending).union(overlaps(pending))
+        let quarter: TimeInterval = 900
         func rounded(_ time: Date, up: Bool) -> Date {
             let units = time.timeIntervalSinceReferenceDate / quarter
             return Date(timeIntervalSinceReferenceDate: (up ? ceil(units) : floor(units) + 1) * quarter)
         }
-        var candidate = rounded(start, up: false)
-        for entry in available {
-            if let end = entry.item.calendarEnd {
-                if entry.date <= candidate && candidate < end {
+        let horizon = FollowUpWindow.horizon(from: now)
+        var candidate = rounded(now, up: false)
+        // An event starting seconds after a proposed deadline can precede
+        // another deadline in the same minute. Check points independently.
+        let occupied = Set(pending.filter { $0.item.calendarEnd == nil }.map { minute($0.date) })
+        var cursor = pending.startIndex
+        var suggestions = [Move]()
+        for entry in available where entry.movable && (entry.date < now || conflicts.contains(entry.id)) {
+            candidate = max(candidate, rounded(entry.date, up: false))
+            while candidate <= horizon {
+                if occupied.contains(minute(candidate)) {
+                    candidate.addTimeInterval(quarter)
+                    continue
+                }
+                guard cursor < pending.endIndex, pending[cursor].date <= candidate else { break }
+                if let end = pending[cursor].item.calendarEnd, candidate < end {
                     candidate = rounded(end, up: true)
                 }
-            } else if minute(entry.date) == minute(candidate) {
-                candidate = rounded(candidate, up: false)
+                cursor += 1
             }
+            guard candidate <= horizon else { break }
+            suggestions.append(Move(owner: owner, entry: entry, date: candidate, overdue: entry.date < now))
+            candidate.addTimeInterval(quarter)
         }
-        guard candidate <= FollowUpWindow.horizon(from: now) else { return [] }
-        return flexible.map { Move(owner: owner, entry: $0, date: candidate, overdue: $0.date < now) }
+        return suggestions
     }
 
     static func simultaneous(_ entries: [Entry]) -> Set<UUID> {

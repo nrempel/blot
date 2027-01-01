@@ -1570,3 +1570,11 @@ Local scripts/test.sh, lint, Swift parsing and project checks passed. Coverage i
 Rechecked OpenAI’s [sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and [recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) guidance. An explicit workspace eligibility denial now prevents new requests and tool continuations across that workspace. A different channel cannot bypass it. Preserve credentials and offer account selection. Require an explicit model check after eligibility changes. Keep separate usage limits and never repeat the rejected message.
 
 Local scripts/test.sh, strict lint, parsing and project checks passed. The new tests cover structured and generic 403 responses, switching channels during a request, relaunch, empty and rejected catalog checks, and an overlapping limit. The live public identity check matched discovery, PKCE, revocation and signing key metadata. The signed callback, account switch and real plan grant still need device verification. No hosted Apple run for this change.
+
+## Space out follow-ups across the day
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53136846252) passed at 6b39d4f. Plan my day now offers later quarter hours for overdue deadlines and conflicts throughout the day, including those behind an earlier overlap between fixed events. Suggested times are distinct. Each proposal respects the original deadlines so the person can choose any subset.
+
+Space out follow-ups starts with nothing selected. Recheck each reviewed move and save all changes in one local checkpoint before retiring the selected alerts. Individual moves still offer a new alert. No model call, Calendar change or new notification comes from a batch.
+
+Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Verified later conflicts, two deadlines across channels, an intervening event and deadline seconds apart, stale selections, duplicate moves, save failure, relaunch and reminder IDs. Check the warning, partial selection and VoiceOver at large sizes during the next combined Apple review. No hosted Mac run.

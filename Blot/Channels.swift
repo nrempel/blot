@@ -1761,6 +1761,93 @@ extension DayPlan.Conflict {
     }
 }
 
+private struct ScheduleReview: Identifiable {
+    let id = UUID()
+    let moves: [DayPlan.Move]
+}
+
+private struct ScheduleReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected = Set<UUID>()
+    @State private var issue: String?
+    let review: ScheduleReview
+    let completed: (Set<UUID>) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(review.moves, id: \.entry.id) { move in
+                        let id = move.entry.id
+                        let checked = selected.contains(id)
+                        Button {
+                            if checked { selected.remove(id) } else { selected.insert(id) }
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                    .font(.title2).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(verbatim: move.entry.name).font(.subheadline.weight(.semibold))
+                                    Text(verbatim: move.entry.item.text)
+                                    Text("From " + formatted(move.entry.date)).foregroundStyle(.secondary)
+                                    Text("To " + formatted(move.date)).fontWeight(.medium)
+                                }.privacySensitive()
+                                Spacer(minLength: 0)
+                            }.multilineTextAlignment(.leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(checked ? .isSelected : [])
+                    }
+                } header: {
+                    Text("Choose which deadlines to move")
+                } footer: {
+                    Text(
+                        "Blot checked only the items in this planner. These times are suggestions. Calendar stays unchanged."
+                    )
+                }
+            }
+            .safeAreaBar(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Text(
+                        "Moving clears existing alerts for the selected items. Move items individually to set new alerts."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        do {
+                            try store.moveFollowUps(review.moves.filter { selected.contains($0.entry.id) })
+                            completed(selected)
+                            dismiss()
+                        } catch { issue = error.localizedDescription }
+                    } label: {
+                        Text("Move without alerts · " + String(selected.count)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent).controlSize(.large).tint(.primary)
+                    .disabled(selected.isEmpty)
+                }.padding(.horizontal).padding(.vertical, 8)
+            }
+            .navigationTitle("Space out follow-ups").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .alert(
+                "Nothing moved",
+                isPresented: Binding(
+                    get: { issue != nil }, set: { if !$0 { issue = nil } }
+                )
+            ) {
+                Button("Return to planner") { dismiss() }
+            } message: {
+                Text(issue ?? "")
+            }
+        }
+    }
+
+    private func formatted(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday().month().day().hour().minute().timeZone())
+    }
+}
+
 private struct PlanDay: View {
     var request: HomeRequest? = nil
     var addFollowUp: (() -> Void)? = nil
@@ -1768,6 +1855,7 @@ private struct PlanDay: View {
     @State private var chosen = [DayPlan.Entry]()
     @State private var timeOnly = Set<UUID>()
     @State private var review: DayPlan?
+    @State private var schedule: ScheduleReview?
     @State private var moving: DayPlan.Move?
     @State private var moveStatus: String?
     @State private var scheduling = false
@@ -1784,6 +1872,7 @@ private struct PlanDay: View {
             let stale = !chosen.allSatisfy(available.contains)
             let simultaneous = DayPlan.simultaneous(available)
             let overlaps = DayPlan.overlaps(available)
+            let moves = DayPlan.moves(among: available, owner: store.state.owner, at: clock.date)
             List {
                 if let review {
                     Section("Question in " + review.name) {
@@ -1810,6 +1899,12 @@ private struct PlanDay: View {
                             )
                             .font(.subheadline)
                         }
+                        if moves.count > 1 {
+                            Button("Space out follow-ups…", systemImage: "clock.arrow.circlepath") {
+                                schedule = ScheduleReview(moves: moves)
+                            }
+                            .accessibilityHint("Review suggested times on this iPhone.")
+                        }
                         if scheduling {
                             ProgressView("Updating reminder…")
                         } else if let moveStatus {
@@ -1827,8 +1922,7 @@ private struct PlanDay: View {
                         rows(
                             conflict.title(at: clock.date), entries: conflict.entries,
                             simultaneous: [], overlaps: [],
-                            moves: DayPlan.moves(
-                                for: conflict, among: available, owner: store.state.owner, at: clock.date))
+                            moves: moves)
                     }
                     rows(
                         "In progress",
@@ -1842,11 +1936,10 @@ private struct PlanDay: View {
                             $0.date < clock.date && ($0.item.calendarEnd ?? .distantPast) <= clock.date
                         },
                         simultaneous: simultaneous, overlaps: overlaps,
-                        moves: DayPlan.overdueMoves(
-                            among: available, owner: store.state.owner, at: clock.date))
+                        moves: moves)
                     rows(
                         "Next 24 hours", entries: remaining.filter { $0.date >= clock.date },
-                        simultaneous: simultaneous, overlaps: overlaps)
+                        simultaneous: simultaneous, overlaps: overlaps, moves: moves)
                     Section {
                         if let addFollowUp, store.channel.muteResults != true {
                             Button("Add follow-up", systemImage: "plus", action: addFollowUp)
@@ -1896,6 +1989,14 @@ private struct PlanDay: View {
         .interactiveDismissDisabled(scheduling)
         .navigationBarBackButtonHidden(scheduling)
         .navigationTitle("Plan my day").navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $schedule) { proposal in
+            ScheduleReviewSheet(review: proposal) { ids in
+                chosen.removeAll { ids.contains($0.id) }
+                timeOnly.subtract(ids)
+                moveStatus =
+                    ids.count == 1 ? "Moved one follow-up" : "Moved " + String(ids.count) + " follow-ups"
+            }
+        }
         .alert(
             "Move this follow-up?",
             isPresented: Binding(

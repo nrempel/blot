@@ -2530,37 +2530,46 @@ final class Store: ObservableObject {
 
     /// Recompute the suggestion just before committing. A new event, a
     /// changed title or a different profile invalidates the old preview.
-    private func movePosition(_ move: DayPlan.Move, now: Date) throws -> (Int, Int) {
+    private func movePositions(_ moves: [DayPlan.Move], now: Date) throws -> [(Int, Int)] {
+        let stale = Problem("The schedule changed. Review the new times again.")
+        guard !locked, !tour, !sourceTour, !identityMismatch, !moves.isEmpty,
+            Set(moves.map { $0.entry.id }).count == moves.count
+        else { throw stale }
         let available = DayPlan.available(in: state, at: now)
-        let suggestions: [DayPlan.Move]
-        if move.overdue {
-            suggestions = DayPlan.overdueMoves(among: available, owner: state.owner, at: now)
-        } else if let conflict = DayPlan.nextConflict(in: available, at: now) {
-            suggestions = DayPlan.moves(for: conflict, among: available, owner: state.owner, at: now)
-        } else {
-            suggestions = []
+        let suggestions = DayPlan.moves(among: available, owner: state.owner, at: now)
+        return try moves.map { move in
+            guard suggestions.contains(move),
+                let index = state.channels.firstIndex(where: { $0.id == move.entry.channel }),
+                let position = state.channels[index].brief.firstIndex(of: move.entry.item)
+            else { throw stale }
+            return (index, position)
         }
-        guard !locked, !tour, !sourceTour, !identityMismatch, suggestions.contains(move),
-            let index = state.channels.firstIndex(where: { $0.id == move.entry.channel }),
-            let position = state.channels[index].brief.firstIndex(of: move.entry.item)
-        else { throw Problem("The schedule changed. Review the new time again.") }
-        return (index, position)
     }
 
     @discardableResult func moveFollowUp(_ move: DayPlan.Move, now: Date = .now) throws -> BriefItem {
-        let (index, position) = try movePosition(move, now: now)
+        try moveFollowUps([move], now: now)[0]
+    }
+
+    /// One checkpoint across all selected channels. A stale choice or failed
+    /// write leaves every deadline and notification intact.
+    @discardableResult func moveFollowUps(_ moves: [DayPlan.Move], now: Date = .now) throws -> [BriefItem] {
+        let positions = try movePositions(moves, now: now)
         var next = state
-        var moved = move.entry.item
-        moved.due = move.date
-        moved.inheritReminder(from: move.entry.item)
-        next.channels[index].savedItems?[position] = moved
+        var updated = [BriefItem]()
+        for (move, (index, position)) in zip(moves, positions) {
+            var item = move.entry.item
+            item.due = move.date
+            item.inheritReminder(from: move.entry.item)
+            next.channels[index].savedItems?[position] = item
+            updated.append(item)
+        }
         guard checkpointState(next) else {
             scheduleSave()
-            throw Problem("Couldn’t save the new time. Check available storage.")
+            throw Problem("Couldn’t save the new schedule. Check available storage.")
         }
         state = next
-        clearDueAlert(move.entry.item.reminderID)
-        return moved
+        for move in moves { clearDueAlert(move.entry.item.reminderID) }
+        return updated
     }
 
     enum MoveAlertResult { case scheduled, unconfirmed }
@@ -2569,7 +2578,7 @@ final class Store: ObservableObject {
     /// can receive an alert, including when its channel is not selected.
     func moveAndAlert(_ move: DayPlan.Move, now: () -> Date = { .now }) async throws -> MoveAlertResult {
         let session = dueAlertSession
-        _ = try movePosition(move, now: now())
+        _ = try movePositions([move], now: now())
         guard try await authorizeDueAlert() else {
             throw Problem("Allow notifications in Settings or choose Move without alert.")
         }

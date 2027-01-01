@@ -336,9 +336,43 @@ func checkAttention() throws {
     let before = store.state
     func suggestions() -> [DayPlan.Move] {
         let entries = DayPlan.available(in: store.state, at: now)
-        guard let conflict = DayPlan.nextConflict(in: entries, at: now) else { return [] }
-        return DayPlan.moves(for: conflict, among: entries, owner: store.state.owner, at: now)
+        return DayPlan.moves(among: entries, owner: store.state.owner, at: now)
     }
+    // Two fixed events overlap first. Later clashes still have usable moves.
+    let nested = BriefItem(
+        kind: .commitment, text: "Fixed", due: after(1), calendarCopy: true, calendarEnd: after(10))
+    let earlier = BriefItem(kind: .commitment, text: "Overdue", due: after(-10))
+    let second = BriefItem(kind: .commitment, text: "Another", due: after(52))
+    store.channel.savedItems?.append(contentsOf: [nested, earlier, second])
+    let all = suggestions()
+    assert(all.map { $0.entry.id } == [earlier.id, task.id, second.id])
+    assert(all.map(\.date) == [after(90), after(105), after(120)])
+    let batch = store.state
+    let seconds = BriefItem(
+        kind: .commitment, text: "Starts shortly after", due: after(90).addingTimeInterval(5),
+        calendarCopy: true, calendarEnd: after(111))
+    let sameMinute = BriefItem(kind: .commitment, text: "Same minute", due: after(90).addingTimeInterval(10))
+    store.channel.savedItems?.append(contentsOf: [seconds, sameMinute])
+    assert(suggestions().first?.date == after(120))
+    rejects { try store.moveFollowUps(all, now: now) }
+    store.state = batch
+    var retired = [UUID]()
+    store.clearDueAlert = { retired.append($0) }
+    rejects { try store.moveFollowUps([], now: now) }
+    rejects { try store.moveFollowUps([all[0], all[0]], now: now) }
+    store.state.channels[1].savedItems?[0].text = "Changed"
+    rejects { try store.moveFollowUps(all, now: now) }
+    assert(retired.isEmpty && store.channel.brief.contains(earlier))
+    store.state = batch
+    try store.moveFollowUps(Array(all.prefix(2)), now: now)
+    assert(retired == [earlier.reminderID, task.reminderID])
+    let reopened = Store(localFolder: root)
+    assert(reopened.channel.brief.first { $0.id == earlier.id }?.due == after(90))
+    assert(reopened.state.channels[1].brief[0].due == after(105))
+    assert(reopened.channel.brief.contains(second) && reopened.channel.brief.contains(nested))
+    assert(reopened.state.channels[1].draft == other.draft)
+    assert(suggestions().first?.date == after(120))
+    store.state = before
     let moves = suggestions()
     assert(moves.count == 1 && moves[0].date == after(90))
     let move = moves[0]
@@ -370,6 +404,10 @@ func checkAttention() throws {
     failed.clearDueAlert = { cleared.append($0) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try Data("occupied".utf8).write(to: faulty)
+    failed.state = batch
+    rejects { try failed.moveFollowUps(all, now: now) }
+    assert(cleared.isEmpty && failed.channel.brief.contains(earlier))
+    failed.state = before
     rejects { try failed.moveFollowUp(move, now: now) }
     assert(cleared.isEmpty && failed.state.channels[1].brief == [task])
     try store.moveFollowUp(move, now: now)
@@ -476,7 +514,7 @@ func checkAttention() throws {
     store.state.channels.append(other)
     func items() -> [DayPlan.Entry] { DayPlan.available(in: store.state, at: now) }
     func overdue() -> [DayPlan.Move] {
-        DayPlan.overdueMoves(among: items(), owner: store.state.owner, at: now)
+        DayPlan.moves(among: items(), owner: store.state.owner, at: now)
     }
     let single = try DayPlan(items(), in: store.state, now: now)
     assert(single.file.name.hasSuffix("1 follow-up") && single.file.text.contains(task.text))
@@ -533,7 +571,7 @@ func checkAttention() throws {
         store.state.channels.append(other)
         assert(store.save())
         let available = DayPlan.available(in: store.state, at: now)
-        let move = DayPlan.overdueMoves(among: available, owner: store.state.owner, at: now)[0]
+        let move = DayPlan.moves(among: available, owner: store.state.owner, at: now)[0]
         var clock = now
         var cleared = [UUID]()
         var requests = [UUID]()
