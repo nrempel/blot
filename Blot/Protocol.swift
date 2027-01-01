@@ -4,6 +4,69 @@ import Foundation
     import FoundationNetworking
 #endif
 
+/// Retrieved text can hide characters from the person reviewing it. Labels
+/// mark it as evidence. This removes what a review cannot show.
+enum Untrusted {
+    private static func hidden(_ scalar: Unicode.Scalar) -> Bool {
+        // Tag characters spell invisible ASCII. Embeddings, overrides and
+        // isolates reorder the text beside them.
+        (0xE0000...0xE007F).contains(scalar.value) || (0x202A...0x202E).contains(scalar.value)
+            || (0x2066...0x2069).contains(scalar.value)
+    }
+
+    /// The copy sent to the model matches what the person could read.
+    static func visible(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: hidden) else { return text }
+        let scalars = Array(text.unicodeScalars)
+        var kept = String.UnicodeScalarView()
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            index += 1
+            if !hidden(scalar) { kept.append(scalar) }
+            // England, Scotland and Wales are a black flag, five tag letters and
+            // a closing tag. These are the only flags iOS draws from tags.
+            guard scalar.value == 0x1F3F4 else { continue }
+            let code = scalars[index...].prefix { (0xE0061...0xE007A).contains($0.value) }
+            let letters = String(
+                String.UnicodeScalarView(code.compactMap { Unicode.Scalar($0.value - 0xE0000) }))
+            guard ["gbeng", "gbsct", "gbwls"].contains(letters), code.endIndex < scalars.count,
+                scalars[code.endIndex].value == 0xE007F
+            else { continue }
+            kept.append(contentsOf: scalars[index...code.endIndex])
+            index = code.endIndex + 1
+        }
+        return String(kept)
+    }
+
+    /// One provider-supplied line shown beside a control.
+    static func line(_ text: String) -> String {
+        let first = text.prefix { !$0.isNewline }
+        return String(
+            String.UnicodeScalarView(
+                first.unicodeScalars.filter {
+                    !hidden($0) && $0.properties.generalCategory != .control
+                        && !(0x200B...0x200F).contains($0.value) && $0.value != 0x2060 && $0.value != 0xFEFF
+                        || $0.value == 0x200C || $0.value == 0x200D
+                }))
+    }
+
+    /// A public DNS name exactly as displayed. Encoded separators, addresses
+    /// and local names would show a different destination from the one opened.
+    static func publicHost(_ url: URL) -> String? {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+            let host = url.host?.lowercased(), host.utf8.count <= 253,
+            host.wholeMatch(
+                of: #/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?/#) != nil
+        else { return nil }
+        // Foundation decodes the host. Require the same characters in the link.
+        let rest = url.absoluteString.lowercased().dropFirst("https://".count)
+        guard rest.hasPrefix(host), rest.dropFirst(host.count).first.map({ "/:?#".contains($0) }) ?? true
+        else { return nil }
+        return host
+    }
+}
+
 enum PlanPause: String, Codable {
     case limit, unavailable, access, ineligible
 
@@ -739,7 +802,7 @@ struct PublicHistory {
     }
 
     private static func title(_ message: String) -> String {
-        let first = String(message.prefix(160).prefix { !$0.isNewline })
+        let first = Untrusted.line(String(message.prefix(160)))
         return first.replacingOccurrences(
             of: #"(?i)(github_pat_|gh[pousr]_|sk-|bearer |password|token|secret|api[_-]?key).*"#,
             with: "[redacted]", options: .regularExpression)
