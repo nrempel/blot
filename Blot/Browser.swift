@@ -87,6 +87,7 @@ final class Login: ObservableObject {
         busy = true
         self.completion = completion
         let id = generation
+        presentation.begin(id)
         do {
             let configuration = NWParameters.tcp
             configuration.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -94,7 +95,9 @@ final class Login: ObservableObject {
             listener = server
             server.stateUpdateHandler = { [weak self] state in
                 Task { @MainActor in
-                    guard let self, self.generation == id else { return }
+                    guard let self, self.generation == id, self.presentation.awaitingCallback(id) else {
+                        return
+                    }
                     switch state {
                     case .ready:
                         guard !self.preparing, let port = self.listener?.port else { return }
@@ -134,8 +137,9 @@ final class Login: ObservableObject {
             }
             server.start(queue: .main)
             timeout = Task {
-                try? await Task.sleep(for: .seconds(300))
-                if generation == id { end(.failure(Problem("Sign-in timed out. Your draft is saved."))) }
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                guard generation == id, presentation.awaitingCallback(id) else { return }
+                end(.failure(Problem("Sign-in timed out. Your draft is saved.")))
             }
         } catch { end(.failure(error)) }
     }
@@ -191,7 +195,11 @@ final class Login: ObservableObject {
                     connection.cancel()
                     return
                 }
+                // Token exchange and key retrieval have their own network
+                // timeouts. Never cancel an accepted return with Safari's timer.
                 self.presentation.receivedCallback()
+                self.timeout?.cancel()
+                self.timeout = nil
                 self.attempt = nil
                 self.listener?.cancel()
                 connection.send(

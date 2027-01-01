@@ -523,11 +523,21 @@ struct SignInPresentation {
     typealias Outcome = Result<String, Error>
     private enum Phase {
         case absent
+        case preparing(UUID)
         case waiting(UUID)
         case returning
         case completed(Outcome)
     }
     private var phase: Phase = .absent
+
+    mutating func begin(_ id: UUID) { phase = .preparing(id) }
+
+    func awaitingCallback(_ id: UUID) -> Bool {
+        switch phase {
+        case .preparing(id), .waiting(id): true
+        default: false
+        }
+    }
 
     mutating func present(_ id: UUID) { phase = .waiting(id) }
 
@@ -548,9 +558,14 @@ struct SignInPresentation {
     mutating func receivedCallback() { phase = .returning }
 
     mutating func complete(_ result: Outcome) -> Outcome? {
-        if case .absent = phase { return result }
-        phase = .completed(result)
-        return nil
+        switch phase {
+        case .absent, .preparing:
+            phase = .absent
+            return result
+        case .waiting, .returning, .completed:
+            phase = .completed(result)
+            return nil
+        }
     }
 
     enum Dismissal {
@@ -560,9 +575,11 @@ struct SignInPresentation {
     }
 
     mutating func dismissed() -> Dismissal {
+        // A delayed sheet teardown cannot consume a newer listener's deadline.
+        if case .preparing = phase { return .none }
         defer { phase = .absent }
         switch phase {
-        case .absent, .returning: return .none
+        case .absent, .preparing, .returning: return .none
         case .waiting: return .cancel
         case .completed(let result): return .deliver(result)
         }

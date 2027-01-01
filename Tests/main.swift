@@ -63,6 +63,18 @@ func checkSignInPresentation() {
     var browser = SignInPresentation()
     let first = UUID()
     let next = UUID()
+    browser.begin(first)
+    assert(browser.awaitingCallback(first) && !browser.awaitingCallback(next))
+    guard case .failure = browser.complete(.failure(Problem.invalid)) else { fatalError() }
+    assert(!browser.awaitingCallback(first))
+    browser.begin(next)
+    guard case .none = browser.dismissed() else { fatalError() }
+    assert(browser.awaitingCallback(next))
+    browser.present(next)
+    assert(browser.awaitingCallback(next) && !browser.awaitingCallback(first))
+    assert(browser.complete(.failure(Problem.invalid)) == nil)
+    assert(!browser.awaitingCallback(next))
+    guard case .deliver(.failure) = browser.dismissed() else { fatalError() }
     browser.present(first)
     guard let cancelled = browser.failure(.cancel, for: first),
         cancelled is CancellationError,
@@ -84,17 +96,20 @@ func checkSignInPresentation() {
     assert((error as? Problem)?.message == failure.message)
     browser.present(first)
     browser.receivedCallback()
+    assert(!browser.awaitingCallback(first))
     assert(browser.failure(.loadFailed, for: first) == nil)
     assert(browser.failure(.cancel, for: first) == nil)
-    guard case .none = browser.dismissed(),
+    guard case .none = browser.dismissed(), !browser.awaitingCallback(first),
         case .success("after") = browser.complete(.success("after"))
     else { fatalError() }
     browser.present(next)
     browser.receivedCallback()
+    assert(!browser.awaitingCallback(next))
     assert(browser.complete(.success("before")) == nil)
     guard case .deliver(.success("before")) = browser.dismissed(), case .none = browser.dismissed()
     else { fatalError() }
-    print("Safari dismissal, load failure, stale browser and both callback completion orders passed")
+    print(
+        "Safari deadline, dismissal, load failure, stale browser and both callback completion orders passed")
 }
 checkSignInPresentation()
 
@@ -611,6 +626,7 @@ try checkMembership()
 
 // Optional remote checks run last so a network outage cannot mask local failures.
 do {
+    if CommandLine.arguments.contains("--live-identity") { try await PublicIdentityCheck.run() }
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }

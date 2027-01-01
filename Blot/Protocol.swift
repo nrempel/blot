@@ -100,6 +100,25 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Fixed provider destinations. Public discovery is never allowed to
+/// redirect a sign-in, token exchange or signing-key request.
+enum ChatGPTIdentity {
+    static let issuer = "https://auth.openai.com"
+    static let authorization = URL(string: issuer + "/api/accounts/authorize")!
+    static let token = URL(string: issuer + "/api/accounts/oauth/token")!
+    static let discovery = URL(string: issuer + "/.well-known/openid-configuration")!
+    static let keys = URL(string: issuer + "/.well-known/jwks.json")!
+
+    static func revocation(in data: Data) throws -> URL {
+        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
+            url.scheme == "https", url.host == authorization.host, url.port == nil, url.user == nil,
+            url.password == nil, url.fragment == nil, !url.path.isEmpty
+        else { throw Problem.invalid }
+        return url
+    }
+}
+
 struct Attempt {
     let generation: UUID?
     let registration: String?
@@ -122,7 +141,7 @@ struct Attempt {
 
     func authorization(challenge: String) throws -> URL {
         try validate()
-        var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
+        var url = URLComponents(url: ChatGPTIdentity.authorization, resolvingAgainstBaseURL: false)!
         var fields = [
             "client_id": registration ?? "dynamic_agent_client", "ext_agent_host_id": host,
             "response_type": "code", "redirect_uri": redirect, "state": state, "nonce": nonce,
@@ -199,7 +218,7 @@ enum TokenExchange {
             fields["client_id"] = client
             fields["refresh_token"] = secret
         }
-        let url = URL(string: "https://auth.openai.com/api/accounts/oauth/token")!
+        let url = ChatGPTIdentity.token
         let (data, response) = try await read(Self.form(url, fields))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -244,14 +263,10 @@ extension Tokens {
     static func revoke(
         client: String, refresh: String, using read: (URLRequest) async throws -> (Data, URLResponse)
     ) async throws {
-        let discovery = URL(string: "https://auth.openai.com/.well-known/openid-configuration")!
+        let discovery = ChatGPTIdentity.discovery
         let (data, response) = try await read(URLRequest(url: discovery, timeoutInterval: 8))
         try Sessions.checkStatus((response as? HTTPURLResponse)?.statusCode)
-        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
-            url.scheme == "https", url.host == "auth.openai.com", url.port == nil, url.user == nil,
-            url.password == nil
-        else { throw Problem.invalid }
+        let url = try ChatGPTIdentity.revocation(in: data)
         let request = TokenExchange.form(
             url,
             [

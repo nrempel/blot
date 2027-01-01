@@ -4,6 +4,8 @@ Use a signed Debug build with a clean container and an eligible test account. Di
 
 ## Sign-in without a phone
 
+On Linux or macOS, run `scripts/test.sh --live-identity` for a public configuration check. It compares Blot’s issuer and endpoints with [OpenAI discovery](https://auth.openai.com/.well-known/openid-configuration), checks the advertised PKCE and ID token signing methods and reads the public signing-key list. It never opens an authorization URL, registers a client, presents a login, exchanges a code or uses a plan.
+
 You can try the real browser flow before arranging a signed device build. Use a private Mac with Xcode 26+, Python 3.10+ and an available iPhone simulator running iOS 26 or later. From the repository root, run the following command.
 
 ```sh
@@ -52,6 +54,8 @@ To check the clock, optionally send “Use the device clock tool to tell me the 
 To exercise recovery, ask a short question, wait for **answer-restored**, then reply directly to that answer with a correction. Look for **revision-restored**. Separately attach a complete public commit selection to a new request and check for **evidence-restored**. Review the actual citations and correction yourself. These checks read back the saved answer inside Blot during the same launch. Quit and relaunch to verify the visible history and both drafts separately.
 
 Milestones are independent observations, printed once per launch. They can come from different requests and may appear together. A missing marker is inconclusive. Keep terminal output private. The launcher only checks for known filenames in a fresh temporary folder, then removes them on normal exit or Control-C. The simulator retains normal app data.
+
+For a timing check, leave Safari open beyond five minutes without returning a callback. Verify a timeout and the original unsent draft. In a separate attempt, return just before the deadline with a slow connection. Once Blot accepts the matching callback, the browser timer must no longer interrupt token exchange or identity verification. Those requests still have network timeouts. Confirm a single completion and no duplicate browser presentation.
 
 ## Public documentation without an account
 

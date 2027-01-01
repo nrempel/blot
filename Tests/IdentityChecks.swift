@@ -115,3 +115,35 @@ struct TestIssuer {
         print("Disposable signed identity, issuer, audience, nonce, expiry and signature checks passed")
     }
 }
+
+/// Opt-in interoperability check. Only two public, fixed, credential-free GETs.
+/// No account, browser, dynamic registration, token exchange or revocation.
+enum PublicIdentityCheck {
+    static func run() async throws {
+        func get(_ url: URL) async throws -> Data {
+            let (data, response) = try await NoRedirect.session.data(
+                for: URLRequest(url: url, timeoutInterval: 15))
+            guard response.url == url, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw Problem("OpenAI public metadata was unavailable. No sign-in was attempted.")
+            }
+            return data
+        }
+        let metadata = try await get(ChatGPTIdentity.discovery)
+        guard let document = try JSONSerialization.jsonObject(with: metadata) as? [String: Any],
+            document["issuer"] as? String == ChatGPTIdentity.issuer,
+            document["authorization_endpoint"] as? String == ChatGPTIdentity.authorization.absoluteString,
+            document["token_endpoint"] as? String == ChatGPTIdentity.token.absoluteString,
+            document["jwks_uri"] as? String == ChatGPTIdentity.keys.absoluteString,
+            (document["code_challenge_methods_supported"] as? [String])?.contains("S256") == true,
+            (document["id_token_signing_alg_values_supported"] as? [String])?.contains("RS256") == true,
+            (try? ChatGPTIdentity.revocation(in: metadata)) != nil
+        else { throw Problem("Check Blot’s configuration against OpenAI’s published sign-in metadata.") }
+        let keys = try JSONDecoder().decode(Identity.Keys.self, from: await get(ChatGPTIdentity.keys)).keys
+        guard Set(keys.map(\.kid)).count == keys.count, keys.contains(where: \.supportsVerification) else {
+            throw Problem("No compatible, unambiguous OpenAI signing key was found.")
+        }
+        print(
+            "Public OpenAI discovery, PKCE method, revocation destination and signing key metadata matched. No account access tested."
+        )
+    }
+}

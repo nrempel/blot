@@ -54,6 +54,18 @@ struct Identity {
     let sub: String
     let email: String?
 
+    struct Keys: Decodable {
+        struct Key: Decodable {
+            let kid, kty: String
+            let n, e, alg, use: String?
+            var supportsVerification: Bool {
+                !kid.isEmpty && kty == "RSA" && (alg == nil || alg == "RS256")
+                    && (use == nil || use == "sig") && n?.isEmpty == false && e?.isEmpty == false
+            }
+        }
+        let keys: [Key]
+    }
+
     static func verify(
         _ jwt: String, client: String, nonce: String,
         read: (URLRequest) async throws -> (Data, URLResponse) = {
@@ -61,25 +73,17 @@ struct Identity {
         }
     ) async throws -> Identity {
         struct Header: Decodable { let kid, alg: String }
-        struct Keys: Decodable {
-            struct Key: Decodable {
-                let kid, kty: String
-                let n, e, alg, use: String?
-            }
-            let keys: [Key]
-        }
         let parts = jwt.components(separatedBy: ".")
         guard parts.count == 3, !client.isEmpty, !nonce.isEmpty else { throw Problem.invalid }
         let header = try JSONDecoder().decode(Header.self, from: Data(urlEncoded: parts[0]))
         guard header.alg == "RS256", !header.kid.isEmpty else { throw Problem.invalid }
-        let endpoint = URL(string: "https://auth.openai.com/.well-known/jwks.json")!
+        let endpoint = ChatGPTIdentity.keys
         let (data, response) = try await read(URLRequest(url: endpoint))
         try Task.checkCancellation()
         try AuthorizationUnavailable.check(response)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.invalid }
         let keys = try JSONDecoder().decode(Keys.self, from: data).keys.filter { $0.kid == header.kid }
-        guard keys.count == 1, let key = keys.first, key.kty == "RSA",
-            key.alg == nil || key.alg == "RS256", key.use == nil || key.use == "sig",
+        guard keys.count == 1, let key = keys.first, key.supportsVerification,
             let modulus = key.n, let exponent = key.e
         else { throw Problem.invalid }
 
@@ -104,7 +108,7 @@ struct Identity {
         try verifySignature(der: der, signed: signed, signature: signature)
         let identity = try JSONDecoder().decode(Claims.self, from: Data(urlEncoded: parts[1]))
         let now = Date().timeIntervalSince1970
-        guard identity.iss == "https://auth.openai.com", identity.aud.client == client,
+        guard identity.iss == ChatGPTIdentity.issuer, identity.aud.client == client,
             identity.azp == nil || identity.azp == client, identity.iat < identity.exp,
             identity.exp > now, identity.iat <= now + 60, identity.nonce == nonce,
             !identity.sub.isEmpty
