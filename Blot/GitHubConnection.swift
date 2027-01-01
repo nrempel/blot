@@ -365,8 +365,12 @@ final class GitHubConnections: ObservableObject {
     }
 
     func isCurrent(_ lease: Lease) -> Bool {
+        isBound(lease) && accounts.contains { $0.id == lease.account && $0.needsReconnect != true }
+    }
+
+    /// Still the channel's account and grant. Rows read before access expired stay usable.
+    private func isBound(_ lease: Lease) -> Bool {
         bindings[lease.channel] == lease.account && generations[lease.account] == lease.generation
-            && accounts.contains { $0.id == lease.account && $0.needsReconnect != true }
     }
 
     func bind(_ channel: UUID, to account: UUID?) {
@@ -454,10 +458,11 @@ final class GitHubConnections: ObservableObject {
         refreshing[id]?.cancel()
         refreshing[id] = nil
         if pending?.reconnecting == id { pending = nil }
+        // Keep the account listed until its token is gone so a failure can be retried.
+        try vault.remove(id)
         bindings = bindings.filter { $0.value != id }
         accounts.removeAll { $0.id == id }
         persist()
-        try vault.remove(id)
     }
 
     func channels(using id: UUID) -> [UUID] { bindings.filter { $0.value == id }.map(\.key) }
@@ -573,13 +578,13 @@ extension GitHubConnections {
     /// arrive after disconnect or reauthorization are discarded, not shown.
     func read(_ source: PublicHistory, lease: Lease) async throws -> PublicHistory.Result {
         let result = try await source.read(using: reader(lease))
-        guard isCurrent(lease) else { throw GitHubFailure.disconnected }
+        guard isBound(lease) else { throw GitHubFailure.disconnected }
         return result
     }
 
     func pulls(_ source: PublicHistory, for commit: Evidence, lease: Lease) async throws -> PullReview {
         let result = try await source.pulls(for: commit, using: reader(lease))
-        guard isCurrent(lease) else { throw GitHubFailure.disconnected }
+        guard isBound(lease) else { throw GitHubFailure.disconnected }
         return result
     }
 }

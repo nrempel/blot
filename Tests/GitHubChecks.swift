@@ -375,8 +375,13 @@ import Foundation
         server(plain, approve: { (token, nil, nil) }, users: [token: (5, "ren")])
         let other = GitHubConnections(clientID: clientID, vault: MemoryGitHubVault(), file: nil, read: plain.read, sleep: { _ in })
         _ = try await other.connect(channel: channel)
-        plain.handle = { _ in (401, [:], [:]) }
-        await expect(.expired) { _ = try await other.read(history, lease: other.lease(for: channel)!) }
+        // Access that expires on the second page keeps the first page as partial evidence.
+        plain.handle = { request -> (Int, Any, [String: String]) in
+            request.url!.query!.contains("page=1") ? (200, commits(0..<20), [:]) : (401, [String: String](), [:])
+        }
+        let kept = try await other.read(history, lease: other.lease(for: channel)!)
+        assert(kept.rows.count == 20 && kept.incomplete && kept.missingSecondPage)
+        assert(other.accounts[0].needsReconnect == true && other.lease(for: channel) == nil)
 
         // Reconnect restores the same account and a new lease.
         stub.handle = { _ in (404, [:], [:]) }
@@ -453,7 +458,7 @@ import Foundation
         assert(github.accounts.isEmpty && vault.grants.isEmpty && github.account(for: channel) == nil)
         server(stub, approve: { (token, nil, nil) }, users: [token: (6, "kai")])
 
-        // A Keychain failure still removes the account and stops reads.
+        // A Keychain failure stops reads and keeps the account listed so disconnect can be retried.
         _ = try await github.connect(channel: channel)
         let kept = github.lease(for: channel)!
         vault.failRemoval = true
@@ -461,6 +466,9 @@ import Foundation
             try github.disconnect(kept.account)
             fatalError("Keychain failure hidden")
         } catch {}
-        assert(github.accounts.isEmpty && !github.isCurrent(kept))
+        assert(github.accounts.count == 1 && !github.isCurrent(kept) && github.lease(for: channel) == nil)
+        vault.failRemoval = false
+        try github.disconnect(kept.account)
+        assert(github.accounts.isEmpty && github.bindings.isEmpty)
     }
 }
