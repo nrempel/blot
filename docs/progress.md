@@ -83,6 +83,10 @@ Since the hosted build, local checks cover the request loop, opt-in cross-channe
 
 The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
 
+## First-run research
+
+Documentation only. [The first-run proposal](research/first-run.md) compares how nine apps open, sign in, ask for permissions and reach a first task, then maps a flow to D3, D6 and D8. The four approved changes are in [the design plan](design.md#first-launch); none is built. Sources were read on 2027-01-01; no competing app was installed. Sign-in time and Safari session reuse on a real iPhone, and cited web search outside the private Simulator check, remain unverified.
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
