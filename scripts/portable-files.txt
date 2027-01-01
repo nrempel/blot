@@ -3,6 +3,7 @@ Blot/ComposerTarget.swift
 Blot/Computer.swift
 Blot/ComputerCenter.swift
 Blot/Connector.swift
+Blot/ConnectorAuth.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
 Blot/Identity.swift
