@@ -1134,3 +1134,61 @@ private struct MoveConversation: View {
         }
     }
 }
+
+struct SavedQuestionChoice: Identifiable {
+    let id = UUID()
+    let options: [QuestionAddition]
+}
+
+struct SavedQuestionReview: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let choice: SavedQuestionChoice
+    let separate: () -> Void
+    @State private var issue: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(choice.options) { option in
+                    Section {
+                        Text(verbatim: option.combined).privacySensitive()
+                        Button("Update question") {
+                            do {
+                                try store.addToQuestion(option)
+                                dismiss()
+                            } catch { issue = error.localizedDescription }
+                        }
+                        .accessibilityLabel(Text(verbatim: "Update question for " + option.source))
+                        .disabled(!store.questionAdditions.contains(option))
+                    } header: {
+                        Text(verbatim: option.source).textCase(nil).privacySensitive()
+                    }
+                }
+                Section {
+                    Button("Keep separate") {
+                        separate()
+                        dismiss()
+                    }.disabled(store.questionAdditions != choice.options)
+                } footer: {
+                    Text(
+                        "Updating a question changes only the text saved on this iPhone. The source and evidence stay the same. Keep separate to return to the composer without sending."
+                    )
+                }
+            }
+            .navigationTitle("Review correction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .alert(
+                "Draft unchanged",
+                isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })
+            ) {
+                Button("OK") { issue = nil }
+            } message: {
+                Text(issue ?? "")
+            }
+        }
+    }
+}

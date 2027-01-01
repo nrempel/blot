@@ -156,7 +156,8 @@ struct Conversation: View {
     @State private var planReview: FollowUpReview?
     @State private var timing: CheckTiming?
     @State private var questionReview: PublicQuestion?
-    @State private var addingToCheck: QuestionAddition?
+    @State private var addingToCheck: SavedQuestionChoice?
+    @State private var separateQuestions = [QuestionAddition]()
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var weeklyReview: WeeklyRevisit?
@@ -1059,7 +1060,10 @@ struct Conversation: View {
         let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
         let request = store.formatRequest()
         let format = request == skippedFormat ? nil : request
-        let enabled = proposal == nil && format == nil ? canSend : !login.busy && !store.loading
+        let additions = store.questionAdditions
+        let routeCorrection = !additions.isEmpty && separateQuestions != additions
+        let enabled =
+            proposal == nil && format == nil && !routeCorrection ? canSend : !login.busy && !store.loading
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
@@ -1246,14 +1250,6 @@ struct Conversation: View {
                     }.accessibilityLabel("Remove commits")
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if let check = channel.repositoryCheck, !store.identityMismatch {
-                if let addition = store.questionAddition {
-                    Button("Add to saved question…", systemImage: "text.badge.plus") {
-                        focused = false
-                        addingToCheck = addition
-                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                        .accessibilityHint(Text("Review your instructions for " + check.repo))
-                        .accessibilityIdentifier("add-to-check")
-                }
                 HStack(spacing: 10) {
                     if check.active {
                         ProgressView().accessibilityHidden(true)
@@ -1298,6 +1294,13 @@ struct Conversation: View {
                         .frame(minHeight: 44)
                 }.font(.subheadline).padding(.horizontal, 8)
             }
+            if routeCorrection {
+                Button("Review correction…", systemImage: "text.badge.plus") {
+                    focused = false
+                    addingToCheck = SavedQuestionChoice(options: additions)
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    .accessibilityIdentifier("add-to-check")
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour && channel.target == nil { contextActions }
                 TextField(
@@ -1318,6 +1321,9 @@ struct Conversation: View {
                         } else {
                             store.submit()
                         }
+                    } else if routeCorrection {
+                        focused = false
+                        addingToCheck = SavedQuestionChoice(options: additions)
                     } else if let format {
                         focused = false
                         formatReview = format
@@ -1336,7 +1342,7 @@ struct Conversation: View {
                     } else if store.identityMismatch {
                         accounts = true
                     } else if ready {
-                        store.submit()
+                        store.submit(keepingSeparate: additions)
                         declined[channel.id] = nil
                     } else if store.label == nil {
                         consent = true
@@ -1347,7 +1353,8 @@ struct Conversation: View {
                     }
                 } label: {
                     Image(
-                        systemName: proposal == nil && format == nil ? sendIcon : "doc.text.magnifyingglass"
+                        systemName: proposal == nil && format == nil && !routeCorrection
+                            ? sendIcon : "doc.text.magnifyingglass"
                     ).font(
                         .headline.bold()
                     )
@@ -1357,8 +1364,11 @@ struct Conversation: View {
                         width: 44, height: 44
                     ).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(
-                    format != nil
-                        ? "Review format example" : (proposal == nil ? sendLabel : "Review public changes")
+                    routeCorrection
+                        ? "Review correction"
+                        : (format != nil
+                            ? "Review format example"
+                            : (proposal == nil ? sendLabel : "Review public changes"))
                 )
                 .accessibilityIdentifier("send").disabled(!enabled)
                 .alert(
@@ -1392,25 +1402,14 @@ struct Conversation: View {
                 }
             }
             .padding(5).modifier(WritingSurface())
-            .alert(
-                "Update the saved question?",
-                isPresented: Binding(
-                    get: { addingToCheck != nil }, set: { if !$0 { addingToCheck = nil } }
-                ), presenting: addingToCheck
-            ) { current in
-                Button("Update question") {
-                    do { try store.addToQuestion(current) } catch { store.issue = error.localizedDescription }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { current in
-                Text(
-                    verbatim: current.repo + "\n\n" + current.combined
-                        + "\n\nThis updates the question on this iPhone. The GitHub read and evidence selection stay the same."
-                )
+            .sheet(item: $addingToCheck) { choice in
+                SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
             }
+            .onChange(of: channel.id) { _, _ in separateQuestions = [] }
             .onChange(of: channel.draft) { _, _ in
                 declined[channel.id] = nil
                 skippedFormat = nil
+                separateQuestions = []
             }
         }.padding(.horizontal, 16).padding(.vertical, 8)
     }

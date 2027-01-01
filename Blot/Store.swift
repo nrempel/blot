@@ -2026,18 +2026,29 @@ final class Store: ObservableObject {
         } catch { return nil }
     }
 
-    var questionAddition: QuestionAddition? {
-        guard canChangeDraft, channel.archived != true, let check = channel.repositoryCheck,
-            check.permission == nil, check.active || check.stage == .ready,
+    var questionAdditions: [QuestionAddition] {
+        guard canChangeDraft, channel.archived != true, channel.suggestsRevision,
+            let draft = channel.draftToSave(owner: state.owner), draft.followUps == nil
+        else { return [] }
+        var choices = [QuestionAddition]()
+        if let check = channel.repositoryCheck, check.permission == nil,
+            check.active || check.stage == .ready,
             let id = check.questionID, let saved = channel.savedDrafts?.first(where: { $0.id == id }),
-            saved.followUps == nil, let draft = channel.draftToSave(owner: state.owner),
-            draft.followUps == nil, channel.suggestsRevision
-        else { return nil }
-        return QuestionAddition(check: check.id, repo: check.repo, original: saved, draft: draft)
+            saved.followUps == nil
+        {
+            choices.append(.init(id: .history(check.id, check.repo), original: saved, draft: draft))
+        }
+        if let job = channel.snapshotJob, job.channel == channel.id, job.owner == state.owner,
+            channel.snapshotStopPending == nil, let saved = channel.snapshotQuestion,
+            saved.followUps == nil
+        {
+            choices.append(.init(id: .page(job.id, job.address), original: saved, draft: draft))
+        }
+        return choices
     }
 
     func addToQuestion(_ addition: QuestionAddition) throws {
-        guard questionAddition == addition,
+        guard questionAdditions.contains(addition),
             let index = state.channels.firstIndex(where: { $0.id == addition.draft.channel }),
             let position = channel.savedDrafts?.firstIndex(of: addition.original)
         else { throw Problem("The check or draft changed. Review the question again.") }
@@ -2811,8 +2822,12 @@ final class Store: ObservableObject {
         return route.turn
     }
 
-    func submit() {
+    func submit(keepingSeparate choices: [QuestionAddition] = []) {
         guard draftReview == nil, pendingReview == nil, direction == nil else { return }
+        guard questionAdditions == choices else {
+            issue = "Review the saved questions before sending this separately."
+            return
+        }
         if channel.requestsStop {
             let options = channel.stopOptions
             if options.count == 1 && !channel.asksWhichTaskToStop {

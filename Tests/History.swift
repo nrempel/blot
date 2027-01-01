@@ -1746,9 +1746,9 @@ extension HistoryChecks {
         rejects { try store.checkChanges(review, read: empty) }
         let id = store.channel.repositoryCheck!.id
         store.channel.draft = "Keep this separate"
-        assert(store.questionAddition == nil)
+        assert(store.questionAdditions.isEmpty)
         store.channel.draft = "Only include checkout changes."
-        let addition = store.questionAddition!
+        let addition = store.questionAdditions.first!
         store.channel.draft = "Only include pricing changes."
         rejects { try store.addToQuestion(addition) }
         store.channel.draft = addition.draft.text

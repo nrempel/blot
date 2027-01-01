@@ -2924,3 +2924,59 @@ extension WorkerChecks {
         }
     }
 }
+
+extension WorkerChecks {
+    @MainActor
+    static func checkSavedQuestionRouting() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let history = SavedDraft(text: "What changed?")
+        store.channel.savedDrafts = [history]
+        let check = RepositoryCheck(
+            questionID: history.id, id: UUID(), repo: "example/project",
+            window: DateInterval(start: Date.now.addingTimeInterval(-86400), end: Date.now), range: "Today")
+        store.channel.repositoryCheck = check
+        let job = SnapshotJob(
+            id: UUID(), address: BrowserSource.pages[0], channel: store.channel.id, owner: store.state.owner)
+        store.channel.draft = "When does this expire?"
+        try store.reserveSnapshot(job, question: store.draftToSave(in: job.channel)!)
+        let saved = store.channel.snapshotQuestion!
+        let correction = "Only include changes this week."
+        store.channel.draft = correction
+        let choices = store.questionAdditions
+        assert(choices.count == 2)
+        assert(choices[0].original == history && choices[1].original == saved)
+        store.submit()
+        assert(store.issue != nil && store.channel.turns.isEmpty && store.channel.draft == correction)
+        store.issue = nil
+        store.channel.snapshotStopPending = job.id
+        rejects { try store.addToQuestion(choices[1]) }
+        store.submit(keepingSeparate: choices)
+        assert(store.issue != nil && store.channel.turns.isEmpty)
+        store.channel.snapshotStopPending = nil
+        store.state.owner = UUID()
+        rejects { try store.addToQuestion(choices[1]) }
+        store.state.owner = job.owner
+        try store.addToQuestion(choices[1])
+        assert(store.channel.snapshotQuestion?.text == choices[1].combined)
+        assert(store.channel.savedDrafts?.contains(history) == true && store.channel.draft.isEmpty)
+        assert(store.channel.repositoryCheck == check && store.channel.snapshotJob == job)
+        store.channel.draft = correction
+        rejects { try store.addToQuestion(choices[1]) }
+        let current = store.questionAdditions
+        store.submit(keepingSeparate: current)
+        try await Responses.waitFor { Responses.calls[correction] != nil }
+        let input = Responses.calls[correction]!.input.compactMap { $0["content"] }
+        assert(!input.contains(where: { $0.contains(history.text) || $0.contains(saved.text) }))
+        Responses.finish(correction, "Done")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.save())
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.snapshotQuestion?.text == choices[1].combined)
+        assert(restored.channel.savedDrafts?.contains(history) == true)
+        print("Concurrent read corrections require a destination and separate sends exclude both questions")
+    }
+}

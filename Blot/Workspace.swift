@@ -1240,9 +1240,17 @@ struct PublicQuestion {
 
 /// Only the original read may keep this addition. Progress and completion
 /// during review are harmless. Replacing or discarding the job is not.
-struct QuestionAddition: Equatable {
-    let check: UUID
-    let repo: String
+struct QuestionAddition: Equatable, Identifiable {
+    enum Target: Hashable {
+        case history(UUID, String)
+        case page(UUID, String)
+    }
+    let id: Target
+    var source: String {
+        switch id {
+        case .history(_, let repo), .page(_, let repo): return repo
+        }
+    }
     let original: SavedDraft
     let draft: DraftToSave
     var combined: String { original.text + "\n\n" + draft.text }

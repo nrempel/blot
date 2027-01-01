@@ -1434,3 +1434,11 @@ Local Swift checks covered unconfirmed requests, relaunch, time order across cha
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53122349996) passed on 3c59a36. **Ask about changes** now opens with the question saved with the incoming browser read when available. Choosing **General comparison** leaves the saved question linked. Preparation verifies the original draft identity, both captures and the current composer before saving locally. Both pages remain available.
 
 Local tests covered both choices through relaunch, identical text in unrelated drafts, edits during review, retention of the newer draft and the exact question and evidence in the model input. The Swift suite, 19 host tests, strict lint, parsing and project checks passed. No live model request. Pending device checks include the question menu, VoiceOver and large text with both copies present.
+
+## Route a correction to the right investigation
+
+The [unsigned iOS build and Mac tests](https://github.com/nrempel/blot/actions/runs/53122818625) and [portable checks](https://github.com/nrempel/blot/actions/runs/53122819838) passed on 26cad2c. Its signed-out live channel check recovered 18 commits and five association reads. Public OpenAI discovery and signing-key metadata matched.
+
+A correction such as “Only include checkout changes” now opens a local review from the send control when an eligible GitHub or paired browser question exists. Each option shows the combined text and source. Updating one question preserves the read and the other drafts. **Keep separate** returns to the composer and the next send can still choose a running worker.
+
+Local Swift and 19 host tests passed, including simultaneous questions, stale account and stop checks, relaunch and separate request isolation. The live public check restored the revised question with 40 commits and marked coverage partial. Lint, parsing and project checks passed. No live model or account access. Pending combined native checks include the review sheet, large text, VoiceOver labels, cancellation and a completion during review. No tour.
