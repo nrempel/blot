@@ -2232,6 +2232,16 @@ final class Store: ObservableObject {
         !away && (tour || (!suspended && !identityMismatch && !loading && !model.isEmpty && label != nil))
     }
 
+    // Commit the unsent draft and its recipient before a review can interrupt
+    // typing. Review choices stay in memory and must never resume on relaunch.
+    private func preserveBeforeReview() -> Bool {
+        guard save() else {
+            scheduleSave()
+            return false
+        }
+        return true
+    }
+
     func submitReply(_ route: WorkerRoute, generation: UUID) {
         guard let current = route.resolve(in: channel), current.generation == generation else {
             issue = "This task changed. Review the latest answer before replying."
@@ -2251,7 +2261,7 @@ final class Store: ObservableObject {
         if current.passage != nil || current.repo != nil || current.reference != nil {
             guard let label else { return }
             var preview = channel
-            guard let planned = preview.revise(current.id) else { return }
+            guard let planned = preview.revise(current.id), preserveBeforeReview() else { return }
             pendingReview = ReplyReview(
                 route: route, original: current, retry: false,
                 excerpts: current.references.compactMap { state.reviewed($0, in: channel.id) },
@@ -2358,6 +2368,7 @@ final class Store: ObservableObject {
             issue = "Check the selected answers before reviewing this draft."
             return
         }
+        guard preserveBeforeReview() else { return }
         draftReview = DraftReview(
             snapshot: channel, account: label, owner: state.owner,
             model: model, excerpts: sources)
@@ -2416,7 +2427,8 @@ final class Store: ObservableObject {
     }
 
     func chooseDirection() {
-        guard canDirectDraft, let draft = channel.movableDraft, let label else { return }
+        guard canDirectDraft, let draft = channel.movableDraft, let label, preserveBeforeReview()
+        else { return }
         direction = DraftDirection(
             draft: draft, owner: state.owner, account: label,
             model: model, options: channel.runningTasks)

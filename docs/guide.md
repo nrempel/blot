@@ -46,6 +46,8 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 
 **Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. The list shows the original request, the latest correction and the attached file or repository when present. A task with an unsent reply stays unavailable for revision until you return to that thread. Blot never picks the latest task on your behalf.
 
+Blot saves the message before opening the task chooser or a send review. If Blot closes before you confirm, the text stays with the last recipient you chose. Open the review again to select what to include. Nothing sends on relaunch.
+
 **Stopping a review.** Type “stop the review” in the channel to choose a task, even when only one is running. “Stop that” immediately stops a single running task and offers a choice when several are running. Longer instructions such as “stop using jargon” remain messages.
 
 A revision stops receiving the old answer on this iPhone. Open the worker thread to see the model requested for earlier answers. If you changed direction before any words arrived, expand **Earlier attempt** to check whether Blot saw OpenAI start the response. The old request may still count toward usage. Other tasks continue. If a task has its own draft, open it to resume that draft first. If the task finished while you were choosing, tap **Reply** on the result. For a draft with new attachments, send a new question instead.

@@ -2208,6 +2208,13 @@ extension WorkerChecks {
         let choice = store.direction!
         store.directDraft(choice.id, to: choice.options[0])
         let first = store.pendingReview!
+        // Read immediately without yielding to autosave or calling interrupt.
+        let beforeConfirm = Store(localFolder: folder)
+        assert(beforeConfirm.channel.target == route.worker)
+        assert(beforeConfirm.channel.reply(to: route.worker) == "Only include totals")
+        assert(beforeConfirm.pendingReview == nil && beforeConfirm.direction == nil)
+        assert(beforeConfirm.channel.workers.allSatisfy { $0.phase == .paused })
+        assert(beforeConfirm.channel.workers[0].instructions == ["Compare this"])
         assert(first.comparisonAnswer == "Early quote")
         Responses.calls[primary]!.deliver(" plus more")
         store.refreshReplyAnswer(first.id)
@@ -2237,5 +2244,57 @@ extension WorkerChecks {
         assert(updated.previous == ["Early quote plus more unreviewed"] && updated.answer == "Totals")
         assert(reopened.channel.workers[1].answer == "Independent result" && reopened.pendingReview == nil)
         print("Comparison steering limits the outgoing response while preserving late text and sibling work")
+    }
+}
+
+extension WorkerChecks {
+    static func checkDraftCheckpoints() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Fixture"
+        let file = try Passage(name: "Notes", bytes: Data("Evidence".utf8))
+        let worker = Worker(title: "Research", instructions: ["Read"], passage: file)
+        let turn = Turn(prompt: "Read", workers: [worker])
+        store.channel.turns = [turn]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+        store.channel.draft = "Only include totals"
+        store.channel.setReply("Thread draft", for: worker.id)
+        // A regular file prevents the archive directory from being created.
+        try Data("occupied".utf8).write(to: folder)
+        store.reviewDraft()
+        assert(store.draftReview == nil && store.issue != nil)
+        store.issue = nil
+        store.chooseDirection()
+        assert(store.direction == nil && store.issue != nil)
+        store.issue = nil
+        store.submitReply(route, generation: worker.generation)
+        assert(store.pendingReview == nil && store.issue != nil)
+        assert(
+            store.channel.draft == "Only include totals"
+                && store.channel.reply(to: worker.id) == "Thread draft")
+        assert(store.channel.workers == [worker] && Responses.calls.isEmpty)
+        try FileManager.default.removeItem(at: folder)
+        store.issue = nil
+        store.reviewDraft()
+        let reviewing = Store(localFolder: folder)
+        assert(store.draftReview != nil && reviewing.draftReview == nil)
+        assert(reviewing.channel.draft == "Only include totals")
+        store.dismissDraftReview()
+        store.channel.draft = "Only include this week"
+        store.chooseDirection()
+        let choosing = Store(localFolder: folder)
+        assert(store.direction != nil && choosing.direction == nil)
+        assert(choosing.channel.draft == "Only include this week" && choosing.channel.target == nil)
+        store.cancelDirection()
+        store.channel.setReply("Updated reply", for: worker.id)
+        store.submitReply(route, generation: worker.generation)
+        let replying = Store(localFolder: folder)
+        assert(store.pendingReview != nil && replying.pendingReview == nil)
+        assert(replying.channel.draft == "Only include this week")
+        assert(replying.channel.reply(to: worker.id) == "Updated reply")
+        assert(replying.channel.workers[0].phase == .paused && Responses.calls.isEmpty)
+        print("Review checkpoints preserve composer, target and thread drafts without restoring consent")
     }
 }

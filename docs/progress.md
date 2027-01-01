@@ -1144,3 +1144,9 @@ The portable CI sequence passed locally, including browser transport tests, form
 The previous response could quote sources that had since become unavailable. Corrections now start with that response off, just like retries. The user can include the visible text separately from numbered excerpts. Reviewing newer text clears the response switch. A late completion stays in local history.
 
 The local Swift suite, strict formatting, parsing and project checks passed. Controlled concurrent streams verified that the earlier response, unselected excerpts, late output and sibling text stayed out of the correction while both local threads survived relaunch. Explicit inclusion and single-use retry consent also passed. Verify [live comparison review](device-checks.md#reply-to-a-comparison) in the next combined native and accessibility pass. No hosted tour or live ChatGPT grant was used.
+
+## Keep the correction through an interrupted review
+
+The task chooser, draft review and saved-material reply review now save the unsent draft before presentation. Closing the app while choosing keeps the original recipient. Once a task is selected, its draft returns in the right thread. The review itself and its permissions never reopen automatically. A failed save keeps the text in memory and prevents opening the review.
+
+The full local suite passed, including immediate reads of the on-disk workspace without yielding for autosave, both channel and thread drafts, two paused workers, a failed write and recovery after storage became available. Strict formatting, parsing and project checks passed. Include [termination at the chooser and review](device-checks.md#choose-between-similar-tasks) in a future device pass. No hosted simulator run.
