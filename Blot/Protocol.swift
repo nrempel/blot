@@ -872,7 +872,7 @@ struct Grant {
 /// No expression evaluator. The worker can only supply bounded decimal strings.
 struct Calculation: Codable, Equatable {
     enum Operation: String, CaseIterable, Codable {
-        case sum, subtract, multiply, divide
+        case sum, average, median, subtract, multiply, divide
         case percentOf = "percent_of"
         case change = "percent_change"
     }
@@ -889,7 +889,7 @@ struct Calculation: Codable, Equatable {
     }
 
     private static let instructions =
-        "Use 2 to 20 values for sum, otherwise exactly two in order. percent_of takes rate then base. percent_change takes positive starting value then ending value. Use plain decimal strings with up to 12 integer and 6 fractional digits. No units or commas."
+        "Use 2 to 20 values for sum, average (arithmetic mean) or median, otherwise exactly two in order. percent_of takes rate then base. percent_change takes positive starting value then ending value. Use plain decimal strings with up to 12 integer and 6 fractional digits. No units or commas."
     private static let parameters: [String: Any] = [
         "type": "object", "additionalProperties": false,
         "properties": [
@@ -959,6 +959,16 @@ struct Calculation: Codable, Equatable {
         case .sum:
             result = numbers.reduce(.zero, +)
             expression = labels.joined(separator: " + ")
+        case .average:
+            result = numbers.reduce(.zero, +) / Decimal(numbers.count)
+            expression = "Average(" + labels.joined(separator: ", ") + ")"
+        case .median:
+            let sorted = numbers.sorted()
+            let middle = sorted.count / 2
+            result =
+                sorted.count.isMultiple(of: 2)
+                ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
+            expression = "Median(" + labels.joined(separator: ", ") + ")"
         case .subtract:
             result = a - b
             expression = labels[0] + " − " + labels[1]
@@ -979,7 +989,7 @@ struct Calculation: Codable, Equatable {
         }
         guard !result.isNaN else { throw invalid }
         var displayed = result
-        if operation == .divide || operation == .change {
+        if operation == .divide || operation == .change || operation == .average {
             NSDecimalRound(&displayed, &result, 10, .plain)
             if displayed == 0 && result != 0 { NSDecimalRound(&displayed, &result, 18, .plain) }
         }
@@ -999,7 +1009,7 @@ enum PendingDeviceTool: Codable, Equatable, Error {
             guard fields.count == 2, let name = fields["operation"] as? String,
                 let operation = Calculation.Operation(rawValue: name),
                 let values = fields["values"] as? [String], (2...20).contains(values.count),
-                operation == .sum || values.count == 2,
+                values.count == 2 || [.sum, .average, .median].contains(operation),
                 values.allSatisfy({ value in
                     guard value.utf8.count <= 20 else { return false }
                     if value.wholeMatch(of: #/\$[1-5]/#) != nil {

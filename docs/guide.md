@@ -113,6 +113,8 @@ Tap the speaker under a finished answer or choose **Read aloud** in its thread. 
 
 Try “Use the calculator to check the change from 80 to 60.” If the model calls the tool, expand the assignment to see **Calculated on this iPhone** and the equation. Check the inputs against your source. The model chooses the numbers. An ≈ marks a rounded result.
 
+To see how an outlier affects a result, ask “Use the calculator to compare the average and median of 18, 2 and 4.” The average is 8. The median is 4. You can check up to 20 numbers at a time.
+
 For a longer check, try “Use the calculator to add 12.50 and 7.50, work out 8.25% tax and give me the total.” If the model calls the multi-step calculator, you can check each equation under **Calculated on this iPhone**. For this example the subtotal is 20, tax is 1.65 and the total is 21.65. A calculation can include up to six steps. Blot won’t reuse a rounded result as an input.
 
 A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.

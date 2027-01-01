@@ -2515,6 +2515,15 @@ extension WorkerChecks {
         let expected = "1. 12.5 + 7.5 = 20\n2. 8.25% of 20 = 1.65\n3. 20 + 1.65 = 21.65"
         let receipt = try Calculation(worksheet: ["steps": steps])
         assert(receipt.value == "21.65" && receipt.equation == expected && !receipt.rounded)
+        let comparison = try Calculation(worksheet: [
+            "steps": [
+                step("average", "18", "2", "4"), step("median", "18", "2", "4"),
+                step("percent_change", "$2", "$1"),
+            ]
+        ])
+        assert(
+            comparison.equation
+                == "1. Average(18, 2, 4) = 8\n2. Median(18, 2, 4) = 4\n3. Change from 4 to 8 = 100%")
         let six = try Calculation(worksheet: [
             "steps": steps + [
                 step("percent_change", "100", "75"), step("percent_of", "$4", "8"), step("divide", "$5", "3"),
@@ -2531,6 +2540,8 @@ extension WorkerChecks {
             [tax, subtotal], [subtotal, step("sum", "$2", "1")],
             [subtotal, step("sum", "$01", "$1")], [subtotal, step("sum", "$1 + 2", "1")],
             [step("divide", "1", "3"), tax],
+            [step("average", "1", "0", "0"), tax],
+            [step("median", "0", "0.000001"), tax],
             [step("multiply", "999999999999", "99"), tax],
             [subtotal, step("divide", "$1", "0")],
             [subtotal, ["operation": "sum", "values": ["1", "2"], "text": "extra"]],
@@ -2597,6 +2608,10 @@ extension WorkerChecks {
         }
         for (operation, values, expected) in [
             ("sum", ["0.1", "0.2", "-0.01"], "0.29"),
+            ("average", Array(repeating: "999999999999.999999", count: 20), "999999999999.999999"),
+            ("median", ["-8", "10", "-1", "2"], "0.5"),
+            ("median", ["0.000001", "0"], "0.0000005"),
+            ("median", ["9", "2", "2", "8", "-1"], "2"),
             ("subtract", ["2", "3"], "-1"),
             ("multiply", ["0.000001", "0.000001"], "0.000000000001"),
             ("divide", ["1", "8"], "0.125"),
@@ -2611,6 +2626,7 @@ extension WorkerChecks {
         let tiny = try calculate("divide", ["0.000001", "999999999999"])
         assert(tiny.value != "0" && tiny.rounded)
         for (operation, values) in [
+            ("average", ["1"]), ("median", Array(repeating: "9", count: 21)),
             ("sum", ["1"]), ("sum", Array(repeating: "1", count: 21)), ("divide", ["1", "-0"]),
             ("percent_change", ["0", "20"]), ("percent_change", ["-1", "3"]),
             ("multiply", ["1", "2", "3"]), ("evaluate", ["2", "3"]),
