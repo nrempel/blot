@@ -357,6 +357,7 @@ try await HistoryChecks.checkProblemAlerts()
 try await InferenceChecks.run()
 try await InferenceChecks.checkWeb()
 try await InferenceChecks.checkBrokenResponses()
+try await SecurityChecks.run()
 var preferred = home
 preferred.setPreference("Lead with a summary", from: home.turns[0].id)
 assert(preferred.preferenceSource == home.turns[0].id && travel.preference.isEmpty)

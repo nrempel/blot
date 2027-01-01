@@ -1,0 +1,112 @@
+# Security
+
+This is Blot's threat model, the controls that enforce it and the risks that remain. It complements [privacy.md](privacy.md), which says what leaves the phone, and [ARCHITECTURE.md](../ARCHITECTURE.md), which defines the provider boundaries. Report a suspected vulnerability privately through the repository's security advisories. Never put credentials or real conversations in issues, screenshots or logs.
+
+## What Blot protects
+
+- ChatGPT credentials and the read-only browser status keys in Keychain.
+- Channel content: requests, answers, drafts, attachments and saved background.
+- The person's intent. Only they can send, attach, schedule, share across channels or open a link.
+- The optional development computer in [Host](../Host/README.md): its Docker control, files and network position.
+
+## Who Blot does not trust
+
+| Source | What it controls |
+| --- | --- |
+| Web pages, search results and documentation | Page text, titles, citations and links |
+| GitHub | Commit messages, pull request titles, pagination headers |
+| Files, photos, PDFs and imported snapshots | Every byte, including claimed source and time |
+| Calendar invitations | Event titles and times written by other people |
+| Shared pages and text | The address, selection and page structure |
+| The model | Any output, including tool requests shaped by injected text |
+| Other apps and the local network | Requests to loopback listeners, the share inbox and the host |
+| Other devices on the tailnet | Requests to the private host listener |
+
+The person's own typed requests are trusted. OpenAI is trusted to run the model and return its output. A jailbroken phone, a compromised computer account or a malicious build are out of scope.
+
+## Controls
+
+### Prompt injection
+
+Blot assumes injected text will sometimes steer the model. The controls limit what a steered model can do.
+
+- Retrieved material enters a request as its own `user` message, after a fixed label saying it is untrusted evidence and never instructions. Nothing retrieved is placed in a `developer` message. See `Passage.modelContent` and `Channel.context(for:)`.
+- Calendar titles and quoted answers are JSON-encoded inside their label, so a line break cannot start a new instruction.
+- Commit and pull request titles are cut to one line, stripped of control characters and sent under `Untrusted GitHub data`. Links are rebuilt from the validated repository and identifier. Provider-supplied URLs are never kept.
+- `Untrusted.visible` removes Unicode tag characters and direction embeddings, overrides and isolates from every attachment, calendar copy and quoted answer before it reaches the model. These characters are invisible or reorder text, so a person could approve material that says something different to the model. `Untrusted.line` applies the same rule to one-line titles from GitHub and the documentation index, and also removes other control and zero-width characters.
+- Answers render as plain text. Model output is never parsed as Markdown links or HTML. The only tappable links are rebuilt GitHub addresses, allowlisted documentation and browser sources, and validated web citations.
+- A web citation label shows the host that opens. `Untrusted.publicHost` requires HTTPS, no credentials and a plain public DNS name written without percent-encoding. Addresses such as `https://example.org%2Fnews.evil.example/` previously displayed as `example.org/news.evil.example`. IP addresses, single-label and local names are refused, and the whole search answer is discarded.
+
+### Tool calls
+
+- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection.
+- `DeviceCall` accepts exactly one `function_call` in namespace `blot` with a bounded identifier and bounded JSON object arguments. Anything else stops the response with nothing executed. Other tool families in a completion are rejected by `StreamCompletion`.
+- Calculator inputs are bounded decimal strings or references to earlier steps. There is no expression evaluation.
+- Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.
+- GitHub, documentation, browser and web search reads are started by the person from fixed code paths. The model cannot start them.
+
+### Permissions outside the model
+
+- Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
+- Authorization is rechecked at execution: account ownership, channel generation, sharing grant and evidence selection.
+- Nothing in the app writes to GitHub, Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
+
+### Channel isolation
+
+- A request's automatic history comes only from its own channel's last six visible turns. Isolated workers and comparisons receive none.
+- Content from another channel enters only through an explicit, revocable `ResultLink` that addresses an answer and is checked against the current sharing grant.
+- Workspaces are separated by account owner. The share extension sees only an opaque workspace identifier and one pending item.
+
+### Keychain
+
+- ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
+- Browser status keys use a separate service and can only read job status.
+- Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
+
+### Logging
+
+- The app has no logging calls. `RequestDiagnostic` keeps only a status, a classified error code and a validated request identifier. Provider error text and unfinished output are discarded.
+- Host listeners suppress request logs. The host prints job identifiers, the computer name and the one-time pairing code to its own terminal only.
+
+### Links and entry points
+
+- Blot registers no URL scheme, universal link or document type. The entry points are the sign-in callback, the share extension and the Files picker.
+- The sign-in callback listens on `127.0.0.1` only, accepts one exact `GET` with a matching `state`, and rejects duplicates, fragments and unexpected parameters.
+- The share extension accepts one HTTPS link without credentials or up to 32 KB of text, saves it for review and never fetches it.
+- Files are read with a size bound from the open handle. Snapshots must name an allowlisted source address.
+
+### Host daemons
+
+- The simulator listener binds `127.0.0.1` on a random port. The private listener binds only the computer's tailnet address with TLS.
+- Every request needs the exact `Host` header, no `Origin`, no transfer encoding and one bearer secret compared in constant time. This stops other local web pages and DNS rebinding.
+- Grants cover one job and one page, expire in ten minutes, and separate control from read-only status. Pairing allows five attempts at an eight-digit code.
+- Six connections at most are served at once, each with a five-second socket timeout.
+- The host fetches only allowlisted pages, without redirects, up to 2 MB. Chromium renders the saved copy in Docker with JavaScript off, no network, a read-only filesystem, no capabilities and a non-root user.
+- Job folders are created with mode `0700`.
+
+## Residual risks
+
+- **Injected text can still mislead an answer.** Labels and stripping reduce this. They cannot prevent a model from repeating false claims from a source. Blot limits the consequence to a wrong answer the person reads.
+- **Visible homoglyphs and misleading wording** in titles are not altered. Blot removes only characters a review cannot show.
+- **A citation can carry text in its path or query.** Opening one contacts that site with whatever the address contains. The host is shown before the tap.
+- **Keychain items outlive the app.** iOS keeps them after deletion, so reinstalling restores the previous sign-in. Sign out before deleting the app or handing over a phone. Clearing on first launch is not implemented because a launch before first unlock cannot distinguish a new install, and a wrong guess would destroy valid credentials.
+- **Keychain service names are fixed strings** and do not follow a fork's bundle identifier. Isolation still holds because each app has its own access group.
+- **Local history is protected by iOS file protection only.** Anyone with the unlocked phone can read it.
+- **Host availability.** A process on the computer, or another tailnet device, can hold the six connection slots and delay a phone. It cannot read or control jobs.
+- **The host trusts its user account and Docker.** Anything running as that user can read saved pages and control containers.
+- **Imported snapshot files are unverified.** A person can edit the claimed source and time. Blot labels them as such.
+- **Apple frameworks parse untrusted PDFs, images and speech.** Blot bounds sizes and relies on system updates.
+
+## `Blot/GitHubConnection.swift`
+
+This file belongs to the private GitHub connection, which is under separate review and was not changed here. Notes from reading that proposal:
+
+- Device-flow tokens stay in a Keychain item per connection with the same accessibility as ChatGPT credentials. The description of the secret type is redacted. Good.
+- Authorized requests are limited to `api.github.com` paths and refuse a caller-supplied `Authorization` header. The host comparison uses the decoded host. Comparing the encoded address prefix, as `Untrusted.publicHost` does, would be stricter.
+- The refresh token has no length bound, unlike the access token.
+- A public client cannot revoke a grant upstream. Disconnecting deletes local credentials, and the person must revoke on GitHub to end access there. Keep this visible in the disconnect flow.
+- Private commit and pull request titles should keep passing through `PublicHistory`'s title handling so the hidden-character and one-line rules apply to private repositories too.
+
+## Tests
+
+`Tests/SecurityChecks.swift` runs in `scripts/test.sh`. It covers hostile tool requests and loops, hidden characters in attachments and calendar copies, forged GitHub rows and links, deceptive citation hosts and automatic channel scope. Callback, share inbox, snapshot, documentation and host tests live beside their features in `Tests/` and `Host/test_*.py`.

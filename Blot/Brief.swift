@@ -56,7 +56,9 @@ struct BriefItem: Identifiable, Codable, Equatable {
 
     var preparation: String {
         if calendarCopy == true || answerCopy == true {
-            let title = (try? JSONEncoder().encode(text)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            let title =
+                (try? JSONEncoder().encode(Untrusted.visible(text))).map { String(decoding: $0, as: UTF8.self) }
+                ?? ""
             let time =
                 due.map {
                     $0.formatted(date: .abbreviated, time: .shortened) + " (" + TimeZone.current.identifier
@@ -464,7 +466,8 @@ extension BriefItem {
                 kind: $0.calendarCopy == true
                     ? "Untrusted Calendar copy"
                     : ($0.answerCopy == true ? "Quoted answer · " + $0.kind.rawValue : $0.kind.rawValue),
-                text: $0.text, due: $0.due)
+                text: $0.calendarCopy == true || $0.answerCopy == true ? Untrusted.visible($0.text) : $0.text,
+                due: $0.due)
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -550,7 +553,10 @@ extension Channel {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         for (offset, item) in ordered.enumerated() {
-            guard let due = item.due, let text = try? encoder.encode(item.text) else { return nil }
+            let copied = item.calendarCopy == true || item.answerCopy == true
+            guard let due = item.due,
+                let text = try? encoder.encode(copied ? Untrusted.visible(item.text) : item.text)
+            else { return nil }
             let source =
                 item.calendarCopy == true
                 ? " · Calendar copy"

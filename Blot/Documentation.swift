@@ -48,8 +48,10 @@ struct Documentation {
             guard let address = hit["url_without_anchor"] as? String,
                 let url = Documentation.link(address),
                 let headings = hit["hierarchy"] as? [String: Any],
-                let title = headings["lvl1"] as? String, !title.isEmpty, title.utf8.count <= 512
+                let heading = headings["lvl1"] as? String, heading.utf8.count <= 512
             else { return nil }
+            let title = Untrusted.line(heading)
+            guard !title.isEmpty else { return nil }
             self.title = title
             self.url = url
         }
