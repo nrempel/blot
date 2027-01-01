@@ -95,7 +95,9 @@ If Blot shows **Check your ChatGPT account**, confirm the selected workspace und
 
 If **ChatGPT accounts** says **Sign in again** after a connection loss, Blot couldn’t confirm that the renewed session was saved. For the current account, return to the conversation and choose **Continue with ChatGPT**. For another account, choose its saved row. Use the same account. Your drafts stay in their workspace. Nothing sends automatically. If you prefer to remove access, sign out from the account list and disconnect Blot in ChatGPT Settings.
 
-After the first plan grant for a workspace, tap **Got it**. Open **… → Manage usage** beside the model picker to review your plan in ChatGPT settings.
+If **Checking ChatGPT models…** takes too long, tap **Cancel** to stop checking and keep writing. If the check fails, reconnect and choose **Reload ChatGPT models** beside your draft or worker reply. The check uses your current account and sends no message. When available, the info button shows details about the failed check.
+
+Once the first model is ready for a workspace, tap **Got it**. Open **… → Manage usage** beside the model picker to review your plan in ChatGPT settings.
 
 If OpenAI temporarily limits sign-in or session renewals, wait for the suggested time before trying again. Your draft stays on the phone. A renewal delay leaves the account connected. If OpenAI gives Blot a time to try renewing again, the channel and worker composers show it. Keep writing while you wait. New drafts stay editable and retries are unavailable for that account, even after reopening. You can still stop active work. When the notice disappears, choose **Reload ChatGPT models** if needed, then send your draft or review a blocked task when you’re ready. Blot won’t resend it automatically.
 

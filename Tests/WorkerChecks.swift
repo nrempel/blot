@@ -382,6 +382,51 @@ extension Inference {
         print("A session wait preserves new drafts, blocks retries and expires without sending")
     }
 
+    private static func checkModelRecovery() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        let previous = Model(slug: "previous", displayName: "Old", visibility: "list")
+        let current = Model(slug: "current", displayName: "New", visibility: "list")
+        store.channel.draft = "Keep this question"
+        assert(store.save())
+        await store.loadAccount { _ in [previous] }
+        try await Responses.waitFor { !store.loading }
+        assert(store.planReady)
+        await store.loadAccount(afterSignIn: true) { _ in throw URLError(.notConnectedToInternet) }
+        try await Responses.waitFor { !store.loading }
+        assert(store.modelCheckIssue?.message.contains("offline") == true && store.issue == nil)
+        assert(!store.planReady && !store.canRequest && store.models.isEmpty && store.model.isEmpty)
+        assert(store.label != nil && store.channel.draft == "Keep this question")
+        var pending: CheckedContinuation<[Model], Never>?
+        store.discover { _ in await withCheckedContinuation { pending = $0 } }
+        store.discover { _ in fatalError("Repeated discovery") }
+        try await Responses.waitFor { pending != nil }
+        assert(store.checkingModels && store.modelCheckIssue == nil)
+        store.stopCheckingModels()
+        assert(!store.loading && !store.checkingModels && !store.planReady)
+        store.discover { _ in [current] }
+        try await Responses.waitFor { store.planReady }
+        pending!.resume(returning: [previous])
+        try await Task.sleep(for: .milliseconds(20))
+        assert(store.model == current.slug && store.models.map { $0.slug } == [current.slug])
+        store.discover { _ in
+            var problem = Problem("No usable models", recovery: .catalog)
+            problem.diagnostic = RequestDiagnostic(status: 200, shape: .unknown, code: nil, parameter: nil)
+            throw problem
+        }
+        try await Responses.waitFor { !store.loading }
+        assert(store.modelCheckIssue?.diagnostic?.status == 200 && !store.planReady)
+        store.discover { _ in throw Problem.planOff }
+        try await Responses.waitFor { !store.loading }
+        assert(store.modelCheckIssue == nil && store.label == nil && !store.canRequest)
+        store.discover { _ in fatalError("Missing consent") }
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.draft == "Keep this question" && restored.channel.turns.isEmpty)
+        assert(Responses.calls.isEmpty)
+        print("Model discovery failure, cancelled late result, retry, consent loss and draft recovery passed")
+    }
+
     private static func checkModelChoice() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -425,6 +470,7 @@ extension Inference {
     }
 
     static func run() async throws {
+        try await checkModelRecovery()
         try await checkModelChoice()
         try await checkPlanDelay()
         try await checkRenewalWait()

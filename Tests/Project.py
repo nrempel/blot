@@ -166,6 +166,7 @@ with tempfile.TemporaryDirectory() as directory:
         folder = root / "tmp" / ("blot-check-" + command[-1])
         assert folder.stat().st_mode & 0o777 == 0o700
         (folder / "callback").write_text("PRIVATE")
+        (folder / "models-unavailable").touch()
         (folder / "models-loaded").touch()
         (folder / "PRIVATE").touch()
         launcher["report"](folder, set())
@@ -175,6 +176,6 @@ with tempfile.TemporaryDirectory() as directory:
     with (patch("subprocess.check_output", return_value=str(root)), patch("subprocess.run", side_effect=observe),
           redirect_stdout(output)):
         launcher["verify_session"](["simctl"], udid, bundle)
-    assert set(output.getvalue().splitlines()) == {"Observed callback", "Observed models-loaded"}
+    assert set(output.getvalue().splitlines()) == {"Observed callback", "Observed models-unavailable", "Observed models-loaded"}
     assert not list((root / "tmp").iterdir())
 print("Custom simulator product identifiers, private milestone filtering and cleanup passed")

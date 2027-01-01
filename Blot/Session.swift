@@ -617,6 +617,7 @@ struct SignInPresentation {
         case callback
         case identityOnly = "identity-only"
         case planGranted = "plan-granted"
+        case modelsUnavailable = "models-unavailable"
         case modelsLoaded = "models-loaded"
         case sessionRenewed = "session-renewed"
         case textDelta = "text-delta"

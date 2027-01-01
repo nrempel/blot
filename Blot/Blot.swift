@@ -206,9 +206,7 @@ struct Conversation: View {
     private var ready: Bool { store.canRequest }
     private var planWelcome: PlanWelcome { PlanWelcome(slot: store.account.slot) }
     private var canWelcome: Bool {
-        !store.tour && !store.sourceTour && !store.loading && !store.identityMismatch
-            && !login.busy && !accounts && store.issue == nil && store.label != nil && !store.suspended
-            && store.renewalDeadline == nil
+        store.planReady && !login.busy && !accounts && store.issue == nil
     }
     private var ineligible: Bool { store.state.requestPause == .ineligible }
     private var checkingAccess: Bool { store.state.requestPause == .access || ineligible }
@@ -1221,7 +1219,9 @@ struct Conversation: View {
                 }.buttonStyle(.plain)
             }
             if !ready {
-                if store.loading || login.busy {
+                if store.checkingModels {
+                    ModelCheckProgress()
+                } else if store.loading || login.busy {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
                     Button("Choose another account") { accounts = true }
@@ -1244,7 +1244,7 @@ struct Conversation: View {
                     } else if store.needsModelChoice {
                         PlanModelMenu()
                     } else {
-                        Button("Reload ChatGPT models") { store.discover() }
+                        ModelRecoveryNotice()
                     }
                 }
             }
@@ -1651,6 +1651,52 @@ extension CheckTiming {
             detail = "Turn off return and background checks. Saved results stay in this channel."
         }
         return permission.repo + "\n\n" + detail + " This message stays out of ChatGPT."
+    }
+}
+
+struct ModelCheckProgress: View {
+    @EnvironmentObject private var store: Store
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text("Checking ChatGPT models…").fixedSize(horizontal: false, vertical: true)
+            Button("Cancel") { store.stopCheckingModels() }
+                .accessibilityLabel("Cancel model check")
+                .frame(minHeight: 44)
+        }
+        .font(.subheadline)
+    }
+}
+
+struct ModelRecoveryNotice: View {
+    @EnvironmentObject private var store: Store
+    @State private var showingDetails = false
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if let problem = store.modelCheckIssue {
+                Text(problem.message)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Button("Reload ChatGPT models", systemImage: "arrow.clockwise") { store.discover() }
+                    .accessibilityIdentifier("reload-models")
+                    .accessibilityHint("Checks available models without sending your message.")
+                    .frame(minHeight: 44)
+                if let diagnostic = store.modelCheckIssue?.diagnostic {
+                    Button("Check details", systemImage: "info.circle") { showingDetails = true }
+                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .alert("ChatGPT model check", isPresented: $showingDetails) {
+                            Button("Done", role: .cancel) {}
+                        } message: {
+                            Text(verbatim: diagnostic.summary)
+                        }
+                }
+            }.font(.subheadline.weight(.medium))
+        }.frame(maxWidth: .infinity)
     }
 }
 

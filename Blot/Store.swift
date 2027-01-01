@@ -267,6 +267,10 @@ final class Store: ObservableObject {
     var label: String? { accountStatus.planLabel }
     @Published var models = [Model]()
     @Published var model = ""
+    @Published private(set) var modelCheckIssue: Problem?
+    var checkingModels: Bool { loading && catalogTask != nil }
+    var planReady: Bool { canRequest && !models.isEmpty && !tour && !sourceTour }
+
     // The session owns the persisted deadline. Wake only the interface when
     // the wait ends. Never start a request from the timer.
     @Published private(set) var renewalDeadline: Date?
@@ -1653,7 +1657,7 @@ final class Store: ObservableObject {
             statusOnlyConnections.removeAll()
         #endif
         cancelFileSelection()
-        catalogTask?.cancel()
+        cancelCatalog()
         return interrupt()
     }
 
@@ -1679,6 +1683,7 @@ final class Store: ObservableObject {
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
+        cancelCatalog()
         loading = true
         do {
             try await validateOwner()
@@ -1746,13 +1751,33 @@ final class Store: ObservableObject {
         model = slug
     }
 
-    func discover() {
-        guard !suspended, renewalDeadline == nil, !identityMismatch, label != nil else { return }
-        loadCatalog(checkingAccess: false) { try await Inference(account: $0).catalog() }
+    func discover(
+        loadModels: @escaping (Account) async throws -> [Model] = {
+            try await Inference(account: $0).catalog()
+        }
+    ) {
+        guard !loading, !away, !locked, !suspended, renewalDeadline == nil, !identityMismatch, label != nil
+        else { return }
+        loadCatalog(checkingAccess: false, loadModels: loadModels)
+    }
+
+    func stopCheckingModels() {
+        guard checkingModels else { return }
+        cancelCatalog()
+        loading = false
+    }
+
+    private func cancelCatalog() {
+        catalogTask?.cancel()
+        catalogTask = nil
+        modelCheckIssue = nil
     }
 
     private func loadCatalog(checkingAccess: Bool, loadModels: @escaping (Account) async throws -> [Model]) {
-        catalogTask?.cancel()
+        cancelCatalog()
+        // A previous list cannot establish availability for a new grant.
+        models = []
+        model = ""
         let reviewedPause = state.requestPause
         loading = true
         catalogTask = Task {
@@ -1792,10 +1817,25 @@ final class Store: ObservableObject {
                 handle(error)
                 let problem = error as? Problem
                 let diagnostic = problem?.diagnostic.map { "\n\n" + $0.summary } ?? ""
-                if problem?.renewalDeadline == nil {
+                if !suspended, !identityMismatch, label != nil,
+                    problem?.recovery == .catalog || error is URLError || problem?.diagnostic?.status == 500
+                {
+                    if let network = error as? URLError {
+                        modelCheckIssue = Problem(
+                            network.code == .notConnectedToInternet
+                                ? "You’re offline. Reconnect to load ChatGPT models."
+                                : "Couldn’t reach ChatGPT to check available models.")
+                    } else {
+                        modelCheckIssue = problem
+                    }
+                    #if targetEnvironment(simulator)
+                        SessionMilestone.modelsUnavailable.record()
+                    #endif
+                } else if problem?.renewalDeadline == nil {
                     issue = (problem?.message ?? "Couldn’t load models. Check your connection.") + diagnostic
                 }
             }
+            catalogTask = nil
             loading = false
         }
     }
@@ -1822,7 +1862,7 @@ final class Store: ObservableObject {
             }
             if reason == .ineligible {
                 // A catalog read already underway predates this denial.
-                catalogTask?.cancel()
+                cancelCatalog()
                 loading = false
                 state.planEligibilityDenied = true
             } else if reason == .limit || (state.planPause != .limit && state.planPause != .access) {
@@ -1846,7 +1886,7 @@ final class Store: ObservableObject {
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
         interrupt()
-        catalogTask?.cancel()
+        cancelCatalog()
         models = []
         model = ""
         loading = true

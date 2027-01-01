@@ -340,7 +340,9 @@ struct WorkerThread: View {
             && (stop || (!store.loading && !store.needsModelChoice))
         return VStack(alignment: .leading, spacing: 8) {
             if !store.canRequest && !stop {
-                if store.loading {
+                if store.checkingModels {
+                    ModelCheckProgress()
+                } else if store.loading {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
                     Button("Choose another account", action: connect)
@@ -350,12 +352,11 @@ struct WorkerThread: View {
                     PlanNotice(reason: reason, retryAfter: store.state.planRetryAfter, resume: connect)
                 } else if store.needsModelChoice {
                     PlanModelMenu()
+                } else if store.label == nil {
+                    Button(store.accountStatus.action, action: connect)
+                        .font(.subheadline).frame(minHeight: 44)
                 } else {
-                    Button(
-                        store.label == nil ? store.accountStatus.action : "Reload ChatGPT models",
-                        action: connect
-                    )
-                    .font(.subheadline).frame(minHeight: 44)
+                    ModelRecoveryNotice()
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
