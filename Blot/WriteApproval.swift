@@ -1,0 +1,836 @@
+import Foundation
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+/// One consequential action outside Blot, reviewed inline before anything is sent.
+/// The record is generic. An adapter names the fields, validates them and talks to the service.
+struct WriteProposal: Codable, Identifiable, Equatable {
+    enum Phase: String, Codable {
+        /// Waiting for a decision. Dismissing a review leaves it here.
+        case pending
+        /// Approved once for one exact revision. Nothing has left the phone.
+        case approved
+        /// The request was handed to the network. Only a confirmed answer leaves this state.
+        case sending
+        /// The service may or may not have acted. Look for the result. Never send again.
+        case unconfirmed
+        case completed
+        case declined
+        /// Confirmed that nothing was created. A new attempt needs a new review.
+        case notSent
+        /// The request changed or access went away before a decision.
+        case withdrawn
+    }
+
+    struct Identity: Codable, Equatable {
+        /// Blot's local account record. Never a provider token or numeric ID.
+        let account: UUID
+        let provider: String
+        let login: String
+    }
+
+    /// The exact version a person approved. Execution uses only this copy.
+    struct Sealed: Codable, Equatable {
+        let revision: UUID
+        let operation: UUID
+        let adapter: String
+        let identity: Identity
+        let target: [String: String]
+        let content: [String: String]
+        let approved: Date
+    }
+
+    struct Receipt: Codable, Equatable {
+        let url: URL
+        let confirmed: Date
+    }
+
+    var id = UUID()
+    let channel: UUID
+    /// The request that explicitly asked for this action. An investigation never creates one.
+    var origin: UUID?
+    let adapter: String
+    let identity: Identity
+    /// Where the action lands. Fixed after creation. A different destination is a different proposal.
+    let target: [String: String]
+    var content: [String: String]
+    /// Supporting material shown with the decision, such as a diff summary. Never sent.
+    var preview: String?
+    var revision = UUID()
+    var phase = Phase.pending
+    var sealed: Sealed?
+    var dispatched: Date?
+    var receipt: Receipt?
+    var note: String?
+    var created = Date()
+    var updated = Date()
+
+    var needsDecision: Bool { phase == .pending || phase == .unconfirmed }
+
+    /// Editing replaces the revision, so an approval for the earlier text cannot apply.
+    @discardableResult
+    mutating func edit(_ changes: [String: String], now: Date = .now) -> Bool {
+        guard phase == .pending, changes != content else { return false }
+        content = changes
+        revision = UUID()
+        note = nil
+        updated = now
+        return true
+    }
+
+    /// Single use. A second tap, or a tap on an older revision, finds nothing to approve.
+    mutating func approve(_ reviewed: UUID, now: Date = .now) -> Sealed? {
+        guard phase == .pending, reviewed == revision else { return nil }
+        let seal = Sealed(
+            revision: revision, operation: UUID(), adapter: adapter, identity: identity, target: target,
+            content: content, approved: now)
+        sealed = seal
+        phase = .approved
+        note = nil
+        updated = now
+        return seal
+    }
+
+    @discardableResult
+    mutating func decline(now: Date = .now) -> Bool {
+        guard phase == .pending || phase == .notSent else { return false }
+        phase = .declined
+        sealed = nil
+        note = nil
+        updated = now
+        return true
+    }
+
+    /// A request that may already have reached the service cannot be withdrawn.
+    @discardableResult
+    mutating func withdraw(_ reason: String, now: Date = .now) -> Bool {
+        guard phase == .pending || phase == .approved else { return false }
+        phase = .withdrawn
+        sealed = nil
+        note = reason
+        updated = now
+        return true
+    }
+
+    /// Record the hand-off before the request starts so a relaunch can tell the difference.
+    mutating func beginSending(_ operation: UUID, now: Date = .now) -> Sealed? {
+        guard phase == .approved, let sealed, sealed.operation == operation, sealed.revision == revision,
+            sealed.content == content, sealed.target == target, sealed.identity == identity
+        else { return nil }
+        phase = .sending
+        dispatched = now
+        updated = now
+        return sealed
+    }
+
+    /// Step back from an approval that never reached the network.
+    mutating func release(_ operation: UUID, note reason: String, to next: Phase, now: Date = .now) {
+        guard phase == .approved, sealed?.operation == operation, next == .pending || next == .notSent
+        else { return }
+        phase = next
+        sealed = nil
+        revision = UUID()
+        note = reason
+        updated = now
+    }
+
+    mutating func settle(_ operation: UUID, _ outcome: WriteOutcome, now: Date = .now) {
+        guard phase == .sending || phase == .unconfirmed, sealed?.operation == operation else { return }
+        switch outcome {
+        case .confirmed(let url):
+            phase = .completed
+            receipt = Receipt(url: url, confirmed: now)
+            note = nil
+        case .refused(let reason):
+            phase = .notSent
+            note = reason
+        case .unknown(let reason):
+            phase = .unconfirmed
+            note = reason
+        }
+        updated = now
+    }
+
+    /// A person asks for another review after a confirmed non-delivery.
+    @discardableResult
+    mutating func reviewAgain(now: Date = .now) -> Bool {
+        guard phase == .notSent else { return false }
+        phase = .pending
+        sealed = nil
+        dispatched = nil
+        revision = UUID()
+        note = nil
+        updated = now
+        return true
+    }
+
+    /// After a relaunch no request is in flight on this phone. An approval that was never
+    /// handed over needs a fresh decision. A hand-off without an answer is unknown.
+    mutating func recover(now: Date = .now) {
+        switch phase {
+        case .approved:
+            phase = .pending
+            sealed = nil
+            revision = UUID()
+            note = "Blot closed before sending. Nothing was sent. Review it again."
+            updated = now
+        case .sending:
+            phase = .unconfirmed
+            note = "Blot closed while sending. It may have gone through."
+            updated = now
+        default: break
+        }
+    }
+}
+
+enum WriteOutcome: Equatable {
+    case confirmed(URL)
+    /// The service answered and did not act.
+    case refused(String)
+    /// No trustworthy answer. Reconcile before anything else.
+    case unknown(String)
+}
+
+/// Never Codable and never printed. A write credential stays out of workspaces, logs and fixtures.
+struct WriteSecret: CustomStringConvertible, CustomDebugStringConvertible {
+    fileprivate let value: String
+    init(_ value: String) { self.value = value }
+    var description: String { "redacted" }
+    var debugDescription: String { "redacted" }
+}
+
+/// Permission to act, issued for one account immediately before one request.
+/// A read connection cannot produce one.
+struct WriteLease {
+    let identity: WriteProposal.Identity
+    /// Destinations this grant may change, in the adapter's own terms.
+    let destinations: Set<String>
+    let secret: WriteSecret
+
+    func covers(_ identity: WriteProposal.Identity, destination: String) -> Bool {
+        self.identity.account == identity.account && self.identity.provider == identity.provider
+            && self.identity.login.caseInsensitiveCompare(identity.login) == .orderedSame
+            && destinations.contains { $0.caseInsensitiveCompare(destination) == .orderedSame }
+    }
+}
+
+/// A separately authorized, write-capable connection. No build provides one yet.
+@MainActor protocol WriteAuthorizer: AnyObject {
+    /// Ask again for every request. Return nil when access is missing, revoked or for another account.
+    func writeLease(for identity: WriteProposal.Identity, destination: String) async -> WriteLease?
+}
+
+protocol WriteTransport {
+    /// Must not follow redirects or retry.
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+struct WriteField: Equatable, Identifiable {
+    let key: String
+    let label: String
+    var multiline = false
+    var id: String { key }
+}
+
+enum WriteSearch: Equatable {
+    case found(URL)
+    case absent
+}
+
+protocol WriteAdapter {
+    var id: String { get }
+    /// The decision in plain words, such as “Open a pull request”.
+    var title: String { get }
+    /// A specific button label, such as “Open PR”.
+    var action: String { get }
+    /// What the receipt calls the result, such as “Pull request opened”.
+    var done: String { get }
+    var targetFields: [WriteField] { get }
+    var contentFields: [WriteField] { get }
+    func validate(target: [String: String], content: [String: String]) throws
+    /// The unit a lease must cover, such as owner/repository.
+    func destination(_ target: [String: String]) -> String
+    /// One sentence on what other people will see.
+    func effect(target: [String: String], identity: WriteProposal.Identity) -> String
+    func request(_ sealed: WriteProposal.Sealed, lease: WriteLease) throws -> URLRequest
+    func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome
+    /// Look for the result of an earlier request using reads only.
+    func find(
+        _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+    ) async throws -> WriteSearch
+}
+
+struct WriteProblem: LocalizedError, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+/// Every new capability is off until its authorization is proven.
+/// Writing needs both a known adapter and a write-capable connection.
+@MainActor final class WriteCapability {
+    let authorizer: WriteAuthorizer
+    let transport: WriteTransport
+    let adapters: [String: WriteAdapter]
+
+    init(authorizer: WriteAuthorizer, transport: WriteTransport, adapters: [WriteAdapter] = GitHubWrite.all) {
+        self.authorizer = authorizer
+        self.transport = transport
+        self.adapters = Dictionary(uniqueKeysWithValues: adapters.map { ($0.id, $0) })
+    }
+}
+
+/// Drives one proposal from a decision to a confirmed result.
+/// All state lives in the workspace so a relaunch sees exactly what happened.
+@MainActor final class WriteDesk {
+    /// Long enough for a slow request to land before “not found” counts as an answer.
+    static let settling: TimeInterval = 60
+
+    private let capability: WriteCapability?
+    private let read: () -> Workspace
+    private let change: (UUID, (inout WriteProposal) -> Void) -> Void
+    /// Returns false when the change is not on disk.
+    private let persist: () -> Bool
+    private var busy = Set<UUID>()
+    var now: () -> Date = { .now }
+
+    init(
+        capability: WriteCapability?, read: @escaping () -> Workspace,
+        change: @escaping (UUID, (inout WriteProposal) -> Void) -> Void, persist: @escaping () -> Bool
+    ) {
+        self.capability = capability
+        self.read = read
+        self.change = change
+        self.persist = persist
+    }
+
+    var available: Bool { capability != nil }
+
+    func proposal(_ id: UUID) -> WriteProposal? { read().write(id) }
+
+    func adapter(for proposal: WriteProposal) -> WriteAdapter? {
+        (capability?.adapters ?? GitHubWrite.registry)[proposal.adapter]
+    }
+
+    func isBusy(_ id: UUID) -> Bool { busy.contains(id) }
+
+    func edit(_ id: UUID, content: [String: String]) throws {
+        guard let proposal = proposal(id), let adapter = adapter(for: proposal) else { return }
+        try adapter.validate(target: proposal.target, content: content)
+        change(id) { $0.edit(content, now: self.now()) }
+        _ = persist()
+    }
+
+    func decline(_ id: UUID) {
+        change(id) { $0.decline(now: self.now()) }
+        _ = persist()
+    }
+
+    func reviewAgain(_ id: UUID) {
+        change(id) { $0.reviewAgain(now: self.now()) }
+        _ = persist()
+    }
+
+    /// Approve the revision on screen and carry it out once.
+    func approve(_ id: UUID, revision: UUID) async {
+        guard let capability, !busy.contains(id), let current = proposal(id),
+            let adapter = capability.adapters[current.adapter]
+        else { return }
+        do { try adapter.validate(target: current.target, content: current.content) } catch {
+            change(id) { $0.note = (error as? WriteProblem)?.message ?? "Edit this before sending." }
+            return
+        }
+        var seal: WriteProposal.Sealed?
+        change(id) { seal = $0.approve(revision, now: self.now()) }
+        guard let seal else { return }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        let operation = seal.operation
+        guard persist() else {
+            change(id) {
+                $0.release(
+                    operation, note: "Blot couldn’t save your approval. Nothing was sent.", to: .pending,
+                    now: self.now())
+            }
+            return
+        }
+        // Authorization can change between the tap and the request. Ask again now.
+        let destination = adapter.destination(seal.target)
+        let lease = await capability.authorizer.writeLease(for: seal.identity, destination: destination)
+        guard let lease, lease.covers(seal.identity, destination: destination) else {
+            change(id) {
+                $0.release(
+                    operation,
+                    note:
+                        "\(seal.identity.provider) access for \(seal.identity.login) is no longer available."
+                        + " Nothing was sent.",
+                    to: .notSent, now: self.now())
+            }
+            _ = persist()
+            return
+        }
+        let request: URLRequest
+        do { request = try adapter.request(seal, lease: lease) } catch {
+            change(id) {
+                $0.release(
+                    operation, note: "This couldn’t be prepared. Nothing was sent.", to: .notSent,
+                    now: self.now())
+            }
+            _ = persist()
+            return
+        }
+        // The decision may have been withdrawn while access was checked.
+        var handed: WriteProposal.Sealed?
+        change(id) { handed = $0.beginSending(operation, now: self.now()) }
+        guard handed == seal else { return }
+        guard persist() else {
+            change(id) {
+                if $0.phase == .sending, $0.sealed?.operation == operation { $0.phase = .approved }
+                $0.release(
+                    operation, note: "Blot couldn’t save before sending. Nothing was sent.", to: .pending,
+                    now: self.now())
+            }
+            return
+        }
+        let outcome: WriteOutcome
+        do {
+            let (body, response) = try await capability.transport.send(request)
+            outcome = adapter.outcome(seal, status: response.statusCode, body: body)
+        } catch {
+            outcome = .unknown("No answer arrived. It may have gone through.")
+        }
+        change(id) { $0.settle(operation, outcome, now: self.now()) }
+        _ = persist()
+    }
+
+    /// Look for the result of an unconfirmed request. Never sends it again.
+    func reconcile(_ id: UUID) async {
+        guard !busy.contains(id), let current = proposal(id), current.phase == .unconfirmed,
+            let seal = current.sealed, let sent = current.dispatched
+        else { return }
+        guard let capability, let adapter = capability.adapters[seal.adapter] else {
+            change(id) {
+                $0.note = "This build can’t check. Open the destination to see whether it went through."
+            }
+            return
+        }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        let destination = adapter.destination(seal.target)
+        guard
+            let lease = await capability.authorizer.writeLease(for: seal.identity, destination: destination),
+            lease.covers(seal.identity, destination: destination)
+        else {
+            change(id) {
+                guard $0.phase == .unconfirmed else { return }
+                $0.note =
+                    "Reconnect \(seal.identity.login) to check, or open the destination yourself."
+                    + " Blot won’t send it again."
+            }
+            _ = persist()
+            return
+        }
+        let outcome: WriteOutcome
+        do {
+            switch try await adapter.find(seal, since: sent, lease: lease, transport: capability.transport) {
+            case .found(let url): outcome = .confirmed(url)
+            case .absent:
+                outcome =
+                    now().timeIntervalSince(sent) < Self.settling
+                    ? .unknown("Not there yet. Check again in a minute before deciding.")
+                    : .refused("\(seal.identity.provider) shows no result. Nothing was created.")
+            }
+        } catch {
+            outcome = .unknown(
+                (error as? WriteProblem)?.message ?? "Couldn’t check right now. Nothing was sent again.")
+        }
+        change(id) { $0.settle(seal.operation, outcome, now: self.now()) }
+        _ = persist()
+    }
+}
+
+extension Channel {
+    /// A correction to the request behind a decision makes the decision stale.
+    mutating func withdrawWrites(from turn: UUID, now: Date = .now) {
+        for index in writes?.indices ?? 0..<0 where writes?[index].origin == turn {
+            writes?[index].withdraw("You changed this request. Ask again for an updated version.", now: now)
+        }
+    }
+
+    mutating func recoverWrites(now: Date = .now) {
+        for index in writes?.indices ?? 0..<0 { writes?[index].recover(now: now) }
+    }
+}
+
+extension Workspace {
+    func write(_ id: UUID) -> WriteProposal? {
+        for channel in channels {
+            if let match = channel.writes?.first(where: { $0.id == id }) { return match }
+        }
+        return nil
+    }
+
+    mutating func changeWrite(_ id: UUID, _ change: (inout WriteProposal) -> Void) {
+        for i in channels.indices {
+            guard let j = channels[i].writes?.firstIndex(where: { $0.id == id }) else { continue }
+            change(&channels[i].writes![j])
+            return
+        }
+    }
+
+    /// Disconnecting or switching an account clears its undecided approvals.
+    /// A request that may already have landed stays visible until it is checked.
+    mutating func withdrawWrites(account: UUID, now: Date = .now) {
+        for i in channels.indices {
+            for j in channels[i].writes?.indices ?? 0..<0
+            where channels[i].writes?[j].identity.account == account {
+                channels[i].writes?[j].withdraw("This account was disconnected. Nothing was sent.", now: now)
+            }
+        }
+    }
+}
+
+/// GitHub's REST API for the two smallest useful publications.
+/// Used only behind `WriteCapability` and tested against stubbed HTTP.
+enum GitHubWrite {
+    static let all: [WriteAdapter] = [PullRequest(), IssueComment()]
+    static let registry = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+    static let provider = "GitHub"
+    private static let api = "https://api.github.com"
+    /// Allow for a difference between the phone's clock and GitHub's.
+    private static let skew: TimeInterval = 300
+    private static let maxPages = 5
+
+    private static func clean(_ value: String?) -> String {
+        (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func repository(_ target: [String: String]) throws -> String {
+        let repo = target["repo"] ?? ""
+        let parts = repo.split(separator: "/", omittingEmptySubsequences: false)
+        let allowed = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+        guard parts.count == 2,
+            parts.allSatisfy({ part in
+                !part.isEmpty && part.count <= 100 && part != "." && part != ".."
+                    && part.unicodeScalars.allSatisfy(allowed.contains)
+            })
+        else { throw WriteProblem("Use a repository like owner/project.") }
+        return repo
+    }
+
+    private static func branch(_ value: String?) throws -> String {
+        let name = value ?? ""
+        let banned = CharacterSet(charactersIn: " ~^:?*[\\").union(.controlCharacters).union(.newlines)
+        guard !name.isEmpty, name.utf8.count <= 244, !name.hasPrefix("/"), !name.hasSuffix("/"),
+            !name.hasPrefix("-"), !name.hasSuffix("."), !name.contains(".."), !name.contains("@{"),
+            !name.contains("//"), name.unicodeScalars.allSatisfy({ !banned.contains($0) })
+        else { throw WriteProblem("That branch name isn’t valid.") }
+        return name
+    }
+
+    private static func prepared(_ url: URL, lease: WriteLease, body: [String: Any]? = nil) throws
+        -> URLRequest
+    {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("Bearer " + lease.secret.value, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        }
+        return request
+    }
+
+    private static func refusal(_ status: Int, _ login: String, _ repo: String) -> String {
+        switch status {
+        case 401: return "GitHub no longer accepts \(login)’s access. Nothing was sent."
+        case 403, 429: return "GitHub refused this for \(login), or limited requests. Nothing was sent."
+        case 404: return "\(login) can’t write to \(repo), or it no longer exists. Nothing was sent."
+        case 422: return "GitHub rejected this as invalid or already existing. Nothing was sent."
+        default: return "GitHub declined the request. Nothing was sent."
+        }
+    }
+
+    /// Only a created object with a link inside the approved repository counts as done.
+    private static func classify(
+        _ sealed: WriteProposal.Sealed, status: Int, body: Data, accepts: (URL) -> Bool
+    ) -> WriteOutcome {
+        let repo = sealed.target["repo"] ?? ""
+        switch status {
+        case 201:
+            if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                let link = (json["html_url"] as? String).flatMap(URL.init(string:)), accepts(link)
+            {
+                return .confirmed(link)
+            }
+            return .unknown("GitHub answered without a usable link. It may have gone through.")
+        case 408, 500...599, 200...299:
+            return .unknown("GitHub didn’t confirm the result. It may have gone through.")
+        default: return .refused(refusal(status, sealed.identity.login, repo))
+        }
+    }
+
+    private static func link(_ url: URL, in repo: String, kinds: [String], fragment: String? = nil) -> Bool {
+        guard url.scheme == "https", url.host == "github.com", url.user == nil, url.port == nil,
+            url.query == nil
+        else { return false }
+        let path = url.path.split(separator: "/").map(String.init)
+        guard path.count == 4, (path[0] + "/" + path[1]).caseInsensitiveCompare(repo) == .orderedSame,
+            kinds.contains(path[2]), let number = Int(path[3]), number > 0
+        else { return false }
+        guard let fragment else { return url.fragment == nil }
+        guard let found = url.fragment, found.hasPrefix(fragment),
+            let id = Int(found.dropFirst(fragment.count)), id > 0
+        else { return false }
+        return true
+    }
+
+    private static func rows(
+        _ url: URL, lease: WriteLease, transport: WriteTransport
+    ) async throws -> [[String: Any]] {
+        let (data, response) = try await transport.send(try prepared(url, lease: lease))
+        guard response.statusCode == 200,
+            let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else { throw WriteProblem("GitHub couldn’t be checked right now. Nothing was sent again.") }
+        return list
+    }
+
+    private static func date(_ row: [String: Any]) -> Date? {
+        (row["created_at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+    }
+
+    private static func author(_ row: [String: Any], is login: String) -> Bool {
+        ((row["user"] as? [String: Any])?["login"] as? String)?.caseInsensitiveCompare(login) == .orderedSame
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    struct PullRequest: WriteAdapter {
+        let id = "github.pull-request"
+        let title = "Open a pull request"
+        let action = "Open PR"
+        let done = "Pull request opened"
+        let targetFields = [
+            WriteField(key: "repo", label: "Repository"), WriteField(key: "base", label: "Into"),
+            WriteField(key: "head", label: "From"),
+        ]
+        let contentFields = [
+            WriteField(key: "title", label: "Title"),
+            WriteField(key: "body", label: "Description", multiline: true),
+        ]
+
+        func validate(target: [String: String], content: [String: String]) throws {
+            _ = try repository(target)
+            let base = try branch(target["base"])
+            let head = try branch(target["head"])
+            guard base != head else { throw WriteProblem("Choose two different branches.") }
+            let title = content["title"] ?? ""
+            // What is shown is what is sent, so nothing is trimmed on the way out.
+            guard title == clean(title) else { throw WriteProblem("Remove the space around the title.") }
+            guard !title.isEmpty, title.count <= 256, !title.contains(where: \.isNewline) else {
+                throw WriteProblem("Add a one-line title of up to 256 characters.")
+            }
+            guard (content["body"] ?? "").utf8.count <= 65_536 else {
+                throw WriteProblem("Shorten the description.")
+            }
+        }
+
+        func destination(_ target: [String: String]) -> String { target["repo"] ?? "" }
+
+        func effect(target: [String: String], identity: WriteProposal.Identity) -> String {
+            "Opens a pull request in \(target["repo"] ?? "") as \(identity.login), proposing"
+                + " \(target["head"] ?? "") for \(target["base"] ?? ""). People watching the repository"
+                + " are notified. It does not merge or change code."
+        }
+
+        func request(_ sealed: WriteProposal.Sealed, lease: WriteLease) throws -> URLRequest {
+            try validate(target: sealed.target, content: sealed.content)
+            let repo = try repository(sealed.target)
+            return try prepared(
+                URL(string: "\(api)/repos/\(repo)/pulls")!, lease: lease,
+                body: [
+                    "title": sealed.content["title"] ?? "", "body": sealed.content["body"] ?? "",
+                    "head": sealed.target["head"] ?? "", "base": sealed.target["base"] ?? "",
+                ])
+        }
+
+        func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome {
+            classify(sealed, status: status, body: body) {
+                link($0, in: sealed.target["repo"] ?? "", kinds: ["pull"])
+            }
+        }
+
+        func find(
+            _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+        ) async throws -> WriteSearch {
+            let repo = try repository(sealed.target)
+            let owner = repo.split(separator: "/")[0]
+            var parts = URLComponents(string: "\(api)/repos/\(repo)/pulls")!
+            parts.queryItems = [
+                URLQueryItem(name: "state", value: "all"),
+                URLQueryItem(name: "head", value: "\(owner):\(sealed.target["head"] ?? "")"),
+                URLQueryItem(name: "base", value: sealed.target["base"]),
+                URLQueryItem(name: "per_page", value: "100"),
+            ]
+            let list = try await rows(parts.url!, lease: lease, transport: transport)
+            guard list.count < 100 else {
+                throw WriteProblem("Too many pull requests to check here. Open GitHub to confirm.")
+            }
+            for row in list {
+                guard author(row, is: sealed.identity.login), let created = date(row),
+                    created >= since.addingTimeInterval(-skew),
+                    (row["head"] as? [String: Any])?["ref"] as? String == sealed.target["head"],
+                    (row["base"] as? [String: Any])?["ref"] as? String == sealed.target["base"],
+                    let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
+                    link(url, in: repo, kinds: ["pull"])
+                else { continue }
+                return .found(url)
+            }
+            return .absent
+        }
+    }
+
+    struct IssueComment: WriteAdapter {
+        let id = "github.issue-comment"
+        let title = "Post a comment"
+        let action = "Post comment"
+        let done = "Comment posted"
+        let targetFields = [
+            WriteField(key: "repo", label: "Repository"),
+            WriteField(key: "number", label: "Issue or pull request"),
+        ]
+        let contentFields = [WriteField(key: "body", label: "Comment", multiline: true)]
+
+        private func number(_ target: [String: String]) throws -> Int {
+            guard let text = target["number"], let number = Int(text), number > 0, String(number) == text
+            else { throw WriteProblem("Choose an issue or pull request number.") }
+            return number
+        }
+
+        func validate(target: [String: String], content: [String: String]) throws {
+            _ = try repository(target)
+            _ = try number(target)
+            let body = clean(content["body"])
+            guard !body.isEmpty else { throw WriteProblem("Write a comment first.") }
+            guard (content["body"] ?? "").utf8.count <= 65_536 else {
+                throw WriteProblem("Shorten the comment.")
+            }
+        }
+
+        func destination(_ target: [String: String]) -> String { target["repo"] ?? "" }
+
+        func effect(target: [String: String], identity: WriteProposal.Identity) -> String {
+            "Posts a comment on #\(target["number"] ?? "") in \(target["repo"] ?? "") as"
+                + " \(identity.login). Participants are notified."
+        }
+
+        func request(_ sealed: WriteProposal.Sealed, lease: WriteLease) throws -> URLRequest {
+            try validate(target: sealed.target, content: sealed.content)
+            let repo = try repository(sealed.target)
+            return try prepared(
+                URL(string: "\(api)/repos/\(repo)/issues/\(try number(sealed.target))/comments")!,
+                lease: lease, body: ["body": sealed.content["body"] ?? ""])
+        }
+
+        func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome {
+            classify(sealed, status: status, body: body) {
+                link(
+                    $0, in: sealed.target["repo"] ?? "", kinds: ["issues", "pull"], fragment: "issuecomment-")
+            }
+        }
+
+        func find(
+            _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+        ) async throws -> WriteSearch {
+            let repo = try repository(sealed.target)
+            let issue = try number(sealed.target)
+            let earliest = since.addingTimeInterval(-skew)
+            let wanted = normalized(sealed.content["body"] ?? "")
+            for page in 1...maxPages {
+                var parts = URLComponents(string: "\(api)/repos/\(repo)/issues/\(issue)/comments")!
+                parts.queryItems = [
+                    URLQueryItem(name: "since", value: ISO8601DateFormatter().string(from: earliest)),
+                    URLQueryItem(name: "per_page", value: "100"),
+                    URLQueryItem(name: "page", value: String(page)),
+                ]
+                let list = try await rows(parts.url!, lease: lease, transport: transport)
+                for row in list {
+                    guard author(row, is: sealed.identity.login), let created = date(row),
+                        created >= earliest,
+                        let text = row["body"] as? String, normalized(text) == wanted,
+                        let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
+                        link(url, in: repo, kinds: ["issues", "pull"], fragment: "issuecomment-")
+                    else { continue }
+                    return .found(url)
+                }
+                if list.count < 100 { return .absent }
+            }
+            throw WriteProblem("Too many new comments to check here. Open GitHub to confirm.")
+        }
+    }
+}
+
+#if DEBUG
+    extension WriteCapability {
+        /// The fictional tour alone gets a stand-in. It never touches the network.
+        static func tour(_ tour: Bool, arguments: [String] = ProcessInfo.processInfo.arguments)
+            -> WriteCapability?
+        {
+            guard tour, arguments.contains("--write-tour"), !arguments.contains("--write-off") else {
+                return nil
+            }
+            return WriteCapability(
+                authorizer: TourWriteAccess(),
+                transport: TourWriteWire(silent: arguments.contains("--write-timeout")))
+        }
+    }
+
+    /// Fictional access for the demo. It holds no credential and reaches no service.
+    @MainActor private final class TourWriteAccess: WriteAuthorizer {
+        func writeLease(for identity: WriteProposal.Identity, destination: String) async -> WriteLease? {
+            WriteLease(identity: identity, destinations: [destination], secret: WriteSecret("fictional"))
+        }
+    }
+
+    /// Answers from memory. Nothing leaves the simulator.
+    private struct TourWriteWire: WriteTransport {
+        /// Leave the first request unanswered to show an unknown outcome.
+        let silent: Bool
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            try await Task.sleep(for: .milliseconds(600))
+            let path = request.url?.path ?? ""
+            let comment = path.hasSuffix("/comments")
+            let link =
+                comment
+                ? "https://github.com/example-studio/checkout/issues/12#issuecomment-1"
+                : "https://github.com/example-studio/checkout/pull/7"
+            let created = ISO8601DateFormatter().string(from: .now)
+            let found =
+                #"{"html_url":""# + link + #"","created_at":""# + created
+                + #"","user":{"login":"finn-example"},"head":{"ref":"fix/trial-label"},"base":{"ref":"main"},"#
+                + #""body":"Confirmed on iOS 26. The trial label fix covers it."}"#
+            let body: String
+            let status: Int
+            if request.httpMethod == "POST" {
+                if silent { throw URLError(.timedOut) }
+                (body, status) = (found, 201)
+            } else {
+                (body, status) = ("[" + found + "]", 200)
+            }
+            return (
+                Data(body.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            )
+        }
+    }
+#endif

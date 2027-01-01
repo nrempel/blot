@@ -209,6 +209,14 @@ Unverified: registration, sign-in, token exchange, refresh and revocation agains
 
 GitHub’s [OAuth app web exchange](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) documents a client secret. A device flow requires an enabled registration and a client ID. No Blot registration was supplied. Never use an unrelated tool’s registration. Before enabling private reads, verify repository restrictions, denial, two identities, rotation, upstream disconnect and organization policies. Do not give a general OAuth app broad private access just to inspect one project.
 
+## GitHub writes
+
+Off by default, with no way to turn it on in a release or a fresh clone. `WriteCapability` needs a `WriteAuthorizer`, and no build supplies one. Blot has no GitHub registration, write scope or token, and the public read client cannot produce a write lease. Only the fictional demo (`--tour --write-tour`, Debug builds) installs a stand-in that answers from memory.
+
+Two adapters exist behind that gate: [create a pull request](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) and [create an issue comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Each sends one `POST` to the fixed `https://api.github.com` origin with the approved fields only, and counts only `201` with a matching `github.com` link as done. Authorization is requested again for the exact account and repository immediately before the request. A missing lease, another account or another repository sends nothing. A timeout, a server error or an unreadable answer is recorded as unconfirmed and is never retried. Reconciliation reads [pull requests](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) or [issue comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and matches author, time and content.
+
+All of this is verified against stubbed HTTP only. Before enabling it, a fork or the project needs its own GitHub App or OAuth registration supplied through build configuration, fine-grained repository permissions (pull requests or issues: write), Keychain storage separate from any read grant, and checks for denial, revocation, organization policy, two accounts and upstream disconnect. GitHub’s request and response shapes, rate limits and secondary limits on content creation have not been exercised live.
+
 ## Spoken answers
 
 Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Blot requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
