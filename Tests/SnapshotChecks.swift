@@ -645,6 +645,8 @@ import Foundation
     assert(relaunched.channel.name == "Other" && relaunched.pageReview == nil)
     var scoped = relaunched.state
     let index = scoped.channels.firstIndex { $0.id == job.channel }!
+    assert(ready.channelPreview == ready.title && ready.shortcutLabel.hasPrefix("Review saved page in "))
+    assert(!ready.shortcutLabel.contains(job.address))
     let onlyReady = AttentionList(scoped.attention(at: now))
     assert(onlyReady.heading == "Ready for review · 1" && onlyReady.subtitle == nil)
     let call = BriefItem(kind: .commitment, text: "Return the call", due: now.addingTimeInterval(600))

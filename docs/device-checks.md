@@ -529,3 +529,9 @@ Save again from a worker thread. Check the next request preview in that channel 
 Leave a plain draft while two replies finish in a channel with result selection off. Return and open **Since you left → Catch up on these answers**. Check that nothing starts selected. Let another reply finish. Confirm only the original answers are offered. Select them in reverse order, check VoiceOver numbering, prepare and relaunch. Verify the saved draft, ordered links, original channel and all unread updates. Check that the channel still contributes no answers to **Channels → Catch Up**.
 
 Try **What did I miss?** in a secondary channel. Check only its own pending decisions and results appear. In the first conversation check **Catch me up here** separately from **Catch me up**. Cancel and **Use chat** must leave the question intact. Check empty, muted, large text and interrupted work states.
+
+## Return from the channel list
+
+Leave a draft in a channel with a blocked worker and a due follow-up. From another channel open Channels. Check that VoiceOver names the thread and channel on the status button. Open it and return without resolving the question. Check the shortcut still opens the same thread. Resolve it, reopen Channels and use the clock to open the exact follow-up. Tap the channel name separately and verify the draft. Repeat at accessibility sizes.
+
+With a returned browser page, check that a single review action opens that page. Add an earlier follow-up and verify both the clock and saved page actions work independently. Change a worker attempt during dismissal and check the old shortcut cannot open the replacement.

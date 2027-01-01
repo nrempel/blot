@@ -359,17 +359,33 @@ struct Channels: View {
             .accessibilityIdentifier("attention-" + item.channel)
     }
 
-    private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {
-        guard let item else { return store.sidebarPreview(for: channel) }
-        if case .repository = item.id { return item.title }
-        if case .browser = item.id { return item.title }
-        if case .reconnect = item.id { return item.title }
+    private func extraPage(in channel: Channel, beside lead: AttentionItem?) -> PageReview? {
+        if case .page? = lead?.id { return nil }
+        return store.pageReview(in: channel)
+    }
+
+    private func shortcut(_ item: AttentionItem) -> some View {
+        let symbol: String
         switch item.kind {
-        case .ready: return item.title
-        case .paused, .blocked, .partial: return item.detail
-        case .upcoming, .overdue:
-            return item.date.formatted(.relative(presentation: .named)) + " · " + item.title
+        case .blocked: symbol = "exclamationmark.circle.fill"
+        case .paused: symbol = "pause.circle"
+        case .partial: symbol = "circle.lefthalf.filled"
+        case .overdue: symbol = "clock.badge.exclamationmark"
+        case .upcoming: symbol = "clock"
+        case .ready: symbol = "tray.full"
         }
+        return Button {
+            selection = item.id
+            dismiss()
+        } label: {
+            Image(systemName: symbol)
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(item.shortcutLabel)
+        .accessibilityIdentifier("open-update-" + item.channel)
     }
 
     @ViewBuilder private func group(_ title: String, _ channels: [Channel], _ first: [UUID: AttentionItem])
@@ -378,10 +394,11 @@ struct Channels: View {
         if !channels.isEmpty {
             Section(title) {
                 ForEach(channels) { channel in
-                    HStack(spacing: 8) {
+                    let lead = first[channel.id]
+                    HStack(spacing: 4) {
                         Button {
                             store.open(channel.id)
-                            if case .task(let route, _)? = first[channel.id]?.id {
+                            if case .task(let route, _)? = lead?.id {
                                 store.channel.anchor = route.turn
                             }
                             dismiss()
@@ -394,26 +411,23 @@ struct Channels: View {
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(channel.name).font(.headline)
-                                    Text(preview(channel, first[channel.id])).font(
-                                        .subheadline
-                                    ).foregroundStyle(.secondary)
-                                        .lineLimit(2)
+                                    Text(verbatim: lead?.channelPreview ?? store.sidebarPreview(for: channel))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                        .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
                                 }
                                 Spacer()
-                                if first[channel.id]?.kind == .ready {
-                                    Image(systemName: "tray.full").accessibilityLabel("Ready for review")
-                                } else if first[channel.id] != nil {
-                                    Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
-                                        "Needs you")
-                                } else if channel.unread {
+                                if channel.unread {
                                     Circle().frame(width: 9, height: 9).accessibilityLabel("Unread")
-                                } else if channel.id == store.state.selected {
+                                } else if lead == nil, channel.id == store.state.selected {
                                     Image(systemName: "checkmark")
                                 }
                             }.padding(.vertical, 6).multilineTextAlignment(.leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("channel-" + channel.name)
                             .accessibilityAddTraits(channel.id == store.state.selected ? .isSelected : [])
-                        if let page = store.pageReview(in: channel) {
+                        if let lead, !store.identityMismatch {
+                            shortcut(lead)
+                        }
+                        if let page = extraPage(in: channel, beside: lead) {
                             Button {
                                 pageDestination = page
                                 dismiss()

@@ -244,7 +244,9 @@ If there’s nothing new, look under **Saved checks**. Otherwise, open the revie
 
 Opening a thread clears just its update. Other results stay marked when you switch channels or reopen Blot. Choose **Done** to keep the list for later. Choose **Mark these updates as read** to clear only the results shown when you opened it. A single update has an **×** shortcut. Decisions and follow-ups stay open until you handle them.
 
-In **Channels**, turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending.
+In **Channels**, tap the status icon beside a channel to open the item in its preview. The clock opens a follow-up, the exclamation mark opens a blocker and the tray opens a result for review. Tap the channel name to open the conversation. A dot marks unread updates.
+
+Turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending.
 
 **Ready for review** counts returned pages and public changes separately. When only results are waiting, the switch reads **Ready for review**. Mute routine result updates under the channel title. Due follow-ups and decisions stay visible.
 

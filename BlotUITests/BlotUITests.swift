@@ -170,6 +170,15 @@ final class BlotUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Dismiss summary"].waitForExistence(timeout: 5))
         XCTAssertFalse(summary.exists)
+
+        // Reading the update leaves its decision pending in Channels.
+        app.buttons["channels"].tap()
+        let shortcut = app.buttons["open-update-Studio"]
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 8))
+        XCTAssertTrue(shortcut.label.contains("Funnel comparison"))
+        shortcut.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 5))
     }
 
     @MainActor func testScreenshotTour() {

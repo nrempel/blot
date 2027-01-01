@@ -2149,6 +2149,31 @@ struct AttentionItem: Identifiable {
     let date: Date
     var followUp: BriefItem? = nil
 
+    // The channel preview and its shortcut must describe the same destination.
+    var channelPreview: String {
+        switch id {
+        case .task:
+            return detail.isEmpty ? title : detail
+        case .followUp:
+            return date.formatted(.relative(presentation: .named)) + " · " + title
+        default:
+            return title
+        }
+    }
+
+    var shortcutLabel: String {
+        let action: String
+        switch id {
+        case .task: action = "Open thread"
+        case .followUp: action = "Open follow-up"
+        case .repository: action = "Review public check"
+        case .page: action = "Review saved page"
+        case .browser, .reconnect: action = "Open browser status"
+        default: action = "Open update"
+        }
+        return [action + " in " + channel, kind.label, title].joined(separator: ", ")
+    }
+
     var displayText: (primary: String, secondary: String) {
         // Worker detail explains the decision. For sources it may just be a URL.
         if case .task = id, kind == .blocked, !detail.isEmpty { return (detail, title) }

@@ -57,6 +57,12 @@ func checkAttention() throws {
     assert(
         items[0].displayText.primary == "Access required" && items[0].displayText.secondary == items[0].title)
     assert(items[1].displayText.primary == "Late" && items[2].displayText.primary == items[2].title)
+    assert(items[0].channelPreview == "Access required")
+    assert(items[0].shortcutLabel == "Open thread in Any name, Blocked, Independent review · Second")
+    assert(items[1].channelPreview.hasSuffix(" · Late"))
+    assert(items[1].shortcutLabel == "Open follow-up in Any name, Overdue, Late")
+    assert(items[2].shortcutLabel.contains("Interrupted"))
+    assert(items.allSatisfy { !$0.shortcutLabel.contains(work.draft) })
     var local = state
     assert(local.catchUpActions(at: now).isEmpty)
     local.channels[1].archived = false
