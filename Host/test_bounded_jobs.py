@@ -158,6 +158,40 @@ class BoundedJobs(unittest.TestCase):
         self.assertEqual(self.events()["events"][-1]["type"], "job.stopped")
         fetch.assert_called_once()
 
+    @patch("jobs.inspect", return_value=("container", {"Status": "exited", "Running": False, "ExitCode": 0}))
+    @patch("jobs.docker", return_value="container")
+    @patch("jobs.fetch", return_value=b"public")
+    def test_stop_or_expiry_archives_completed_browser_before_removal(self, fetch, docker, inspect):
+        evidence = {"title": "Example", "text": "Ready before collection", "truncated": False}
+        now = int(time.time())
+        for end in ("stop", "expiry"):
+            with self.subTest(end=end):
+                self.key = str(uuid4())
+                self.folder = self.root / self.key
+                self.submit(self.read, self.model, deadline=now + 60)
+                bounded.recover_jobs(self.root, job_id=self.key)
+                browser = bounded.browser_folder(self.folder, self.read)
+
+                def collect(*args):
+                    if args == ("logs", "container"):
+                        return json.dumps(evidence)
+                    self.assertEqual(args, ("container", "rm", "container"))
+                    self.assertEqual(json.loads((browser / "bounded-result.json").read_text()), evidence)
+                    return ""
+
+                docker.reset_mock()
+                with patch("jobs.docker", side_effect=collect):
+                    if end == "stop":
+                        state = bounded.stop_job(self.root, self.key)
+                    else:
+                        with patch("bounded_jobs.time.time", return_value=now + 61):
+                            state = bounded.recover_jobs(self.root, job_id=self.key)[0]
+                self.assertEqual(state["status"], "stopped" if end == "stop" else "failed")
+                self.assertNotIn("pendingModelRequest", state)
+                self.assertEqual(state["results"]["public"],
+                                 {"untrusted": True, "source": self.read["url"], "data": evidence})
+                self.assertEqual(self.events()["events"][-2]["type"], "step.confirmed")
+
     def test_approval_previews_exact_note_and_consumes_before_writing(self):
         self.submit(self.write)
         state = self.recover()

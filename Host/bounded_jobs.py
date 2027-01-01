@@ -244,6 +244,20 @@ def remove_browser(container, info):
     jobs.docker("container", "rm", container)
 
 
+def archive_read(browser, container):
+    artifact = browser / "bounded-result.json"
+    if artifact.is_file():
+        return json.loads(artifact.read_text(encoding="utf-8"))
+    result = jobs.evidence(jobs.docker("logs", container))
+    jobs.persist(artifact, result)
+    sync_dir(browser)
+    return result
+
+
+def confirm_read(folder, state, step, result):
+    confirm(folder, state, step, {"untrusted": True, "source": step["url"], "data": result})
+
+
 def maybe_end(folder, state):
     if "stopRequested" not in state and time.time() < state["deadline"]:
         return False
@@ -251,9 +265,19 @@ def maybe_end(folder, state):
     if intent.get("kind") == "read":
         browser = browser_folder(folder, intent)
         inspected = inspect_browser(browser, intent)
+        result = None
+        if (browser / "bounded-result.json").is_file() or (
+                inspected is not None and inspected[1].get("Status") == "exited" and inspected[1]["ExitCode"] == 0):
+            try:
+                result = archive_read(browser, inspected[0] if inspected else None)
+            except ValueError:
+                pass
         if inspected is not None:
             remove_browser(*inspected)
-        state.pop("intent")
+        if result is None:
+            state.pop("intent")
+        else:
+            confirm_read(folder, state, state["spec"]["steps"][state["stepIndex"]], result)
     for field in ("pendingApproval", "pendingModelRequest"):
         state.pop(field, None)
     if state.pop("stopRequested", False):
@@ -287,17 +311,15 @@ def reconcile_read(folder, state, step):
             update_status(folder, state, "failed", "read_interrupted")
             return
         try:
-            result = jobs.evidence(jobs.docker("logs", container))
+            result = archive_read(browser, container)
         except ValueError:
             remove_browser(*inspected)
             state.pop("intent")
             update_status(folder, state, "failed", "invalid_read_evidence")
             return
-        jobs.persist(artifact, result)
-        sync_dir(browser)
     if inspected is not None:
         remove_browser(*inspected)
-    confirm(folder, state, step, {"untrusted": True, "source": step["url"], "data": result})
+    confirm_read(folder, state, step, result)
 
 
 def launch_read(folder, state, step):
