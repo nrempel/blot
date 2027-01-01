@@ -76,7 +76,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. |
 | **Your time** | AI work runs in the foreground. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
@@ -89,7 +89,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 
-Blot doesn’t provision a hosted computer, run scheduled investigations while closed or control a signed-in browser. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
+Blot doesn’t provision a hosted computer, run scheduled investigations while closed, control a signed-in browser or change anything in a connected service. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only. It stays off until a separate write-capable connection exists. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
 
 </details>
 

@@ -469,6 +469,17 @@ final class Store: ObservableObject {
     private var endWindow: (@MainActor () -> Void)?
     private var away = false
     var wasInBackground: Bool { away }
+    /// Decisions about actions outside Blot. No build has a write-capable connection, so the capability stays off.
+    private(set) lazy var writes: WriteDesk = {
+        var capability: WriteCapability?
+        #if DEBUG
+            capability = .tour(tour)
+        #endif
+        return WriteDesk(
+            capability: capability, read: { [weak self] in self?.state ?? Workspace() },
+            change: { [weak self] id, change in self?.state.changeWrite(id, change) },
+            persist: { [weak self] in self?.save() ?? false })
+    }()
     private var pendingSave: Task<Void, Never>?
     private var writing = false
     private var dirty = false
@@ -4518,6 +4529,7 @@ final class Store: ObservableObject {
                 result.open(studio.id)
                 return result
             }
+            if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }
             if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
                 var plan = Workspace()
                 plan.channels[0].draft = "Where do these plans overlap?"
