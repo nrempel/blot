@@ -256,6 +256,13 @@ struct Channel: Codable, Identifiable {
     var turnsDeferred: Bool { $turns != nil }
     /// Only for scans of running, blocked or paused work, which deferred history never contains.
     var liveTurns: [Turn] { turnsDeferred ? [] : turns }
+    /// Non-nil when `turns` began as an incomplete read. See `History.seen`.
+    var partialHistory: Set<UUID>? { _turns.seen }
+    /// For the index copy of a channel. Never reads or waits on deferred history.
+    mutating func dropTurns() {
+        _turns = History(wrappedValue: [])
+        cachedPreview = nil
+    }
     mutating func deferTurns(_ source: History.Deferred, preview: String) {
         _turns = History(deferred: source)
         cachedPreview = preview
@@ -1147,6 +1154,7 @@ struct History: Codable, Sendable {
         let owner: AnyObject
         private let lock = NSLock()
         private var cached: [Turn]?
+        private var partial: Set<UUID>?
         private let load: @Sendable () -> (turns: [Turn], complete: Bool)
 
         init(owner: AnyObject, load: @escaping @Sendable () -> (turns: [Turn], complete: Bool)) {
@@ -1155,18 +1163,34 @@ struct History: Codable, Sendable {
         }
 
         /// An incomplete read is never cached, so a later read can see the whole history.
-        func turns() -> [Turn] {
+        /// `seen` is nil for a complete read, or the turns an incomplete read returned.
+        func read() -> (turns: [Turn], seen: Set<UUID>?) {
             lock.lock()
             defer { lock.unlock() }
-            if let cached { return cached }
+            if let cached { return (cached, nil) }
             let result = load()
-            if result.complete { cached = result.turns }
-            return result.turns
+            if result.complete {
+                cached = result.turns
+                partial = nil
+            } else {
+                partial = Set(result.turns.map(\.id))
+            }
+            return (result.turns, partial)
+        }
+
+        /// The turns the last read returned, if that read was incomplete.
+        var lastPartialRead: Set<UUID>? {
+            lock.lock()
+            defer { lock.unlock() }
+            return partial
         }
     }
 
     private var loaded: [Turn]
     private var source: Deferred?
+    /// Set when these turns started from an incomplete read: the turns that read returned.
+    /// The archive still holds others, so a save keeps every saved turn not listed here.
+    private(set) var seen: Set<UUID>?
 
     init(wrappedValue: [Turn]) {
         loaded = wrappedValue
@@ -1178,14 +1202,15 @@ struct History: Codable, Sendable {
     }
 
     var wrappedValue: [Turn] {
-        get { source?.turns() ?? loaded }
+        get { source?.read().turns ?? loaded }
         set {
+            if let source { seen = source.lastPartialRead }
             loaded = newValue
             source = nil
         }
         _modify {
             if let source {
-                loaded = source.turns()
+                (loaded, seen) = source.read()
                 self.source = nil
             }
             yield &loaded

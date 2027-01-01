@@ -922,6 +922,27 @@ struct StorageChecks {
             assert(saved.channels[1].turns.count == 71)
             assert(Array(saved.channels[1].turns.prefix(70)) == ws.channels[1].turns)
             assert(saved.channels[1].turns[70].prompt == "Asked while a page was unreadable")
+            // Memory still holds the partial view. Later saves keep merging with the saved pages.
+            state.channels[1].turns[38].workers[0].answer = "Answered after the page came back"
+            try archive.save(state)
+            try archive.save(state)
+            let again = try Archive(file: file).load()
+            assert(again.channels[1].turns.count == 71)
+            assert(Array(again.channels[1].turns.prefix(70)) == ws.channels[1].turns)
+            assert(again.channels[1].turns[70].workers[0].answer == "Answered after the page came back")
+            // Removing a request the person could see removes it. The unseen page stays.
+            let removed = state.channels[1].turns.remove(at: 0).id
+            try archive.save(state)
+            let trimmed = try Archive(file: file).load()
+            assert(
+                trimmed.channels[1].turns.count == 70
+                    && !trimmed.channels[1].turns.contains { $0.id == removed })
+            assert(Array(trimmed.channels[1].turns[31..<63]) == Array(ws.channels[1].turns[32..<64]))
+            // Clearing the conversation replaces the channel, so nothing is kept.
+            state.channels[1] = Channel(id: state.channels[1].id, name: "Studio")
+            try archive.save(state)
+            let cleared = try Archive(file: file).load()
+            assert(cleared.channels[1].turns.isEmpty && cleared.channels[2].turns == ws.channels[2].turns)
             ok(
                 try fs.contentsOfDirectory(atPath: file.deletingLastPathComponent().path).allSatisfy {
                     !$0.contains(".corrupt")
