@@ -150,6 +150,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
         try await StreamTest.$wire.withValue(StreamWire()) {
             try await journey()
             try await recoverPage()
+            try await recoverAfterReply()
             try await recoverPulls()
             try await recoverModel()
             try await stopDuringSynthesis()
@@ -266,6 +267,41 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let synthesisCalls = await github.calls
             assert(synthesisCalls.isEmpty && model.inputs.count == 2)
             assert(route.resolve(in: store.channel)?.investigation?.failedPart == nil)
+        }
+    }
+
+    private static func recoverAfterReply() async throws {
+        try await fixture { store, question, _ in
+            let github = InvestigationGitHub(21, failedPage: "2")
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let model = InvestigationModel()
+            try await store.investigate(question, source: source, synthesis: model.stream).value
+            let route = route(store.channel)
+            let partial = route.resolve(in: store.channel)!
+            let correction = "Only include the checkout changes."
+            store.channel.setReply(correction, for: route.worker)
+            store.submitReply(route, generation: partial.generation)
+            store.confirmReview(store.pendingReview!.id)
+            let wire = StreamTest.wire!
+            for _ in 0..<200 where wire.calls.isEmpty {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let pipe = wire.calls.removeValue(forKey: wire.calls.keys.first!)!
+            pipe.yield(#"data: {"type":"response.output_text.delta","delta":"Checkout changed."}"#)
+            pipe.yield(#"data: {"type":"response.completed","response":{"status":"completed","output":[]}}"#)
+            pipe.finish()
+            for _ in 0..<200 where route.resolve(in: store.channel)?.phase == .running {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let revised = route.resolve(in: store.channel)!
+            assert(revised.phase == .partial && revised.answer == "Checkout changed.")
+            assert(revised.instructions.last == correction && revised.previous.last == partial.answer)
+            assert(store.investigationRecovery(revised) == .commitPage2)
+            await github.recover()
+            try await store.retryInvestigation(revised, at: route, source: source, synthesis: model.stream)
+                .value
+            let calls = await github.calls
+            assert(calls.count == 1 && calls[0].page == "2" && model.inputs.count == 1)
         }
     }
 

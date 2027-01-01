@@ -527,7 +527,12 @@ struct Channel: Codable, Identifiable {
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
         revised.pendingTool = nil
-        revised.investigation = nil
+        if revised.investigation != nil {
+            revised.investigation?.answerEvidence = nil
+            revised.investigation?.modelPending = true
+            revised.investigation?.modelAttempted = true
+            revised.investigation?.modelRetryDenied = false
+        }
         revised.requestModel = nil
         revised.instructions.append(draft)
         revised.generation = UUID()

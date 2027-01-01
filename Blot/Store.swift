@@ -4353,7 +4353,7 @@ final class Store: ObservableObject {
                     }
                 }
                 let inference = Inference(
-                    account: grant, allowSecondTool: allowSecondTool,
+                    account: grant, allowTools: worker.investigation == nil, allowSecondTool: allowSecondTool,
                     beforeOpen: { [weak self] in
                         guard let self else { throw CancellationError() }
                         try Task.checkCancellation()
@@ -4443,9 +4443,15 @@ final class Store: ObservableObject {
                         })
                     change {
                         $0.completeToolResponse()
+                        if var info = $0.investigation {
+                            info.modelPending = false
+                            $0.investigation = info
+                            $0.coverage = info.coverage(for: $0.evidence)
+                            $0.limitedCoverage =
+                                ReadOnlyInvestigation.report(for: $0, metadata: info).isPartial
+                        }
                         $0.phase =
-                            (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
-                            ? .partial : .finished
+                            ($0.limitedCoverage ?? $0.coverage.contains("Partial")) ? .partial : .finished
                         $0.note = self.away ? selectedModel + " · Finished while away" : selectedModel
                     }
                 }
@@ -4458,6 +4464,11 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if var info = $0.investigation {
+                        info.modelRetryDenied = problem?.retryDenied == true
+                        $0.investigation = info
+                        $0.coverage = info.coverage(for: $0.evidence)
+                    }
                     if let pending = error as? PendingDeviceTool {
                         $0.pendingTool = pending
                         $0.retryable = true
