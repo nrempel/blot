@@ -1332,11 +1332,19 @@ struct ComputerRunner: Sendable {
             }
         }
         var cancelled = true
+        // Another project’s key also gets a 404, so a 404 proves deletion only
+        // after this key has reached the session during this stop.
+        var seen = true
         do { try await api.cancel(session) } catch let failure as ComputerFailure {
             // A conflict or a missing session means there was nothing left to cancel.
             cancelled = failure == .conflict || failure == .missing
-        } catch { cancelled = false }
+            seen = failure == .conflict
+        } catch {
+            cancelled = false
+            seen = false
+        }
         if let items = try? await api.items(session) {
+            seen = true
             _ = await update(id) { task in
                 for item in items { task.apply(.item(item, done: item.finished)) }
             }
@@ -1358,7 +1366,7 @@ struct ComputerRunner: Sendable {
             do {
                 try await api.delete(session)
                 deleted = true
-            } catch ComputerFailure.missing { deleted = true } catch ComputerFailure.conflict {
+            } catch ComputerFailure.missing { deleted = seen } catch ComputerFailure.conflict {
                 if attempt < 2 { await pause(2) }
                 continue
             } catch {}
@@ -1367,14 +1375,17 @@ struct ComputerRunner: Sendable {
         let unsaved = missed
         let confirmed = cancelled
         let removed = deleted
+        let reached = seen
         return await update(id) { task in
             task.remote = removed ? .deleted : .uncertain
             var note =
                 removed
                 ? "Stopped. OpenAI’s session is deleted. Partial results kept."
-                : confirmed
-                    ? "Stopped. Blot couldn’t delete OpenAI’s session. Stop again to retry."
-                    : "Stopped here. Blot couldn’t confirm OpenAI stopped. It may still run and cost money. Stop again to retry."
+                : !reached
+                    ? "Stopped here. OpenAI can’t find this session with this key. It was deleted or belongs to another project, where it may still run and cost money."
+                    : confirmed
+                        ? "Stopped. Blot couldn’t delete OpenAI’s session. Stop again to retry."
+                        : "Stopped here. Blot couldn’t confirm OpenAI stopped. It may still run and cost money. Stop again to retry."
             if unsaved > 0 { note += " " + String(unsaved) + " file(s) could not be saved." }
             task.note = note
         }
