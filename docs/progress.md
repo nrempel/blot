@@ -2037,7 +2037,7 @@ Read-aloud already existed, so this adds only dictation. It is off until someone
 
 Verified locally:
 
-- `scripts/test.sh`, strict Swift lint and the unsigned Simulator build passed. Portable tests cover opt-in, each permission being denied or restricted, recovery after access is allowed, late and revised words, draft edits, destination changes, interruption and a dictated “send” staying unsent.
+- `scripts/test.sh`, strict Swift lint on the changed files, the unsigned Simulator build and the unsigned Release build passed. Portable tests cover opt-in, each permission being denied or restricted, recovery after access is allowed, late and revised words, draft edits, destination changes, interruption and a dictated “send” staying unsent.
 - On an iPhone 17 Simulator (iOS 26.5), the real permission alert appeared only after opting in, and denying the microphone kept the draft. The fictional `--dictation-tour` passed in light mode and at the largest text size in dark mode, and its screenshots were inspected.
 - Apple's transcriber returned progressive and final text from a synthesized audio file in a separate Mac probe. That probe did not use Blot's microphone code. The same probe failed in the Simulator with an unsupported audio format.
 
