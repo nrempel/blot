@@ -67,6 +67,8 @@ final class Archive: @unchecked Sendable {
     private var cache: [UUID: Page] = [:]
     // Channels that lost a page. Their remaining pages are renumbered by the next save.
     private var ragged = Set<UUID>()
+    /// Turns a partly read channel has handed to a save. Leaving one out later removes it.
+    private var witnessed: [UUID: Set<UUID>] = [:]
     private var pendingRecovery: RecoveryReport?
     private var readFailed = false
     private var loads = 0
@@ -170,6 +172,7 @@ final class Archive: @unchecked Sendable {
         summaries = [:]
         cache = [:]
         ragged = []
+        witnessed = [:]
     }
 
     private func deferred(_ channel: UUID) -> History.Deferred {
@@ -331,8 +334,14 @@ final class Archive: @unchecked Sendable {
             return try recoverIndex(damaged: nil, lazyThreshold: lazyThreshold)
         }
 
-        // Too deep to parse safely, so not safe to salvage either. Refuse and write nothing.
-        guard Untrusted.withinDepth(data) else { throw CocoaError(.fileReadCorruptFile) }
+        guard Untrusted.withinDepth(data) else {
+            // Bytes that are not text are damage, such as a cut inside a character. Recover
+            // without decoding them. Text nested too deeply is refused and nothing is written.
+            guard String(data: data, encoding: .utf8) == nil || data.contains(0) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return try recoverIndex(damaged: data, lazyThreshold: lazyThreshold)
+        }
         try Self.refuseNewer(data)
         if let index = try? JSONDecoder().decode(Index.self, from: data) {
             guard index.format == 2, index.pages.count == index.workspace.channels.count else {
@@ -629,9 +638,9 @@ final class Archive: @unchecked Sendable {
 
     /// Extracts complete JSON objects inside a truncated `"channels":[{...},{...` array.
     private func salvageChannels(from data: Data) -> [Channel] {
-        guard let text = String(data: data, encoding: .utf8),
-            let keyRange = text.range(of: "\"channels\"")
-        else { return [] }
+        // A cut can land inside a character. Every complete channel before it is still text.
+        let text = String(decoding: data, as: UTF8.self)
+        guard let keyRange = text.range(of: "\"channels\"") else { return [] }
         let afterKey = text[keyRange.upperBound...]
         guard let arrayStart = afterKey.firstIndex(of: "[") else { return [] }
         let decoder = JSONDecoder()
@@ -677,7 +686,7 @@ final class Archive: @unchecked Sendable {
             }
             guard let end = objEnd else { break }
             let slice = String(text[objStart...end])
-            if let sliceData = slice.data(using: .utf8),
+            if let sliceData = slice.data(using: .utf8), Untrusted.withinDepth(sliceData),
                 let channel = try? decoder.decode(Channel.self, from: sliceData)
             {
                 salvaged.append(channel)
@@ -832,6 +841,7 @@ final class Archive: @unchecked Sendable {
         var nextTurns: [UUID: [Turn]] = [:]
         var next: [UUID: Page] = [:]
         var nextSummaries: [UUID: ChannelSummary] = [:]
+        var nextWitnessed: [UUID: Set<UUID>] = [:]
         let encoder = JSONEncoder()
         let options: Data.WritingOptions = [.atomic, .completeFileProtection]
         var staged = [UUID]()
@@ -861,7 +871,9 @@ final class Archive: @unchecked Sendable {
                 } else {
                     turns = channel.turns
                 }
-                if let seen = channel.partialHistory, committed[channel.id] != nil {
+                if let first = channel.partialHistory, committed[channel.id] != nil {
+                    let seen = first.union(witnessed[channel.id] ?? [])
+                    nextWitnessed[channel.id] = seen.union(turns.map(\.id))
                     // Memory began as an incomplete read. Keep every saved turn it never saw,
                     // drop the ones it saw and removed, or fail and leave the pages alone.
                     var saved = committedTurns[channel.id]
@@ -939,6 +951,7 @@ final class Archive: @unchecked Sendable {
         committedTurns = nextTurns
         summaries = nextSummaries
         ragged = []
+        witnessed = nextWitnessed
     }
 
     /// Only a clean load calls this. Pages of deferred channels are named by `committed`.

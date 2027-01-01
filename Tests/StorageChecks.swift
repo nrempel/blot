@@ -868,7 +868,8 @@ struct StorageChecks {
                 result?.workspace.channels[0].draft == "Café at noon"
                     && result?.workspace.channels[1].turns == ws.channels[1].turns,
                 "an index cut inside a character locked the workspace instead of using the backup")
-            expect(result?.recovery?.backups.count == 1, "the cut index was not copied before it was replaced")
+            expect(
+                result?.recovery?.backups.count == 1, "the cut index was not copied before it was replaced")
 
             let legacy = try fresh("cut-character-legacy")
             var old = quiet()
@@ -893,7 +894,8 @@ struct StorageChecks {
             } catch {}
             expect(
                 try Data(contentsOf: deep) == nested
-                    && Set(try fs.contentsOfDirectory(atPath: deep.deletingLastPathComponent().path)) == before,
+                    && Set(try fs.contentsOfDirectory(atPath: deep.deletingLastPathComponent().path))
+                        == before,
                 "refusing a deeply nested index wrote to disk")
         }
 
@@ -985,7 +987,9 @@ struct StorageChecks {
             try archive.save(state)
             try archive.save(state)
             let without = try Archive(file: file).load()
-            assert(without.channels[1].turns.count == 71 && !without.channels[1].turns.contains { $0.id == taken })
+            assert(
+                without.channels[1].turns.count == 71
+                    && !without.channels[1].turns.contains { $0.id == taken })
             assert(Array(without.channels[1].turns.prefix(70)) == ws.channels[1].turns)
             // Removing a request the person could see removes it. The unseen page stays.
             let removed = state.channels[1].turns.remove(at: 0).id
