@@ -307,7 +307,8 @@ struct Conversation: View {
                                 ).lineLimit(
                                     1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
-                                    .secondary)
+                                    .secondary
+                                ).accessibilityHidden(true)
                             }
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
@@ -998,7 +999,7 @@ struct Conversation: View {
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 Text(item.text).font(.system(.title, design: .serif, weight: .semibold)).fixedSize(
                     horizontal: false, vertical: true
-                ).lineLimit(5)
+                ).lineLimit(typeSize.isAccessibilitySize ? nil : 5)
                 if let remit {
                     roleSummary(remit)
                 }
@@ -1047,7 +1048,9 @@ struct Conversation: View {
             .font(.subheadline.weight(.medium))
             .accessibilityIdentifier("channel-role-status")
             Text(role.text).font(.body).foregroundStyle(.secondary).lineSpacing(3)
-                .lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 4).fixedSize(
+                    horizontal: false, vertical: true
+                )
                 .accessibilityIdentifier("channel-role")
         }
     }
@@ -1509,7 +1512,7 @@ struct Conversation: View {
                                     : String(sources.count) + " earlier answers", systemImage: "text.quote")
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold())
+                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
                     }.lineLimit(2).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
                     .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
@@ -1585,7 +1588,7 @@ struct Conversation: View {
                         reviewSource = true
                     }
                     Spacer()
-                    Button("Later") { declined[channel.id] = "multiple" }
+                    Button("Later") { declined[channel.id] = "multiple" }.frame(minHeight: 44)
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {

@@ -161,14 +161,19 @@ struct ComposerKey: View {
     let identifier: String
     let focus: FocusState<Bool>.Binding
     let action: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if available {
             Button(action: action) {
                 Image(systemName: icon).font(.headline.bold())
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .frame(width: 36, height: 36)
-                    .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())
+                    .background(
+                        Color(uiColor: .label).opacity(enabled ? 1 : (contrast == .increased ? 0.45 : 0.22)),
+                        in: Circle()
+                    )
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!enabled)
                 .accessibilityLabel(Text(label))
@@ -192,10 +197,17 @@ struct ComposerKey: View {
 
 struct WritingSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
-        if opaque {
-            content.background(Color(uiColor: .secondarySystemBackground), in: shape)
+        if opaque || contrast == .increased {
+            content
+                .background(Color(uiColor: .secondarySystemBackground), in: shape)
+                .overlay {
+                    if contrast == .increased {
+                        shape.stroke(Color(uiColor: .label).opacity(0.45), lineWidth: 1)
+                    }
+                }
         } else {
             content.glassEffect(.regular, in: shape)
         }
@@ -219,8 +231,10 @@ struct ChannelSeal: View {
                 .lineLimit(1).minimumScaleFactor(0.5).frame(width: size * 0.64)
                 .rotationEffect(.degrees(Double(seed.3 % 15) - 7))
                 .blendMode(.destinationOut)
+                .accessibilityHidden(true)
         }
-        .frame(width: size, height: size).compositingGroup().accessibilityHidden(true)
+        .frame(width: size, height: size).compositingGroup()
+        .accessibilityElement(children: .ignore).accessibilityHidden(true)
     }
 
     private struct Impression: Shape {
