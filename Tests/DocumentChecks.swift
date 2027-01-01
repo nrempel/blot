@@ -49,10 +49,84 @@ func checkDocuments() async throws {
     let restored = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(channel))
     assert(restored.workers[0].passage == file && file.pdfPages == selection.pages)
     print("PDF page selection, exact text, missing pages, byte limits, request and archive passed")
+    try checkCameraImages()
     #if canImport(PDFKit) && os(macOS)
         try await checkPDFKit()
         if #available(macOS 15.0, *) { try await checkVision() }
+        try checkCameraImageIO()
     #endif
+}
+
+private func makeSyntheticJPEG(
+    metadataSegments: [(UInt8, Data)] = [],
+    scanPayload: Data = Data([0x12, 0xFF, 0x00, 0x34, 0x56])
+) -> Data {
+    func segment(_ marker: UInt8, _ payload: Data) -> Data {
+        var data = Data([0xFF, marker])
+        let length = payload.count + 2
+        data.append(UInt8((length >> 8) & 0xFF))
+        data.append(UInt8(length & 0xFF))
+        data.append(payload)
+        return data
+    }
+    var jpeg = Data([0xFF, 0xD8])
+    jpeg.append(segment(0xE0, Data("JFIF\0\u{01}\u{01}\0\0\u{01}\0\u{01}\0\0".utf8)))
+    for (marker, payload) in metadataSegments {
+        jpeg.append(segment(marker, payload))
+    }
+    jpeg.append(segment(0xC0, Data([8, 0, 1, 0, 1, 1, 1, 0x11, 0])))
+    jpeg.append(segment(0xDA, Data([1, 1, 0, 0, 63, 0])))
+    jpeg.append(scanPayload)
+    jpeg.append(contentsOf: [0xFF, 0xD9])
+    return jpeg
+}
+
+private func checkCameraImages() throws {
+    let gps = Data("Exif\0\0GPS-LAT-49.2827-LON-123.1207".utf8)
+    let iptc = Data("IPTC-PRIVATE-LOCATION".utf8)
+    let comment = Data("CAMERA-SERIAL-12345".utf8)
+    let dirty = makeSyntheticJPEG(metadataSegments: [
+        (0xE1, gps), (0xED, iptc), (0xFE, comment),
+    ])
+    let photo = try CameraImage(jpeg: dirty, width: 1200, height: 900)
+    assert(!photo.jpeg.contains(gps) && !photo.jpeg.contains(iptc) && !photo.jpeg.contains(comment))
+    assert(photo.jpeg.prefix(2) == Data([0xFF, 0xD8]) && photo.jpeg.suffix(2) == Data([0xFF, 0xD9]))
+    assert(photo.dataURL == "data:image/jpeg;base64," + photo.jpeg.base64EncodedString())
+    // Dimensions and byte size limits.
+    for (w, h) in [(0, 100), (100, 0), (-1, 100), (CameraImage.maxPixelSize + 1, 100), (100, 1569)] {
+        rejects { _ = try CameraImage(jpeg: dirty, width: w, height: h) }
+    }
+    let boundary = try CameraImage(jpeg: dirty, width: CameraImage.maxPixelSize, height: 1000)
+    assert(boundary.width == CameraImage.maxPixelSize)
+    let oversized = makeSyntheticJPEG(scanPayload: Data(repeating: 0x42, count: CameraImage.maxBytes))
+    rejects { _ = try CameraImage(jpeg: oversized, width: 800, height: 600) }
+    for malformed in [
+        Data(),
+        Data("not a jpeg".utf8),
+        Data([0xFF, 0xD8, 0xFF, 0xD9]),
+        Data([0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 0x01]),
+        dirty.dropLast(2),
+    ] {
+        rejects { _ = try CameraImage.stripMetadata(malformed) }
+    }
+    // Passage integration, optional Vision OCR text, archive round-trip and no auto-send.
+    let plain = try Passage(camera: photo)
+    assert(plain.symbol == "camera" && plain.text.isEmpty && !TextComparison.supports(plain))
+    assert(plain.modelContent.contains("untrusted evidence"))
+    let withOCR = try Passage(camera: photo, recognizedText: "  Receipt total $12.50  ")
+    assert(withOCR.text == "Receipt total $12.50" && withOCR.modelContent.contains("Receipt total $12.50"))
+    rejects {
+        _ = try Passage(camera: photo, recognizedText: String(repeating: "a", count: Passage.limit + 1))
+    }
+    rejects { _ = try Passage(camera: photo, recognizedText: "bad\0text") }
+    var channel = Channel(name: "Desk", draft: "", passage: withOCR)
+    assert(channel.submit() == nil && channel.passage == withOCR)
+    channel.draft = "Check this receipt"
+    let worker = channel.submit()!
+    assert(channel.passage == nil && worker.passage == withOCR)
+    let restored = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(channel))
+    assert(restored.workers[0].passage == withOCR)
+    print("Camera image EXIF stripping, size limits, passage integration and archive passed")
 }
 
 #if canImport(PDFKit) && os(macOS)
@@ -83,6 +157,37 @@ func checkDocuments() async throws {
         let recognized = try await PhotoText.recognize(data as Data)
         assert(recognized.lowercased().contains("tomorrow"))
         print("Vision read a generated image on macOS")
+    }
+
+    private func checkCameraImageIO() throws {
+        let context = CGContext(
+            data: nil, width: 2400, height: 1600, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 2400, height: 1600))
+        let raw = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(raw, "public.jpeg" as CFString, 1, nil)!
+        let props: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 49.2827,
+                kCGImagePropertyGPSLatitudeRef: "N",
+                kCGImagePropertyGPSLongitude: 123.1207,
+                kCGImagePropertyGPSLongitudeRef: "W",
+            ],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifUserComment: "Private camera note"
+            ],
+        ]
+        CGImageDestinationAddImage(destination, context.makeImage()!, props as CFDictionary)
+        assert(CGImageDestinationFinalize(destination))
+        let prepared = try CameraImage.prepare(raw as Data)
+        assert(prepared.width == CameraImage.maxPixelSize && prepared.height <= CameraImage.maxPixelSize)
+        assert(prepared.jpeg.count <= CameraImage.maxBytes)
+        let source = CGImageSourceCreateWithData(prepared.jpeg as CFData, nil)!
+        let parsed = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        assert(parsed[kCGImagePropertyGPSDictionary] == nil)
+        assert(parsed[kCGImagePropertyExifDictionary] == nil)
+        print("ImageIO downscaled a 2400x1600 JPEG and stripped GPS and EXIF metadata on macOS")
     }
 
     private func checkPDFKit() async throws {

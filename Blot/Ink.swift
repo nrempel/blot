@@ -161,6 +161,7 @@ struct ComposerKey: View {
     let identifier: String
     let focus: FocusState<Bool>.Binding
     let action: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if available {
@@ -168,7 +169,10 @@ struct ComposerKey: View {
                 Image(systemName: icon).font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .frame(width: 36, height: 36)
-                    .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())
+                    .background(
+                        Color(uiColor: .label).opacity(enabled ? 1 : (contrast == .increased ? 0.45 : 0.22)),
+                        in: Circle()
+                    )
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!enabled)
                 .accessibilityLabel(Text(label))
@@ -193,23 +197,15 @@ struct ComposerKey: View {
 struct WritingSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.displayScale) private var displayScale
-
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
-        if opaque {
-            content.background(Color(uiColor: .secondarySystemBackground), in: shape)
+        if opaque || contrast == .increased {
+            content
+                .background(Color(uiColor: .secondarySystemBackground), in: shape)
                 .overlay {
-                    shape.strokeBorder(
-                        Color.primary.opacity(contrast == .increased ? 0.55 : 0.22),
-                        lineWidth: (contrast == .increased ? 2 : 1) / displayScale
-                    ).allowsHitTesting(false)
-                }
-        } else if contrast == .increased {
-            content.glassEffect(.regular, in: shape)
-                .overlay {
-                    shape.strokeBorder(Color.primary.opacity(0.55), lineWidth: 2 / displayScale)
-                        .allowsHitTesting(false)
+                    if contrast == .increased {
+                        shape.stroke(Color(uiColor: .label).opacity(0.45), lineWidth: 1)
+                    }
                 }
         } else {
             content.glassEffect(.regular, in: shape)

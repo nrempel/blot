@@ -845,7 +845,7 @@ struct TextComparison {
     static func supports(_ file: Passage) -> Bool {
         file.dayPlan != true && file.timeOnlyPlan != true && file.comparisonAddress == nil
             && file.textComparison != true && file.sharedKind != .link && file.source == nil
-            && file.text.utf8.count <= Passage.limit
+            && file.cameraImage == nil && file.text.utf8.count <= Passage.limit
     }
 
     init?(_ origin: Origin, in home: Channel, owner: UUID?) {

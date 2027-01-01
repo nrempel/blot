@@ -1302,6 +1302,7 @@ struct AccountPicker: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(current)
+                .accessibilityAddTraits(current ? .isSelected : [])
             if current {
                 Image(systemName: "checkmark").accessibilityLabel("Current account")
             }

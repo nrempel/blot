@@ -23,14 +23,14 @@ Accessibility audit of Blot (`main` at `0c7df51`) on iPhone 17 Simulator (iOS 26
 
 ---
 
-## Issues Fixed in This PR (Small, Safe, Local Fixes)
+## Issues Fixed (PR #60 & PR #61)
 
 ### A11Y-01 — Unlabeled 14×14 `ProgressView` fails hit-area audit in Worker Thread
 - **Severity:** High
-- **Status:** Fixed in this PR
+- **Status:** Fixed in PR #60
 - **Location:** `Blot/WorkerThread.swift:249` (and sibling spinner in `Blot/Sources.swift:224`)
 - **Audit finding:** `performAccessibilityAudit` reported `Hit area is too small` (`frame=14x14`, empty label) on the small `ProgressView()` beside `"Working"`. VoiceOver also focused an unlabeled spinner before the status text.
-- **Fix:** Added `.accessibilityHidden(true)` to `ProgressView().controlSize(.small)` (matching `Blot/Blot.swift:1594`) and `Blot/Sources.swift:224`. Verified passing in `testMainTourAccessibilityAudit`.
+- **Fix:** Added `.accessibilityHidden(true)` to `ProgressView().controlSize(.small)` (matching `Blot/Blot.swift:1652`) and `Blot/Sources.swift:224`. Verified passing in `AccessibilityTests.testAuditMainTourScreens`.
 
 ![Worker thread before fix showing 14x14 spinner beside Working](screenshots/accessibility/worker-thread.jpg)
 
@@ -38,10 +38,10 @@ Accessibility audit of Blot (`main` at `0c7df51`) on iPhone 17 Simulator (iOS 26
 
 ### A11Y-02 — Plan limit action buttons below 44pt minimum hit target (`130×18pt`)
 - **Severity:** High
-- **Status:** Fixed in this PR
-- **Location:** `Blot/Blot.swift:1991`, `Blot/Blot.swift:1996` (plus sibling sub-44pt inline composer/card buttons in `Blot/Blot.swift:1394,1498,1503-1505,1548,1554-1556,1576-1581,1600-1603,1617-1623,1627-1630`, `Blot/WorkerThread.swift:352`, `Blot/Assignment.swift:324-326,356,362-364`)
+- **Status:** Fixed in PR #60
+- **Location:** `Blot/Blot.swift:2081-2093` (plus sibling sub-44pt inline composer/card buttons in `Blot/Blot.swift`, `Blot/WorkerThread.swift:352-354`, `Blot/Assignment.swift:334-379`)
 - **Audit finding:** `performAccessibilityAudit` reported `Hit area is too small` on `"Resume requests…"` (`frame=130x18`). Code review identified adjacent inline text buttons above the composer and in `Assignment` (`Stop all on this request`, `Move to new channel`, `Remind me to revisit`) also missing `.frame(minHeight: 44)`.
-- **Fix:** Added `.frame(minHeight: 44)` to `Check access…`, `Resume requests…`, and the listed inline buttons without altering layout structure.
+- **Fix:** Moved `.frame(minHeight: 44).contentShape(Rectangle())` inside the `Button` label closures for `Check access…`, `Resume requests…`, and the listed inline buttons so the full 44pt region is tappable without altering layout structure.
 
 | Before (`Resume requests…` 18pt tall) | After (44pt minimum hit target) |
 | --- | --- |
@@ -51,8 +51,8 @@ Accessibility audit of Blot (`main` at `0c7df51`) on iPhone 17 Simulator (iOS 26
 
 ### A11Y-03 — `ChannelSeal` decorative monogram leaks into VoiceOver and Dynamic Type audit
 - **Severity:** Medium
-- **Status:** Fixed in this PR
-- **Location:** `Blot/Ink.swift:232-240`
+- **Status:** Fixed in PR #61 (`ab5a516`)
+- **Location:** `Blot/Ink.swift:225-236`
 - **Audit finding:** Although `ChannelSeal` had `.accessibilityHidden(true)` on its outer `ZStack`, `performAccessibilityAudit` still inspected the inner `Text(String(name.prefix(1)).uppercased())` (`label=S`, `22×22pt` in Conversation toolbar and `16×17pt` in `ReturnReviewSheet`), flagging `Dynamic Type font sizes are unsupported` and `Contrast failed`.
 - **Fix:** Added `.accessibilityHidden(true)` to the inner `Text` and `.accessibilityElement(children: .ignore).accessibilityHidden(true)` on the `ZStack`.
 
@@ -63,10 +63,10 @@ Accessibility audit of Blot (`main` at `0c7df51`) on iPhone 17 Simulator (iOS 26
 
 ### A11Y-04 — `WritingSurface` lacks border under Reduce Transparency and Increase Contrast
 - **Severity:** Medium
-- **Status:** Fixed in this PR
-- **Location:** `Blot/Ink.swift:193-218`
+- **Status:** Fixed in PR #61 (`ab5a516`)
+- **Location:** `Blot/Ink.swift:197-214`
 - **Audit finding:** Unlike `InkGlassSurface` (`Blot/Ink/InkGlass.swift:14-20`), the composer `WritingSurface` fell back to flat `Color(uiColor: .secondarySystemBackground)` with no stroke border when Reduce Transparency was enabled, and did not respond to `colorSchemeContrast == .increased`, leaving the composer boundary faint against white/black backgrounds.
-- **Fix:** Added `colorSchemeContrast` and `displayScale` environment reads to `WritingSurface` and rendered a contrast-aware `strokeBorder` (`0.22` opacity / `1px` for Reduce Transparency, `0.55` opacity / `2px` for Increase Contrast) with `.allowsHitTesting(false)`.
+- **Fix:** PR #61 added `@Environment(\.colorSchemeContrast)` to `WritingSurface`, falling back to opaque `secondarySystemBackground` with a `0.45`-opacity stroke border when Increase Contrast is enabled.
 
 | Increase Contrast — Before | Increase Contrast — After |
 | --- | --- |
@@ -80,17 +80,17 @@ Accessibility audit of Blot (`main` at `0c7df51`) on iPhone 17 Simulator (iOS 26
 
 ### A11Y-05 — `Assignment` task card wash does not adapt to Increase Contrast
 - **Severity:** Low
-- **Status:** Fixed in this PR
-- **Location:** `Blot/Assignment.swift:8`, `Blot/Assignment.swift:389-391`
+- **Status:** Fixed in PR #61 (`ab5a516`)
+- **Location:** `Blot/Assignment.swift:421-426`
 - **Audit finding:** `taskCard` used hardcoded `Color.primary.opacity(0.045)` even with Increase Contrast enabled, reducing card-to-background distinction compared to `InkColor.wash(contrast:)`.
-- **Fix:** Added `@Environment(\.colorSchemeContrast) private var contrast` and used `0.09` opacity when `contrast == .increased` (visible in the Increase Contrast before/after comparison above).
+- **Fix:** PR #61 added `@Environment(\.colorSchemeContrast)` and a `Color.primary.opacity(0.35)` border overlay on `taskCard` when `contrast == .increased`.
 
 ---
 
 ### A11Y-06 — Decorative icons and redundant selected checkmark exposed to VoiceOver
 - **Severity:** Low
-- **Status:** Fixed in this PR
-- **Location:** `Blot/Channels.swift:221-223`, `Blot/Channels.swift:422`, `Blot/Blot.swift:311-313`, `Blot/Blot.swift:1547`, `Blot/Assignment.swift:231-236,286-288`
+- **Status:** Fixed in PR #61 (`ab5a516`)
+- **Location:** `Blot/Channels.swift:221-223,422`, `Blot/Blot.swift:311-313,1600`, `Blot/Assignment.swift:231-236,296-298`
 - **Audit finding:** Selected channel rows exposed both `.isSelected` trait and an unhidden `Image(systemName: "checkmark")` (causing redundant announcement), and several decorative `chevron.down` / `chevron.right` / status symbols inside labeled buttons lacked `.accessibilityHidden(true)`.
 - **Fix:** Added `.accessibilityHidden(true)` to those decorative SF Symbols while preserving all button labels, traits, and hints.
 
@@ -191,11 +191,6 @@ These issues require view/layout restructuring or typography token changes plann
 
 ## Automated Regression Test
 
-Added `BlotUITests.testMainTourAccessibilityAudit()` in `BlotUITests/BlotUITests.swift`, which launches the main synthetic `--tour` and runs `XCUIApplication.performAccessibilityAudit(for:)` across:
-1. Conversation (collapsed)
-2. Conversation (expanded assignment)
-3. Worker thread (`Checkout review`)
-4. Channel details / settings
-5. Channels sidebar
-
-The test asserts zero regressions for `.elementDetection`, `.sufficientElementDescription`, `.hitRegion`, `.trait`, and `.textClipped` (with a single documented exception for the deferred `FICTIONAL TOUR` `.caption2` badge).
+`BlotUITests/AccessibilityTests.swift` (introduced in PR #61 and extended in PR #60 to cover worker threads) runs `XCUIApplication.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .elementDetection, .trait])` across:
+1. Signed-out conversation, channel details, and sign-in consent alert (`testAuditSignInAndEmptyConversation`)
+2. Main `--tour --brief-tour` screens (`testAuditMainTourScreens`): opening conversation, channel brief, Channels sidebar, Needs you, collapsed/expanded assignment, worker thread (`Checkout review`), Studio channel details, Work and results, and answer review.

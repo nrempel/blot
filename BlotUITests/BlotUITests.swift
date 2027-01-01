@@ -667,58 +667,6 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(review.label.contains("Friends"))
         XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
     }
-
-    @MainActor func testMainTourAccessibilityAudit() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        defer { app.terminate() }
-
-        let auditTypes: XCUIAccessibilityAuditType = [
-            .elementDetection, .sufficientElementDescription, .hitRegion, .trait, .textClipped,
-        ]
-
-        func audit(_ surface: String) throws {
-            try app.performAccessibilityAudit(for: auditTypes) { issue in
-                // Known deferred item tracked in docs/accessibility-audit.md:
-                // uppercase .caption2 tour badge in Channels sidebar.
-                if issue.auditType == .textClipped, issue.element?.label == "FICTIONAL TOUR" {
-                    return true
-                }
-                return false
-            }
-        }
-
-        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
-        try audit("conversation")
-
-        let assignment = app.buttons["assignment"]
-        XCTAssertTrue(assignment.waitForExistence(timeout: 8))
-        assignment.tap()
-        try audit("conversation-expanded")
-
-        let thread = app.descendants(matching: .any).matching(identifier: "thread-Checkout review").firstMatch
-        XCTAssertTrue(thread.waitForExistence(timeout: 8))
-        if !thread.isHittable { app.swipeUp() }
-        thread.tap()
-        let replyDraft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
-        XCTAssertTrue(replyDraft.waitForExistence(timeout: 8))
-        try audit("worker-thread")
-
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 8))
-        app.buttons["details"].tap()
-        let done = app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 8))
-        try audit("channel-details")
-        done.tap()
-
-        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 8))
-        app.buttons["channels"].tap()
-        XCTAssertTrue(app.buttons["channel-General"].waitForExistence(timeout: 8))
-        try audit("channels")
-    }
 }
 
 #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
