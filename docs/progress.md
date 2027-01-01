@@ -1960,3 +1960,11 @@ Local scripts/test.sh, strict Swift lint, parsing, launcher and diff checks pass
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53191654747) passed on c0adc27. A successful sign-in from ChatGPT accounts now carries the destination workspace’s verified local owner into its first account load. Consume that signal once, in memory, after the old workspace saves. This allows the destination to clear a previous access refusal on a successful model check and report a fresh connection in private Simulator verification. Renewed authorization alone cannot remove an active usage limit.
 
 Local scripts/test.sh, strict Swift lint, parsing, project and diff checks passed. Controlled checks switched to a workspace with a saved draft and access refusal, confirmed discovery used the destination account, checked a second load did not reuse the grant signal and switched again under a usage limit without a model read or replay. Verify real account switching in the private walkthrough. No screenshot tour or hosted Apple build.
+
+## Keep the first page of a manual GitHub investigation
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53192548584) passed on 269ba2f. The temporary Linux ChatGPT check expired without a callback. No live plan grant or model request was verified. Wait for an interactive session before another attempt.
+
+Save the first page of a manual channel check before fetching page two. On interruption or failure, review saved commits immediately or explicitly load just the second page for the same repository and dates. Keep coverage partial across that gap, deduplicate overlapping commits and never start linked lookups or attach the result automatically. Automatic checks keep their existing review rules.
+
+Local scripts/test.sh, strict lint, Swift parsing, project and diff checks passed. Controlled tests covered interruption, timeout, a changed draft, stale and duplicate approvals, overlap and reopening. The live `--live-page` check recovered 40 public commits from nrempel/blot with one request per page across a local workspace reload. Test real suspension, large text and VoiceOver on the recovery action in the next combined Apple review. No hosted Apple run.

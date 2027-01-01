@@ -2666,3 +2666,76 @@ extension HistoryChecks {
             "commits, keeping the later correction and unrelated draft separate")
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func resumeCommits(live: Bool = false) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        let iso = ISO8601DateFormatter()
+        let source = try PublicHistory(
+            live ? "nrempel/blot" : "example/project",
+            since: iso.date(from: "2026-12-20T00:00:00Z")!,
+            until: iso.date(from: "2027-01-01T12:00:00Z")!)
+        var pages = [Int]()
+        var interrupted = false
+        let read: PublicHistory.Read = { request in
+            let url = request.url!
+            assert(url.host == "api.github.com" && url.path.hasSuffix("/commits"))
+            assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let page = url.query!.hasSuffix("page=2") ? 2 : 1
+            if page == 2 && !interrupted {
+                interrupted = true
+                store.endRepositoryCheck(store.channel.repositoryCheck!.id)
+                throw CancellationError()
+            }
+            pages.append(page)
+            if live { return try await NoRedirect.session.data(for: request) }
+            let rows: [[String: Any]] = (page == 1 ? 1...20 : 20...22).map {
+                ["sha": String(format: "%040x", $0), "commit": ["message": "Change"]]
+            }
+            return (
+                try JSONSerialization.data(withJSONObject: rows),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        func wait(_ client: Store) async throws -> RepositoryCheck {
+            let deadline = Date().addingTimeInterval(live ? 95 : 5)
+            while let check = client.channel.repositoryCheck, Date() < deadline {
+                if !check.active { return check }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw Problem("Commit check did not settle.")
+        }
+        store.channel.draft = "Keep this draft"
+        try store.checkRepository(source, in: store.channel.id, read: read)
+        let paused = try await wait(store)
+        guard paused.stage == .paused, paused.canResumeCommits, paused.rows?.count == 20 else {
+            throw Problem("Expected a first page of twenty commits.")
+        }
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.repositoryCheck == paused && pages == [1])
+        var review = SourceDestination(restored.channel, owner: restored.state.owner)
+        restored.channel.draft = "Edited"
+        rejects { try restored.resumeCommitPage(review, read: read) }
+        restored.channel.draft = review.draft
+        if !live {
+            try restored.resumeCommitPage(review) { _ in throw URLError(.timedOut) }
+            let failed = try await wait(restored)
+            assert(failed.rows == paused.rows && failed.canResumeCommits && failed.partial)
+            rejects { try restored.resumeCommitPage(review, read: read) }
+            review = SourceDestination(restored.channel, owner: restored.state.owner)
+        }
+        try restored.resumeCommitPage(review, read: read)
+        rejects { try restored.resumeCommitPage(review, read: read) }
+        let done = try await wait(restored)
+        guard done.stage == .ready, done.partial, !done.canResumeCommits, let rows = done.rows,
+            rows.count > 20, pages == [1, 2], Array(rows.prefix(20)) == paused.rows
+        else { throw Problem("Missing recovered commits.") }
+        assert(live || rows.count == 22)
+        let reopened = Store(localFolder: folder)
+        assert(reopened.channel.repositoryCheck == done && reopened.channel.draft == "Keep this draft")
+        assert(reopened.channel.selection == nil && done.unfinishedPulls.isEmpty)
+        print("Recovered second commit page without repeating the first, total commits", rows.count)
+    }
+}

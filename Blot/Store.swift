@@ -2658,6 +2658,18 @@ final class Store: ObservableObject {
         try startRepositoryCheck(source, in: destination, automatic: nil, replacing: check, read: read)
     }
 
+    func resumeCommitPage(
+        _ review: SourceDestination,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        guard !sourceTour, review == SourceDestination(channel, owner: state.owner),
+            let check = review.check, check.canResumeCommits
+        else { throw Problem("The saved commits changed. Review the check again.") }
+        let source = try PublicHistory(check.repo, since: check.window.start, until: check.window.end)
+        try startRepositoryCheck(
+            source, in: review.channel, automatic: nil, replacing: check, resumePage: true, read: read)
+    }
+
     func resumePullChecks(
         _ review: SourceDestination,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
@@ -2688,7 +2700,7 @@ final class Store: ObservableObject {
             permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date, background: Bool
         )?,
         replacing: RepositoryCheck? = nil,
-        resumeLinks: Bool = false,
+        resumeLinks: Bool = false, resumePage: Bool = false,
         reviewedPrefix: CommitCheck? = nil,
         command: String? = nil,
         question: DraftToSave? = nil, comparePrior: Bool = false,
@@ -2707,6 +2719,15 @@ final class Store: ObservableObject {
         var next = state
         check.questionID = replacing?.questionID
         check.remainingDates = replacing?.remainingDates
+        if resumePage {
+            guard let replacing, replacing.canResumeCommits, replacing.repo == source.repo,
+                replacing.window == source.window, !resumeLinks, automatic == nil, command == nil,
+                reviewedPrefix == nil, question == nil
+            else { throw Problem.invalid }
+            check.rows = replacing.rows
+            check.incomplete = true
+            check.missingSecondPage = true
+        }
         if resumeLinks {
             guard let replacing, let rows = replacing.rows, !replacing.unfinishedPulls.isEmpty,
                 replacing.repo == source.repo, replacing.window == source.window,
@@ -2810,10 +2831,17 @@ final class Store: ObservableObject {
                 else { return }
                 let checkLinks = resumeLinks || (automatic == nil && replacing == nil && command == nil)
                 if !resumeLinks {
-                    let result = try await source.read(using: read)
+                    let result = try await source.readPages(after: check.rows ?? [], using: read) { rows in
+                        guard automatic == nil else { return true }
+                        check.rows = rows
+                        check.incomplete = true
+                        check.missingSecondPage = true
+                        return update()
+                    }
                     check.rows = result.rows
                     check.incomplete = result.incomplete
-                    if !checkLinks || comparePrior {
+                    check.missingSecondPage = automatic == nil && result.missingSecondPage ? true : nil
+                    if (!checkLinks && !resumePage) || comparePrior {
                         guard let origin = state.channels.first(where: { $0.id == destination }) else {
                             return
                         }

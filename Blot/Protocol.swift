@@ -763,13 +763,27 @@ struct PublicHistory {
     struct Result {
         let rows: [Evidence]
         let incomplete: Bool
+        var missingSecondPage = false
     }
 
     func read(using read: Read = { try await NoRedirect.session.data(for: $0) }) async throws -> Result {
-        var results = [Evidence]()
-        var seen = Set<String>()
-        var inconsistent = false
-        for page in 1...2 {
+        try await readPages(using: read)
+    }
+
+    func readPages(
+        after first: [Evidence] = [], using read: Read,
+        checkpoint: @MainActor ([Evidence]) -> Bool = { _ in true }
+    ) async throws -> Result {
+        var results = first
+        var seen = Set(first.map { $0.id.lowercased() })
+        // The default branch could have changed during a pause. Never certify
+        // coverage from pages fetched on opposite sides of an interruption.
+        var inconsistent = !first.isEmpty
+        for page in (first.isEmpty ? 1 : 2)...2 {
+            if page == 2 && first.isEmpty {
+                try Task.checkCancellation()
+                guard await checkpoint(results) else { throw CancellationError() }
+            }
             try Task.checkCancellation()
             var parts = URLComponents(string: "https://api.github.com/repos/\(repo)/commits")!
             let iso = ISO8601DateFormatter()
@@ -810,7 +824,7 @@ struct PublicHistory {
             } catch {
                 try Task.checkCancellation()
                 if results.isEmpty { throw error }
-                break
+                return Result(rows: results, incomplete: true, missingSecondPage: true)
             }
         }
         return Result(rows: results, incomplete: true)

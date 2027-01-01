@@ -1573,6 +1573,14 @@ struct RepositoryCheck: Codable, Identifiable, Equatable {
         return rows.prefix(5).filter { $0.pulls == nil || $0.pulls?.unavailable == true }
     }
 
+    var missingSecondPage: Bool?
+    var canResumeCommits: Bool {
+        guard permission == nil, missingSecondPage == true, incomplete,
+            stage == .paused || stage == .ready, let rows, (1...20).contains(rows.count)
+        else { return false }
+        return rows.allSatisfy { $0.pulls == nil }
+    }
+
     var canRepeatWindow: Bool { (stage == .failed || stage == .paused) && rows == nil }
     var attentionKind: AttentionItem.Kind? {
         switch stage {

@@ -55,6 +55,7 @@ struct SourceReview: View {
     @State private var confirmingReview = false
     @State private var confirmingSelection = false
     @State private var confirmingRemainder = false
+    @State private var confirmingPage = false
     @State private var confirmingPulls = false
     @State private var useSaved = true
     @State private var preview: Preview?
@@ -663,6 +664,36 @@ struct SourceReview: View {
         }
     }
 
+    @ViewBuilder private func resumePage(_ saved: RepositoryCheck, preview: Preview) -> some View {
+        if saved.canResumeCommits, !store.sourceTour, !store.tour, store.channel.archived != true,
+            saved == destination.check, saved.rows == preview.rows, saved.repo == repo,
+            saved.window == preview.window, selection == Set(preview.rows.map(\.id)),
+            lookup == nil, !choosingTitles
+        {
+            Button("Load next page of commits", systemImage: "arrow.down.circle") {
+                confirmingPage = true
+            }
+            .accessibilityIdentifier("resume-commit-page")
+            .confirmationDialog(
+                "Keep these commits and load up to 20 more?", isPresented: $confirmingPage,
+                titleVisibility: .visible
+            ) {
+                Button("Load next page") {
+                    do {
+                        try store.resumeCommitPage(destination)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    verbatim: "GitHub receives " + saved.repo + " and " + saved.range
+                        + ". Changes between reads can leave gaps. Coverage stays partial. Nothing goes to ChatGPT."
+                )
+            }
+        }
+    }
+
     @ViewBuilder private func resumePulls(_ saved: RepositoryCheck, preview: Preview) -> some View {
         let pending = saved.unfinishedPulls
         if !pending.isEmpty, !store.sourceTour, store.channel.archived != true,
@@ -717,6 +748,7 @@ struct SourceReview: View {
             }
             if preview.incomplete {
                 Label("Partial coverage. Other changes may exist.", systemImage: "exclamationmark.circle")
+                if let savedCheck { resumePage(savedCheck, preview: preview) }
                 if let window = preview.window, let shorter = PublicHistory.earlierHalf(repo, window: window)
                 {
                     Button {

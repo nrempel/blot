@@ -336,6 +336,7 @@ try StorageChecks.run()
 try await HistoryChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.resumePulls()
+try await HistoryChecks.resumeCommits()
 try await HistoryChecks.publicQuestion()
 try await HistoryChecks.continueQuestion()
 try await HistoryChecks.checkContinuation()
@@ -677,6 +678,7 @@ do {
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
     if CommandLine.arguments.contains("--live-resume") { try await HistoryChecks.resumePulls(live: true) }
+    if CommandLine.arguments.contains("--live-page") { try await HistoryChecks.resumeCommits(live: true) }
     if CommandLine.arguments.contains("--live-split") { try await HistoryChecks.splitReview(live: true) }
     if CommandLine.arguments.contains("--live-question") {
         try await HistoryChecks.publicQuestion(live: true)
