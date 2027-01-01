@@ -481,6 +481,8 @@ final class Store: ObservableObject {
     #endif
     private var catalogTask: Task<Void, Never>?
     private var locked = false
+    private(set) var recoveryReport: Archive.RecoveryReport?
+    private var selectedIndex = 0
     #if DEBUG || targetEnvironment(simulator) || !os(iOS)
         private var browserSession = UUID()
         @Published private var statusOnlyConnections = Set<UUID>()
@@ -524,7 +526,14 @@ final class Store: ObservableObject {
         #endif
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
-        do { state = try disk.load(allowNew: !recovering) } catch {
+        do {
+            let loaded = try disk.loadRecovering(allowNew: !recovering, lazyThreshold: 64)
+            state = loaded.workspace
+            recoveryReport = loaded.recovery
+            if let report = loaded.recovery, report.droppedPages > 0 || report.salvagedLegacy {
+                issue = "Recovered your workspace after a storage error. A backup of the bad file was kept."
+            }
+        } catch {
             state = Workspace()
             locked = true
         }
@@ -536,16 +545,85 @@ final class Store: ObservableObject {
         #endif
     }
 
+    private func resolvedSelectedIndex() -> Int {
+        if selectedIndex < state.channels.count && state.channels[selectedIndex].id == state.selected {
+            return selectedIndex
+        }
+        if let found = state.channels.firstIndex(where: { $0.id == state.selected }) {
+            selectedIndex = found
+            return found
+        }
+        selectedIndex = 0
+        return 0
+    }
+
     #if DEBUG
         private static let anonymousTestFolder = UUID()
     #endif
 
     var channel: Channel {
-        get { state.channels.first { $0.id == state.selected } ?? state.channels[0] }
+        get { state.channels[resolvedSelectedIndex()] }
         set {
-            guard let i = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
-            state.channels[i] = newValue
+            let i = resolvedSelectedIndex()
+            if state.channels[i].id == newValue.id {
+                state.channels[i] = newValue
+                scheduleSave()
+                return
+            }
+            guard let found = state.channels.firstIndex(where: { $0.id == newValue.id }) else { return }
+            state.channels[found] = newValue
             scheduleSave()
+        }
+    }
+
+    var draft: String {
+        get { state.channels[resolvedSelectedIndex()].draft }
+        set {
+            let i = resolvedSelectedIndex()
+            guard state.channels[i].draft != newValue else { return }
+            state.channels[i].draft = newValue
+            scheduleSave()
+        }
+    }
+
+    func setAnchor(_ id: UUID) {
+        let i = resolvedSelectedIndex()
+        guard state.channels[i].anchor != id else { return }
+        state.channels[i].anchor = id
+        scheduleSave()
+    }
+
+    /// Reading deferred history loads it. Do that where a pause is expected, such as
+    /// opening a channel, and report damage or a failed read found on the way.
+    func ensureChannelLoaded(_ id: UUID) {
+        guard let channel = state.channels.first(where: { $0.id == id }), channel.turnsDeferred else {
+            return
+        }
+        _ = channel.turns
+        reportStorageNotices(channelOnly: true)
+    }
+
+    func ensureChannelsLoaded(where included: (Channel) -> Bool) {
+        let pending = state.channels.filter { $0.turnsDeferred && included($0) }
+        guard !pending.isEmpty else { return }
+        for channel in pending { _ = channel.turns }
+        reportStorageNotices(channelOnly: false)
+    }
+
+    /// How many channels had deferred history read from disk since launch.
+    var deferredLoads: Int { archive?.deferredLoads ?? 0 }
+
+    private func reportStorageNotices(channelOnly: Bool) {
+        guard let notices = archive?.drainNotices() else { return }
+        if let report = notices.recovery {
+            recoveryReport = report
+            issue =
+                channelOnly
+                ? "Recovered this channel after a storage error. A backup of the bad file was kept."
+                : "Recovered your workspace after a storage error. A backup of the bad file was kept."
+        } else if notices.unreadable {
+            issue =
+                "Some earlier messages couldn’t be read right now. They are still saved. Try again after unlocking."
         }
     }
 
@@ -708,7 +786,8 @@ final class Store: ObservableObject {
 
     func revisit(_ id: UUID, choice: Revisit.Choice? = nil) -> Revisit? {
         guard !tour, !sourceTour, !locked, !identityMismatch,
-            let turn = channel.turns.first(where: { $0.id == id }),
+            let turn = (channel.turns.last?.id == id ? channel.turns.last : nil)
+                ?? channel.turns.first(where: { $0.id == id }),
             !turn.workers.contains(where: { $0.phase == .running }), turn.needsDecision == nil
         else { return nil }
         let review = Revisit(
@@ -749,7 +828,7 @@ final class Store: ObservableObject {
     }
 
     var recurringRevisit: RecurringRevisit? {
-        guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
+        guard canChangeDraft, RecurringRevisit.mightMatch(channel.draft),
             channel.archived != true, channel.target == nil, channel.reference == nil,
             channel.additionalReferences?.isEmpty != false, channel.passage == nil,
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
@@ -1644,7 +1723,9 @@ final class Store: ObservableObject {
 
     func open(_ id: UUID) {
         prepareToOpen(id)
+        ensureChannelLoaded(id)
         state.open(id)
+        _ = resolvedSelectedIndex()
         save()
     }
 
@@ -1662,6 +1743,8 @@ final class Store: ObservableObject {
         }
         prepareToOpen(destination.id)
         state = next
+        ensureChannelLoaded(destination.id)
+        _ = resolvedSelectedIndex()
         return true
     }
 
@@ -2016,11 +2099,12 @@ final class Store: ObservableObject {
     func disconnect() {
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
-        let running = Set(state.channels.flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
+        let running = Set(
+            state.channels.flatMap(\.liveTurns).flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
         interrupt()
         if !running.isEmpty {
             var next = state
-            for i in next.channels.indices {
+            for i in next.channels.indices where !next.channels[i].turnsDeferred {
                 for j in next.channels[i].turns.indices {
                     for k in next.channels[i].turns[j].workers.indices
                     where running.contains(next.channels[i].turns[j].workers[k].id)
@@ -2260,7 +2344,7 @@ final class Store: ObservableObject {
         var cancelled = Set(removed.flatMap(\.workers).map(\.id))
         // A draft reference must stay visibly invalid. Removing it silently
         // would allow an unrelated send without the user's chosen evidence.
-        let dependents = next.channels.flatMap(\.workers).filter { worker in
+        let dependents = next.channels.flatMap(\.liveTurns).flatMap(\.workers).filter { worker in
             worker.phase == .running
                 && worker.references.contains {
                     $0.channel == channelID && deleted.contains($0.turn)
@@ -4108,6 +4192,7 @@ final class Store: ObservableObject {
         else {
             throw Problem("The message, account or specialist changed. Review the request again.")
         }
+        ensureChannelLoaded(home.channel)
         var worker = Worker(title: profile.name, specialist: profile, instructions: [request.message])
         worker.requestModel = model
         worker.requestWithheld = true
