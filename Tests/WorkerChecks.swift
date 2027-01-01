@@ -123,6 +123,7 @@ extension Inference {
                 open: { try wire.open($0) }, started: started, performTool: performTool,
                 deliver: deliver)
         }
+        try beforeOpen?()
         let key =
             input.last!["content"]!
             + (input.contains {
@@ -132,7 +133,12 @@ extension Inference {
         try await withCheckedThrowingContinuation { continuation in
             precondition(Responses.calls[key] == nil)
             Responses.calls[key] = .init(
-                input: input, preference: preference, performTool: performTool, deliver: deliver,
+                input: input, preference: preference,
+                performTool: { call, date in
+                    let result = try performTool(call, date)
+                    try beforeOpen?()
+                    return result
+                }, deliver: deliver,
                 continuation: continuation)
         }
         try Task.checkCancellation()
@@ -1692,6 +1698,92 @@ extension WorkerChecks {
 extension WorkerChecks {
     // Only the HTTP boundary is controlled. Use production serialization, grant
     // checks, event parsing, cancellation, dispatch, and the on-disk archive.
+    static func checkLocalStop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for round in 0...1 {
+            let folder = root.appendingPathComponent(String(round))
+            let store = Store(localFolder: folder)
+            store.accountStatus = .enabled("Fixture")
+            store.model = "Current"
+            let wire = StreamWire()
+            try await StreamTest.$wire.withValue(wire) {
+                let stop = {
+                    let cold = Store(localFolder: folder).channel.workers[0]
+                    assert(cold.phase == .paused)
+                    assert(cold.note.contains(round == 0 ? "before sending" : "stayed on this iPhone"))
+                    store.stop(store.channel.workers[0])
+                }
+                if round == 0 { wire.duringAccess = stop }
+                store.channel.draft = "Check"
+                store.submit()
+                if round == 1 {
+                    try await Responses.waitFor { wire.calls["Check"] != nil }
+                    let sent = Store(localFolder: folder).channel.workers[0]
+                    assert(sent.requestWithheld == nil && sent.deliveryNotice.contains("may have reached"))
+                    wire.duringAccess = stop
+                    wire.calls["Check"]!.yield(
+                        #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"clock"}]}}"#
+                    )
+                }
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                wire.duringAccess = nil
+                let restored = Store(localFolder: folder)
+                let held = restored.channel.workers[0]
+                assert(held.phase == .stopped && held.instructions == ["Check"] && held.canRetry)
+                assert(held.note.contains(round == 0 ? "before sending" : "didn’t send the device result"))
+                assert(
+                    held.deliveryNotice.contains(
+                        round == 0 ? "didn’t send this request" : "didn’t send the device result"))
+                assert(wire.calls.count == round && restored.pendingReview == nil)
+            }
+        }
+        let faulty = root.appendingPathComponent("fault")
+        let backup = root.appendingPathComponent("backup")
+        let storage = Store(localFolder: faulty)
+        storage.accountStatus = .enabled("Fixture")
+        storage.model = "Current"
+        let outage = StreamWire()
+        try await StreamTest.$wire.withValue(outage) {
+            outage.duringAccess = {
+                try! FileManager.default.moveItem(at: faulty, to: backup)
+                try! Data("occupied".utf8).write(to: faulty)
+            }
+            storage.channel.draft = "Hold this"
+            storage.submit()
+            try await Responses.waitFor { storage.channel.runningCount == 0 }
+            outage.duringAccess = nil
+            let held = storage.channel.workers[0]
+            assert(held.requestWithheld == true && held.phase == .blocked)
+            assert(held.note.contains("save delivery status") && outage.calls.isEmpty)
+            assert(Store(localFolder: backup).channel.workers[0].requestWithheld == true)
+        }
+        let correction = root.appendingPathComponent("correction")
+        let changing = Store(localFolder: correction)
+        changing.accountStatus = .enabled("Fixture")
+        changing.model = "Current"
+        let transport = StreamWire()
+        try await StreamTest.$wire.withValue(transport) {
+            transport.duringAccess = {
+                transport.duringAccess = nil
+                changing.channel.draft = "Only the last week"
+                changing.chooseDirection()
+                let choice = changing.direction!
+                changing.directDraft(choice.id, to: choice.options[0])
+            }
+            changing.channel.draft = "Summarize"
+            changing.submit()
+            try await Responses.waitFor { transport.calls["Only the last week"] != nil }
+            let saved = Store(localFolder: correction).channel.workers[0]
+            assert(saved.attempts?.first?.note.contains("didn’t send this request") == true)
+            assert(saved.requestWithheld == nil && transport.calls.count == 1)
+            assert(saved.instructions == ["Summarize", "Only the last week"])
+            transport.calls["Only the last week"]!.finish()
+            try await Responses.waitFor { changing.channel.runningCount == 0 }
+        }
+        print("Stopping during authorization preserves local-only request and tool receipts across relaunch")
+    }
+
     static func checkRoleWithdrawal() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

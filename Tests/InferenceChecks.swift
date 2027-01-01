@@ -391,7 +391,9 @@ extension InferenceChecks {
 // Test executable only. Exercise the production request builder without credentials.
 extension Inference {
     func lookup(model: String, question: String) async throws -> WebAnswer {
-        try await Inference(account: GrantFixture()).lookup(model: model, question: question) { request in
+        try await Inference(account: GrantFixture(), beforeOpen: beforeOpen).lookup(
+            model: model, question: question
+        ) { request in
             let data = request.httpBody!
             let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
             assert(body["tools"] as? [[String: String]] == [["type": "web_search"]])

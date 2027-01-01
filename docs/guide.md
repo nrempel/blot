@@ -72,6 +72,8 @@ If OpenAI temporarily limits sign-in or session renewals, wait for the suggested
 
 When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage) and choose **Resume requests** when ready. Resuming leaves drafts and interrupted tasks untouched.
 
+If you stop during account checks, **Stopped before sending to OpenAI** means the instruction stayed on your phone. Once Blot hands a request to the network, delivery can be uncertain until OpenAI responds. Reopening Blot never resends an interrupted instruction.
+
 If a connection drops, Blot keeps the text that arrived. Choose **Keep partial work** to close that task with what you have, or **Review retry** to check the original request and start a fresh attempt. A retry may count toward plan usage again. It leaves the interrupted output out of the new request. A provider restriction may prevent retrying. Other workers can finish independently.
 
 If OpenAI marks an answer incomplete, Blot shows the reason when available. For a length limit, keep the partial answer and ask for a shorter version or one section at a time. This does not mean you ran out of ChatGPT plan usage.
@@ -90,7 +92,7 @@ Try “Use the calculator to check the change from 80 to 60.” If the model cal
 
 A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.
 
-If the connection drops, open the thread. **Follow-up delivery unconfirmed** means Blot saved the device result but hasn’t seen a response to it. **Follow-up started** shows when your iPhone first saw OpenAI responding to that result. Only **Follow-up response received** confirms completion. Retrying starts a fresh attempt and may run a tool again.
+If the connection drops, open the thread. **Device result kept on this iPhone** means the tool ran locally and Blot held its result. The initial request may still count toward usage. **Follow-up delivery unconfirmed** means Blot saved the device result but hasn’t seen a response to it. **Follow-up started** shows when your iPhone first saw OpenAI responding to that result. Only **Follow-up response received** confirms completion. Retrying starts a fresh attempt and may run a tool again.
 
 ## Find an answer across channels
 

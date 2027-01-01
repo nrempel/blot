@@ -1613,7 +1613,7 @@ final class Store: ObservableObject {
         for worker in workers {
             let current = next.update(worker.id, generation: worker.generation) {
                 $0.phase = .stopped
-                $0.note = "Stopped receiving on this iPhone. Usage may still count."
+                $0.note = $0.stoppedNotice
             }
             if current { cancelled.append(worker.id) }
         }
@@ -1669,7 +1669,7 @@ final class Store: ObservableObject {
         for worker in dependents {
             next.update(worker.id, generation: worker.generation) {
                 $0.phase = .stopped
-                $0.note = "Source removed. Stopped receiving on this iPhone. Usage may still count."
+                $0.note = "Source removed. " + $0.stoppedNotice
             }
             cancelled.insert(worker.id)
         }
@@ -2739,6 +2739,7 @@ final class Store: ObservableObject {
         }
         var worker = Worker(title: profile.name, specialist: profile, instructions: [request.message])
         worker.requestModel = model
+        worker.requestWithheld = true
         let turn = Turn(prompt: request.message, omitFromContext: true, workers: [worker])
         var next = state
         next.channels[index].specialistDrafts?[profile.id] = nil
@@ -2765,6 +2766,7 @@ final class Store: ObservableObject {
                 for j in committed.turns[i].workers.indices
                 where generations.contains(committed.turns[i].workers[j].generation) {
                     committed.turns[i].workers[j].requestModel = model
+                    committed.turns[i].workers[j].requestWithheld = true
                 }
             }
         }
@@ -2822,9 +2824,36 @@ final class Store: ObservableObject {
                         try self.state.checkContext(for: worker, from: scope)
                     }
                 }
+                let inference = Inference(
+                    account: grant,
+                    beforeOpen: { [weak self] in
+                        guard let self else { throw CancellationError() }
+                        try Task.checkCancellation()
+                        try grant.check()
+                        var sending = self.state
+                        guard
+                            sending.update(
+                                worker.id, generation: worker.generation,
+                                { current in
+                                    if current.currentReading != nil,
+                                        let index = current.readings?.indices.last
+                                    {
+                                        current.readings?[index].followUpWithheld = nil
+                                    } else {
+                                        current.requestWithheld = nil
+                                    }
+                                })
+                        else { throw CancellationError() }
+                        guard self.checkpointState(sending) else {
+                            self.scheduleSave()
+                            throw Problem(
+                                "Couldn’t save delivery status. Blot held the request on this iPhone.")
+                        }
+                        self.state = sending
+                    })
                 if worker.isWebSearch {
                     guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
-                    let result = try await Inference(account: grant).lookup(
+                    let result = try await inference.lookup(
                         model: selectedModel, question: worker.instructions[0])
                     try Task.checkCancellation()
                     change {
@@ -2834,7 +2863,7 @@ final class Store: ObservableObject {
                         $0.phase = .finished
                     }
                 } else {
-                    try await Inference(account: grant).stream(
+                    try await inference.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
                         started: {
@@ -2858,7 +2887,12 @@ final class Store: ObservableObject {
                             guard
                                 self.state.update(
                                     worker.id, generation: worker.generation,
-                                    { $0.recordTool(date, calculation: calculation) })
+                                    { current in
+                                        current.recordTool(date, calculation: calculation)
+                                        if let index = current.readings?.indices.last {
+                                            current.readings?[index].followUpWithheld = true
+                                        }
+                                    })
                             else { throw CancellationError() }
                             guard self.save() else {
                                 throw Problem(
@@ -2902,7 +2936,9 @@ final class Store: ObservableObject {
                     if recovery == .contextChanged {
                         $0.withholdChangedContext()
                     } else if recovery == .interrupted {
-                        if problem?.retryDenied == true {
+                        if $0.requestWithheld == true {
+                            $0.note = "Connection interrupted before sending to OpenAI."
+                        } else if problem?.retryDenied == true {
                             $0.note = "OpenAI couldn’t finish this request and advised against retrying it."
                         } else if $0.currentReading != nil {
                             $0.note = $0.toolInterruption

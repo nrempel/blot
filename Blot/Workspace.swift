@@ -381,7 +381,9 @@ struct Channel: Codable, Identifiable {
                 turns[i].workers[j].phase = .paused
                 turns[i].workers[j].updated = Date()
                 let worker = turns[i].workers[j]
-                if worker.currentReading != nil {
+                if worker.requestWithheld == true {
+                    turns[i].workers[j].note = "Paused before sending. No automatic retry."
+                } else if worker.currentReading != nil {
                     turns[i].workers[j].note = worker.toolInterruption
                 } else if worker.responseStarted != nil && worker.answer.isEmpty {
                     turns[i].workers[j].note =
@@ -987,9 +989,18 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     var toolInterruption: String {
-        currentReading?.followUpStarted == nil
+        if currentReading?.followUpWithheld == true {
+            return "The device result stayed on this iPhone."
+        }
+        return currentReading?.followUpStarted == nil
             ? "The device tool ran. Follow-up delivery is uncertain."
             : "OpenAI started the follow-up. No complete answer was saved."
+    }
+
+    var stoppedNotice: String {
+        if requestWithheld == true { return "Stopped before sending to OpenAI." }
+        if currentReading?.followUpWithheld == true { return deliveryNotice }
+        return "Stopped receiving on this iPhone. Usage may still count."
     }
 
     mutating func withholdChangedContext() {
