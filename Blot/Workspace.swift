@@ -2068,7 +2068,13 @@ struct AttentionItem: Identifiable {
                 guard let worker = route.resolve(in: channel) else { return false }
                 return worker.generation == link.generation && worker.phase == .finished
                     && !worker.answer.isEmpty
-            case .catchUp(let link): return workspace.catchUp.contains { $0.link == link }
+            case .catchUp(let link):
+                if link.grant == nil {
+                    return workspace.selected == channel.id && channel.muteResults != true
+                        && channel.archived != true && channel.updates?.contains(link.worker) == true
+                        && workspace.reviewed(link, in: channel.id) != nil
+                }
+                return workspace.catchUp.contains { $0.link == link }
             case .active(let route, let generation):
                 // A result can finish between the tap and the sheet dismissing.
                 // Open that result, but never route to a replacement attempt.

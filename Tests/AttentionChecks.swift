@@ -458,7 +458,10 @@ func checkAttention() throws {
     let entries = DayPlan.available(in: store.state, at: now)
     let plan = try DayPlan(entries, in: store.state, now: now, timeOnly: [entries[0].id])
     store.open(other.id)
+    assert(store.homeRequest?.channelOnly == true)
+    store.channel.draft = "Plan my day"
     assert(store.homeRequest == nil)
+    store.channel.draft = other.draft
     rejects { try store.prepareDay(plan, replacing: day, now: now) }
     store.open(home)
     store.channel.draft = "Help me plan my day"

@@ -771,21 +771,34 @@ struct CalendarDraft: Identifiable {
 struct HomeRequest: Equatable, Identifiable {
     enum Kind { case day, catchUp }
     let kind: Kind
+    let channelOnly: Bool
     let draft: DraftToSave
     var id: UUID { draft.channel }
     var icon: String { kind == .day ? "sun.max" : "text.quote" }
-    var label: String { kind == .day ? "Review my day" : "Review recent answers" }
+    var label: String {
+        if channelOnly { return "Review updates in this channel" }
+        return kind == .day ? "Review my day" : "Review recent answers"
+    }
 
     init?(_ workspace: Workspace) {
-        guard let home = workspace.channels.first, home.id == workspace.selected,
-            home.archived != true, let draft = home.draftToSave(owner: workspace.owner),
+        guard let channel = workspace.channels.first(where: { $0.id == workspace.selected }),
+            channel.archived != true, let draft = channel.draftToSave(owner: workspace.owner),
             draft.followUps == nil, draft.text.utf8.count <= 80
         else { return nil }
         let command = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!?")).lowercased()
+        let first = channel.id == workspace.channels.first?.id
         switch command {
-        case "plan my day", "help me plan my day": kind = .day
-        case "catch me up", "what did i miss": kind = .catchUp
+        case "plan my day", "help me plan my day":
+            guard first else { return nil }
+            kind = .day
+            channelOnly = false
+        case "catch me up", "what did i miss":
+            kind = .catchUp
+            channelOnly = !first
+        case "catch me up here", "what did i miss here":
+            kind = .catchUp
+            channelOnly = true
         default: return nil
         }
         self.draft = draft

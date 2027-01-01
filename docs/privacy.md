@@ -156,6 +156,8 @@ Use **+ → Earlier answer** to search completed answers locally. By default thi
 
 Searching in **Channels** matches channel names and, for channels with **Allow result selection**, requests, corrections and current finished answers. Muting or archiving a channel hides its answer matches. Channel names remain searchable. The search runs in memory on the phone. It creates no separate index and sends no query. Opening a result rechecks access and opens the original thread without copying it.
 
+**Catch me up here** and **Since you left → Catch up on these answers** keep the draft and references in their original channel. They neither require nor enable cross-channel result selection. No answer is selected automatically. Preparing a draft sends nothing. Sending shares the chosen excerpts with OpenAI along with this channel’s usual enabled context.
+
 **Channels → Catch Up** uses the same permission to list outstanding finished results from other channels. Muting or archiving hides them from this list. Those actions leave existing selections valid. Turn off **Allow result selection** to revoke access. Preparing a summary saves only an editable question and references in the first channel. It sends nothing. The first channel’s normal context settings apply when you send.
 
 When replying in a thread or retrying a reply, you can choose the beginning or end of a long previous response. The ending includes an omission notice within the 6,000-character limit. This choice applies to that request only. Blot keeps the complete local answer. Automatic history and numbered excerpts still use the beginning.

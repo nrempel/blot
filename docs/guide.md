@@ -123,6 +123,12 @@ Open **Channels** and search for a word from a question, correction or finished 
 
 Only channels with **Allow result selection** turned on contribute answers. Muted and archived channels stay out. To search a private channel or an earlier version, open that channel and choose **Work and results** under its title.
 
+## Catch up in one channel
+
+Type **Catch me up here** or **What did I miss here?** to see outstanding updates just in this channel. Outside the first conversation, **Catch me up** and **What did I miss?** also stay in the current channel. Decisions and overdue items open separately. Select up to four finished answers for an editable summary request. Review the excerpts before sending. Cross-channel sharing can stay off.
+
+When several finished answers are waiting, open **Since you left → Catch up on these answers**. The list keeps the updates you opened. Preparing a draft leaves them unread. If you’re writing a plain draft, choose **Save draft and prepare** to keep it in Saved Drafts. New results stay separate.
+
 ## Catch up across channels
 
 In the first conversation, type **Catch me up** or **What did I miss?** and tap the quotation mark button. You can review eligible results before signing in. Nothing starts selected. Open a thread to return to its channel or choose answers and prepare a draft. **Use chat** brings back the send arrow for your original question without adding answers or sending it. These English shortcuts require a plain draft and match the whole message.

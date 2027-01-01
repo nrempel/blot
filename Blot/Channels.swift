@@ -1336,6 +1336,7 @@ struct ReturnSummary: View {
 }
 
 struct ReturnReviewSheet: View {
+    @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     let review: ReturnReview
@@ -1349,6 +1350,28 @@ struct ReturnReviewSheet: View {
                 groups(review.paused)
                 reminders(review.window.next, title: "Next 24 hours")
                 groups(review.results)
+                if !store.tour, !store.sourceTour, !store.identityMismatch,
+                    store.state.localCatchUp(review).count > 1
+                {
+                    Section {
+                        NavigationLink {
+                            CatchUpReview(local: review, actions: []) { target in
+                                if case .catchUp(let link) = target,
+                                    let change = review.changes.first(where: {
+                                        $0.route.worker == link.worker && $0.generation == link.generation
+                                    })
+                                {
+                                    choose(.result(change))
+                                } else if target == nil {
+                                    dismiss()
+                                }
+                            }
+                        } label: {
+                            Label("Catch up on these answers", systemImage: "text.quote")
+                        }
+                        .accessibilityIdentifier("catch-up-in-channel")
+                    }
+                }
                 Section {
                     Button("Mark these updates as read", systemImage: "checkmark") { choose(.read) }
                 } footer: {
@@ -1698,15 +1721,27 @@ struct HomeReview: View {
                         description: Text("Return to the conversation to review your draft."))
                 } else if request.kind == .catchUp {
                     TimelineView(.everyMinute) { clock in
-                        let actions = store.state.catchUpActions(at: max(clock.date, Date.now))
-                        if store.state.catchUpCount == 0 && actions.isEmpty {
+                        let local =
+                            request.channelOnly
+                            ? ReturnReview(channel: store.channel, owner: store.state.owner, now: clock.date)
+                            : nil
+                        let actions = store.state.catchUpActions(at: max(clock.date, Date.now)).filter {
+                            !request.channelOnly || $0.id.channelID == request.id
+                        }
+                        let count =
+                            local.map { store.state.localCatchUp($0).count } ?? store.state.catchUpCount
+                        if count == 0 && actions.isEmpty {
                             empty(
                                 "Nothing waiting for review",
-                                detail:
-                                    "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
+                                detail: request.channelOnly
+                                    ? (store.channel.muteResults == true
+                                        ? "Updates are muted in this channel."
+                                        : "You’re caught up in " + store.channel.name
+                                            + ". Earlier answers are in Work and results.")
+                                    : "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
                             )
                         } else {
-                            CatchUpReview(request: request, actions: actions) { target in
+                            CatchUpReview(request: request, local: local, actions: actions) { target in
                                 if let target { open(target) }
                                 dismiss()
                             }
@@ -1737,6 +1772,7 @@ struct HomeReview: View {
 
 private struct CatchUpReview: View {
     var request: HomeRequest? = nil
+    var local: ReturnReview? = nil
     @EnvironmentObject private var store: Store
     @State private var chosen: [ResultSummary] = []
     @State private var problem: String?
@@ -1762,8 +1798,8 @@ private struct CatchUpReview: View {
     }
 
     var body: some View {
-        let results = store.state.catchUp
-        let home = store.state.channels[0]
+        let results = local.map { store.state.localCatchUp($0) } ?? store.state.catchUp
+        let home = local == nil ? store.state.channels[0] : store.channel
         let stale = !chosen.allSatisfy(results.contains)
         List {
             if !actions.isEmpty {
@@ -1790,14 +1826,17 @@ private struct CatchUpReview: View {
                 } header: {
                     Text("Finished while you were away")
                 } footer: {
-                    Text("From channels with result selection enabled. Muted and archived channels stay out.")
+                    Text(
+                        local == nil
+                            ? "From channels with result selection enabled. Muted and archived channels stay out."
+                            : "Only answers from this channel. Preparing a draft keeps your updates unread.")
                 }
                 if stale {
                     Button("Remove unavailable selections") { chosen.removeAll { !results.contains($0) } }
                 }
             }
         }
-        .navigationTitle("Catch Up")
+        .navigationTitle(local?.name ?? "Catch Up")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             if !results.isEmpty {
@@ -1815,7 +1854,7 @@ private struct CatchUpReview: View {
                         Button {
                             do {
                                 try store.prepareCatchUp(
-                                    chosen, in: home.id, saving: saving, replacing: request)
+                                    chosen, in: home.id, saving: saving, replacing: request, from: local)
                                 finish(nil)
                             } catch { problem = error.localizedDescription }
                         } label: {
@@ -1854,7 +1893,9 @@ private struct CatchUpReview: View {
                     Image(systemName: number.map { String($0) + ".circle.fill" } ?? "circle")
                         .font(.title2).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(result.channelName).font(.subheadline.weight(.semibold))
+                        if local == nil {
+                            Text(result.channelName).font(.subheadline.weight(.semibold))
+                        }
                         Text(result.date, format: .relative(presentation: .named)).font(.caption)
                             .foregroundStyle(.secondary)
                         Text(verbatim: result.title).lineLimit(2).foregroundStyle(.secondary)

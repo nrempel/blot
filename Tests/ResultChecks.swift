@@ -297,6 +297,59 @@ func checkSnapshots() async throws {
     store.state.channels[8].updates = nil
     store.state.channels[9].turns[0].workers[0].phase = .running
     store.state.channels[10].turns[0].workers[0].answer = ""
+    do {
+        let folder = root.appendingPathComponent("channel")
+        let local = Store(localFolder: folder)
+        local.state.channels += [store.state.channels[3], store.state.channels[1]]
+        let original = local.channel.id
+        local.channel.draft = "Catch me up here"
+        assert(local.homeRequest?.channelOnly == true)
+        local.channel.draft = "Keep this first draft"
+        let id = local.state.channels[1].id
+        local.open(id)
+        local.channel.draft = "What did I miss?"
+        let command = local.homeRequest!
+        assert(command.channelOnly)
+        let review = local.startReturnReview(now: .now)
+        let choices = local.state.localCatchUp(review)
+        assert(choices.map(\.excerpt) == ["Result 3"] && choices[0].link.grant == nil)
+        let target = AttentionItem.Target.catchUp(choices[0].link)
+        assert(target.available(in: local.state, now: .now))
+        let shared = local.state.catchUp
+        assert(shared.map(\.excerpt) == ["Result 1"])
+        rejects { try local.prepareCatchUp(choices, in: original, replacing: command) }
+        rejects { try local.prepareCatchUp(shared, in: id, replacing: command, from: review) }
+        let later = source(42)
+        local.channel.turns.append(later.turns[0])
+        local.channel.recordUpdate(later.workers[0].id)
+        assert(local.state.localCatchUp(review) == choices)
+        local.channel.muteResults = true
+        assert(!target.available(in: local.state, now: .now))
+        rejects { try local.prepareCatchUp(choices, in: id, replacing: command, from: review) }
+        local.channel.muteResults = nil
+        local.channel.draft = "Different"
+        rejects { try local.prepareCatchUp(choices, in: id, replacing: command, from: review) }
+        local.channel.draft = command.draft.text
+        local.open(original)
+        assert(!target.available(in: local.state, now: .now))
+        rejects { try local.prepareCatchUp(choices, in: id, replacing: command, from: review) }
+        local.open(id)
+        try local.prepareCatchUp(choices, in: id, replacing: command, from: review)
+        let reopened = Store(localFolder: folder)
+        assert(reopened.channel.id == id && reopened.channel.sharingGrant == nil)
+        assert(reopened.channel.references == choices.map(\.link) && reopened.channel.changes.count == 2)
+        assert(reopened.state.channels.first?.draft == "Keep this first draft")
+        assert(reopened.state.reviewed(choices[0].link, in: original) == nil)
+        reopened.channel.references = []
+        reopened.channel.draft = "Separate draft"
+        let saving = reopened.draftToSave(in: id)!
+        try reopened.prepareCatchUp(choices, in: id, saving: saving, from: review)
+        assert(reopened.channel.savedDrafts?.first?.text == "Separate draft")
+        var modified = reopened.state
+        modified.channels[1].acknowledge(review.changes)
+        assert(modified.localCatchUp(review).isEmpty && !target.available(in: modified, now: .now))
+        print("Channel-only catch-up keeps private grants, drafts and later updates separate")
+    }
     let results = store.state.catchUp
     assert(store.state.catchUpCount == 2 && results.map(\.excerpt) == ["Result 2", "Result 1"])
     let target = AttentionItem.Target.catchUp(results[0].link)

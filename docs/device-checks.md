@@ -511,3 +511,9 @@ In a channel with several completed answers from the same day last week, type �
 Follow a finished answer with “Only show changes customers can see. Put the screenshots first.” Check that the shortcut appears after the revised answer finishes. Choose **Just this time** and check that the existing preference is unchanged. Expand the request, choose **Keep as writing preference**, edit the text and replace the rule. Check the channel name, saved wording and Undo with VoiceOver and large text. Expand and collapse the result, then undo. Verify the original rule and its source after relaunch.
 
 Save again from a worker thread. Check the next request preview in that channel and another one. Only the first should include the new rule. Verify a question, a running correction and a time-only plan never prompt to save. Change the preference separately and confirm that an older Undo cannot overwrite it.
+
+## Catch up in a private channel
+
+Leave a plain draft while two replies finish in a channel with result selection off. Return and open **Since you left → Catch up on these answers**. Check that nothing starts selected. Let another reply finish. Confirm only the original answers are offered. Select them in reverse order, check VoiceOver numbering, prepare and relaunch. Verify the saved draft, ordered links, original channel and all unread updates. Check that the channel still contributes no answers to **Channels → Catch Up**.
+
+Try **What did I miss?** in a secondary channel. Check only its own pending decisions and results appear. In the first conversation check **Catch me up here** separately from **Catch me up**. Cancel and **Use chat** must leave the question intact. Check empty, muted, large text and interrupted work states.

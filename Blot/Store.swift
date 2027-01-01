@@ -2740,18 +2740,34 @@ final class Store: ObservableObject {
 
     func prepareCatchUp(
         _ answers: [ResultSummary], in destination: UUID, saving: DraftToSave? = nil,
-        replacing request: HomeRequest? = nil
+        replacing request: HomeRequest? = nil, from review: ReturnReview? = nil
     ) throws {
-        guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
-            pendingReview == nil,
-            draftReview == nil, direction == nil
+        guard canChangeDraft, !away
         else {
             throw Problem("Finish the current review before preparing a catch-up.")
         }
         var next = state
-        guard next.channels.first?.id == destination else { throw Problem("Check the destination again.") }
-        try prepareHome(&next, for: .catchUp, replacing: request, saving: saving)
-        try next.prepareCatchUp(answers, in: destination)
+        if let review {
+            guard review.channel == destination, review.owner == state.owner, state.selected == destination,
+                let index = next.channels.firstIndex(where: { $0.id == destination })
+            else {
+                throw Problem("Reopen the original channel to catch up.")
+            }
+            if let request {
+                guard request.channelOnly, request.kind == .catchUp, homeRequest == request, saving == nil
+                else { throw Problem("Your message changed. Review it again.") }
+                next.channels[index].draft = ""
+            }
+            guard next.channels[index].makeRoom(saving: saving, owner: state.owner) else {
+                throw Problem("Check the existing draft in this channel.")
+            }
+        } else {
+            guard request?.channelOnly != true, next.channels.first?.id == destination else {
+                throw Problem("Check the destination again.")
+            }
+            try prepareHome(&next, for: .catchUp, replacing: request, saving: saving)
+        }
+        try next.prepareCatchUp(answers, in: destination, from: review)
         guard checkpointState(next) else {
             scheduleSave()
             throw Problem("Couldn’t save the catch-up. Both drafts are unchanged.")
