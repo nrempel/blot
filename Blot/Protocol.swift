@@ -1500,12 +1500,19 @@ struct DeviceCall {
         return (seconds < 0 ? "-" : "+") + pad(minutes / 60) + ":" + pad(minutes % 60)
     }
 
-    /// Local date-time with a colon offset, written here because Foundation versions format the offset differently.
+    /// Local date-time with a colon offset, written out because Foundation versions format it differently.
     static func stamp(_ date: Date, in zone: TimeZone) -> String {
-        let local = ISO8601DateFormatter()
+        var local = Calendar(identifier: .gregorian)
         local.timeZone = zone
-        local.formatOptions = [.withFullDate, .withTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
-        return local.string(from: date) + (zone.secondsFromGMT(for: date) == 0 ? "Z" : offset(date, in: zone))
+        let parts = local.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        func pad(_ value: Int?, _ width: Int = 2) -> String {
+            let digits = String(value ?? 0)
+            return String(repeating: "0", count: max(0, width - digits.count)) + digits
+        }
+        return pad(parts.year, 4) + "-" + pad(parts.month) + "-" + pad(parts.day) + "T" + pad(parts.hour)
+            + ":"
+            + pad(parts.minute) + ":" + pad(parts.second)
+            + (zone.secondsFromGMT(for: date) == 0 ? "Z" : offset(date, in: zone))
     }
 
     func result(data: DeviceDataReading) -> [String: String] {
