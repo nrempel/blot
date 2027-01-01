@@ -9,8 +9,7 @@ struct ComputerTasks: View {
         if let computers = store.computers {
             ForEach(channel.computerTasks ?? []) { task in
                 ComputerCard(
-                    task: task, computers: computers, folder: store.computerFolder, channel: channel.id,
-                    remembered: channel.computerOrigins ?? [])
+                    task: task, computers: computers, folder: store.computerFolder, channel: channel.id)
             }
         }
     }
@@ -21,7 +20,6 @@ private struct ComputerCard: View {
     @ObservedObject var computers: ComputerCenter
     let folder: ComputerFolder
     let channel: UUID
-    let remembered: [String]
     @State private var busy = false
     @State private var stopping = false
     @State private var confirmingStop = false
@@ -69,8 +67,8 @@ private struct ComputerCard: View {
                 }.font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(task.actions) { action in
-                ComputerRequest(task: task, action: action, busy: busy) { reply, remember in
-                    run { await computers.respond(task.id, action: action, reply: reply, remember: remember) }
+                ComputerRequest(task: task, action: action, busy: busy) { reply in
+                    run { await computers.respond(task.id, action: action, reply: reply) }
                 }
             }
             if !task.unchecked.isEmpty {
@@ -115,30 +113,22 @@ private struct ComputerCard: View {
         }
         let cost = (task.spent ?? 0) > 0
         if cost || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
-            || !task.files.isEmpty || !remembered.isEmpty
+            || !task.files.isEmpty
         {
             DisclosureGroup("How this was made · untrusted") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(source).font(.footnote)
+                    Text(
+                        "Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
+                    ).font(.footnote)
                     if let spent = task.spent, spent > 0 {
                         Text(
                             "OpenAI reports about $" + String(format: "%.2f", Double(spent) / 100) + " spent."
                         )
                         .font(.footnote)
                     }
-                    if !remembered.isEmpty {
-                        Text("Always allowed in this channel").font(.caption).foregroundStyle(.secondary)
-                        ForEach(remembered, id: \.self) { origin in
-                            HStack {
-                                Text(origin).font(.footnote.monospaced())
-                                Spacer()
-                                Button("Forget") { computers.forget(origin: origin, in: channel) }
-                                    .font(.footnote)
-                            }
-                        }
-                    }
                     if !task.approvedOrigins.isEmpty {
-                        Text("Sites you allowed").font(.caption).foregroundStyle(.secondary)
+                        Text("Sites you allowed for this task").font(.caption).foregroundStyle(.secondary)
                         ForEach(task.approvedOrigins, id: \.self) { Text($0).font(.footnote.monospaced()) }
                     }
                     if !task.cited.isEmpty {
@@ -213,12 +203,10 @@ private struct ComputerRequest: View {
     let task: ComputerTask
     let action: ComputerAction
     let busy: Bool
-    let send: (ComputerReply, Bool) -> Void
+    let reply: (ComputerReply) -> Void
     @State private var values = [String: String]()
     @State private var option: String?
     @State private var answer = ""
-
-    private func reply(_ reply: ComputerReply) { send(reply, false) }
 
     private var familiar: Bool {
         guard action.validOrigin, let origin = action.origin else { return false }
@@ -239,13 +227,11 @@ private struct ComputerRequest: View {
                     Text("This isn’t a plain website address, so it can only be denied.").font(.footnote)
                 }
                 Text(
-                    "Allowing lets the agent read and act on every page of this site. OpenAI does not ask again before each action. “In this channel” also allows it for later computer tasks here."
+                    "Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block a form, purchase or post there. This allows the site for this task only."
                 ).font(.footnote).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 8) {
                     Button("Allow once") { reply(.origin(approve: true)) }.disabled(!action.validOrigin)
                         .accessibilityIdentifier("computer-allow-once")
-                    Button("Allow in this channel") { send(.origin(approve: true), true) }
-                        .disabled(!action.validOrigin).accessibilityIdentifier("computer-allow-channel")
                     Button("Deny", role: .destructive) { reply(.origin(approve: false)) }
                         .accessibilityIdentifier("computer-deny")
                 }
@@ -355,7 +341,7 @@ struct ComputerSetupSheet: View {
                         "This runs a browser on a computer OpenAI hosts, through OpenAI’s Agents API. It is billed to your own OpenAI API account, separately from your ChatGPT plan. Blot has no server and pays for nothing. Chat keeps using your ChatGPT sign-in and never uses this key."
                     )
                     Text(
-                        "The agent is told to only read. Once you allow a site, OpenAI does not check each action with Blot, so Blot cannot block a form the agent decides to submit. Don’t allow sites where a stray click matters."
+                        "Blot asks it only to read: no submitting, buying or posting. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Don’t allow sites where a stray click matters."
                     )
                     Text(
                         "Each task stops at about $"

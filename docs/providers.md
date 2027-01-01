@@ -121,7 +121,7 @@ What differs from the maintainer’s brief, per the documentation:
 
 - OpenAI’s [API key guidance](https://developers.openai.com/api/docs/guides/api-keys) says not to deploy keys in mobile apps and to route requests through a backend. Blot has no backend by decision, and the key is the person’s own rather than a developer’s. The risk that remains is theft from the device, which is why the setup asks for a restricted key and a hard spend limit.
 - No documented response names the project. Blot shows the organization header and says the project is not reported.
-- Once an origin is approved, the hosted browser acts there without asking again. Blot cannot see or deny an individual form submission. Read-only behavior rests on the instructions and on which origins the person allows.
+- Blot tells the agent not to submit, buy or post. Once an origin is approved, the hosted browser acts there without asking again, so Blot cannot see or block an individual click, form submission, purchase or post on that site. Read-only behavior rests on the instructions and on which origins the person allows. The cards say: “Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click.” An approval covers one task. Blot keeps no list of allowed sites.
 - No documented call checks a key for free beyond an authenticated list. The check proves `api.agents.read` only. Missing write or inference permission appears when the first task starts.
 - Sign-in requests expire after five minutes and support typed fields only, not passkeys or QR codes.
 - Published files come only from `/workspace/outputs`, after a turn completes.

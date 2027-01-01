@@ -48,7 +48,6 @@ struct ComputerSetup: Identifiable, Equatable {
     private var loaded = false
     private var following = [UUID: Task<Void, Never>]()
     private var active = true
-    private var answering = Set<String>()
 
     var testServer: Bool { services.configuration.testServer }
 
@@ -109,20 +108,7 @@ struct ComputerSetup: Identifiable, Equatable {
         } else {
             store.saveSoon()
         }
-        let allowed = store.state.channels[place.channel].computerOrigins ?? []
-        let known = task.actions.filter { action in
-            action.kind == .origin && action.validOrigin && action.origin.map(allowed.contains) == true
-                && !answering.contains(action.id)
-        }
-        for action in known {
-            // The person already chose “Allow in this channel” for this exact origin.
-            answering.insert(action.id)
-            Task { [weak self] in
-                await self?.respond(id, action: action, reply: .origin(approve: true))
-                self?.answering.remove(action.id)
-            }
-        }
-        let waiting = task.actions.count > known.count || task.state == .ready
+        let waiting = !task.actions.isEmpty || task.state == .ready
         if task.state != before.state, waiting, task.state == .needsYou || task.state == .ready {
             if store.state.selected != store.state.channels[place.channel].id || store.wasInBackground {
                 store.state.channels[place.channel].unread = true
@@ -293,21 +279,11 @@ struct ComputerSetup: Identifiable, Equatable {
         }
     }
 
-    /// `remember` keeps an allowed origin for later tasks in the same channel.
-    func respond(_ id: UUID, action: ComputerAction, reply: ComputerReply, remember: Bool = false) async {
+    func respond(_ id: UUID, action: ComputerAction, reply: ComputerReply) async {
         guard let store else { return }
         guard let runner = runner() else {
             store.issue = "Connect your API key to answer this request."
             return
-        }
-        if remember, reply == .origin(approve: true), action.validOrigin, let origin = action.origin,
-            let place = locate(id)
-        {
-            let saved = store.state.channels[place.channel].computerOrigins ?? []
-            if !saved.contains(origin) {
-                store.state.channels[place.channel].computerOrigins = saved + [origin]
-            }
-            store.save()
         }
         if let problem = await runner.respond(id, action: action, reply: reply) { store.issue = problem }
         if task(id)?.needsReconcile == true { follow(id) }
@@ -337,16 +313,6 @@ struct ComputerSetup: Identifiable, Equatable {
         if await runner.download(id, only: file) > 0 {
             store.issue = "Couldn’t save that file. It may be larger than 25 MB or no longer on OpenAI."
         }
-    }
-
-    func forget(origin: String, in channel: UUID) {
-        guard let store else { return }
-        guard let index = store.state.channels.firstIndex(where: { $0.id == channel }) else { return }
-        store.state.channels[index].computerOrigins?.removeAll { $0 == origin }
-        if store.state.channels[index].computerOrigins?.isEmpty == true {
-            store.state.channels[index].computerOrigins = nil
-        }
-        store.save()
     }
 
     /// Only a task with nothing left on OpenAI, or one the user has been

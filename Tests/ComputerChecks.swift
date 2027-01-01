@@ -498,42 +498,30 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(stopped.state == .stopped && stopped.remote == .deleted && !stopped.failed, "stopped honestly")
     demand(stopped.answer == "Partial", "partial result kept")
 
-    // “Allow in this channel” answers the same origin for a later task, and only that origin.
-    var again = ComputerTask(prompt: "Again")
-    again.session = "asess_1"
-    again.creation = .confirmed
-    relaunched.state.channels[0].computerTasks?.append(again)
+    // An allowed origin covers one task. The same origin in a later task waits for the person.
     var approvals = [[String: Any]]()
     agents.answer { sent in
         if sent.method == "POST" { approvals += sent.body["events"] as? [[String: Any]] ?? [] }
         return json([:], status: sent.method == "POST" ? 202 : 500)
     }
     let asked = ComputerAction.parse(originRequest)!
-    let other = ComputerAction.parse([
-        "type": "computer_use_approval_request", "request_id": "req_9",
-        "request": ["type": "browser_origin_access", "origin": "https://other.example"],
-    ])!
-    relaunched.state.channels[0].computerTasks![relaunched.state.channels[0].computerTasks!.count - 1]
-        .apply(.requiresAction([asked]))
-    await second.respond(again.id, action: asked, reply: .origin(approve: true), remember: true)
+    var again = ComputerTask(prompt: "Again")
+    again.session = "asess_1"
+    again.creation = .confirmed
+    again.apply(.requiresAction([asked]))
+    relaunched.state.channels[0].computerTasks?.append(again)
+    await second.respond(again.id, action: asked, reply: .origin(approve: true))
     second.suspend()
-    demand(relaunched.state.channels[0].computerOrigins == ["https://example.com"], "origin remembered")
     demand(approvals.count == 1, "one approval sent")
     var later = ComputerTask(prompt: "Third")
     later.session = "asess_1"
     later.creation = .confirmed
     relaunched.state.channels[0].computerTasks?.append(later)
-    let quiet = notices.all.count
-    await second.apply(later.id, .requiresAction([asked, other]))
-    await wait { approvals.count == 2 }
+    await second.apply(later.id, .requiresAction([asked]))
     second.suspend()
+    demand(approvals.count == 1, "no approval is reused")
     demand(
-        approvals.count == 2 && approvals.last?["request_id"] as? String == "req_1",
-        "remembered origin answered")
-    demand(second.task(later.id)?.actions.map(\.id) == ["req_9"], "a new origin still waits for the person")
-    demand(notices.all.count == quiet + 1, "the person is told about the new origin")
-    second.forget(origin: "https://example.com", in: relaunched.state.channels[0].id)
-    demand(relaunched.state.channels[0].computerOrigins == nil, "forgotten")
+        second.task(later.id)?.actions.map(\.id) == ["req_1"], "the same origin asks again in a later task")
 
     var partial = ComputerTask(prompt: "p")
     partial.apply(

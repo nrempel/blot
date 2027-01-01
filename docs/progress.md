@@ -469,7 +469,7 @@ Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-
 
 - 1: the task stays one card in the conversation. No Browser tab.
 - 3: a running task on OpenAI says “Runs in OpenAI’s cloud while Blot is closed.” Test-server tasks never show it.
-- 4: a site request offers **Allow once**, **Allow in this channel** and **Deny**. The channel choice saves the exact origin locally, answers the same origin for later tasks in that channel without asking, and can be forgotten under **How this was made**. It never covers sign-in, questions or another origin.
+- 4: a site request offers **Allow once** and **Deny**, separate from any action approval. An allowed origin covers that task only. Nothing is remembered for the channel and there is no “always allow”, because an allowed site is one Blot can no longer police. The card says so: “Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click.”
 - 8 (part): Stop shows “Stopping…” until OpenAI answers the cancel and delete. The composer is never locked.
 - 9 (part): a working card shows how long ago Blot last confirmed anything. A failed, blocked or answerless session settles as Stopped or Needs you, never Ready.
 - 10 (part): the agent is told to end with a “Couldn’t check:” list. Blot shows it above the answer. It is the agent’s own account, not something Blot verified.
