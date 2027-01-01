@@ -6,6 +6,7 @@ enum LiveSurfaceChecks {
     static func check() throws {
         checkLinks()
         checkAssignment()
+        checkDeferredHistory()
         try checkStorage(checkWidget())
         checkStoppedCorrection()
         checkUpcomingFollowUp()
@@ -87,6 +88,24 @@ enum LiveSurfaceChecks {
         assert(newest?.assignmentID == newer.id && newest?.updatedAt == newer.date)
         workspace.channels[0].turns.removeLast()
         assert(LiveAssignmentState(workspace: workspace, now: now) == nil)
+    }
+
+    private static func checkDeferredHistory() {
+        let running = Turn(
+            prompt: "Working now", workers: [Worker(title: "Review", instructions: ["Review"])])
+        var workspace = Workspace(Channel(name: "Studio"))
+        workspace.channels[0].turns = [running]
+        let answer = Worker(
+            title: "Review", instructions: ["Review"], phase: .finished, answer: "An earlier answer")
+        let finished = Turn(prompt: "Earlier work", workers: [answer])
+        var cold = Channel(name: "Old work")
+        cold.deferTurns(
+            History.Deferred(owner: NSObject()) { ([finished], true) }, preview: "An earlier answer")
+        workspace.channels.append(cold)
+        assert(LiveAssignmentState(workspace: workspace, now: now)?.assignmentID == running.id)
+        assert(WidgetSnapshot(workspace: workspace, now: now).lastAnswer == nil)
+        assert(workspace.channels[1].turns == [finished])
+        assert(WidgetSnapshot(workspace: workspace, now: now).lastAnswer?.excerpt == answer.answer)
     }
 
     private static func checkWidget() -> WidgetSnapshot {

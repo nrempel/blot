@@ -80,7 +80,7 @@ struct ShareInbox {
             [.atomic]
         #endif
     }
-    #if os(iOS)
+    #if os(iOS) && !BLOT_FREE_TEAM
         static var shared: ShareInbox? {
             guard var id = Bundle.main.bundleIdentifier else { return nil }
             if Bundle.main.bundleURL.pathExtension == "appex", id.hasSuffix(".share") {

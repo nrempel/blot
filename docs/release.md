@@ -7,7 +7,7 @@ This page prepares Blot for TestFlight and the App Store. Nothing here runs auto
 These items are still open. Internal TestFlight testing can start once sign-in works on a device.
 
 - [ ] **Verify sign-in on an iPhone.** Complete the [sign-in runbook](verify-sign-in.md). Sign-in and live answers have not been verified on a physical iPhone.
-- [ ] **Publish and link the privacy policy.** A [draft](privacy-policy.md) exists and needs maintainer review. Publish the final policy and add its URL in App Store Connect and in the app as required by [Guideline 5.1.1](https://developer.apple.com/app-store/review/guidelines/#5.1.1). Blot has no in-app link yet. The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) require showing users a privacy notice before their data is processed.
+- [ ] **Publish and link the privacy policy.** A [draft](privacy-policy.md) exists and needs maintainer review (rendered at `site/privacy.html`). Enable GitHub Pages (**Settings → Pages → Source: GitHub Actions** — GitHub Pages allows only one source) so `.github/workflows/pages.yml` publishes the static site (`https://nrempel.github.io/blot/`), the privacy policy (`https://nrempel.github.io/blot/privacy.html`), and `docs/oauth/client-metadata.json` at `https://nrempel.github.io/blot/oauth/client-metadata.json` when present; `.nojekyll` is included and leaves room for a future `site/.well-known/` OAuth client metadata file (do not commit credentials). Once reviewed, remove the draft notice and add the final privacy policy URL in App Store Connect and in the app as required by [Guideline 5.1.1](https://developer.apple.com/app-store/review/guidelines/#5.1.1). Blot has no in-app link yet. The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) require showing users a privacy notice before their data is processed.
 - [ ] **Prepare a review account.** See [the review notes](#app-review-notes).
 - [ ] **Set the version.** It is 0.1 today. Apple expects betas to stay in TestFlight.
 
@@ -93,11 +93,12 @@ Questions to prepare for:
 ## TestFlight steps
 
 The maintainer runs these steps by hand on a trusted Mac.
+To install from source on your own iPhone without TestFlight, see [Install it yourself](../README.md#install-it-yourself).
 
 1. Start from a clean checkout of `main` with passing checks. Use an Xcode version that [Apple currently accepts](https://developer.apple.com/news/upcoming-requirements/).
-2. Register the bundle ID, the `.share` extension ID and the App Group described in the [README](../README.md#run-locally). Forks use their own `BLOT_BUNDLE_ID`.
+2. Register the bundle ID, the `.share` extension ID and the App Group described in [Install it yourself](../README.md#install-it-yourself). Forks use their own `BLOT_BUNDLE_ID`.
 3. Create the app record in App Store Connect. Don't connect Xcode Cloud.
-4. In Xcode, choose your team for **Blot** and **BlotShare**. Don't commit the team ID.
+4. Set `DEVELOPMENT_TEAM` and `BLOT_BUNDLE_ID` in `Config/Local.xcconfig`. Leave `BLOT_FREE_TEAM` off. Run `scripts/doctor.sh`. Don't commit the team ID.
 5. Set the same version and a new, higher build number on both targets.
 6. Run `scripts/test.sh`. Install a Release build on an iPhone and repeat the [device checks](device-checks.md) that affect this release.
 7. Select **Any iOS Device**, then **Product → Archive**. In Organizer, Control-click the archive and choose **Generate Privacy Report**. Compare it with the answers above.

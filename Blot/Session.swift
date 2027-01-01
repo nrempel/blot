@@ -8,6 +8,7 @@ struct Tokens: Codable, Equatable {
     let tokenType: String
     let scope: String?
     var saved: Date?
+    var earliestRefresh: EarliestRefresh? = nil
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -16,8 +17,61 @@ struct Tokens: Codable, Equatable {
         case expiresIn = "expires_in"
         case tokenType = "token_type"
         case scope, saved
+        case earliestRefresh = "earliest_refresh_at"
     }
 
+    var expiry: Date? { saved?.addingTimeInterval(expiresIn) }
+
+    /// Only a floor inside this refresh token's documented 30-day lifetime is
+    /// honored. Anything else is treated as absent, never as a longer wait.
+    var refreshFloor: Date? {
+        guard let saved, let date = earliestRefresh?.date, date > saved,
+            date <= saved.addingTimeInterval(30 * 86400)
+        else { return nil }
+        return date
+    }
+}
+
+/// The token reference lists `earliest_refresh_at` without a type. Accept Unix
+/// seconds or an ISO 8601 date. An unreadable value must not fail the exchange.
+struct EarliestRefresh: Codable, Equatable {
+    let date: Date?
+
+    init(_ date: Date?) { self.date = date }
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let seconds = try? value.decode(Double.self) {
+            date = Self.unix(seconds)
+        } else if let text = try? value.decode(String.self) {
+            date = Double(text).flatMap(Self.unix) ?? Self.parse(text)
+        } else {
+            date = nil
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        if let date { try value.encode(date.timeIntervalSince1970) } else { try value.encodeNil() }
+    }
+
+    private static func unix(_ seconds: Double) -> Date? {
+        guard seconds.isFinite, seconds > 0 else { return nil }
+        // Millisecond timestamps are thirteen digits for any current date.
+        return Date(timeIntervalSince1970: seconds >= 100_000_000_000 ? seconds / 1000 : seconds)
+    }
+
+    private static func parse(_ text: String) -> Date? {
+        guard text.utf8.count <= 40 else { return nil }
+        let parser = ISO8601DateFormatter()
+        for options: ISO8601DateFormatter.Options in [
+            [.withInternetDateTime], [.withInternetDateTime, .withFractionalSeconds],
+        ] {
+            parser.formatOptions = options
+            if let date = parser.date(from: text) { return date }
+        }
+        return nil
+    }
 }
 
 enum AccountStatus: Equatable {
@@ -363,10 +417,15 @@ actor Sessions {
             guard record.status.planLabel != nil, let tokens = record.tokens,
                 let client = record.client, let secret = tokens.refreshToken, !secret.isEmpty
             else { throw Problem.login }
-            if let saved = tokens.saved,
-                saved.addingTimeInterval(tokens.expiresIn) > Date().addingTimeInterval(30)
-            {
-                return tokens.accessToken
+            let now = Date()
+            if let expiry = tokens.expiry {
+                if expiry > now.addingTimeInterval(30) { return tokens.accessToken }
+                // Never refresh before the floor OpenAI returned with these
+                // tokens. The access token stays usable until it expires.
+                if let floor = tokens.refreshFloor, floor > now {
+                    if expiry > now { return tokens.accessToken }
+                    throw Problem.renewalDelayed(until: floor)
+                }
             }
             if let deadline = record.renewAfter, deadline > Date() {
                 throw Problem.renewalDelayed(until: deadline)
@@ -401,7 +460,13 @@ actor Sessions {
                     if let seconds = (error as? AuthorizationUnavailable)?.retryAfter {
                         current.renewAfter = Date().addingTimeInterval(TimeInterval(seconds))
                     }
-                    if error as? AccessFailure == .revoked { current.clearSession() }
+                    if error as? AccessFailure == .revoked {
+                        // Clear the unusable tokens. The retained ID token is
+                        // only a hint that returns the person to this account.
+                        let hint = current.hint
+                        current.clearSession()
+                        current.hint = hint
+                    }
                     try save(current)
                     if let deadline = current.renewAfter { throw Problem.renewalDelayed(until: deadline) }
                     if let failure = error as? AccessFailure { throw failure.problem }
@@ -638,6 +703,9 @@ struct SignInPresentation {
             arguments: [String] = ProcessInfo.processInfo.arguments,
             root: URL = FileManager.default.temporaryDirectory
         ) {
+            #if DEBUG
+                guard !arguments.contains("--fake-responses") else { return }
+            #endif
             guard let flag = arguments.firstIndex(of: "--verify-session"), flag + 1 < arguments.count,
                 let run = UUID(uuidString: arguments[flag + 1])
             else { return }

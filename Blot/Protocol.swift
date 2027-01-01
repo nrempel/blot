@@ -65,6 +65,39 @@ enum Untrusted {
         else { return nil }
         return host
     }
+
+    /// Rejects non-UTF-8 or deeply nested JSON before recursive decoders touch the stack.
+    static func withinDepth(_ data: Data, limit: Int = 64) -> Bool {
+        // Require valid UTF-8 with no NUL bytes so Foundation cannot reinterpret
+        // the payload as UTF-16/UTF-32 and bypass the UTF-8 byte scan below.
+        guard String(data: data, encoding: .utf8) != nil else { return false }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for byte in data {
+            if byte == 0 { return false }
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if byte == 0x5C {
+                    escaped = true
+                } else if byte == 0x22 {
+                    inString = false
+                }
+                continue
+            }
+            switch byte {
+            case 0x22: inString = true
+            case 0x7B, 0x5B:
+                depth += 1
+                if depth > limit { return false }
+            case 0x7D, 0x5D:
+                if depth > 0 { depth -= 1 }
+            default: break
+            }
+        }
+        return true
+    }
 }
 
 enum PlanPause: String, Codable {
@@ -82,6 +115,21 @@ enum PlanPause: String, Codable {
 }
 
 struct Problem: LocalizedError {
+    enum StreamInterruption: String, Sendable {
+        case offline = "Connection unavailable"
+        case lost = "Connection lost"
+        case changed = "Network changed"
+        case stalled = "Stream stalled"
+        case ended = "Connection ended"
+        case unreachable = "Couldn’t reach OpenAI"
+
+        var problem: Problem {
+            var problem = Problem(rawValue + ". The reply may be incomplete.", recovery: .interrupted)
+            problem.streamInterruption = self
+            return problem
+        }
+    }
+
     enum Recovery: Equatable {
         case none, login, consent, declined, callbackFailed, interrupted, contextChanged, catalog
         case pause(PlanPause)
@@ -91,11 +139,13 @@ struct Problem: LocalizedError {
     var diagnostic: RequestDiagnostic?
     var retryDenied = false
     var planRetryAfter: Date?
+    var streamInterruption: StreamInterruption?
 
     func received(_ response: URLResponse, now: Date = .now) -> Self {
         var problem = self
         let http = response as? HTTPURLResponse
-        problem.retryDenied = http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
+        problem.retryDenied =
+            retryDenied || http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() == "false"
         // A retry delay is a lower bound for another attempt. It says
         // nothing about the account’s remaining allowance or reset time.
         if let http, http.statusCode == 429 || http.statusCode == 503,
@@ -134,7 +184,8 @@ struct Problem: LocalizedError {
     var errorDescription: String? { message }
     static let login = Problem("Sign in again to use your ChatGPT plan.", recovery: .login)
     static let limit = Problem(
-        "ChatGPT usage is limited. Check your plan and try later.", recovery: .pause(.limit))
+        "Usage limit reached. Review your plan or Blot’s limit in ChatGPT settings.",
+        recovery: .pause(.limit))
     static let interrupted = Problem(
         "The stream ended before completion. Delivery may be partial.", recovery: .interrupted)
     static let invalid = Problem("Couldn’t verify this sign-in. Start again.")
@@ -167,16 +218,18 @@ struct Problem: LocalizedError {
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    static let session: URLSession = {
+    static let session = makeSession(requestTimeout: 60)
+
+    static func makeSession(requestTimeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForRequest = requestTimeout
         configuration.timeoutIntervalForResource = 300
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-    }()
+    }
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
@@ -196,6 +249,7 @@ enum ChatGPTIdentity {
     static let keys = URL(string: issuer + "/.well-known/jwks.json")!
 
     static func revocation(in data: Data) throws -> URL {
+        guard Untrusted.withinDepth(data) else { throw Problem.invalid }
         let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let address = config?["revocation_endpoint"] as? String, let url = URL(string: address),
             url.scheme == "https", url.host == authorization.host, url.port == nil, url.user == nil,
@@ -567,7 +621,9 @@ struct StreamEvent: Decodable {
 
         mutating func read(_ line: String) throws -> Action {
             guard line.hasPrefix("data:") else { return .ignore }
-            let value = try JSONDecoder().decode(StreamEvent.self, from: Data(line.dropFirst(5).utf8))
+            let payload = Data(line.dropFirst(5).utf8)
+            guard Untrusted.withinDepth(payload) else { throw Problem.interrupted }
+            let value = try JSONDecoder().decode(StreamEvent.self, from: payload)
             // A denial still pauses the plan even if its envelope is inconsistent.
             let action = try StreamEvent.action(value)
             if action == .complete, value.response?.incompleteDetails != nil { throw Problem.interrupted }
@@ -620,9 +676,11 @@ struct StreamCompletion {
     let tail: String
 
     init(line: String, received: String) throws {
-        guard
-            let event = try JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))
+        let payload = Data(line.dropFirst(5).utf8)
+        guard line.hasPrefix("data:"), Untrusted.withinDepth(payload),
+            let event = try JSONSerialization.jsonObject(with: payload)
                 as? [String: Any],
+            event["type"] as? String == "response.completed",
             let response = event["response"] as? [String: Any],
             response["status"] == nil || response["status"] as? String == "completed",
             response["error"] == nil || response["error"] is NSNull,
@@ -875,7 +933,8 @@ struct PublicHistory {
     }
 
     private static func commitPreviews(_ data: Data) throws -> [CommitPreview] {
-        try JSONDecoder().decode([Commit].self, from: data).map { item in
+        guard Untrusted.withinDepth(data) else { throw Problem("Invalid commit information.") }
+        return try JSONDecoder().decode([Commit].self, from: data).map { item in
             guard item.sha.utf8.count == 40, item.sha.allSatisfy({ $0.isASCII && $0.isHexDigit })
             else {
                 throw Problem("Invalid commit information.")
@@ -1048,7 +1107,7 @@ struct PublicHistory {
 
 enum AccessFailure: Error, Equatable {
     case revoked, limit, unavailable, restricted, ineligible, unsupported, configuration, permission,
-        identity, route
+        identity, route, throttled
 
     static func classify(code: String?, status: Int? = nil) -> AccessFailure? {
         switch code {
@@ -1069,7 +1128,8 @@ enum AccessFailure: Error, Equatable {
             switch status {
             case 401: return .identity
             case 403: return .restricted
-            case 429: return .limit
+            // Only the documented code establishes a usage limit.
+            case 429: return .throttled
             case 503: return .unavailable
             default: return nil
             }
@@ -1083,6 +1143,10 @@ enum AccessFailure: Error, Equatable {
         case .unavailable:
             return Problem(
                 "Plan availability couldn’t be checked. Try later.", recovery: .pause(.unavailable))
+        case .throttled:
+            return Problem(
+                "OpenAI is limiting requests right now. Nothing was resent. Try later.",
+                recovery: .pause(.unavailable))
         case .ineligible:
             return Problem(
                 "This ChatGPT account or workspace isn’t eligible for plan use in Blot. Choose another account or check your workspace policy.",
@@ -1291,6 +1355,10 @@ enum PendingDeviceTool: Codable, Equatable, Error {
 
 /// One locally permitted function per user request. No dynamic dispatch.
 struct DeviceCall {
+    enum Effect {
+        case readOnly, sideEffect
+    }
+
     let id: String
     private enum Action {
         case clock
@@ -1298,6 +1366,12 @@ struct DeviceCall {
         case worksheet([String: Any])
     }
     private let action: Action
+
+    var effect: Effect {
+        switch action {
+        case .clock, .calculate, .worksheet: .readOnly
+        }
+    }
 
     init?(output: [[String: Any]], round: Int, allowSecond: Bool = false) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
@@ -1310,6 +1384,7 @@ struct DeviceCall {
             call["namespace"] as? String == "blot",
             let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
             let args = call["arguments"] as? String, args.utf8.count <= 2048,
+            Untrusted.withinDepth(Data(args.utf8)),
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }
         switch call["name"] as? String {
@@ -1411,7 +1486,10 @@ extension PublicHistory {
                 Problem("Couldn’t check linked pull requests. Your commit selection is unchanged.")
             },
             decode: { data in
-                try JSONDecoder().decode([PullRecord].self, from: data).prefix(11).map {
+                guard Untrusted.withinDepth(data) else {
+                    throw Problem("GitHub returned an invalid pull request.")
+                }
+                return try JSONDecoder().decode([PullRecord].self, from: data).prefix(11).map {
                     PullRecord(
                         number: $0.number, title: Self.title($0.title), state: $0.state,
                         mergedAt: $0.mergedAt == nil ? nil : "")

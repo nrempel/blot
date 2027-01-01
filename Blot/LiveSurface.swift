@@ -119,7 +119,7 @@ struct WidgetSnapshot: Codable, Equatable {
             guard !active.isEmpty else { return nil }
             var dates: [UUID: Date] = [:]
             for channel in workspace.channels {
-                for turn in channel.turns {
+                for turn in channel.liveTurns {
                     dates[turn.id] = turn.workers.lazy.filter { $0.phase == .running }
                         .map { $0.updated ?? turn.date }.max()
                 }
@@ -172,7 +172,7 @@ struct WidgetSnapshot: Codable, Equatable {
         private static func latestAnswer(in workspace: Workspace) -> LastAnswer? {
             var latest: LastAnswer?
             for channel in workspace.channels where channel.archived != true {
-                for turn in channel.turns {
+                for turn in channel.loadedTurns {
                     for worker in turn.workers {
                         let current =
                             worker.phase == .finished
