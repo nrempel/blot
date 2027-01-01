@@ -1580,7 +1580,8 @@ extension WorkerChecks {
             try await Responses.waitFor { store.channel.workers.allSatisfy { $0.answer == "Beginning" } }
             assert(store.channel.workers[0].responseStarted == receipt)
             let sibling = store.channel.workers[1]
-            assert(sibling.responseStarted != nil)
+            assert(sibling.responseStarted != nil && sibling.requestModel == "Current")
+            store.model = "New choice"
             store.channel.draft = "Only include renewals"
             store.submit()
             let choice = store.direction!
@@ -1604,12 +1605,24 @@ extension WorkerChecks {
             assert(revised.phase == .blocked && revised.note.contains("started responding"))
             assert(revised.answer.isEmpty && revised.previous == ["Beginning"] && revised.canRetry)
             assert(revised.deliveryNotice.hasPrefix("OpenAI started"))
+            assert(revised.requestModel == "New choice")
+            assert(revised.stamp(beforeRevisionAt: 0)?.requestModel == "Current")
+            assert(turn.workers[1].requestModel == "Current")
+            var changing = restored.channel
+            changing.setReply("One more change", for: revised.id)
+            let replaced = changing.revise(revised.id)!
+            let prior = replaced.attempts!.last!
+            assert(prior.responseStarted == revised.responseStarted && prior.requestModel == "New choice")
+            assert(prior.answer.isEmpty && replaced.requestModel == nil)
+            assert(
+                !changing.context(for: replaced).contains { $0["content"]?.contains("New choice") == true })
             assert(turn.workers[1].phase == .finished && turn.workers[1].answer == "Beginning to end.")
             assert(restored.channel.changes.count == 2 && wire.calls.count == 3)
             var copy = restored.channel
             let retry = copy.retry(revised, in: turn.id)!
             assert(
-                retry.responseStarted == nil
+                retry.responseStarted == nil && retry.requestModel == nil
+                    && retry.attempts?.first?.requestModel == "New choice"
                     && retry.attempts?.first?.responseStarted == revised.responseStarted)
             let persisted = String(decoding: try JSONEncoder().encode(restored.state), as: UTF8.self)
             assert(!persisted.contains("private-id") && !persisted.contains("fictional-stream"))

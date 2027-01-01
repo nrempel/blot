@@ -41,6 +41,10 @@ struct WorkerThread: View {
                                             Text(updated.formatted()).font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
+                                        if let model = attempt.requestModel {
+                                            Text("Requested model · " + model).font(.caption).foregroundStyle(
+                                                .secondary)
+                                        }
                                         if let started = attempt.responseStarted {
                                             Text("Response started " + started.formatted())
                                                 .font(.caption).foregroundStyle(.secondary)
@@ -68,7 +72,11 @@ struct WorkerThread: View {
                                         && index == worker.instructions.count - 1)
                             }
                             if let previous = worker.answer(beforeRevisionAt: index) {
-                                answer(previous, title: "Earlier answer", worker: worker)
+                                let stamp = worker.stamp(beforeRevisionAt: index)
+                                let title =
+                                    stamp?.phase == .running
+                                    ? "Interrupted by your correction" : "Earlier answer"
+                                answer(previous, title: title, worker: worker, model: stamp?.requestModel)
                             }
                         }
                         if !worker.answer.isEmpty {
@@ -128,12 +136,15 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(_ text: String, title: String, worker: Worker) -> some View {
+    private func answer(_ text: String, title: String, worker: Worker, model: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 Ink(finished: worker.phase == .finished)
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
+            if let model {
+                Text("Requested model · " + model).font(.caption).foregroundStyle(.secondary)
+            }
             ResultText(worker: worker, text: text)
         }
     }
@@ -193,6 +204,9 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
+            if let model = worker.requestModel, worker.phase != .finished && worker.phase != .partial {
+                Text("Requested model · " + model).font(.caption)
+            }
             if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
                 Text("Response started " + started.formatted()).font(.caption)
             }

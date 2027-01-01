@@ -454,9 +454,21 @@ struct Channel: Codable, Identifiable {
         if !revised.answer.isEmpty {
             let stamp = RevisionStamp(
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
-                phase: revised.phase)
+                phase: revised.phase, requestModel: revised.requestModel)
             revised.revisions = (revised.revisions ?? []) + [stamp]
+        } else if revised.requestModel != nil || revised.responseStarted != nil {
+            // There are no words to archive, but the replaced request may
+            // already count toward usage. Never send this receipt as context.
+            let active = revised.phase == .running
+            let prior = EarlierAttempt(
+                id: revised.generation, instruction: revised.instructions.count - 1,
+                phase: active ? .stopped : revised.phase,
+                note: active ? "Replaced by your correction. " + revised.deliveryNotice : revised.note,
+                answer: "", updated: revised.updated, reading: nil,
+                responseStarted: revised.responseStarted, requestModel: revised.requestModel)
+            revised.attempts = (revised.attempts ?? []) + [prior]
         }
+        revised.requestModel = nil
         revised.instructions.append(draft)
         revised.generation = UUID()
         revised.responseStarted = nil
@@ -488,7 +500,8 @@ struct Channel: Codable, Identifiable {
             id: worker.generation, instruction: instruction,
             phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
             reading: worker.readings?.first { $0.instruction == instruction },
-            responseStarted: worker.responseStarted)
+            responseStarted: worker.responseStarted, requestModel: worker.requestModel)
+        worker.requestModel = nil
         worker.attempts = (worker.attempts ?? []) + [prior]
         worker.readings?.removeAll { $0.instruction == instruction }
         worker.generation = UUID()
@@ -798,6 +811,7 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     let updated: Date?
     let reading: ToolReading?
     var responseStarted: Date?
+    var requestModel: String?
 }
 
 struct Worker: Codable, Identifiable, Equatable {
@@ -828,6 +842,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var retryable: Bool?
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
+    var requestModel: String?
     var deliveryNotice: String {
         if responseStarted != nil || !answer.isEmpty {
             return "OpenAI started this response. It may count toward usage."
@@ -1367,6 +1382,11 @@ struct AccountSlot: Hashable {
 }
 
 extension Worker {
+    func stamp(beforeRevisionAt index: Int) -> RevisionStamp? {
+        guard let offset = (answerPositions ?? legacyPositions).firstIndex(of: index) else { return nil }
+        return revisions?.first { $0.offset == offset }
+    }
+
     func answer(beforeRevisionAt index: Int) -> String? {
         let positions = answerPositions ?? legacyPositions
         guard let offset = positions.firstIndex(of: index), previous.indices.contains(offset) else {

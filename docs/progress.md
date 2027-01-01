@@ -894,3 +894,9 @@ Local suite and strict lint passed. Tested relaunch, removal, rejected invalid c
 [Signed-out check at eefcce4](https://github.com/nrempel/blot/actions/runs/53069063275) restored the draft, presented Safari, loaded the real login page and tapped a control. XCTest failed at line 452 waiting for the sign-in button. Safari reported redirect and initial load but no Done callback. No credentials, plan grant, inference or screenshots. [Model preference CI](https://github.com/nrempel/blot/actions/runs/53069635238) passed separately.
 
 The earlier query searched all buttons for Done before checking Close. [Apple documents Close](https://developer.apple.com/documentation/safariservices/sfsafariviewcontroller/dismissbuttonstyle-swift.property) as the default. Explicitly set that style and narrow the test to a unique Close button in a native bar, excluding page, alert and keyboard matches. The previous tap target remains unknown. Swift parsing, strict formatting and project checks passed.
+
+## Preserve model and delivery history when steering
+
+Record the selected model with each newly dispatched generation in the local checkpoint. A correction that replaces a response before the first words arrive now leaves an expandable attempt under its original instruction. Earlier partial answers keep their model and interruption label. Model selection describes the request, and the separate response-start time appears only after a provider event. Receipts stay out of model context.
+
+The local suite, strict formatting and parsing passed. A controlled two-stream test changed the selected model before steering one worker, completed the sibling, interrupted the revision before its first words and verified model attribution, retry and another correction after reopening. Verify the history labels with a live account and large text. [Safari selector portable CI](https://github.com/nrempel/blot/actions/runs/53070506754) passed.

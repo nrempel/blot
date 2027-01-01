@@ -6,6 +6,7 @@ struct RevisionStamp: Codable, Equatable {
     let generation: UUID
     let updated: Date?
     let phase: Worker.Phase
+    var requestModel: String?
 }
 
 struct SavedAnswer: Identifiable {

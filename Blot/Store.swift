@@ -1977,7 +1977,17 @@ final class Store: ObservableObject {
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil
     ) {
         let before = channel
-        channel = next
+        var committed = next
+        let generations = Set(workers.map(\.generation))
+        if !tour {
+            for i in committed.turns.indices {
+                for j in committed.turns[i].workers.indices
+                where generations.contains(committed.turns[i].workers[j].generation) {
+                    committed.turns[i].workers[j].requestModel = model
+                }
+            }
+        }
+        channel = committed
         guard save() else {
             channel = before
             return

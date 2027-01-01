@@ -38,7 +38,7 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 
 **Stopping a review.** Type “stop the review” in the channel to choose a task, even when only one is running. “Stop that” immediately stops a single running task and offers a choice when several are running. Longer instructions such as “stop using jargon” remain messages.
 
-A revision stops receiving the old answer on this iPhone. The old request may still count toward usage. Other tasks continue. If a task has its own draft, open it to resume that draft first. If the task finished while you were choosing, tap **Reply** on the result. For a draft with new attachments, send a new question instead.
+A revision stops receiving the old answer on this iPhone. Open the worker thread to see the model requested for earlier answers. If you changed direction before any words arrived, expand **Earlier attempt** to check whether Blot saw OpenAI start the response. The old request may still count toward usage. Other tasks continue. If a task has its own draft, open it to resume that draft first. If the task finished while you were choosing, tap **Reply** on the result. For a draft with new attachments, send a new question instead.
 
 **If more text arrives during review**, choose **Include newer text** to update just that task’s answer. Read **Answer text included** before sending. Each tap takes the first 6,000 characters available at that moment. Your other context choices stay in place. If the task finishes, you can cancel to read the completed answer or send a new request. The original stays in the thread.
 
