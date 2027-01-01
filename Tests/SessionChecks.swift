@@ -540,7 +540,192 @@ enum SessionChecks {
         )
     }
 
+    /// Every refresh rule in OpenAI's token reference and recovery guide.
+    private static func checkRefreshRules() async throws {
+        func http(_ request: URLRequest, _ status: Int, _ body: String) -> (Data, URLResponse) {
+            (
+                Data(body.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let terminal = [
+            "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+            "refresh_token_invalidated", "refresh_token_reused",
+        ]
+        for code in terminal {
+            for body in [#"{"error":"\#(code)"}"#, #"{"error":{"code":"\#(code)","message":"private"}}"#] {
+                let storage = Storage()
+                var calls = 0
+                let session = storage.make(refresh: { client, secret in
+                    calls += 1
+                    return try await TokenExchange.refresh(client: client, secret: secret).perform {
+                        http($0, code == "invalid_grant" ? 400 : 401, body)
+                    }
+                })
+                for _ in 0..<2 {
+                    do {
+                        _ = try await session.access(.primary)
+                        fatalError("Renewed after " + code)
+                    } catch let problem as Problem {
+                        assert(problem.recovery == .login && problem.message == Problem.login.message)
+                    }
+                }
+                // One request reaches OpenAI. The rejected secret is never sent again.
+                assert(calls == 1)
+                let record = storage.record
+                assert(record.tokens == nil && record.rotation == nil && record.status == .signedOut)
+                // Registration, host and account hint return the person to the same account.
+                assert(record.client == "issued" && record.subject == "profile" && record.hint == "hint")
+                let again = try await session.begin(
+                    .primary, redirect: "http://127.0.0.1:49152/auth/callback")
+                let query = try URLComponents(
+                    url: again.authorization(challenge: "challenge"), resolvingAgainstBaseURL: false)!
+                    .queryItems!
+                func field(_ name: String) -> String? { query.first { $0.name == name }?.value }
+                assert(field("client_id") == "issued" && field("id_token_hint") == "hint")
+                assert(field("ext_agent_host_id") == record.host && field("agent_name_hint") == nil)
+                assert(field("prompt") == nil)
+            }
+        }
+        // A rejected registration is not a revoked grant. Keep the credentials.
+        for status in [400, 401] {
+            let storage = Storage()
+            let before = storage.record
+            let session = storage.make(refresh: { client, secret in
+                try await TokenExchange.refresh(client: client, secret: secret).perform {
+                    http($0, status, #"{"error":"invalid_client"}"#)
+                }
+            })
+            do {
+                _ = try await session.access(.primary)
+                fatalError()
+            } catch let problem as Problem {
+                assert(
+                    problem.recovery == .none
+                        && problem.message == AccessFailure.configuration.problem.message)
+            }
+            assert(storage.record.tokens == before.tokens && storage.record.status == .enabled("Example"))
+        }
+        // A failure without a documented code never clears saved credentials.
+        for (status, body) in [
+            (400, #"{"error":"unknown_failure"}"#), (401, #"{"detail":"private"}"#), (500, ""),
+        ] {
+            let storage = Storage()
+            let before = storage.record
+            let session = storage.make(refresh: { client, secret in
+                try await TokenExchange.refresh(client: client, secret: secret).perform {
+                    http($0, status, body)
+                }
+            })
+            do {
+                _ = try await session.access(.primary)
+                fatalError()
+            } catch let problem as Problem {
+                // An unexplained rejection stays uncertain. Only a documented
+                // code or a temporary failure is classified.
+                assert((problem.recovery == .login) == (status == 400))
+            }
+            assert(storage.record.tokens == before.tokens && storage.record.client == "issued")
+            assert(storage.record.hint == "hint")
+        }
+
+        // `earliest_refresh_at` is read as Unix seconds, milliseconds or ISO 8601.
+        let issued = Date(timeIntervalSince1970: 1_800_000_000)
+        for (value, expected) in [
+            ("1800003000", 1_800_003_000.0), ("1800003000.5", 1_800_003_000.5),
+            ("1800003000000", 1_800_003_000), (#""1800003000""#, 1_800_003_000),
+            (#""2027-01-15T08:50:00Z""#, 1_800_003_000), (#""2027-01-15T08:50:00.000Z""#, 1_800_003_000),
+        ] {
+            let body =
+                #"{"access_token":"a","refresh_token":"r","token_type":"Bearer","expires_in":3600,"earliest_refresh_at":"#
+                + value + "}"
+            var tokens = try JSONDecoder().decode(Tokens.self, from: Data(body.utf8))
+            tokens.saved = issued
+            assert(tokens.earliestRefresh?.date == Date(timeIntervalSince1970: expected))
+            assert(tokens.refreshFloor == Date(timeIntervalSince1970: expected))
+            let saved = try JSONDecoder().decode(Tokens.self, from: JSONEncoder().encode(tokens))
+            assert(saved == tokens)
+        }
+        // An unreadable or implausible value is ignored. It never blocks renewal.
+        for value in [
+            "null", "true", #""soon""#, "{}", "-5", "0", "1799999999", "1800000000",
+            String(1_800_000_000 + 31 * 86400),
+        ] {
+            let body =
+                #"{"access_token":"a","refresh_token":"r","token_type":"Bearer","expires_in":3600,"earliest_refresh_at":"#
+                + value + "}"
+            var tokens = try JSONDecoder().decode(Tokens.self, from: Data(body.utf8))
+            tokens.saved = issued
+            assert(tokens.refreshFloor == nil)
+        }
+        let exchanged = try await TokenExchange.refresh(client: "issued", secret: "secret").perform {
+            http(
+                $0, 200,
+                #"{"access_token":"a","refresh_token":"r","token_type":"Bearer","expires_in":3600,"earliest_refresh_at":\#(Int(Date().timeIntervalSince1970) + 3000)}"#
+            )
+        }
+        assert(exchanged.refreshFloor != nil && exchanged.refreshFloor! > Date().addingTimeInterval(2990))
+
+        func record(expiresIn: Double, age: Double, floor: Double?) -> Storage {
+            let storage = Storage()
+            storage.record.tokens = Tokens(
+                accessToken: "current", refreshToken: "rotate-old", idToken: nil, expiresIn: expiresIn,
+                tokenType: "bearer", scope: nil, saved: Date().addingTimeInterval(-age),
+                earliestRefresh: floor.map { EarliestRefresh(Date().addingTimeInterval($0)) })
+            return storage
+        }
+        // Inside the last thirty seconds and before the floor: use the valid token, send nothing.
+        var storage = record(expiresIn: 3600, age: 3590, floor: 60)
+        var session = storage.make(refresh: { _, _ in fatalError("Refreshed before earliest_refresh_at") })
+        var access = try await session.access(.primary)
+        assert(access == "current" && storage.saves == 0)
+        // Expired before the floor: wait honestly. Nothing is sent and nothing is cleared.
+        storage = record(expiresIn: 3600, age: 3700, floor: 60)
+        let kept = storage.record.tokens
+        session = storage.make(refresh: { _, _ in fatalError("Refreshed before earliest_refresh_at") })
+        for _ in 0..<2 {
+            do {
+                _ = try await session.access(.primary)
+                fatalError()
+            } catch let problem as Problem {
+                assert(problem.renewalDeadline == kept?.refreshFloor)
+            }
+        }
+        assert(
+            storage.record.tokens == kept && storage.saves == 0
+                && storage.record.status == .enabled("Example"))
+        // The same rule holds after a relaunch restores the saved record.
+        storage.record = try JSONDecoder().decode(
+            Registration.self, from: JSONEncoder().encode(storage.record))
+        assert(storage.record.tokens?.refreshFloor != nil)
+        session = storage.make(refresh: { _, _ in
+            fatalError("Refreshed before earliest_refresh_at after relaunch")
+        })
+        do {
+            _ = try await session.access(.primary)
+            fatalError()
+        } catch let problem as Problem {
+            assert(problem.renewalDeadline != nil)
+        }
+        // Once the floor has passed, or when none was returned, renewal proceeds.
+        for floor in [-1.0, nil] {
+            storage = record(expiresIn: 3600, age: 3590, floor: floor)
+            session = storage.make(refresh: { _, _ in tokens("after-floor") })
+            access = try await session.access(.primary)
+            assert(access == "after-floor" && storage.record.tokens?.refreshToken == "rotate-after-floor")
+        }
+        // Well before expiry no request is made, with or without a floor.
+        storage = record(expiresIn: 3600, age: 10, floor: nil)
+        session = storage.make(refresh: { _, _ in fatalError("Refreshed a fresh token") })
+        access = try await session.access(.primary)
+        assert(access == "current")
+        print(
+            "Refresh honors earliest_refresh_at, and every terminal code asks for sign-in with the account kept"
+        )
+    }
+
     static func run() async throws {
+        try await checkRefreshRules()
         try await checkInterruptedRotation()
         checkPlanWelcome()
         try await checkInterruptedConsent()
