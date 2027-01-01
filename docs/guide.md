@@ -62,11 +62,13 @@ Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in
 
 | When you want to… | Try this |
 | --- | --- |
-| Ask something else | Write in the channel while a response streams. |
+| Ask something else | Write in the channel while Blot answers. Send the draft when the answer ends, or use **Reply** to send to a specific worker. |
 | Change one task | Expand the assignment and tap **Reply**. Check **Reply to** above the composer; workers with the same name show their assignment number and any source. **Clear reply** returns to your Blot draft and keeps the worker’s unsent text for later. Sending starts a new request for that worker with earlier instructions and available partial text. |
 | Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
 | See what’s running | Expand **Working** in the sidebar. Tap a task for its thread and evidence, or a public GitHub read to open its channel and check progress or stop it. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
+
+**Stop a streamed answer.** While Blot is writing in this channel, the composer’s send arrow becomes **Stop answer**, even if you’ve typed another message. Tap it to stop receiving the answer and keep both the partial answer and your unsent draft. The task card still has its own Stop control. Scroll up to read without following new text, then tap **Jump to latest** to follow again.
 
 **Weigh both answers.** After the main answer and independent review finish, tap **Weigh both answers** under the request. Read both excerpts, then edit the question to say what matters most to you. **Prepare draft** attaches the two answers in order. **Save draft and prepare** sets aside your current plain draft first. Review and send when ready. This starts a new request on your plan.
 
@@ -117,11 +119,15 @@ Once the first model is ready for a workspace, tap **Got it**. Open **… → Ma
 
 If OpenAI temporarily limits sign-in or session renewals, wait for the suggested time before trying again. Your draft stays on the phone. A renewal delay leaves the account connected. If OpenAI gives Blot a time to try renewing again, the channel and worker composers show it. Keep writing while you wait. New drafts stay editable and retries are unavailable for that account, even after reopening. You can still stop active work. When the notice disappears, choose **Reload ChatGPT models** if needed, then send your draft or review a blocked task when you’re ready. Blot won’t resend it automatically.
 
-When usage is limited, Blot pauses new requests across the account. Check [ChatGPT usage](https://chatgpt.com/settings/usage). If OpenAI asks Blot to wait, both composers show the earliest time to try again. That time does not guarantee more usage. You can keep editing drafts. When **Resume requests** appears, choose it when ready. Resuming leaves drafts and interrupted tasks untouched.
+When Blot shows **Usage limit reached**, it pauses new requests across the account and keeps your draft. The limit may be your ChatGPT plan’s or one set for Blot. On Plus, the five-hour limit is shared with every app that uses your plan. Choose **Manage usage** to review it in [ChatGPT usage](https://chatgpt.com/settings/usage). Blot can’t tell when a limit resets. If OpenAI asks Blot to wait, both composers show the earliest time to try again. That time does not guarantee more usage. You can keep editing drafts. When **Resume requests** appears, choose it when ready. Resuming leaves drafts and interrupted tasks untouched.
 
 If you stop during account checks, **Stopped before sending to OpenAI** means the instruction stayed on your phone. Once Blot hands a request to the network, delivery can be uncertain until OpenAI responds. Reopening Blot never resends an interrupted instruction.
 
-If a connection drops, Blot keeps the text that arrived. Open the worker thread and choose **Continue from here** when available. Check the partial answer, earlier instructions and any saved sources. For a long answer Blot includes only the ending, up to 6,000 characters including an omission notice. **Send and continue** starts a new request on your plan. The reply appears separately in the same thread, so you can check for gaps or repetition. Cancel to leave the original untouched.
+A connection drop, a Wi-Fi or cellular path change, or 30 seconds with no incoming data can interrupt an answer. Blot keeps the text that arrived. While the app is open, it can make up to two automatic attempts after short, randomized delays. It doesn't automatically retry a usage limit, a sign-in or access problem, or work after attempting a tool with side effects. Automatic attempts are new requests on your plan and can count toward usage. They use the saved ending as context when there is one; they don't ask OpenAI to resume a stored response. The ChatGPT-plan HTTP route requires response storage off.
+
+If the connection doesn't recover or you send Blot to the background during a stream, the worker shows **Paused** with the reason and time. Blot saves the partial text and doesn't resend on return. Open the worker thread and choose **Continue from here** when available. Check the partial answer, earlier instructions and any saved sources. For a long answer Blot includes only the ending, up to 6,000 characters including an omission notice. **Send and continue** starts a new request on your plan. The reply appears separately in the same thread, so you can check for gaps or repetition. Cancel to leave the original untouched.
+
+Blot doesn't currently offer to keep receiving an answer in the background. A future iPhone option could use iOS 26's system progress display and Stop control for a turn you already started. It would require your express consent before any background plan use.
 
 In a worker thread, expand **Continue from here** to read the instruction Blot sent. Blot skips that instruction when you edit a copy, reuse the task or choose instructions for a specialist. A correction you type yourself stays available, even if the wording is identical.
 

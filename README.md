@@ -109,7 +109,29 @@ open Blot.xcodeproj
 
 **Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations. To check each Milestone 1 step with your own account, in the Simulator and then on a physical iPhone, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md).
 
-For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own reverse DNS identifier. Select the same development team for **Blot** and **BlotShare**. The extension adds `.share` to that identifier. Register [an App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups) named `group.<your bundle identifier>` for both targets and refresh their provisioning profiles. For local development without App Groups, clear **Code Signing Entitlements** on both targets. Sharing then stays unavailable. See [the share check](docs/device-checks.md#share-from-another-app).
+To run on a physical iPhone, follow [Install it yourself](#install-it-yourself).
+
+## Install it yourself
+
+You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer** with [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) enabled, and an Apple Account. A paid Apple Developer Program membership is optional.
+
+1. In **Xcode → Settings → Accounts**, add your Apple Account. Find your 10-character Team ID in your [Apple developer membership details](https://developer.apple.com/account/) or in Xcode: the Team menu in **Signing & Capabilities** shows the Personal Team ID when you hover over the team. If you open the project to look it up, don’t save a team selection to the project.
+2. Clone and create your local settings file:
+
+   ```sh
+   git clone https://github.com/nrempel/blot.git
+   cd blot
+   cp Config/Local.xcconfig.example Config/Local.xcconfig
+   ```
+
+3. Edit `Config/Local.xcconfig`. Set `DEVELOPMENT_TEAM` to your Team ID and `BLOT_BUNDLE_ID` to a unique reverse-DNS identifier you control, such as `org.yourname.blot`. That identifier is also the prefix for the `.share` and `.uitests` bundle IDs. Blot derives `group.<bundle ID>` for the App Group and reserves `iCloud.<bundle ID>` for future sync.
+   - **Free Apple Account (Personal Team):** Uncomment `BLOT_FREE_TEAM = YES`. This drops App Group signing requirements from Blot and its Share extension. Chat and local drafts are available; opening the Share extension displays **Not available in this build**. Apple’s [Personal Team provisioning profiles](https://developer.apple.com/support/compare-memberships/) expire after 7 days; rebuild and reinstall from Xcode when they expire. Apple’s [iOS capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) lists App Groups for Apple Developer accounts, but not iCloud/CloudKit or push notifications. This build mode opts out of App Groups rather than relying on Personal Team provisioning for shared storage.
+   - **Paid Apple Developer Program:** To enable sharing, leave the switch commented out and [register the App Group](https://developer.apple.com/help/account/identifiers/register-an-app-group/) named `group.<bundle ID>`. [Associate it](https://developer.apple.com/help/account/identifiers/enable-app-capabilities#enable-app-groups) with both the app and the `.share` extension’s App IDs, and let Xcode refresh provisioning. Paid membership removes the Personal Team’s 7-day limit and offers additional capabilities; this checkout does not include widgets, iCloud sync or remote push.
+4. Run `scripts/doctor.sh` and fix anything it reports. Open `Blot.xcodeproj`, connect and unlock your iPhone, select it in the **Blot** scheme, and press **⌘R**. Accept the pairing, Developer Mode or developer certificate trust prompts if iOS asks. Leave demo launch arguments off for your own workspace.
+
+In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
+
+To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
 
 ## Contribute
 

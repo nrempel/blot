@@ -93,11 +93,12 @@ Questions to prepare for:
 ## TestFlight steps
 
 The maintainer runs these steps by hand on a trusted Mac.
+To install from source on your own iPhone without TestFlight, see [Install it yourself](../README.md#install-it-yourself).
 
 1. Start from a clean checkout of `main` with passing checks. Use an Xcode version that [Apple currently accepts](https://developer.apple.com/news/upcoming-requirements/).
-2. Register the bundle ID, the `.share` extension ID and the App Group described in the [README](../README.md#run-locally). Forks use their own `BLOT_BUNDLE_ID`.
+2. Register the bundle ID, the `.share` extension ID and the App Group described in [Install it yourself](../README.md#install-it-yourself). Forks use their own `BLOT_BUNDLE_ID`.
 3. Create the app record in App Store Connect. Don't connect Xcode Cloud.
-4. In Xcode, choose your team for **Blot** and **BlotShare**. Don't commit the team ID.
+4. Set `DEVELOPMENT_TEAM` and `BLOT_BUNDLE_ID` in `Config/Local.xcconfig`. Leave `BLOT_FREE_TEAM` off. Run `scripts/doctor.sh`. Don't commit the team ID.
 5. Set the same version and a new, higher build number on both targets.
 6. Run `scripts/test.sh`. Install a Release build on an iPhone and repeat the [device checks](device-checks.md) that affect this release.
 7. Select **Any iOS Device**, then **Product → Archive**. In Organizer, Control-click the archive and choose **Generate Privacy Report**. Compare it with the answers above.
