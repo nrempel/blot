@@ -1,0 +1,15 @@
+Blot/Brief.swift
+Blot/ComposerTarget.swift
+Blot/Connector.swift
+Blot/DocumentImport.swift
+Blot/Documentation.swift
+Blot/Identity.swift
+Blot/Inference.swift
+Blot/IntentRouting.swift
+Blot/Protocol.swift
+Blot/Results.swift
+Blot/Session.swift
+Blot/ShareInbox.swift
+Blot/Storage.swift
+Blot/Store.swift
+Blot/Workspace.swift
