@@ -1227,9 +1227,10 @@ struct Worker: Codable, Identifiable, Equatable {
             note = "Channel context changed. The device result stayed on this iPhone."
         } else if responseStarted != nil {
             note = "Channel context changed. Blot stopped before running the device tool."
-        } else {
-            requestWithheld = true
+        } else if requestWithheld == true {
             note = "Channel context changed. Blot held this request for review."
+        } else {
+            note = "Channel context changed. Blot didn’t resend the request. Review it before trying again."
         }
     }
 

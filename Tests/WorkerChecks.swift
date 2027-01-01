@@ -595,11 +595,46 @@ extension Inference {
         print("Pre-stream reasoning rejection preserves the request and saves its unsupported effort receipt")
     }
 
+    private static func checkContextWithdrawalBeforeEffortRetry() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let channel = store.channel.id
+        let role = BriefItem(kind: .remit, text: "Track the archive", shared: true)
+        assert(store.reviseBrief(in: channel, replacing: nil, with: role))
+        let wire = StreamWire()
+        wire.denials["Plan"] = InferenceChecks.reasoningDenial
+        try await StreamTest.$wire.withValue(wire) {
+            wire.duringAccess = {
+                guard wire.deniedBodies["Plan"] != nil else { return }
+                wire.duringAccess = nil
+                var local = role
+                local.shared = false
+                assert(store.reviseBrief(in: channel, replacing: role, with: local))
+            }
+            store.channel.draft = "Plan"
+            store.submit()
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            wire.duringAccess = nil
+        }
+        let body = String(decoding: wire.deniedBodies["Plan"]!, as: UTF8.self)
+        assert(body.contains(role.text) && body.contains("\"reasoning\"") && wire.calls.isEmpty)
+        let restored = Store(localFolder: folder)
+        let held = restored.channel.workers[0]
+        assert(restored.channel.sharedBrief.isEmpty && held.phase == .blocked && held.canRetry)
+        assert(held.responseStarted == nil && held.requestWithheld == nil)
+        assert(held.note.contains("didn’t resend") && held.deliveryNotice.contains("may have reached OpenAI"))
+        print("Context withdrawal blocks the reasoning retry without claiming the first request stayed local")
+    }
+
     static func run() async throws {
         try await checkAccountPickerGrant()
         try await checkModelRecovery()
         try await checkModelChoice()
         try await checkUnsupportedEffortReceipt()
+        try await checkContextWithdrawalBeforeEffortRetry()
         try await checkPlanDelay()
         try await checkRenewalWait()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

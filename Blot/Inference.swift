@@ -396,9 +396,12 @@ struct Inference {
                 || parameter.hasPrefix("reasoning[")
         }
         guard let message = error["message"] as? String else { return false }
+        let parameter = #"parameter\s*(?::\s*|\s+)['`"]?reasoning(?:\.effort)?(?!\w|\.\w|\[)['`"]?"#
+        let rejection = #"\b(?:unsupported|unknown|invalid|unrecognized)\s+"# + parameter
+        let unsupported = #"\b"# + parameter + #"\s+(?:is\s+)?(?:not\s+supported|unsupported)\b"#
         return message.range(
-            of: #"['`"]reasoning['`"]|\breasoning\.effort\b|\bparameter\s*:?\s+reasoning\b"#,
-            options: [.caseInsensitive, .regularExpression]) != nil
+            of: rejection + "|" + unsupported, options: [.caseInsensitive, .regularExpression])
+            != nil
     }
 }
 

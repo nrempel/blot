@@ -324,6 +324,15 @@ extension InferenceChecks {
                 1, 0
             ),
             ([(400, #"{"error":{"message":"This model requires reasoning to use tools."}}"#)], 1, 0),
+            ([(400, #"{"error":{"message":"Tools are unavailable with 'reasoning'."}}"#)], 1, 0),
+            ([(400, #"{"error":{"message":"Unexpected conflict with reasoning.effort."}}"#)], 1, 0),
+            ([(400, #"{"error":{"message":"Unsupported parameter: reasoning_config."}}"#)], 1, 0),
+            (
+                [
+                    (400, #"{"error":{"message":"Parameter 'reasoning.effort' is not supported."}}"#),
+                    (400, reasoningDenial),
+                ], 2, 0
+            ),
             ([(200, tool), (400, reasoningDenial)], 2, 1),
         ] {
             var opened = 0
