@@ -45,6 +45,7 @@ private final class StubServer {
         let session = request.value(forHTTPHeaderField: "Mcp-Session-Id")
         if request.httpMethod == "DELETE" {
             assert(session == "session-\(sessions)")
+            assert(request.value(forHTTPHeaderField: "MCP-Protocol-Version") == "2025-06-18")
             deleted += 1
             return reply(Data(), 204)
         }
@@ -157,6 +158,7 @@ private final class StubServer {
             default: content = [["type": "text", "text": "Page text"]]
             }
             result = ["content": content, "isError": mode == "toolError"]
+            if input["url"] as? String == "structured" { result["structuredContent"] = ["rows": [1, 2]] }
             if mode == "rpcError" {
                 let data = try JSONSerialization.data(withJSONObject: [
                     "jsonrpc": "2.0", "id": id!, "error": ["code": -32602, "message": "secret detail"],
