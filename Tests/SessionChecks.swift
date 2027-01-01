@@ -271,11 +271,21 @@ enum SessionChecks {
                 fatalError()
             } catch is Problem {}
         }
+        let cancelled = try await sessions.begin(.primary, redirect: redirect)
+        let retired = await sessions.abandonAuthorization(.primary, state: cancelled.state)
+        let repeated = await sessions.abandonAuthorization(.primary, state: cancelled.state)
+        assert(retired && !repeated && storage.saves == 0)
+        try await rejectBeforeExchange(cancelled)
         let first = try await sessions.begin(.primary, redirect: redirect)
+        let wrongAccount = await sessions.abandonAuthorization(AccountSlot(id: UUID()), state: first.state)
+        let lateDismissal = await sessions.abandonAuthorization(.primary, state: cancelled.state)
+        assert(!wrongAccount && !lateDismissal)
         try await rejectBeforeExchange(first, slot: AccountSlot(id: UUID()))
         let gate = Gate()
         let earlier = Task { try await finish(first, pausing: gate) }
         await gate.wait()
+        let exchanging = await sessions.abandonAuthorization(.primary, state: first.state)
+        assert(!exchanging)
         try await rejectBeforeExchange(first)
         let second = try await sessions.begin(.primary, redirect: redirect)
         await gate.release()
@@ -767,6 +777,8 @@ extension SessionChecks {
             problem.recovery == .declined, storage.saves == 0
         else { throw Problem.invalid }
 
+        let clearedDenial = await sessions.abandonAuthorization(.primary, state: denied.state)
+        assert(clearedDenial)
         var exchanges = 0
         var keyReads = 0
         func authorize(plan: Bool) async throws {

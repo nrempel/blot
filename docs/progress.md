@@ -1670,3 +1670,9 @@ Local scripts/test.sh, strict lint, Swift parsing and project validation passed.
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53148254722) passed on c4f0940. Short English writing directions can surface an optional shortcut after a finished reply. Expand an ordinary assignment to choose other wording. The editor shows the previous preference and channel, lets you revise the text, and requires confirmation before replacement. A saved rule shows its exact wording and Undo. No access, tool permission or source binding changes. The shortcut excludes isolated threads.
 
 Local scripts/test.sh, strict lint, Swift parsing and project validation passed. Tested channel, account and generation mismatches, one-off instructions, write failure, restoring a prior source, relaunch and a newer edit before Undo. Check the sheet, keyboard, disclosure state, VoiceOver, expanded text and undo placement in the next combined visual review. No new captures.
+
+## Retire a cancelled browser attempt in the session coordinator
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53148970438) passed at 52ce482. The listener previously closed on cancellation but the session actor retained the pending state until another authorization or sign-out. Ending the login now retires the matching pending state. A stale preparation also releases its state. An accepted callback finishes its exchange before normal teardown. Cleanup cannot retire another account, a newer attempt or an exchange in progress.
+
+Local scripts/test.sh, strict Swift lint, parsing and project checks passed. Controlled tests rejected a cancelled callback before any exchange, repeated cleanup, wrong account and stale cancellation. The offline loopback denial also released the pending state before the rest of the journey. This does not resolve or explain the unverified native Safari Close tap. No hosted sign-in attempt or live plan use.

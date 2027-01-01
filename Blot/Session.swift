@@ -172,6 +172,17 @@ actor Sessions {
         return attempt
     }
 
+    /// Safari teardown can arrive after a retry or an accepted callback.
+    /// Only the still-waiting presentation owns this cancellation.
+    @discardableResult
+    func abandonAuthorization(_ slot: AccountSlot, state: String) -> Bool {
+        guard authorization?.slot == slot, authorization?.state == state,
+            authorization?.exchanging == false
+        else { return false }
+        authorization = nil
+        return true
+    }
+
     func finish(
         _ slot: AccountSlot, _ attempt: Attempt, _ callback: Callback,
         exchange: (TokenExchange) async throws -> Tokens,

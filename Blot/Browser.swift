@@ -69,6 +69,7 @@ final class Login: ObservableObject {
     @Published var busy = false
     private var listener: NWListener?
     private var attempt: Attempt?
+    private var pendingAuthorization: (account: Account, state: String)?
     private var timeout: Task<Void, Never>?
     private var exchange: Task<Void, Never>?
     private var generation = UUID()
@@ -120,7 +121,11 @@ final class Login: ObservableObject {
                                 }
                             #endif
                             let flow = try await account.begin(redirect: redirect)
-                            guard self.generation == id else { return }
+                            guard self.generation == id else {
+                                await account.abandonAuthorization(state: flow.state)
+                                return
+                            }
+                            self.pendingAuthorization = (account, flow.state)
                             self.present(flow, url: try flow.authorization())
                         } catch { if self.generation == id { self.end(.failure(error)) } }
                     case .failed: self.end(.failure(Problem("Couldn’t open the local sign-in callback.")))
@@ -252,6 +257,12 @@ final class Login: ObservableObject {
         exchange = nil
         listener?.cancel()
         listener = nil
+        // An accepted return reaches here after account.finish, including
+        // failures before exchange. Only a still-pending state can be retired.
+        if let pending = pendingAuthorization {
+            pendingAuthorization = nil
+            Task { await pending.account.abandonAuthorization(state: pending.state) }
+        }
         attempt = nil
         preparing = false
         browser = nil

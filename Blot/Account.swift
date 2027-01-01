@@ -106,6 +106,9 @@ struct Account: Sendable {
         _ = try await Self.sessions.status(slot)
         return try await Self.sessions.begin(slot, redirect: redirect)
     }
+    func abandonAuthorization(state: String) async {
+        await Self.sessions.abandonAuthorization(slot, state: state)
+    }
     func finish(_ attempt: Attempt, _ callback: Callback) async throws -> String {
         try await Self.sessions.finish(
             slot, attempt, callback,
