@@ -117,15 +117,39 @@ struct DictationKey: View {
                     .post()
             }
         }
-        .onChange(of: dictation.issue) { _, value in
-            if let value { AccessibilityNotification.Announcement(value).post() }
+        .alert(
+            "Dictation",
+            isPresented: Binding(get: { dictation.issue != nil }, set: { if !$0 { dictation.issue = nil } }),
+            presenting: dictation.issue
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text($0)
         }
         .onReceive(NotificationCenter.default.publisher(for: .blotWillSpeak)) { _ in dictation.cancel() }
         .onDisappear { dictation.cancel() }
     }
 }
 
-struct DictationNotice: View {
+/// Keeps at most one line above the field while dictating. The status replaces
+/// every other row, including the reply target, until dictation ends.
+struct ComposerStack<Rows: View>: View {
+    @ObservedObject var dictation: Dictation
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Group(subviews: rows) { rows in
+                if !dictation.active { ForEach(rows.dropLast()) { $0 } }
+                if dictation.active { DictationStatus(dictation: dictation) }
+                // The field stays in place so it keeps its focus and dictation keeps running.
+                rows.last
+            }
+        }
+    }
+}
+
+private struct DictationStatus: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var dictation: Dictation
 
@@ -133,46 +157,27 @@ struct DictationNotice: View {
         switch dictation.phase {
         case .idle: ""
         case .preparing: "Getting ready…"
-        case .downloading: "Downloading \(dictation.language ?? "language") from Apple…"
+        case .downloading(let fraction):
+            "Downloading \(dictation.language ?? "language") · "
+                + fraction.formatted(.percent.precision(.fractionLength(0)))
         case .listening: Dictation.example ? "Example · Microphone off" : "Listening…"
         case .finishing: "Finishing…"
         }
     }
 
     var body: some View {
-        if dictation.active {
-            VStack(alignment: .leading, spacing: 6) {
-                Label {
-                    Text(status).fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "waveform")
-                        .symbolEffect(
-                            .variableColor.iterative, isActive: dictation.phase == .listening && !reduceMotion
-                        )
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("dictation-status")
-                if case .downloading(let fraction) = dictation.phase {
-                    ProgressView(value: fraction).tint(.primary).accessibilityLabel("Language download")
-                }
-            }
-            .font(.subheadline.weight(.medium))
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 8)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
-        } else if let issue = dictation.issue {
-            HStack {
-                Text(issue).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("dictation-issue")
-                Spacer(minLength: 8)
-                Button {
-                    dictation.issue = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                }.accessibilityLabel("Dismiss")
-            }
-            .font(.subheadline).padding(.horizontal, 8)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+        Label {
+            Text(status)
+        } icon: {
+            Image(systemName: "waveform")
+                .symbolEffect(
+                    .variableColor.iterative, isActive: dictation.phase == .listening && !reduceMotion)
         }
+        .font(.subheadline.weight(.medium))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("dictation-status")
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 8)
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -189,7 +194,7 @@ private struct DictationPage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     switch page {
                     case .introduction: introduction
-                    case .blocked(let permission, let restricted): blocked(permission, restricted: restricted)
+                    case .blocked: blocked
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(22)
@@ -226,20 +231,16 @@ private struct DictationPage: View {
             "When you tap Send, the text goes to OpenAI like any other message.")
         fact("arrow.down.circle", "Your iPhone may first download a language file from Apple.")
         if !dictation.enabled {
-            Text("iOS will ask for the microphone and speech recognition the first time.")
+            Text("iOS will ask for the microphone the first time.")
                 .font(.subheadline).foregroundStyle(.secondary)
         }
     }
 
-    @ViewBuilder private func blocked(_ permission: DictationPermission, restricted: Bool) -> some View {
-        let name = permission == .microphone ? "Microphone" : "Speech recognition"
-        Text(name + (restricted ? " is restricted" : " is off for Blot"))
+    @ViewBuilder private var blocked: some View {
+        Text("Microphone is off for Blot")
             .font(.title2.bold()).accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("dictation-blocked")
-        Text(
-            restricted
-                ? "Screen Time or device management controls this permission."
-                : "Turn on \(name) for Blot in Settings, then tap the microphone again.")
+        Text("Turn on Microphone for Blot in Settings, then tap the microphone again.")
         Text("Your draft is unchanged. You can keep typing.").foregroundStyle(.secondary)
     }
 
@@ -264,8 +265,8 @@ private struct DictationPage: View {
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.glassProminent).accessibilityIdentifier("enable-dictation")
             }
-        case .blocked(_, let restricted):
-            if !restricted, let settings = URL(string: UIApplication.openSettingsURLString) {
+        case .blocked:
+            if let settings = URL(string: UIApplication.openSettingsURLString) {
                 Button {
                     openURL(settings)
                 } label: {
@@ -300,40 +301,16 @@ private final class DeviceDictation: DictationService {
         return Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 
-    func access(_ permission: DictationPermission) -> DictationAccess {
-        switch permission {
-        case .microphone:
-            switch AVAudioApplication.shared.recordPermission {
-            case .granted: .granted
-            case .denied: .denied
-            default: .undetermined
-            }
-        case .speech: Self.access(SFSpeechRecognizer.authorizationStatus())
+    var access: DictationAccess {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: .granted
+        case .denied: .denied
+        default: .undetermined
         }
     }
 
-    private nonisolated static func access(_ status: SFSpeechRecognizerAuthorizationStatus) -> DictationAccess
-    {
-        switch status {
-        case .authorized: .granted
-        case .restricted: .restricted
-        case .notDetermined: .undetermined
-        default: .denied
-        }
-    }
-
-    func request(_ permission: DictationPermission) async -> DictationAccess {
-        switch permission {
-        case .microphone: await AVAudioApplication.requestRecordPermission() ? .granted : .denied
-        case .speech: await Self.requestSpeech()
-        }
-    }
-
-    // The system answers on a background queue, so this callback can’t inherit the main actor.
-    private nonisolated static func requestSpeech() async -> DictationAccess {
-        await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: access($0)) }
-        }
+    func requestAccess() async -> DictationAccess {
+        await AVAudioApplication.requestRecordPermission() ? .granted : .denied
     }
 
     func start(_ report: @escaping @MainActor (DictationEvent) -> Void) async throws {
@@ -499,8 +476,8 @@ private final class DeviceDictation: DictationService {
         init(denied: Bool) { self.denied = denied }
 
         func language() async -> String? { "English (United States)" }
-        func access(_ permission: DictationPermission) -> DictationAccess { denied ? .denied : .granted }
-        func request(_ permission: DictationPermission) async -> DictationAccess { access(permission) }
+        var access: DictationAccess { denied ? .denied : .granted }
+        func requestAccess() async -> DictationAccess { access }
 
         func start(_ report: @escaping @MainActor (DictationEvent) -> Void) async throws {
             report(.listening)

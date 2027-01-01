@@ -1338,7 +1338,7 @@ struct Conversation: View {
             if plan != nil { return ("doc.text.magnifyingglass", "Review draft") }
             return ("arrow.up", channel.composerSendLabel)
         }()
-        return VStack(spacing: 10) {
+        return ComposerStack(dictation: dictation) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
                     focused = false
@@ -1606,7 +1606,6 @@ struct Conversation: View {
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     .accessibilityIdentifier("add-to-check")
             }
-            DictationNotice(dictation: dictation)
             HStack(alignment: .bottom, spacing: 8) {
                 if !store.tour && channel.target == nil { contextActions }
                 TextField(

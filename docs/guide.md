@@ -133,11 +133,11 @@ If a task stops because your sign-in expired or plan access is off, restore acce
 
 ## Dictate a draft
 
-Tap the microphone beside the draft. The first time, Blot explains what happens to your voice. Choose **Turn on dictation**, then allow the microphone and speech recognition when iOS asks. Your iPhone may download a language file from Apple first.
+Tap the microphone beside the draft. The first time, Blot explains what happens to your voice. Choose **Turn on dictation**, then allow the microphone when iOS asks. Your iPhone may download a language file from Apple first.
 
 Speak, then tap the stop button. Your words follow anything already in the draft. Edit them and tap Send when you’re ready. Blot never sends dictated text for you, even if you say “send”.
 
-Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied a permission, Blot links to Settings and leaves the draft alone.
+Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied the microphone, Blot links to Settings and leaves the draft alone.
 
 Blot uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
 

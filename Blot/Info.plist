@@ -2,14 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).public-history</string>
     </array>
     <key>NSMicrophoneUsageDescription</key>
     <string>Dictate into a draft when you tap the microphone. Your voice is recognized on this iPhone and Blot saves no audio.</string>
-    <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Turn your voice into draft text on this iPhone. Blot doesn’t send audio to Apple or OpenAI.</string>
     <key>UIBackgroundModes</key>
     <array>
         <string>fetch</string>

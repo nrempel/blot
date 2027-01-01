@@ -3,9 +3,9 @@ import Foundation
 @MainActor
 private final class ScriptedDictation: DictationService {
     var supported: String? = "English"
-    var granted: [DictationPermission: DictationAccess] = [:]
-    var answers: [DictationPermission: DictationAccess] = [:]
-    var requested = [DictationPermission]()
+    var access = DictationAccess.undetermined
+    var answer = DictationAccess.granted
+    var requests = 0
     var whileRequesting: () -> Void = {}
     var fails = false
     var downloads = false
@@ -16,12 +16,11 @@ private final class ScriptedDictation: DictationService {
     var report: (@MainActor (DictationEvent) -> Void)?
 
     func language() async -> String? { supported }
-    func access(_ permission: DictationPermission) -> DictationAccess { granted[permission] ?? .undetermined }
-    func request(_ permission: DictationPermission) async -> DictationAccess {
-        requested.append(permission)
+    func requestAccess() async -> DictationAccess {
+        requests += 1
         whileRequesting()
-        granted[permission] = answers[permission] ?? .granted
-        return granted[permission]!
+        access = answer
+        return access
     }
     func start(_ report: @escaping @MainActor (DictationEvent) -> Void) async throws {
         starts += 1
@@ -87,16 +86,16 @@ func checkDictation() async {
     do {
         let (service, desk, dictation) = make("Draft", enabled: false)
         dictation.toggle(desk.composer)
-        assert(dictation.page == .introduction && !dictation.active && service.requested.isEmpty)
+        assert(dictation.page == .introduction && !dictation.active && service.requests == 0)
         dictation.page = nil
         dictation.pageClosed()
         assert(!dictation.enabled && !dictation.active && service.starts == 0)
         dictation.toggle(desk.composer)
         dictation.enable()
-        assert(service.requested.isEmpty && !dictation.active)
+        assert(service.requests == 0 && !dictation.active)
         dictation.pageClosed()
         await settle { dictation.phase == .listening }
-        assert(service.requested == [.microphone, .speech] && desk.spot.text == "Draft")
+        assert(service.requests == 1 && desk.spot.text == "Draft")
         dictation.disable()
         assert(!dictation.enabled && !dictation.active && service.cancels == 1)
         dictation.toggle(desk.composer)
@@ -115,30 +114,19 @@ func checkDictation() async {
         assert(!Dictation(service: ScriptedDictation(), defaults: defaults).enabled)
     }
 
-    for permission in DictationPermission.allCases {
-        for refusal in [DictationAccess.denied, .restricted] {
-            for asked in [true, false] {
-                let (service, desk, dictation) = make("Keep this")
-                if asked {
-                    service.answers[permission] = refusal
-                } else {
-                    service.granted = [.microphone: .granted, .speech: .granted]
-                    service.granted[permission] = refusal
-                }
-                dictation.toggle(desk.composer)
-                await settle { dictation.page != nil }
-                assert(dictation.page == .blocked(permission, restricted: refusal == .restricted))
-                assert(!dictation.active && service.starts == 0 && desk.writes == 0)
-                if permission == .microphone { assert(!service.requested.contains(.speech)) }
-                if !asked { assert(service.requested.isEmpty) }
-                // Allowing access in Settings works on the next tap.
-                dictation.page = nil
-                service.granted = [.microphone: .granted, .speech: .granted]
-                dictation.toggle(desk.composer)
-                await settle { dictation.phase == .listening }
-                dictation.cancel()
-            }
-        }
+    for asked in [true, false] {
+        let (service, desk, dictation) = make("Keep this")
+        if asked { service.answer = .denied } else { service.access = .denied }
+        dictation.toggle(desk.composer)
+        await settle { dictation.page != nil }
+        assert(dictation.page == .blocked && service.requests == (asked ? 1 : 0))
+        assert(!dictation.active && service.starts == 0 && desk.writes == 0)
+        // Allowing access in Settings works on the next tap.
+        dictation.page = nil
+        service.access = .granted
+        dictation.toggle(desk.composer)
+        await settle { dictation.phase == .listening }
+        dictation.cancel()
     }
 
     // Leaving the channel while iOS asks must not start the microphone elsewhere.
@@ -151,9 +139,9 @@ func checkDictation() async {
         let (waiting, other, cancelled) = make()
         waiting.whileRequesting = { cancelled.cancel() }
         cancelled.toggle(other.composer)
-        await settle { !waiting.requested.isEmpty && !cancelled.active }
+        await settle { waiting.requests == 1 && !cancelled.active }
         try? await Task.sleep(for: .milliseconds(20))
-        assert(waiting.starts == 0 && waiting.requested == [.microphone] && cancelled.page == nil)
+        assert(waiting.starts == 0 && waiting.requests == 1 && cancelled.page == nil)
     }
 
     do {
@@ -161,7 +149,7 @@ func checkDictation() async {
         service.supported = nil
         dictation.toggle(desk.composer)
         await settle { dictation.issue != nil }
-        assert(service.requested.isEmpty && !dictation.active)
+        assert(service.requests == 0 && !dictation.active)
         service.supported = "English"
         service.fails = true
         dictation.toggle(desk.composer)

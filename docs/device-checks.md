@@ -222,8 +222,8 @@ Use a signed install with matching App Group entitlements, outside the tour. Use
 The simulator checks use fictional words or stop at the permission alert. Test recognition on a physical iPhone.
 
 1. Install fresh and type part of a draft. Tap the microphone. Confirm the explanation appears before any iOS alert and that **Close** changes nothing.
-2. Turn on dictation. Deny the microphone, then repeat with speech recognition denied. Confirm the draft stays, **Open Settings** works and the next tap succeeds after access is allowed.
-3. Dictate two sentences with a pause. Check the spacing, punctuation and final words after stopping. Say “send this now” and confirm nothing is sent.
+2. Turn on dictation. Confirm iOS asks only for the microphone. Deny it. Confirm the draft stays, **Open Settings** works and the next tap succeeds after access is allowed.
+3. Reply to a worker and dictate. Confirm the dictation status replaces the reply line, then the reply line returns. Dictate two sentences with a pause. Check the spacing, punctuation and final words after stopping. Say “send this now” and confirm nothing is sent.
 4. Repeat in airplane mode once the language file is installed. On a device without the file, check the download progress and cancellation.
 5. While listening, try typing, switching channels, locking the phone, taking a call and disconnecting a headset. Each should stop listening and keep the words. The iOS microphone indicator should go out.
 6. Play an answer aloud after dictating. This needs a finished answer, so defer it if you’re signed out. Check its volume and output.

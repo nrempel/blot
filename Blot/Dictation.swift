@@ -75,8 +75,7 @@ struct DictationDraft {
     }
 }
 
-enum DictationPermission: CaseIterable { case microphone, speech }
-enum DictationAccess { case undetermined, granted, denied, restricted }
+enum DictationAccess { case undetermined, granted, denied }
 
 enum DictationEvent: Equatable {
     case downloading(Double)
@@ -89,8 +88,9 @@ enum DictationEvent: Equatable {
 protocol DictationService: AnyObject {
     /// The name of the language recognized entirely on this device, or nil when unsupported.
     func language() async -> String?
-    func access(_ permission: DictationPermission) -> DictationAccess
-    func request(_ permission: DictationPermission) async -> DictationAccess
+    /// Microphone access. Recognition on this device needs no other permission.
+    var access: DictationAccess { get }
+    func requestAccess() async -> DictationAccess
     func start(_ report: @escaping @MainActor (DictationEvent) -> Void) async throws
     /// Stop recording and deliver the remaining words before returning.
     func finish() async
@@ -107,9 +107,8 @@ final class Dictation: ObservableObject {
     }
 
     enum Page: Equatable, Identifiable {
-        case introduction
-        case blocked(DictationPermission, restricted: Bool)
-        var id: String { String(describing: self) }
+        case introduction, blocked
+        var id: Self { self }
     }
 
     struct Composer {
@@ -195,15 +194,13 @@ final class Dictation: ObservableObject {
             }
             guard run == id else { return }
             self.language = language
-            for permission in DictationPermission.allCases {
-                var access = service.access(permission)
-                if access == .undetermined { access = await service.request(permission) }
-                guard run == id else { return }
-                guard access == .granted else {
-                    end()
-                    page = .blocked(permission, restricted: access == .restricted)
-                    return
-                }
+            var access = service.access
+            if access == .undetermined { access = await service.requestAccess() }
+            guard run == id else { return }
+            guard access == .granted else {
+                end()
+                page = .blocked
+                return
             }
             guard composer.read().sameDestination(as: spot) else { return cancel() }
             do {

@@ -92,7 +92,7 @@ Blot doesn’t provision a hosted computer, run scheduled investigations while c
 
 </details>
 
-[Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Verify sign-in](docs/verify-sign-in.md)
+[Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Run locally
 

@@ -236,9 +236,9 @@ Opening a supported JSON snapshot copies its reported source URL, capture time, 
 
 ## Dictation
 
-Dictation is off until you turn it on. Blot then asks iOS for microphone and speech recognition access. Apple’s [on-device transcriber](https://developer.apple.com/documentation/speech/dictationtranscriber) turns your voice into text. Blot has no server fallback, saves no audio and doesn’t send audio to Apple or OpenAI. If the language file is missing, iOS downloads it from Apple.
+Dictation is off until you turn it on. Blot then asks iOS for microphone access only. Apple’s [on-device transcriber](https://developer.apple.com/documentation/speech/dictationtranscriber) turns your voice into text. Blot has no server fallback, saves no audio and doesn’t send audio to Apple or OpenAI. If the language file is missing, iOS downloads it from Apple.
 
-Recognized words become part of your draft and are saved on the iPhone like typed text. They go to OpenAI only when you send the message, or when you include them in later context. Blot stops listening when you leave the app, change the draft or its destination, or play an answer aloud. Turning dictation off in Blot doesn’t change the iOS permissions. Manage those in Settings.
+Recognized words become part of your draft and are saved on the iPhone like typed text. They go to OpenAI only when you send the message, or when you include them in later context. Blot stops listening when you leave the app, change the draft or its destination, or play an answer aloud. Turning dictation off in Blot doesn’t change the iOS permission. Manage that in Settings.
 
 ## Read aloud
 

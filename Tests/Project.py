@@ -13,7 +13,9 @@ info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
 assert "on this iPhone" in info["NSMicrophoneUsageDescription"]
-assert "on this iPhone" in info["NSSpeechRecognitionUsageDescription"]
+# On-device dictation needs only the microphone, and its audio never leaves the iPhone.
+assert "NSSpeechRecognitionUsageDescription" not in info
+assert not any("SFSpeechRecognizer" in source.read_text() for source in Path("Blot").glob("*.swift"))
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
@@ -29,9 +31,27 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
 assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
+assert info["ITSAppUsesNonExemptEncryption"] is False
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
-assert privacy["NSPrivacyTracking"] is False
-assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
+assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []
+assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
+        for row in privacy["NSPrivacyAccessedAPITypes"]} == {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"]}
+# OpenAI Docs searches carry no account or identifier, so only they are unlinked.
+assert {row["NSPrivacyCollectedDataType"]: row["NSPrivacyCollectedDataTypeLinked"]
+        for row in privacy["NSPrivacyCollectedDataTypes"]} == {
+    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypeDeviceID": True,
+    "NSPrivacyCollectedDataTypeSearchHistory": False}
+for row in privacy["NSPrivacyCollectedDataTypes"]:
+    assert row["NSPrivacyCollectedDataTypeTracking"] is False
+    assert row["NSPrivacyCollectedDataTypePurposes"] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+# Common names from Apple's required-reason list. A match needs a manifest entry and a docs/release.md update.
+undeclared = re.compile(
+    r"systemUptime|mach_absolute_time|activeInputModes|attributesOfItem|attributesOfFileSystem|"
+    r"(?:contentModification|fileModification|creation|modification)Date(?:Key)?\b|volumeAvailableCapacity|"
+    r"volumeTotalCapacity|systemFreeSize|systemSize|\b[fl]?stat(?:at|v?fs)?\(|\bf?getattrlist")
+for source in [*Path("Blot").glob("*.swift"), *Path("Share").glob("*.swift")]:
+    assert not undeclared.search(source.read_text()), f"Undeclared required-reason API in {source}"
+assert not any("UserDefaults" in source.read_text() for source in Path("Share").glob("*.swift"))
 for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
     for image in json.loads(catalog.read_text()).get("images", []):
         assert (catalog.parent / image["filename"]).is_file(), catalog
@@ -58,12 +78,33 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# A push to main should spend only Linux minutes, even for workflow changes.
-for workflow in ["native", "simulator", "tour", "sign-in"]:
+# Pull requests run the unsigned macOS build without secrets when build-relevant paths change; pushes to main spend only Linux minutes.
+native = Path(".github/workflows/native.yml").read_text()
+native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert "    paths:\n" in native_events
+for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
+    assert path in native_events, path
+assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
+assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
+for workflow in ["simulator", "tour", "sign-in"]:
     definition = Path(f".github/workflows/{workflow}.yml").read_text()
     events = definition.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert re.findall(r"^  (\w+):", events, re.MULTILINE) == ["workflow_dispatch"], workflow
-print("Hosted Apple builds and tours require manual dispatch")
+assert "secrets." not in Path(".github/workflows/portable.yml").read_text()
+print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
+
+portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
+assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
+for entry in portable_list:
+    assert re.fullmatch(r"Blot/[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), f"Invalid portable file {entry}"
+assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
+suite_block = Path("Tests/main.swift").read_text().split(
+    "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
+)[1].split("\n\n", 1)[0].splitlines()
+suite_symbols = [re.sub(r"^(?:try\s+)?(?:await\s+)?", "", line) for line in suite_block]
+assert suite_symbols and suite_symbols == sorted(set(suite_symbols)), "Tests/main.swift suite block must stay sorted"
+print("Portable file list and test suite registration order passed")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
