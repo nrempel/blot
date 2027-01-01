@@ -89,7 +89,7 @@ struct WorkerThread: View {
                                 let title =
                                     stamp?.phase == .running
                                     ? "Interrupted by your correction" : "Earlier answer"
-                                answer(previous, title: title, worker: worker, model: stamp?.requestModel)
+                                answer(previous, title: title, worker: worker, stamp: stamp)
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
                                         VStack(alignment: .leading, spacing: 8) {
@@ -183,14 +183,19 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(_ text: String, title: String, worker: Worker, model: String? = nil) -> some View {
+    private func answer(_ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil)
+        -> some View
+    {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 Ink(finished: worker.phase == .finished)
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
-            if let model {
+            if let model = stamp?.requestModel {
                 Text("Requested model · " + model).font(.caption).foregroundStyle(.secondary)
+            }
+            if stamp?.phase == .running, let started = stamp?.responseStarted {
+                Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
             }
             ResultText(worker: worker, text: text)
         }

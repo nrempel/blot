@@ -949,9 +949,10 @@ extension SessionChecks {
         ]
         var state = Workspace()
         state.channels[0].turns = [Turn(prompt: "Private", workers: [worker])]
+        var steering: SteeringCheck?
         func verify(_ attempt: Worker) {
             SessionMilestone.verifyAnswer(
-                started: attempt, in: state.selected, state: state, archive: archive,
+                started: attempt, in: state.selected, state: state, archive: archive, steering: steering,
                 arguments: arguments, root: root)
         }
         verify(worker)
@@ -999,6 +1000,51 @@ extension SessionChecks {
         try archive.save(state)
         verify(second)
         assert(FileManager.default.fileExists(atPath: pair.path))
+        let markerURL = folder.appendingPathComponent("steering-restored")
+        var active = state.channels[0]
+        active.turns[0].workers[0].phase = .running
+        active.turns[0].workers[1].phase = .running
+        active.draft = "Private channel draft"
+        active.setReply("Just the second period", for: worker.id)
+        var revised = active
+        let change = revised.revise(worker.id)!
+        assert(SteeringCheck(before: state.channels[0], after: revised, changed: change, owner: nil) == nil)
+        var swapped = revised
+        swapped.turns[0].workers[1].generation = UUID()
+        assert(SteeringCheck(before: active, after: swapped, changed: change, owner: nil) == nil)
+        steering = SteeringCheck(before: active, after: revised, changed: change, owner: nil)
+        assert(steering != nil)
+        verify(second)
+        assert(!FileManager.default.fileExists(atPath: markerURL.path))
+        revised.turns[0].workers[0].recordResponseStart(Date())
+        revised.turns[0].workers[0].answer = "Revised"
+        revised.turns[0].workers[0].phase = .finished
+        state.channels[0] = revised
+        try archive.save(state)
+        verify(change)
+        assert(!FileManager.default.fileExists(atPath: markerURL.path))
+        revised.turns[0].workers[1] = second
+        let completed = revised.turns[0]
+        assert(steering?.matches(completed, in: state.selected, owner: UUID()) == false)
+        assert(steering?.matches(completed, in: UUID(), owner: nil) == false)
+        for index in 0...1 {
+            state.channels[0] = revised
+            state.channels[0].turns[0].workers[index].generation = UUID()
+            try archive.save(state)
+            verify(state.channels[0].turns[0].workers[index])
+            assert(!FileManager.default.fileExists(atPath: markerURL.path))
+        }
+        state.channels[0] = revised
+        verify(second)
+        assert(!FileManager.default.fileExists(atPath: markerURL.path))
+        try archive.save(state)
+        verify(second)
+        assert(FileManager.default.fileExists(atPath: markerURL.path))
+        let restored = try archive.load(allowNew: false)
+        assert(restored.channels[0].draft == active.draft)
+        assert(
+            restored.channels[0].turns[0].workers[0].revisions?.last?.responseStarted
+                == worker.responseStarted)
         let store = Store(localFolder: root.appendingPathComponent("drafts"))
         let marker = folder.appendingPathComponent("cancelled-draft")
         let emptyCheck = store.cancellationCheck(arguments: arguments, root: root)

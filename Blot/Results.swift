@@ -16,6 +16,7 @@ struct RevisionStamp: Codable, Equatable {
     var requestModel: String?
     // Bytes visible at review time. A later delta can extend the last grapheme.
     var reviewedBytes: Int?
+    var responseStarted: Date?
 }
 
 struct SavedAnswer: Identifiable {

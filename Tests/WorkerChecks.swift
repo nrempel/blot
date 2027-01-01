@@ -2106,6 +2106,7 @@ extension WorkerChecks {
             assert(revised.deliveryNotice.hasPrefix("OpenAI started"))
             assert(revised.requestModel == "New choice")
             assert(revised.stamp(beforeRevisionAt: 0)?.requestModel == "Current")
+            assert(revised.stamp(beforeRevisionAt: 0)?.responseStarted == receipt)
             assert(turn.workers[1].requestModel == "Current")
             var changing = restored.channel
             changing.setReply("One more change", for: revised.id)

@@ -255,6 +255,9 @@ final class Store: ObservableObject {
     @Published private(set) var draftReview: DraftReview?
     @Published private(set) var direction: DraftDirection?
     @Published private(set) var readingFile = false
+    #if targetEnvironment(simulator)
+        private var observedSteering: SteeringCheck?
+    #endif
     private var fileSelection: (id: UUID, channel: UUID, owner: UUID?)?
     @Published var accountStatus = AccountStatus.signedOut
     var label: String? { accountStatus.planLabel }
@@ -3565,6 +3568,15 @@ final class Store: ObservableObject {
             return
         }
         cancelFileSelection()
+        #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--verify-session"), workers.count == 1,
+                let worker = workers.first,
+                let check = SteeringCheck(
+                    before: before, after: committed, changed: worker, owner: state.owner)
+            {
+                observedSteering = check
+            }
+        #endif
         cancelAttemptOptions(for: Set(workers.map(\.id)))
         for worker in workers { run(worker, in: draftScope ?? next, review: review) }
     }
@@ -3796,7 +3808,8 @@ final class Store: ObservableObject {
                 #if targetEnvironment(simulator)
                     if saved, let archive {
                         SessionMilestone.verifyAnswer(
-                            started: worker, in: next.id, state: state, archive: archive)
+                            started: worker, in: next.id, state: state, archive: archive,
+                            steering: observedSteering)
                     }
                 #endif
                 await checkAlert(after: worker, saved: saved)

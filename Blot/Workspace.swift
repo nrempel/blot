@@ -505,7 +505,8 @@ struct Channel: Codable, Identifiable {
             let stamp = RevisionStamp(
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
                 phase: revised.phase, requestModel: revised.requestModel,
-                reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil })
+                reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
+                responseStarted: revised.responseStarted)
             revised.revisions = (revised.revisions ?? []) + [stamp]
         } else if revised.requestModel != nil || revised.responseStarted != nil {
             // There are no words to archive, but the replaced request may

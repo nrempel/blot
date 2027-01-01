@@ -624,6 +624,7 @@ struct SignInPresentation {
         case clockRoundTrip = "clock-round-trip"
         case pairResponding = "pair-responding"
         case pairRestored = "pair-restored"
+        case steeringRestored = "steering-restored"
         case answerRestored = "answer-restored"
         case revisionRestored = "revision-restored"
         case evidenceRestored = "evidence-restored"
@@ -649,6 +650,39 @@ struct SignInPresentation {
         }
     }
 
+    /// Private observation for one launch. Keep local IDs in memory only.
+    struct SteeringCheck {
+        let owner: UUID?
+        let channel: UUID
+        let turn: UUID
+        let generations: [UUID: UUID]
+
+        init?(before: Channel, after: Channel, changed: Worker, owner: UUID?) {
+            guard before.id == after.id,
+                let original = before.turns.first(where: { $0.workers.contains { $0.id == changed.id } }),
+                original.isObservedPair, original.workers.allSatisfy({ $0.phase == .running }),
+                let prior = original.workers.first(where: { $0.id == changed.id }),
+                let sibling = original.workers.first(where: { $0.id != changed.id }),
+                let saved = after.turns.first(where: { $0.id == original.id }),
+                saved.workers.count == 2, saved.workers.contains(sibling),
+                let replacement = saved.workers.first(where: { $0.id == changed.id }),
+                replacement.generation == changed.generation, replacement.generation != prior.generation,
+                replacement.phase == .running, replacement.responseStarted == nil,
+                replacement.instructions.count == prior.instructions.count + 1,
+                replacement.instructions.starts(with: prior.instructions)
+            else { return nil }
+            self.owner = owner
+            channel = before.id
+            turn = original.id
+            generations = [replacement.id: replacement.generation, sibling.id: sibling.generation]
+        }
+
+        func matches(_ saved: Turn, in channel: UUID, owner: UUID?) -> Bool {
+            self.owner == owner && self.channel == channel && turn == saved.id && saved.isObservedPair
+                && saved.workers.allSatisfy { generations[$0.id] == $0.generation }
+        }
+    }
+
     extension SessionMilestone {
         // Observe both start receipts while the original pair is still running.
         // Two finished replies alone cannot establish that their work overlapped.
@@ -670,6 +704,7 @@ struct SignInPresentation {
         /// Never export a worker identifier, the answer, a source or a comparison digest.
         static func verifyAnswer(
             started: Worker, in channel: UUID, state: Workspace, archive: Archive,
+            steering: SteeringCheck? = nil,
             arguments: [String] = ProcessInfo.processInfo.arguments,
             root: URL = FileManager.default.temporaryDirectory
         ) {
@@ -693,6 +728,9 @@ struct SignInPresentation {
                 turn.workers.allSatisfy({ $0.phase == .finished && !$0.answer.isEmpty })
             {
                 pairRestored.record(arguments: arguments, root: root)
+                if steering?.matches(saved, in: channel, owner: state.owner) == true {
+                    steeringRestored.record(arguments: arguments, root: root)
+                }
             }
             answerRestored.record(arguments: arguments, root: root)
             if finished.instructions.count > 1 {
