@@ -2362,7 +2362,94 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
+    private static func checkWorksheet() async throws {
+        func step(_ operation: String, _ inputs: String...) -> [String: Any] {
+            ["operation": operation, "values": inputs]
+        }
+        let subtotal = step("sum", "12.50", "7.50")
+        let tax = step("percent_of", "8.25", "$1")
+        let total = step("sum", "$1", "$2")
+        let steps = [subtotal, tax, total]
+        let expected = "1. 12.5 + 7.5 = 20\n2. 8.25% of 20 = 1.65\n3. 20 + 1.65 = 21.65"
+        let receipt = try Calculation(worksheet: ["steps": steps])
+        assert(receipt.value == "21.65" && receipt.equation == expected && !receipt.rounded)
+        let six = try Calculation(worksheet: [
+            "steps": steps + [
+                step("percent_change", "100", "75"), step("percent_of", "$4", "8"), step("divide", "$5", "3"),
+            ]
+        ])
+        assert(six.steps?.count == 6 && six.rounded && six.value == "-0.6666666667")
+        let old = try JSONDecoder().decode(
+            Calculation.self,
+            from: Data(
+                #"{"expression":"2 + 3","value":"5","rounded":false}"#.utf8))
+        assert(old.steps == nil && old.equation == "2 + 3 = 5")
+        for bad in [
+            [subtotal], Array(repeating: subtotal, count: 7),
+            [tax, subtotal], [subtotal, step("sum", "$2", "1")],
+            [subtotal, step("sum", "$01", "$1")], [subtotal, step("sum", "$1 + 2", "1")],
+            [step("divide", "1", "3"), tax],
+            [step("multiply", "999999999999", "99"), tax],
+            [subtotal, step("divide", "$1", "0")],
+            [subtotal, ["operation": "sum", "values": ["1", "2"], "text": "extra"]],
+        ] {
+            rejects { _ = try Calculation(worksheet: ["steps": bad]) }
+        }
+        rejects { _ = try Calculation(worksheet: ["steps": steps, "action": "extra"]) }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Test")
+        store.model = "Current"
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            for valid in [true, false] {
+                let question = valid ? "Calculate total after tax" : "Invalid step"
+                store.channel.draft = question
+                store.submit()
+                try await Responses.waitFor { wire.calls[question] != nil }
+                let args = try JSONSerialization.data(withJSONObject: [
+                    "steps": valid ? steps : [tax, subtotal]
+                ])
+                let call = [
+                    "type": "function_call", "name": "calculate_steps", "namespace": "blot",
+                    "arguments": String(decoding: args, as: UTF8.self),
+                    "call_id": valid ? "sheet" : "invalid",
+                ]
+                let event = try JSONSerialization.data(withJSONObject: [
+                    "type": "response.completed", "response": ["output": [call]],
+                ])
+                wire.calls[question]!.yield("data: " + String(decoding: event, as: UTF8.self))
+                if valid {
+                    try await Responses.waitFor { wire.calls["result-sheet"] != nil }
+                    let follow =
+                        try JSONSerialization.jsonObject(with: wire.bodies["result-sheet"]!) as! [String: Any]
+                    let input = follow["input"] as! [[String: Any]]
+                    assert(
+                        input.last?["output"] as? String == expected && (follow["tools"] as! [Any]).isEmpty)
+                    let saved = Store(localFolder: root).channel.workers.last!
+                    assert(saved.readings?.count == 1 && saved.currentReading?.calculation == receipt)
+                    wire.calls["result-sheet"]!.yield(
+                        #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Total 21.65"}]}]}}"#
+                    )
+                }
+                try await Responses.waitFor { store.channel.runningCount == 0 }
+                let worker = Store(localFolder: root).channel.workers.last!
+                if valid {
+                    assert(worker.phase == .finished && worker.currentReading?.responseCompleted == true)
+                } else {
+                    assert(worker.phase == .blocked && worker.currentReading == nil && wire.calls.count == 3)
+                }
+            }
+        }
+        print(
+            "Linked decimal calculations, bounded references, durable receipts and invalid-step withholding passed"
+        )
+    }
+
     static func checkCalculation() async throws {
+        try await checkWorksheet()
         func calculate(_ operation: String, _ values: [String]) throws -> Calculation {
             try Calculation(arguments: ["operation": operation, "values": values])
         }
@@ -2411,7 +2498,8 @@ extension WorkerChecks {
             let request = try JSONSerialization.jsonObject(with: wire.bodies[question]!) as! [String: Any]
             let groups = request["tools"] as! [[String: Any]]
             let functions = groups[0]["tools"] as! [[String: Any]]
-            assert(functions.compactMap { $0["name"] as? String } == ["utc_now", "calculate"])
+            assert(
+                functions.compactMap { $0["name"] as? String } == ["utc_now", "calculate", "calculate_steps"])
             let event =
                 #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"calculate","arguments":"{\"operation\":\"sum\",\"values\":[\"0.1\",\"0.2\"]}","call_id":"calc"}]}}"#
             wire.calls[question]!.yield(event)

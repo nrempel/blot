@@ -610,9 +610,19 @@ struct ToolReceipt: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let calculation = reading.calculation {
                     Text("Calculated on this iPhone").fontWeight(.medium)
-                    Text(verbatim: calculation.equation).monospacedDigit().foregroundStyle(.primary)
-                        .textSelection(.enabled)
-                    if calculation.rounded { Text("Rounded result") }
+                    if let steps = calculation.steps {
+                        ForEach(steps.indices, id: \.self) { index in
+                            Text(verbatim: "\(index + 1). " + steps[index])
+                                .monospacedDigit().foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .accessibilityLabel("Step \(index + 1) of \(steps.count), " + steps[index])
+                        }
+                        if calculation.rounded { Text("≈ marks a rounded result") }
+                    } else {
+                        Text(verbatim: calculation.equation).monospacedDigit().foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                        if calculation.rounded { Text("Rounded result") }
+                    }
                 } else {
                     Text("Read device clock").fontWeight(.medium)
                 }

@@ -875,20 +875,67 @@ struct Calculation: Codable, Equatable {
     let expression: String
     let value: String
     let rounded: Bool
-    var equation: String { expression + (rounded ? " ≈ " : " = ") + value }
+    private(set) var steps: [String]?
+    var equation: String {
+        if let steps {
+            return steps.enumerated().map { "\($0.offset + 1). " + $0.element }.joined(separator: "\n")
+        }
+        return expression + (rounded ? " ≈ " : " = ") + value
+    }
+
+    private static let instructions =
+        "Use 2 to 20 values for sum, otherwise exactly two in order. percent_of takes rate then base. percent_change takes positive starting value then ending value. Use plain decimal strings with up to 12 integer and 6 fractional digits. No units or commas."
+    private static let parameters: [String: Any] = [
+        "type": "object", "additionalProperties": false,
+        "properties": [
+            "operation": ["type": "string", "enum": Operation.allCases.map(\.rawValue)] as [String: Any],
+            "values": ["type": "array", "items": ["type": "string"]] as [String: Any],
+        ], "required": ["operation", "values"],
+    ]
 
     static let definition: [String: Any] = [
         "type": "function", "name": "calculate", "strict": true,
-        "description":
-            "Check decimal arithmetic. Use 2 to 20 values for sum, otherwise exactly two in order. percent_of takes rate then base. percent_change takes positive starting value then ending value. Use plain decimal strings with up to 12 integer and 6 fractional digits. No units or commas.",
+        "description": "Check decimal arithmetic. " + instructions,
+        "parameters": parameters,
+    ]
+
+    static let stepsDefinition: [String: Any] = [
+        "type": "function", "name": "calculate_steps", "strict": true,
+        "description": "Check 2 to 6 calculations in order. " + instructions
+            + " An input like $1 uses the exact numeric result of step 1. Only refer to earlier steps within the same digit limits. A percent change of 12% supplies 12. Never reference a rounded result.",
         "parameters": [
             "type": "object", "additionalProperties": false,
-            "properties": [
-                "operation": ["type": "string", "enum": Operation.allCases.map(\.rawValue)] as [String: Any],
-                "values": ["type": "array", "items": ["type": "string"]] as [String: Any],
-            ], "required": ["operation", "values"],
+            "properties": ["steps": ["type": "array", "items": parameters] as [String: Any]],
+            "required": ["steps"],
         ] as [String: Any],
     ]
+
+    // No expressions or recursive evaluation. Reapply the literal input bounds
+    // after substitution so intermediate results cannot amplify precision or size.
+    init(worksheet: [String: Any]) throws {
+        let invalid = Problem("Blot couldn’t verify every step. Try fewer calculations or simpler numbers.")
+        guard worksheet.count == 1, let list = worksheet["steps"] as? [[String: Any]],
+            (2...6).contains(list.count)
+        else { throw invalid }
+        var checked = [Calculation]()
+        for var step in list {
+            guard let inputs = step["values"] as? [String] else { throw invalid }
+            step["values"] = try inputs.map { input -> String in
+                guard input.hasPrefix("$") else { return input }
+                guard input.wholeMatch(of: #/\$[1-5]/#) != nil, let number = Int(input.dropFirst()),
+                    number <= checked.count, !checked[number - 1].rounded
+                else { throw invalid }
+                let value = checked[number - 1].value
+                return value.hasSuffix("%") ? String(value.dropLast()) : value
+            }
+            checked.append(try Calculation(arguments: step))
+        }
+        guard let last = checked.last else { throw invalid }
+        expression = last.expression
+        value = last.value
+        rounded = checked.contains(where: \.rounded)
+        steps = checked.map(\.equation)
+    }
 
     init(arguments: [String: Any]) throws {
         let invalid = Problem("Blot couldn’t check this calculation. Try a simpler set of numbers.")
@@ -943,7 +990,12 @@ struct Calculation: Codable, Equatable {
 /// One locally permitted function per user request. No dynamic dispatch.
 struct DeviceCall {
     let id: String
-    private let arguments: [String: Any]?
+    private enum Action {
+        case clock
+        case calculate([String: Any])
+        case worksheet([String: Any])
+    }
+    private let action: Action
 
     init?(output: [[String: Any]], round: Int) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
@@ -956,14 +1008,21 @@ struct DeviceCall {
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }
         switch call["name"] as? String {
-        case "utc_now" where object.isEmpty: arguments = nil
-        case "calculate": arguments = object
+        case "utc_now" where object.isEmpty: action = .clock
+        case "calculate": action = .calculate(object)
+        case "calculate_steps": action = .worksheet(object)
         default: throw invalid
         }
         self.id = id
     }
 
-    func calculate() throws -> Calculation? { try arguments.map(Calculation.init(arguments:)) }
+    func calculate() throws -> Calculation? {
+        switch action {
+        case .clock: nil
+        case .calculate(let arguments): try Calculation(arguments: arguments)
+        case .worksheet(let arguments): try Calculation(worksheet: arguments)
+        }
+    }
 
     func result(now: Date, calculation: Calculation? = nil) -> [String: String] {
         [

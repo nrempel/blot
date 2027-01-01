@@ -1578,3 +1578,9 @@ Local scripts/test.sh, strict lint, parsing and project checks passed. The new t
 Space out follow-ups starts with nothing selected. Recheck each reviewed move and save all changes in one local checkpoint before retiring the selected alerts. Individual moves still offer a new alert. No model call, Calendar change or new notification comes from a batch.
 
 Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Verified later conflicts, two deadlines across channels, an intervening event and deadline seconds apart, stale selections, duplicate moves, save failure, relaunch and reminder IDs. Check the warning, partial selection and VoiceOver at large sizes during the next combined Apple review. No hosted Mac run.
+
+## Verify a chain of calculations in a single worker call
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53137639456) passed on 13af959. Rechecked OpenAI’s [plan route](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [preview restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and [function schemas](https://developers.openai.com/api/docs/guides/function-calling). A worker can now request up to six related decimal operations in one namespaced function. The receipt and tool response show the substituted equations in order. The two-request ceiling stays unchanged. No evaluator or external calculation service is involved.
+
+Local scripts/test.sh, strict lint, parsing and project checks passed. A controlled stream verified the saved subtotal, tax and total before the second request. Invalid steps produced no receipt and no follow-up. Checks include old receipts, percentage results, forward references, input bounds, rounding and divide-by-zero. Verify model acceptance, actual tool choice and reading order with an eligible account and VoiceOver.
