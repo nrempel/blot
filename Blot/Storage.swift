@@ -678,12 +678,12 @@ final class Archive: @unchecked Sendable {
         }
         guard let base = slots.baseAddress else { return [] }
         let dir = directory
-        let readData = readData
+        let read = readData
         DispatchQueue.concurrentPerform(iterations: count) { index in
             let id = ids[index]
             let pageURL = dir.appendingPathComponent(id.uuidString).appendingPathExtension("json")
             let decoder = JSONDecoder()
-            let result = Result { try decoder.decode(Page.self, from: readData(pageURL)) }
+            let result = Result { try decoder.decode(Page.self, from: read(pageURL)) }
             base.advanced(by: index).pointee = (id, result)
         }
         return slots.compactMap { $0 }

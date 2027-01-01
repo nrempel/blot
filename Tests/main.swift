@@ -11,6 +11,12 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
     }
 }
 
+// Storage work can rerun its own checks alone: .build/check --storage
+if CommandLine.arguments.contains("--storage") {
+    try StorageChecks.run()
+    exit(EXIT_SUCCESS)
+}
+
 try ShareChecks.run()
 try await checkDocuments()
 try await DocsChecks.run()

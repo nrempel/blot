@@ -98,6 +98,7 @@ struct StorageChecks {
         try checkSchemaMigration()
         try checkAtomicWritesAndLowDiskSpace()
         try checkLazyLoadingAndLargeWorkspaceInvariants()
+        try checkReviewFindings()
     }
 
     private static func makeChannel(name: String, turnCount: Int, draft: String = "") -> Channel {
@@ -496,5 +497,266 @@ struct StorageChecks {
         print(
             "Lazy channel loading, preview preservation, backup sync, duplicate-page recovery and partial-load saves passed"
         )
+    }
+
+    /// Each block reproduces one review finding against the only copy of a person's history.
+    private static func checkReviewFindings() throws {
+        let fs = FileManager.default
+        let base = fs.temporaryDirectory.appendingPathComponent("review-\(UUID().uuidString)")
+        defer { try? fs.removeItem(at: base) }
+        var failures: [String] = []
+        func expect(_ condition: Bool, _ message: String) {
+            if !condition { failures.append(message) }
+        }
+        func fresh(_ name: String) throws -> URL {
+            let root = base.appendingPathComponent(name)
+            try fs.createDirectory(at: root, withIntermediateDirectories: true)
+            return root.appendingPathComponent("workspace.json")
+        }
+        func quiet() -> Workspace {
+            var ws = Workspace(makeChannel(name: "General", turnCount: 40, draft: "Home"))
+            ws.channels.append(makeChannel(name: "Studio", turnCount: 40))
+            ws.channels.append(makeChannel(name: "Travel", turnCount: 40))
+            return ws
+        }
+        func pageLists(_ file: URL) throws -> [[String]] {
+            let index = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+            return index["pages"] as! [[String]]
+        }
+        func corruptCopies(_ file: URL) throws -> [URL] {
+            let folder = file.deletingLastPathComponent()
+            return try fs.contentsOfDirectory(atPath: folder.path).filter { $0.contains(".corrupt") }
+                .map { folder.appendingPathComponent($0) }
+        }
+        func answered(_ prompt: String) -> Turn {
+            var worker = Worker(title: "Blot", instructions: [prompt])
+            worker.phase = .finished
+            worker.answer = "Answer to " + prompt
+            return Turn(prompt: prompt, workers: [worker])
+        }
+
+        // 1. A second save after appending to a deferred channel must keep its earlier pages.
+        do {
+            let file = try fresh("append-twice")
+            let ws = quiet()
+            try Archive(file: file).save(ws)
+            let archive = Archive(file: file)
+            var state = try archive.loadRecovering(lazyThreshold: 1).workspace
+            state.channels[2].turns.append(answered("Late question"))
+            try archive.save(state)
+            let last = state.channels[2].turns.count - 1
+            state.channels[2].turns[last].workers[0].answer = "Edited answer"
+            try archive.save(state)
+            let saved = try Archive(file: file).load()
+            expect(saved.channels[2].turns.count == 41, "second save after append dropped deferred history")
+            expect(
+                Array(saved.channels[2].turns.prefix(40)) == ws.channels[2].turns,
+                "append to a deferred channel rewrote its earlier pages")
+            expect(saved.channels[2].turns.last?.workers[0].answer == "Edited answer", "edited turn not saved")
+        }
+
+        // 2. A strict reload on the same archive must not turn deferred channels into empty ones.
+        do {
+            let file = try fresh("strict-after-lazy")
+            let ws = quiet()
+            try Archive(file: file).save(ws)
+            let archive = Archive(file: file)
+            var state = try archive.loadRecovering(lazyThreshold: 1).workspace
+            _ = try archive.load()
+            state.channels[0].draft = "Typed after a verification reload"
+            try archive.save(state)
+            let saved = try Archive(file: file).load()
+            expect(
+                saved.channels[1].turns == ws.channels[1].turns && saved.channels[2].turns == ws.channels[2].turns,
+                "saving a lazily loaded workspace after load() erased deferred channels")
+        }
+
+        // 3. An index written before summaries existed must keep blocked and running work visible.
+        do {
+            let file = try fresh("no-summaries")
+            var ws = quiet()
+            ws.channels[1].turns[5].workers[0].phase = .blocked
+            ws.channels[1].turns[5].workers[0].note = "Approve the draft"
+            ws.channels[2].turns[7].workers[0].phase = .running
+            let writer = Archive(file: file)
+            try writer.save(ws)
+            var index = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+            index.removeValue(forKey: "summaries")
+            try JSONSerialization.data(withJSONObject: index).write(to: file)
+            try fs.removeItem(at: writer.backupFile)
+            let loaded = try Archive(file: file).loadRecovering(lazyThreshold: 1).workspace
+            expect(
+                loaded.attention(at: Date()).contains { $0.id.channelID == ws.channels[1].id },
+                "blocked work in an index without summaries vanished from Needs you")
+            expect(
+                loaded.channels[2].turns.count == 40 && loaded.channels[2].turns[7].workers[0].phase == .paused,
+                "running work in an index without summaries was not reconciled at launch")
+        }
+
+        // 4. Every reader sees the full history of a deferred channel.
+        do {
+            let file = try fresh("readers")
+            var ws = quiet()
+            ws.channels[2].sharingGrant = UUID()
+            try Archive(file: file).save(ws)
+            let loaded = try Archive(file: file).loadRecovering(lazyThreshold: 1).workspace
+            let turn = ws.channels[1].turns[3].id
+            expect(
+                loaded.reminderDestination(turn) == .request(channel: ws.channels[1].id),
+                "a reminder for a deferred channel resolved as unavailable")
+            expect(
+                loaded.results(in: loaded.channels[0].id, matching: "Travel answer 17").count == 1,
+                "shared answers in a deferred channel were not found")
+            expect(
+                !SidebarSearch(loaded, query: "Travel answer 17").matches().isEmpty,
+                "sidebar search skipped a deferred channel")
+            expect(loaded.channels[1].workers.count == 40, "workers of a deferred channel were not listed")
+            let exported = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(loaded))
+            expect(
+                exported.channels[1].turns == ws.channels[1].turns,
+                "encoding a workspace left out the history of a deferred channel")
+            var removing = loaded
+            let removed = removing.channels[1].turns
+            removing.remove(ws.channels[1].id)
+            expect(removed.count == 40, "deleting a deferred channel did not report its turns")
+        }
+
+        // 5. Recovery in one channel must not silently drop valid turns elsewhere.
+        do {
+            let file = try fresh("sanitize")
+            var ws = quiet()
+            ws.channels[0].turns.insert(Turn(prompt: "A note with no reply", workers: []), at: 3)
+            try Archive(file: file).save(ws)
+            let bad = file.appendingPathExtension("pages").appendingPathComponent(try pageLists(file)[1][1] + ".json")
+            try Data("{".utf8).write(to: bad)
+            let loaded = try Archive(file: file).loadRecovering()
+            expect(loaded.recovery?.droppedPages == 1, "corrupt page was not reported")
+            expect(
+                loaded.workspace.channels[0].turns == ws.channels[0].turns,
+                "recovery removed a valid turn from an undamaged channel")
+            let saved = try Archive(file: file).load()
+            expect(saved.channels[0].turns == ws.channels[0].turns, "recovery saved an undamaged channel with a turn missing")
+        }
+
+        // 6. A damaged backup index is copied before page rebuild replaces it.
+        do {
+            let file = try fresh("backup-copy")
+            let archive = Archive(file: file)
+            try archive.save(quiet())
+            let whole = try Data(contentsOf: archive.backupFile)
+            let cut = Data(whole.prefix(whole.count / 2))
+            try cut.write(to: archive.backupFile)
+            try Data("not json".utf8).write(to: file)
+            let loaded = try Archive(file: file).loadRecovering()
+            expect(loaded.workspace.channels.count == 3, "page rebuild lost a channel")
+            let copies = try corruptCopies(file).map { try Data(contentsOf: $0) }
+            expect(copies.contains(cut), "damaged workspace.json.backup was replaced without a .corrupt copy")
+        }
+
+        // 7. Relaunching while the repaired index cannot be written keeps one copy per damaged file.
+        do {
+            let file = try fresh("repeat")
+            try Archive(file: file).save(quiet())
+            let bad = file.appendingPathExtension("pages").appendingPathComponent(try pageLists(file)[1][0] + ".json")
+            try Data("{".utf8).write(to: bad)
+            let before = try Data(contentsOf: file)
+            for _ in 0..<3 {
+                let full = Archive(file: file) { data, destination, options in
+                    guard destination.lastPathComponent.contains(".corrupt") else {
+                        throw CocoaError(.fileWriteOutOfSpace)
+                    }
+                    try data.write(to: destination, options: options)
+                }
+                let loaded = try full.loadRecovering()
+                expect(loaded.recovery?.droppedPages == 1, "damaged page not reported on relaunch")
+            }
+            expect(try corruptCopies(file).count == 1, "each relaunch added another .corrupt copy of the same bytes")
+            expect(try Data(contentsOf: file) == before, "failed repair changed the committed index")
+        }
+
+        // 8. A deferred channel never shows a draft or notice that no longer exists.
+        do {
+            let file = try fresh("preview")
+            var ws = quiet()
+            ws.channels[2].draft = "Half a thought"
+            let archive = Archive(file: file)
+            try archive.save(ws)
+            ws.channels[2].draft = ""
+            try archive.save(ws)
+            let loaded = try Archive(file: file).loadRecovering(lazyThreshold: 1).workspace
+            expect(
+                loaded.channels[2].preview == "Travel answer 39",
+                "deferred channel showed a stale preview: " + loaded.channels[2].preview)
+            expect(loaded.channels[1].preview == "Studio answer 39", "deferred channel showed another preview")
+        }
+
+        // 9. A backup written by a newer version is never replaced by a rebuild.
+        do {
+            let file = try fresh("newer-backup")
+            let archive = Archive(file: file)
+            try archive.save(quiet())
+            var index = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+            index["format"] = 3
+            let newer = try JSONSerialization.data(withJSONObject: index)
+            try newer.write(to: archive.backupFile)
+            try Data("not json".utf8).write(to: file)
+            do {
+                _ = try Archive(file: file).loadRecovering()
+                expect(false, "a newer backup index was ignored and rebuilt over")
+            } catch {}
+            expect(try Data(contentsOf: archive.backupFile) == newer, "a newer backup index was overwritten")
+        }
+
+        // 10. A page that cannot be read right now is not damage. Refuse to load and change nothing.
+        do {
+            let file = try fresh("unreadable")
+            try Archive(file: file).save(quiet())
+            let pages = file.appendingPathExtension("pages")
+            let locked = try pageLists(file)[0][0] + ".json"
+            let names = Set(try fs.contentsOfDirectory(atPath: pages.path))
+            let index = try Data(contentsOf: file)
+            let archive = Archive(
+                file: file,
+                readData: { url in
+                    if url.lastPathComponent == locked { throw CocoaError(.fileReadNoPermission) }
+                    return try Data(contentsOf: url)
+                })
+            do {
+                _ = try archive.loadRecovering()
+                expect(false, "an unreadable page was dropped as if it were corrupt")
+            } catch {}
+            expect(try corruptCopies(file).isEmpty, "an unreadable page was reported as damaged")
+            expect(
+                try Data(contentsOf: file) == index && Set(try fs.contentsOfDirectory(atPath: pages.path)) == names,
+                "an unreadable page changed the archive")
+            let later = try Archive(file: file).load()
+            expect(later.channels[0].turns.count == 40, "history was lost after a temporary read failure")
+        }
+
+        // 11. Nothing is replaced when the copy of a damaged file cannot be written.
+        do {
+            let file = try fresh("no-room-for-copy")
+            try Archive(file: file).save(quiet())
+            let pages = file.appendingPathExtension("pages")
+            let bad = pages.appendingPathComponent(try pageLists(file)[1][0] + ".json")
+            try Data("{".utf8).write(to: bad)
+            let names = Set(try fs.contentsOfDirectory(atPath: pages.path))
+            let index = try Data(contentsOf: file)
+            let archive = Archive(file: file) { data, destination, options in
+                if destination.lastPathComponent.contains(".corrupt") { throw CocoaError(.fileWriteOutOfSpace) }
+                try data.write(to: destination, options: options)
+            }
+            do {
+                _ = try archive.loadRecovering()
+                expect(false, "recovery continued without a copy of the damaged page")
+            } catch {}
+            expect(
+                try Data(contentsOf: file) == index && Set(try fs.contentsOfDirectory(atPath: pages.path)) == names,
+                "recovery replaced files without a copy of the damaged page")
+        }
+
+        for failure in failures { FileHandle.standardError.write(Data(("FAILED: " + failure + "\n").utf8)) }
+        assert(failures.isEmpty)
+        print("Deferred history, recovery copies, read failures and preview checks passed")
     }
 }
