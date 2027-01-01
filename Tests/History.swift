@@ -1521,6 +1521,37 @@ extension HistoryChecks {
         assert(restored.channel.id == other && restored.channel.draft == "Untouched")
         var scoped = restored.state
         let index = scoped.channels.firstIndex { $0.id == channel }!
+        var mixed = scoped.channels[index]
+        let match = mixed.repositoryCheck!.rows!.first!
+        var oldMatch = match
+        oldMatch.id = String(repeating: "d", count: 40)
+        oldMatch.reviewedBefore = true
+        var unrelated = match
+        unrelated.id = String(repeating: "e", count: 40)
+        unrelated.title = "Other"
+        var second = match
+        second.id = String(repeating: "f", count: 40)
+        let rows = [oldMatch, match, unrelated, second]
+        mixed.repositoryCheck?.rows = rows
+        let focused = mixed.alertSelection(for: tap, owner: nil)!
+        assert(focused == [match.id, second.id])
+        assert(Evidence.showingFirst(focused, in: rows) == [match, second, oldMatch, unrelated])
+        assert(mixed.repositoryCheck?.rows == rows && mixed.selection == nil)
+        let portion = try SourceSelection(
+            repo: repo, rows: rows, selected: focused, range: history.range, incomplete: false)
+        assert(portion.limited && portion.items == [match, second])
+        assert(mixed.alertSelection(for: tap, owner: UUID()) == nil)
+        let wrong = ReminderTap(identifier: notice.identifier, attempt: UUID().uuidString)!
+        assert(mixed.alertSelection(for: wrong, owner: nil) == nil)
+        let broad = CheckAlert("", includeProblems: true)!
+        mixed.onReturn?.alert = broad
+        mixed.repositoryCheck?.alertID = broad.id
+        let broadTap = ReminderTap(identifier: notice.identifier, attempt: broad.id.uuidString)!
+        assert(mixed.alertSelection(for: tap, owner: nil) == nil)
+        assert(mixed.alertSelection(for: broadTap, owner: nil) == [match.id, unrelated.id, second.id])
+        mixed.repositoryCheck?.incomplete = true
+        assert(mixed.publicNotice(owner: nil)?.outcome == .partial)
+        assert(mixed.alertSelection(for: broadTap, owner: nil) == nil)
         scoped.channels[index].onReturn?.alert = nil
         assert(review.id.available(in: scoped, now: now))
         scoped.channels[index].repositoryCheck?.rows?[0].reviewedBefore = true

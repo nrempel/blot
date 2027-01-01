@@ -1243,6 +1243,12 @@ struct Evidence: Codable, Identifiable, Equatable {
     var pulls: PullReview?
     var reviewedBefore: Bool?
 
+    // Group only the displayed rows. Attachments and receipts retain source order.
+    static func showingFirst(_ ids: Set<String>, in rows: [Evidence]) -> [Evidence] {
+        guard !ids.isEmpty else { return rows }
+        return rows.filter { ids.contains($0.id) } + rows.filter { !ids.contains($0.id) }
+    }
+
     static func newCommitIDs(in rows: [Evidence]) -> Set<String> {
         Set(rows.lazy.filter { $0.reviewedBefore != true }.map(\.id))
     }
@@ -3443,6 +3449,14 @@ struct CheckAlert: Codable, Equatable {
 }
 
 extension Channel {
+    func alertSelection(for tap: ReminderTap, owner: UUID?) -> Set<String>? {
+        guard tap.publicCheck, selection == nil, let notice = publicNotice(owner: owner),
+            notice.check == tap.id, notice.rule == tap.attempt, notice.outcome == .changes,
+            let alert = onReturn?.alert, let rows = repositoryCheck?.rows
+        else { return nil }
+        return Set(rows.filter(alert.matches).map(\.id))
+    }
+
     func publicNotice(owner: UUID?) -> CheckAlert.Notice? {
         guard muteResults != true, archived != true, let permission = onReturn,
             permission.owner == owner, permission.onAppReturn == true, permission.repo == repo,

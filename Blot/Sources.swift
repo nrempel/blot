@@ -91,9 +91,10 @@ struct SourceReview: View {
         let range: String
         let window: DateInterval?
         let incomplete: Bool
+        var highlighted: Set<String> = []
     }
 
-    init(channel: Channel, owner: UUID?, continuing: String? = nil) {
+    init(channel: Channel, owner: UUID?, continuing: String? = nil, alert: ReminderTap? = nil) {
         channelID = channel.id
         let review = SourceDestination(channel, owner: owner)
         _destination = State(initialValue: review)
@@ -108,12 +109,13 @@ struct SourceReview: View {
         if let pending, !pending.active {
             _repo = State(initialValue: pending.repo)
             _dates = State(initialValue: .init(start: pending.window.start, through: pending.window.end))
-            _selection = State(initialValue: Set(pending.rows?.map(\.id) ?? []))
+            let focused = alert.flatMap { channel.alertSelection(for: $0, owner: owner) }
+            _selection = State(initialValue: focused ?? Set(pending.rows?.map(\.id) ?? []))
             if let rows = pending.rows {
                 _preview = State(
                     initialValue: Preview(
                         rows: rows, range: pending.range, window: pending.window,
-                        incomplete: pending.incomplete))
+                        incomplete: pending.incomplete, highlighted: focused ?? []))
             } else {
                 _problem = State(
                     initialValue: pending.message
@@ -749,8 +751,15 @@ struct SourceReview: View {
             Section { Text("GitHub returned no commits for this period on the default branch.") }
         } else {
             let matches = alertMatches(in: preview)
+            let prioritized = !preview.highlighted.isEmpty && preview.highlighted.count < preview.rows.count
             if preview.rows.count > 1 {
                 Section {
+                    if prioritized && selection == preview.highlighted && !choosingTitles {
+                        Button("Select all (\(preview.rows.count))", systemImage: "checkmark.circle") {
+                            selection = Set(preview.rows.map(\.id))
+                            choosingTitles = false
+                        }.disabled(lookup != nil)
+                    }
                     if restoresQuestion, let phrase = destination.question?.changePhrase {
                         let suggested = Evidence.matchingTitles(phrase, in: preview.rows)
                         if suggested.isEmpty {
@@ -790,8 +799,8 @@ struct SourceReview: View {
                         .id(preview.range).disabled(lookup != nil)
                 }
             }
-            Section("Default branch") {
-                ForEach(preview.rows) { row in
+            Section(prioritized ? "Default branch · Alert matches first" : "Default branch") {
+                ForEach(Evidence.showingFirst(preview.highlighted, in: preview.rows)) { row in
                     HStack(alignment: .top, spacing: 12) {
                         Button {
                             if !selection.insert(row.id).inserted {

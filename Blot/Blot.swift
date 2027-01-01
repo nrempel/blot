@@ -185,6 +185,7 @@ struct Conversation: View {
     @State private var pageDestination: PageReview?
     @State private var showDocumentation = false
     @State private var reviewSource = false
+    @State private var sourceAlert: ReminderTap?
     @State private var searchConsent: SearchConsent?
     @State private var picker: TaskChoice?
     @State private var selectedBrowser: ReadStops?
@@ -419,8 +420,29 @@ struct Conversation: View {
         ) { proposal in
             RevisitSheet(review: proposal) { freshRepo = $0 }
         }
-        .sheet(isPresented: $reviewSource, onDismiss: { freshRepo = nil }) {
-            SourceReview(channel: store.channel, owner: store.state.owner, continuing: freshRepo)
+        .sheet(
+            isPresented: $reviewSource,
+            onDismiss: {
+                freshRepo = nil
+                sourceAlert = nil
+            }
+        ) {
+            if let sourceAlert,
+                store.identityMismatch || store.channel.selection != nil
+                    || store.state.publicDestination(for: sourceAlert) != store.channel.id
+            {
+                ContentUnavailableView {
+                    Label("Review unavailable", systemImage: "bell.slash")
+                } description: {
+                    Text("This check changed. Open the channel to review current changes.")
+                } actions: {
+                    Button("Close") { reviewSource = false }
+                }
+            } else {
+                SourceReview(
+                    channel: store.channel, owner: store.state.owner, continuing: freshRepo,
+                    alert: sourceAlert)
+            }
         }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(item: $returnReview, onDismiss: finishReturnReview) { snapshot in
@@ -613,6 +635,7 @@ struct Conversation: View {
             path.removeAll()
             store.open(origin)
             freshRepo = nil
+            sourceAlert = tap
             reviewSource = true
             return
         }

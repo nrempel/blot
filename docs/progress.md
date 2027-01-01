@@ -1784,3 +1784,9 @@ Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Con
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53163640553) passed on 2365927. Rechecked the [plan preview](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and [function guide](https://developers.openai.com/api/docs/guides/function-calling). Blot keeps its one-function budget. A worker can now compare an arithmetic mean with a median and compute the percentage difference in the same worksheet. Both receipts preserve input order so a reader can check the original numbers.
 
 Local scripts/test.sh, strict lint and project checks passed. Tests covered a linked comparison, negative and repeated values, the maximum input size, an even median with seven decimal places and rejection of rounded or oversized intermediate inputs. No hosted simulator run. Check the original operands, VoiceOver and actual model tool selection in the private walkthrough.
+
+## Open a change alert on the evidence that triggered it
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53164422877) passed on 792151d. A notification for a complete public history check now opens with matching new changes first and only those selected. A rule without a phrase selects all new changes. A partial check keeps every available row in view and selected. Direct channel reviews retain their original order and selection. The notification never attaches, acknowledges or sends a result.
+
+Local scripts/test.sh, Swift parsing, strict lint and project checks passed. Controlled tests covered a restored alert, mixed titles, previously reviewed matches, ordering, a narrowed attachment with partial coverage, a replacement rule, wrong owner and partial results. Verify notification delivery after relaunch on iPhone and review the selection, VoiceOver order, Select all and cancellation in the next private walkthrough.
