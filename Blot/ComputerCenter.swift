@@ -182,7 +182,13 @@ struct ComputerSetup: Identifiable, Equatable {
     /// and stopped only when the user chooses that.
     func disconnect(stopping: Bool) async -> String? {
         if stopping {
-            for task in openTasks { await stop(task.id) }
+            let ids = openTasks.map(\.id)
+            for id in ids { await stop(id) }
+            // Without the key the person could not retry an unconfirmed stop.
+            if ids.contains(where: { task($0)?.remote == .uncertain }) {
+                return
+                    "OpenAI didn’t confirm every stop, so the key was kept. Stop again, or delete the key only."
+            }
         }
         do { try services.keys.delete() } catch {
             return "Couldn’t delete the key from Keychain. Unlock the iPhone and try again."
