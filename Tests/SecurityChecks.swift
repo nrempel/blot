@@ -102,9 +102,9 @@ struct SecurityChecks {
                     String.UnicodeScalarView(code.unicodeScalars.map { Unicode.Scalar(0xE0000 + $0.value)! }))
                 + "\u{E007F}"
         }
-        let flags = flag("gbeng") + " " + flag("gbsct") + override
-        assert(Untrusted.visible(flags) == flag("gbeng") + " " + flag("gbsct"))
-        for code in ["gb", "ignoreme", "GBENG", "gb eng"] {
+        let flags = flag("gbeng") + " " + flag("gbsct") + flag("gbwls") + override
+        assert(Untrusted.visible(flags) == flag("gbeng") + " " + flag("gbsct") + flag("gbwls"))
+        for code in ["gb", "ignoreme", "GBENG", "gb eng", "usca", "abcde", "gbengx"] {
             assert(Untrusted.visible(flag(code) + override) == "\u{1F3F4}")
         }
         assert(Untrusted.visible("\u{1F3F4}" + tags + override) == "\u{1F3F4}")

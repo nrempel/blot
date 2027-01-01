@@ -24,13 +24,13 @@ enum Untrusted {
             let scalar = scalars[index]
             index += 1
             if !hidden(scalar) { kept.append(scalar) }
-            // A regional flag is a black flag, three to six tag letters or
-            // digits and a closing tag. Without them every such flag is the same.
+            // England, Scotland and Wales are a black flag, five tag letters and
+            // a closing tag. These are the only flags iOS draws from tags.
             guard scalar.value == 0x1F3F4 else { continue }
-            let code = scalars[index...].prefix {
-                (0xE0030...0xE0039).contains($0.value) || (0xE0061...0xE007A).contains($0.value)
-            }
-            guard (3...6).contains(code.count), code.endIndex < scalars.count,
+            let code = scalars[index...].prefix { (0xE0061...0xE007A).contains($0.value) }
+            let letters = String(
+                String.UnicodeScalarView(code.compactMap { Unicode.Scalar($0.value - 0xE0000) }))
+            guard ["gbeng", "gbsct", "gbwls"].contains(letters), code.endIndex < scalars.count,
                 scalars[code.endIndex].value == 0xE007F
             else { continue }
             kept.append(contentsOf: scalars[index...code.endIndex])
