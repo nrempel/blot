@@ -382,6 +382,49 @@ extension Inference {
         print("A session wait preserves new drafts, blocks retries and expires without sending")
     }
 
+    private static func checkAccountPickerGrant() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let hub = WorkspaceHub(defaults: defaults, root: folder)
+        let second = Account(slot: AccountSlot(id: UUID()))
+        await second.confirm()
+        let history = Store(localFolder: folder, account: second)
+        try await history.validateOwner()
+        history.state.planPause = .access
+        history.channel.draft = "Second account only"
+        assert(history.save())
+        try await hub.activate(second, afterSignIn: true)
+        let opened = hub.current
+        var milestones = [SessionMilestone]()
+        opened.recordCatalogMilestone = { milestones.append($0) }
+        let model = Model(slug: "second", displayName: "Second", visibility: "list")
+        await opened.loadAccount { account in
+            assert(account === second)
+            return [model]
+        }
+        try await Responses.waitFor { !opened.loading }
+        assert(
+            opened.planReady && opened.state.planPause == nil && opened.channel.draft == "Second account only"
+        )
+        assert(milestones == [.modelsLoaded, .planConnected])
+        opened.state.planPause = .access
+        await opened.loadAccount { _ in fatalError("Reused a previous sign-in") }
+        assert(opened.suspended && milestones.count == 2)
+        opened.state.planPause = .limit
+        assert(opened.save())
+        try await hub.activate(Account())
+        try await hub.activate(second, afterSignIn: true)
+        await hub.current.loadAccount { _ in fatalError("Switched around a usage pause") }
+        assert(hub.current.state.planPause == .limit && hub.current.channel.draft == "Second account only")
+        assert(Responses.calls.isEmpty)
+        print("Account picker checks a new grant once without lifting a usage pause")
+    }
+
     private static func checkModelRecovery() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -478,6 +521,7 @@ extension Inference {
     }
 
     static func run() async throws {
+        try await checkAccountPickerGrant()
         try await checkModelRecovery()
         try await checkModelChoice()
         try await checkPlanDelay()

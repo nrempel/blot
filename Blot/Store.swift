@@ -1679,13 +1679,19 @@ final class Store: ObservableObject {
         identityMismatch = false
     }
 
+    // The account picker finishes authorization before SwiftUI presents the new store.
+    // Consume this once, on the first load of that workspace. Never persist it.
+    fileprivate var activationOwner: UUID?
+
     func loadAccount(
-        afterSignIn: Bool = false,
+        afterSignIn signedInHere: Bool = false,
         loadModels: @escaping (Account) async throws -> [Model] = {
             try await Inference(account: $0).catalog()
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
+        let afterSignIn = signedInHere || (activationOwner != nil && activationOwner == state.owner)
+        activationOwner = nil
         cancelCatalog()
         loading = true
         do {
@@ -4333,7 +4339,7 @@ final class Store: ObservableObject {
         return true
     }
 
-    func activate(_ candidate: Account) async throws {
+    func activate(_ candidate: Account, afterSignIn: Bool = false) async throws {
         let previous = current
         guard previous.canSwitch, candidate.slot != previous.account.slot,
             try await candidate.status().planLabel != nil, !Task.isCancelled,
@@ -4347,6 +4353,7 @@ final class Store: ObservableObject {
             previous.canSwitch, !Task.isCancelled
         else { throw Problem.login }
         guard previous.retire() else { throw Problem("Couldn’t save the current workspace. Check storage.") }
+        if afterSignIn { next.activationOwner = next.state.owner }
         defaults.set(candidate.slot.key, forKey: Self.key)
         current = next
     }

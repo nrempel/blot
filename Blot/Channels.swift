@@ -1361,7 +1361,7 @@ struct AccountPicker: View {
                 defer { loading = false }
                 do {
                     _ = try result.get()
-                    try await hub.activate(candidate)
+                    try await hub.activate(candidate, afterSignIn: true)
                 } catch {
                     if !(error is CancellationError) {
                         problem =
