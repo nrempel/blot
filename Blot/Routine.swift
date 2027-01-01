@@ -9,10 +9,26 @@ enum WritingPreference {
         "dm", "ping", "remind", "cancel", "unsubscribe",
     ]
     private static let phrases = [
-        "post to ", "post it", "post this", "post on ", "book a ", "book the ", "open a pull request",
-        "open a pr",
-        "file an issue", "create an issue", "on my behalf", "without asking", "message them", "text them",
+        "post to ", "post it", "post this", "post on ", "post the ", "book a ", "book the ",
+        "open a pull request", "open a pr", "create a pull request", "create a pr", "file an issue",
+        "create an issue", "close the issue", "close an issue", "close the pr", "close the pull request",
+        "push to ", "push the ", "push it", "push this", "commit and push", "reply to ", "slack it",
+        "slack this", "slack them", "on my behalf", "without asking", "message them", "text them",
         "tell them", "let them know", "go ahead and", "automatically",
+    ]
+    private static let autoVerbs: Set<String> = verbs.union(["post", "reply", "push"])
+    private static let nounCompounds: [String: Set<String>] = [
+        "email": [
+            "subject", "subjects", "line", "lines", "header", "headers", "body", "format", "template",
+            "draft", "drafts", "style", "address", "addresses", "thread", "threads", "preview",
+        ],
+        "e-mail": [
+            "subject", "subjects", "line", "lines", "header", "headers", "body", "format", "template",
+            "draft", "drafts", "style", "address", "addresses", "thread", "threads", "preview",
+        ],
+        "merge": ["request", "requests", "commit", "commits", "conflict", "conflicts", "title", "titles"],
+        "deploy": ["log", "logs", "note", "notes", "status", "date", "time", "summary"],
+        "publish": ["date", "time"],
     ]
 
     /// The first word or phrase that asks Blot to act rather than to write.
@@ -21,13 +37,32 @@ enum WritingPreference {
         if let phrase = phrases.first(where: { lower.contains($0) }) {
             return phrase.trimmingCharacters(in: .whitespaces)
         }
-        // Any of these words asks for an action unless a determiner makes it
-        // a noun, as in “the email subject line” or “each merge request”.
+        // Any of these words asks for an action unless a determiner or noun
+        // compound makes it a noun, as in “the email subject line”, “email
+        // subject first”, or “quote merge request titles”.
         for clause in lower.split(whereSeparator: { ".!;:,\n".contains($0) }) {
-            var previous: String?
-            for word in clause.split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init) {
-                if verbs.contains(word), !(previous.map(determiners.contains) ?? false) { return word }
-                previous = word
+            let words = clause.split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init)
+            for (index, word) in words.enumerated() {
+                let previous = index > 0 ? words[index - 1] : nil
+                let next = index + 1 < words.count ? words[index + 1] : nil
+                let afterDeterminer = previous.map(determiners.contains) ?? false
+                if word.contains("-"), word != "e-mail" {
+                    let parts = word.split(separator: "-").map(String.init)
+                    if parts.count >= 2, parts[0] == "auto",
+                        parts.dropFirst().contains(where: autoVerbs.contains)
+                    {
+                        return word
+                    }
+                    if parts.count >= 2, parts.dropFirst().contains(where: verbs.contains), !afterDeterminer {
+                        return word
+                    }
+                    continue
+                }
+                if verbs.contains(word), !afterDeterminer,
+                    !(next.map({ nounCompounds[word]?.contains($0) ?? false }) ?? false)
+                {
+                    return word
+                }
             }
         }
         return nil
@@ -76,13 +111,35 @@ struct RoutineSummary: Equatable {
         tap = "Tap the notification, check the request in \(channel) and send it. Nothing runs until you do."
     }
 
+    private static let changeQualifiers = [
+        "only bother me if something changed",
+        "only bother me when something changes",
+        "only if something changed",
+        "only when something changes",
+        "if something changed",
+    ]
+
+    static func stripChangeQualifier(from phrase: String) -> String {
+        for qualifier in changeQualifiers {
+            for separator in [". ", ", ", " "] {
+                let suffix = separator + qualifier
+                if phrase.hasSuffix(suffix) {
+                    return String(phrase.dropLast(suffix.count))
+                }
+            }
+        }
+        return phrase
+    }
+
     static func onlyOnChange(_ draft: String) -> Bool {
         let lower = draft.lowercased()
-        return [
-            "only bother me", "only if something changed", "if something changed",
-            "only when something changes",
-        ]
-        .contains(where: lower.contains)
+        return changeQualifiers.contains(where: lower.contains) || lower.contains("only bother me")
+    }
+
+    static func nextRun(_ date: Date, in zone: TimeZone) -> String {
+        let time = date.formatted(
+            Date.FormatStyle(timeZone: zone).weekday().month().day().hour().minute().timeZone())
+        return "When you tap the reminder after \(time)"
     }
 }
 

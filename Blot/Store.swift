@@ -3905,6 +3905,27 @@ final class Store: ObservableObject {
         state = next
     }
 
+    /// Update or clear the current channel's writing preference from channel details.
+    /// Applies the same action-request guard as `changePreference(_:text:undo:)`.
+    func setChannelPreference(_ text: String) throws {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !locked, !away, !sourceTour, !identityMismatch,
+            value.isEmpty || channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { throw Problem("Reopen the channel to update its writing preference.") }
+        if !value.isEmpty, WritingPreference.action(in: value) != nil {
+            throw Problem(WritingPreference.rejected)
+        }
+        guard value != channel.preference else { return }
+        var next = state
+        next.channels[index].setPreference(value)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the preference. Check available storage.")
+        }
+        state = next
+    }
+
     /// Saving and editing a specialist never starts work. Only the explicit
     /// fields from the editor survive, never the source thread or its grants.
     func editSpecialist(

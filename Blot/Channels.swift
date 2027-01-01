@@ -878,6 +878,8 @@ struct Details: View {
     @State private var newName = ""
     @State private var archive = false
     @State private var remove = false
+    @State private var preferenceDraft = ""
+    @State private var preferenceIssue: String?
     private var home: Bool { store.channel.id == store.state.channels.first?.id }
 
     @ViewBuilder private var channelSettings: some View {
@@ -920,21 +922,42 @@ struct Details: View {
     }
 
     @ViewBuilder private var preferenceSettings: some View {
-        TextField(
-            "Writing preference for this channel",
-            text: Binding(
-                get: { store.channel.preference }, set: { store.channel.setPreference($0) }),
-            axis: .vertical)
+        let trimmed = preferenceDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let blocked = !trimmed.isEmpty && WritingPreference.action(in: trimmed) != nil
+        TextField("Writing preference for this channel", text: $preferenceDraft, axis: .vertical)
+            .onChange(of: preferenceDraft) { _, _ in preferenceIssue = nil }
+        Text(WritingPreference.scope(store.channel.name) + " " + WritingPreference.limit)
+            .font(.footnote).foregroundStyle(.secondary)
+        if blocked {
+            Label(WritingPreference.rejected, systemImage: "hand.raised")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if let preferenceIssue {
+            Label(preferenceIssue, systemImage: "exclamationmark.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if trimmed != store.channel.preference {
+            Button(trimmed.isEmpty ? "Forget preference" : "Save preference") {
+                do {
+                    try store.setChannelPreference(trimmed)
+                    preferenceIssue = nil
+                } catch { preferenceIssue = error.localizedDescription }
+            }
+            .disabled(blocked)
+        }
         if let source = store.channel.preferenceSource {
             Button("View original correction", systemImage: "arrow.turn.up.left") {
                 destination = source
                 dismiss()
             }
         }
-        if !store.channel.preference.isEmpty {
+        if !store.channel.preference.isEmpty && trimmed == store.channel.preference {
             Button("Forget preference") {
-                store.channel.setPreference("")
-                store.save()
+                do {
+                    try store.setChannelPreference("")
+                    preferenceDraft = ""
+                    preferenceIssue = nil
+                } catch { preferenceIssue = error.localizedDescription }
             }
         }
     }
@@ -1034,7 +1057,9 @@ struct Details: View {
 
     @ViewBuilder private var connections: some View {
         if store.tour {
-            Section { savedChecks }
+            if store.channel.commitChecks?.isEmpty == false {
+                Section { savedChecks }
+            }
         } else {
             Section {
                 Button(
@@ -1140,6 +1165,11 @@ struct Details: View {
             localStorage
         }
         .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
+        .onAppear { preferenceDraft = store.channel.preference }
+        .onChange(of: store.channel.preference) { _, value in
+            preferenceDraft = value
+            preferenceIssue = nil
+        }
         .toolbar { Button("Done") { dismiss() } }
         .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
         .alert("Rename channel", isPresented: $rename) {

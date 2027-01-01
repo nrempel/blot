@@ -351,9 +351,7 @@ struct ReminderSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Next run").font(.subheadline.weight(.semibold))
                 if let next = trigger.nextTriggerDate() {
-                    let time = next.formatted(
-                        Date.FormatStyle(timeZone: zone).weekday().month().day().hour().minute())
-                    Text("When you tap the reminder after \(time)")
+                    Text(RoutineSummary.nextRun(next, in: zone))
                 } else {
                     Text("Choose a future time.")
                 }
