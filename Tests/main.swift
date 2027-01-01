@@ -674,6 +674,7 @@ try checkSidebarSearch()
 try await checkSnapshots()
 try await checkSnapshotReceipt()
 try checkMembership()
+try await SyncChecks.run()
 
 // Optional remote checks run last so a network outage cannot mask local failures.
 do {

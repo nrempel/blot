@@ -112,6 +112,12 @@ Disconnect cancels active source workers and removes the repository binding. Pri
 
 **Save selection to Files** writes the selected types and text to a plain-text JSON file, including any private text you selected. The file provider you choose can synchronize it. Blot does not encrypt, track or delete exported copies. Import reads one file of up to 64 KB for review. Anyone can edit the file, so inspect the text before using it as a role. Deleting the file leaves copies in Blot intact and deleting a channel leaves exported files intact.
 
+## Optional iCloud sync
+
+Off by default. When you turn it on under the channel title, Blot copies channel names, messages, drafts and channel briefs to your private iCloud database and merges them with your other devices. ChatGPT sign-in, connection credentials, attachments, browser snapshots, device tool results, permissions and reminders stay on each iPhone. Content is stored in encrypted record fields. Blot has no server and does not promise end-to-end encryption, which depends on your iCloud settings.
+
+Turning sync off keeps everything on the iPhone and can also delete the iCloud copy. Deleting a channel, message or brief entry while sync is on removes it from iCloud and your other devices. Losing iCloud, signing out of it or changing Apple Accounts never removes local history. See [how sync behaves](sync.md). Sync between two devices has not been verified yet.
+
 ## Storage and interruption
 
 **Move to new channel** relocates complete, independent questions and answers within this workspace. It preserves message IDs, dates, exclusions from reply context and the channel’s recent history and mute settings. Request reminders still point to the same messages. Sharing starts off. Drafts, permissions, roles and other brief entries stay in the original channel. An answer may quote earlier messages or private notes. Expand the exchange to review it before moving. Moving it cannot change copies already sent or shared.

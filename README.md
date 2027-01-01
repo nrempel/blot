@@ -74,7 +74,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. [iCloud sync](docs/sync.md) of history is optional, off by default and never includes sign-in. |
 | **Your time** | AI work runs in the foreground. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
@@ -91,7 +91,7 @@ Blot doesn’t provision a hosted computer, run scheduled investigations while c
 
 </details>
 
-[Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Verify sign-in](docs/verify-sign-in.md)
+[Privacy and recovery](docs/privacy.md) · [Optional iCloud sync](docs/sync.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Run locally
 
@@ -110,6 +110,8 @@ open Blot.xcodeproj
 **Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations. To check each Milestone 1 step with your own account, in the Simulator and then on a physical iPhone, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md).
 
 For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own reverse DNS identifier. Select the same development team for **Blot** and **BlotShare**. The extension adds `.share` to that identifier. Register [an App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups) named `group.<your bundle identifier>` for both targets and refresh their provisioning profiles. For local development without App Groups, clear **Code Signing Entitlements** on both targets. Sharing then stays unavailable. See [the share check](docs/device-checks.md#share-from-another-app).
+
+Optional iCloud sync is compiled out of the default build. To try it, set **BLOT_ICLOUD_SYNC** to `YES` and create an iCloud container for your own bundle identifier. This needs a paid Apple Developer membership. See [sync setup](docs/sync.md#enable-sync-in-your-own-build). Sync between two devices has not been verified yet.
 
 ## Contribute
 

@@ -864,6 +864,7 @@ struct Details: View {
     @Binding var destination: UUID?
     @Binding var enablePlan: Bool
     @Binding var historyRequest: Revisit?
+    @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
@@ -1111,11 +1112,11 @@ struct Details: View {
         let name = store.channel.name
         let count = store.channel.runningCount
         return
-            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, brief entries and reminders. Data already sent to other services remains.\(browserWarning)"
+            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, brief entries and reminders. Data already sent to other services remains.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var clearTitle: String {
-        "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, brief and preferences? This won’t remove data already sent to services.\(browserWarning)"
+        "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, brief and preferences? This won’t remove data already sent to services.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var settingsForm: some View {
@@ -1128,6 +1129,7 @@ struct Details: View {
             history
             contextSettings
             connections
+            SyncSettingsRow()
             localStorage
         }
         .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)

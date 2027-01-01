@@ -27,6 +27,25 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
 assert entitlements == {"com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"]}
+# iCloud sync is opt-in at build time. A fresh clone builds without an iCloud capability or container.
+project_text = Path("Blot.xcodeproj/project.pbxproj").read_text()
+assert project_text.count("BLOT_ICLOUD_SYNC = NO;") == 2
+assert project_text.count('BLOT_ICLOUD_CONTAINER = "iCloud.$(BLOT_BUNDLE_ID)";') == 2
+assert project_text.count("BLOT_ENTITLEMENTS_NO = Share/Blot.entitlements;") == 2
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_ENTITLEMENTS_$(BLOT_ICLOUD_SYNC))";') == 2
+assert info["BlotCloudContainer"] == "$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))" and 'BLOT_CLOUD_NO = "";' in project_text
+cloud = plistlib.loads(Path("Blot/Cloud.entitlements").read_bytes())
+assert cloud == {
+    "com.apple.security.application-groups": ["group.$(BLOT_BUNDLE_ID)"],
+    "com.apple.developer.icloud-container-identifiers": ["$(BLOT_ICLOUD_CONTAINER)"],
+    "com.apple.developer.icloud-services": ["CloudKit"],
+}
+for source in Path("Blot").glob("*.swift"):
+    assert "iCloud.com." not in source.read_text(), source
+# Content fields go only into encrypted CloudKit values, and the transport stays behind the protocol.
+transport = Path("Blot/CloudSync.swift").read_text()
+assert transport.count('encryptedValues["payload"]') == 2 and 'stored["payload"]' not in transport
+assert "import CloudKit" not in Path("Blot/Sync.swift").read_text()
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False
 assert "CA92.1" in privacy["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]

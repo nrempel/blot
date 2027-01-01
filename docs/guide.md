@@ -1,6 +1,6 @@
 # Using Blot
 
-[Run the app](../README.md#run-locally) · [Check current limitations](../README.md#development-status) · [Privacy and recovery](privacy.md)
+[Run the app](../README.md#run-locally) · [Check current limitations](../README.md#development-status) · [Privacy and recovery](privacy.md) · [Optional iCloud sync](sync.md)
 
 ## Start with one channel
 
@@ -380,3 +380,11 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+
+## Use Blot on a second device
+
+History stays on your iPhone unless you turn on sync. Open the channel title and choose **iCloud sync**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
+
+Channels, messages, drafts and channel briefs then follow you. Work that is still running, attachments, reminders and sign-in stay on the device they belong to. If you edit the same draft on two devices, the newer text stays in the composer and the other appears in saved drafts. Deleting a channel, message or brief entry removes it from your other devices too, and the confirmation says so.
+
+Choose **Turn off iCloud sync** at any time. Everything stays on this iPhone. You can also delete the iCloud copy. See [how sync behaves](sync.md) and its current limits. Builds need an [iCloud container](sync.md#enable-sync-in-your-own-build) before this screen can be turned on, and sync between two devices is not verified yet.
