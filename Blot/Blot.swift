@@ -610,6 +610,39 @@ struct Conversation: View {
                 channels = false
                 path = []
             }
+            .onChange(of: intents.proactiveRoute, initial: true) { _, route in
+                guard let route else { return }
+                intents.proactiveRoute = nil
+                switch route {
+                case .workerThread(let workerRoute):
+                    dismissChannelPresentations()
+                    channels = false
+                    expanded.insert(workerRoute.turn)
+                    path = [workerRoute]
+                case .turn(_, let turnID):
+                    dismissChannelPresentations()
+                    channels = false
+                    path.removeAll()
+                    destination = turnID
+                case .followUp(_, let item):
+                    dismissChannelPresentations()
+                    channels = false
+                    path.removeAll()
+                    reminderItem = item
+                    brief = true
+                case .routine:
+                    dismissChannelPresentations()
+                    channels = false
+                    path.removeAll()
+                    if store.channel.repositoryCheck != nil {
+                        reviewSource = true
+                    } else {
+                        details = true
+                    }
+                case .resolved, .unavailable:
+                    break
+                }
+            }
             .sheet(
                 isPresented: $details,
                 onDismiss: {
@@ -796,39 +829,7 @@ struct Conversation: View {
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
         if tap.proactiveKind != nil {
-            switch store.state.proactiveRoute(for: tap) {
-            case .workerThread(let route):
-                focused = false
-                store.open(route.channel)
-                store.channel.anchor = route.turn
-                expanded.insert(route.turn)
-                path = [route]
-            case .turn(let channelID, let turnID):
-                focused = false
-                path.removeAll()
-                store.open(channelID)
-                store.channel.anchor = turnID
-                destination = turnID
-            case .followUp(let channelID, let item):
-                focused = false
-                path.removeAll()
-                store.open(channelID)
-                reminderItem = item
-                brief = true
-            case .routine(let channelID):
-                focused = false
-                path.removeAll()
-                store.open(channelID)
-                if store.channel.repositoryCheck != nil {
-                    reviewSource = true
-                } else {
-                    details = true
-                }
-            case .resolved(let message):
-                store.issue = message
-            case .unavailable:
-                store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
-            }
+            _ = intents.perform(.proactive(tap))
             return
         }
         let id = tap.id

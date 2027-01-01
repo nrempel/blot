@@ -110,7 +110,7 @@ struct QuietHours: Codable, Equatable {
 /// Identifiers and userInfo contain only opaque UUIDs; notification text never
 /// includes secrets, prompts, answers, or channel names by default.
 struct ProactiveNotification: Equatable, Hashable, Codable {
-    enum Kind: String, Codable, Equatable, Hashable {
+    enum Kind: String, Codable, Equatable, Hashable, Sendable {
         case workFinished = "work"
         case needsDecision = "decision"
         case dueReminder = "due"
@@ -174,7 +174,7 @@ struct ProactiveNotification: Equatable, Hashable, Codable {
 
 /// Deep-link destination resolved from a proactive notification tap against
 /// the current workspace. Never crosses accounts or reopens completed items.
-enum ProactiveRoute: Equatable {
+enum ProactiveRoute: Equatable, Sendable {
     case workerThread(WorkerRoute)
     case turn(channel: UUID, turn: UUID)
     case followUp(channel: UUID, item: UUID)

@@ -27,6 +27,7 @@ enum IntentRoute: Equatable, Sendable {
     case openChannel(UUID)
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
+    case proactive(ReminderTap)
 }
 
 enum IntentRouting {
@@ -111,6 +112,28 @@ enum IntentRouting {
             return store.openSettingIntentDraft(channel)
         case .whatNeedsMe:
             return true
+        case .proactive(let tap):
+            _ = applyProactive(tap, to: store)
+            return true
         }
+    }
+
+    @MainActor static func applyProactive(_ tap: ReminderTap, to store: Store) -> ProactiveRoute {
+        let route = store.state.proactiveRoute(for: tap)
+        switch route {
+        case .workerThread(let workerRoute):
+            store.open(workerRoute.channel)
+            store.channel.anchor = workerRoute.turn
+        case .turn(let channelID, let turnID):
+            store.open(channelID)
+            store.channel.anchor = turnID
+        case .followUp(let channelID, _), .routine(let channelID):
+            store.open(channelID)
+        case .resolved(let message):
+            store.issue = message
+        case .unavailable:
+            store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
+        }
+        return route
     }
 }

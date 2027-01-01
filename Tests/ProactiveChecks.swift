@@ -448,5 +448,17 @@ enum ProactiveChecks {
         await reloaded.flushProactiveReconcile()
         let expectedID = "proactive.due.\(dueFollowUp.reminderID.uuidString)"
         assert(autoCancelled.contains(expectedID))
+
+        // Proactive notification deep links reuse IntentRouting
+        var second = Channel(name: "Release")
+        var doneWorker = Worker(title: "Checks", instructions: ["Run checks"], note: "All green")
+        doneWorker.phase = .finished
+        let doneTurn = Turn(prompt: "Verify build", workers: [doneWorker])
+        second.turns = [doneTurn]
+        reloaded.state.channels.append(second)
+        let tap = ReminderTap(identifier: "proactive.work.\(doneTurn.id.uuidString)")!
+        assert(IntentRouting.apply(.proactive(tap), to: reloaded))
+        assert(reloaded.state.selected == second.id)
+        assert(reloaded.channel.anchor == doneTurn.id)
     }
 }
