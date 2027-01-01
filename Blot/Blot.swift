@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = IntentCoordinator.shared.hub
+    @StateObject private var github = GitHubConnections.app()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
@@ -18,9 +19,8 @@ struct BlotApp: App {
             Group {
                 if store.historyAvailable {
                     Conversation().id(store.account.slot)
-                        .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
-                            .primary
-                        )
+                        .environmentObject(hub).environmentObject(store).environmentObject(reminders)
+                        .environmentObject(github).tint(.primary)
                         .preferredColorScheme(
                             store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
                                 ? .dark : nil
@@ -42,6 +42,9 @@ struct BlotApp: App {
                         .onChange(of: store.state.selected) { _, _ in
                             if phase == .active { store.checkOnReturn() }
                         }
+                        .onChange(of: GitHubConnections.scope(store), initial: true) { _, _ in
+                            github.follow(store)
+                        }
                         .onReceive(
                             NotificationCenter.default.publisher(
                                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
@@ -51,6 +54,10 @@ struct BlotApp: App {
                         }
                         .onChange(of: phase, initial: true) { _, value in
                             if value == .active {
+                                // Retry an unreadable list or an unfinished disconnect after unlock.
+                                github.reload()
+                                github.tidy()
+                                github.follow(store)
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
