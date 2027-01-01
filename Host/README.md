@@ -121,6 +121,8 @@ If the host misses the time by more than one minute, the next check records a mi
 
 During automatic status checks, **Reconnecting…** means Blot is trying to read the same job after a temporary network or host failure. It can try twice more per watch, after one and three seconds, while access is valid. This never repeats a start, stop, scroll or handback. If the connection stays down, check the original job once the computer is reachable.
 
+After the computer confirms a schedule, open **Channels → Scheduled reads**. The next read appears first. Tap its domain and local time to return to the original channel. A due time alone cannot confirm that the browser started. If the status goes stale, look in **Needs you**. Checking the list never contacts the computer.
+
 Open **Channels → Working** to see the page domain and confirmation time while the host reports a running browser. Tap to return to the original channel. A scheduled or accepted job alone does not count as running. A lost stop confirmation appears in Needs you immediately. An unconfirmed start or stale status appears after 90 seconds. A confirmed schedule has the same grace period after its due time. The timer only changes the local display. Open the original channel and check the same job. If the grant expired, reconnect with a new code for that ID. The last confirmation time records when Blot received a status, which may differ from when the computer fetched the page.
 
 Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.

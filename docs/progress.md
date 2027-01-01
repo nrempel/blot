@@ -1422,3 +1422,9 @@ Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cove
 The task picker now freezes automatic history and shared background when opened. A correction uses the selected worker’s latest text. If another eligible answer finishes, **Review with new answers** opens a fresh review for a new question. Withdrawing previously included context prevents dispatch before cancellation of an active worker.
 
 Local Swift checks inspected outgoing messages for a new question, a correction and an explicit refresh followed by a second completion. Both withdrawal paths preserved the draft and kept the target running. All 19 host checks, lint, parsing and project checks passed. Pending native checks include VoiceOver focus, large text and the transition to review. No live inference or screenshot tour.
+
+## Find work scheduled on a paired computer
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53121895762) passed on 06bf69e. In the developer browser flow, Channels now groups confirmed future reads under **Scheduled reads**, earliest first. The rows show the channel, public domain and local time with zone. A due read awaits confirmation before the existing stale-status check moves it to Needs you. Opening a row returns to the original channel, with the original job and account checked again.
+
+Local Swift checks covered unconfirmed requests, relaunch, time order across channels, stop requests, account and archive changes, and the 90-second transition. All 19 host tests, Swift lint, parsing and project checks passed. Pending native checks include Dynamic Type, time zone, VoiceOver and tapping a row while a result arrives. No hosted tour or new remote permissions.

@@ -251,6 +251,7 @@ import Foundation
         computer: host, scheduledFor: due)
     queued.channel.draft = "Keep"
     try queued.reserveSnapshot(later)
+    assert(queued.state.scheduledReads(at: now).isEmpty)
     func scheduled(_ status: String, _ date: Int) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "id": later.id.uuidString, "url": article, "status": status, "scheduledFor": date,
@@ -266,6 +267,34 @@ import Foundation
     assert(returnedLater.state.sidebar(at: now).reads.isEmpty)
     let checkAt = later.scheduledDate!.addingTimeInterval(90)
     assert(returnedLater.state.attention(at: checkAt.addingTimeInterval(-1)).isEmpty)
+    do {
+        let reads = returnedLater.state.scheduledReads(at: now)
+        assert(reads.count == 1 && reads[0].source == URL(string: article)?.host)
+        let target = reads[0].id
+        assert(target.channelID == later.channel && target.available(in: returnedLater.state, now: now))
+        assert(!reads[0].status.contains("Awaiting"))
+        let waiting = returnedLater.state.scheduledReads(at: checkAt.addingTimeInterval(-1))
+        assert(waiting.first?.status.contains("Awaiting confirmation") == true)
+        assert(returnedLater.state.scheduledReads(at: checkAt).isEmpty)
+        var changed = returnedLater.state
+        changed.channels[0].snapshotStopPending = later.id
+        assert(changed.scheduledReads(at: now).isEmpty)
+        changed.channels[0].snapshotStopPending = nil
+        changed.channels[0].archived = true
+        assert(changed.scheduledReads(at: now).isEmpty && !target.available(in: changed, now: now))
+        changed.channels[0].archived = nil
+        changed.owner = UUID()
+        assert(changed.scheduledReads(at: now).isEmpty && !target.available(in: changed, now: now))
+        changed.owner = later.owner
+        let earlier = Channel(name: "Second")
+        changed.channels.append(earlier)
+        changed.channels[1].snapshotJob = SnapshotJob(
+            id: UUID(), address: article, channel: earlier.id, owner: later.owner,
+            computer: host, scheduledFor: due - 100)
+        changed.channels[1].snapshotProgress = returnedLater.channel.snapshotProgress
+        assert(changed.scheduledReads(at: now).map { $0.id.channelID } == [earlier.id, later.channel])
+        print("Confirmed schedules survive relaunch and hand off to Needs you without implying execution")
+    }
     let overdue = returnedLater.state.attention(at: checkAt).first!
     assert(overdue.title == "Check scheduled read" && overdue.detail.contains("Last confirmed"))
     assert(overdue.id.available(in: returnedLater.state, now: checkAt))

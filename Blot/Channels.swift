@@ -49,6 +49,9 @@ struct Channels: View {
                             if !sidebar.active.isEmpty || !reads.isEmpty {
                                 activeWork(sidebar.active, reads: reads)
                             }
+                            if !store.identityMismatch {
+                                scheduledWork(at: max(time.date, Date.now))
+                            }
                         }
                         if query.isEmpty && !store.tour && !store.sourceTour {
                             if !store.identityMismatch,
@@ -156,30 +159,45 @@ struct Channels: View {
         return heading + "Blot will add the next follow-up for \(date.formatted()). \(notice)"
     }
 
+    private func readRows(_ reads: [ActiveRead]) -> some View {
+        ForEach(reads) { read in
+            Button {
+                selection = read.id
+                dismiss()
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: read.channel).font(.subheadline.weight(.semibold)).foregroundStyle(
+                            .secondary)
+                        Text(verbatim: read.source).font(.body.weight(.medium))
+                        Text(verbatim: read.status).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).privacySensitive()
+            .accessibilityHint("Open the original channel to check progress")
+        }
+    }
+
+    @ViewBuilder private func scheduledWork(at now: Date) -> some View {
+        let scheduled = store.state.scheduledReads(at: now)
+        if !scheduled.isEmpty {
+            DisclosureGroup {
+                readRows(scheduled)
+            } label: {
+                Label("Scheduled reads · " + String(scheduled.count), systemImage: "clock")
+            }.accessibilityIdentifier("scheduled-reads")
+        }
+    }
+
     private func activeWork(_ assignments: [ActiveAssignment], reads: [ActiveRead]) -> some View {
         let count = assignments.reduce(reads.count) { $0 + $1.tasks.count }
         return DisclosureGroup {
-            ForEach(reads) { read in
-                Button {
-                    selection = read.id
-                    dismiss()
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: read.channel).font(.subheadline.weight(.semibold)).foregroundStyle(
-                                .secondary)
-                            Text(verbatim: read.source).font(.body.weight(.medium))
-                            Text(verbatim: read.status).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).privacySensitive()
-                .accessibilityHint("Open the original channel to check progress")
-            }
+            readRows(reads)
             ForEach(assignments) { assignment in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(assignment.label)

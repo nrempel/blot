@@ -2181,6 +2181,28 @@ extension Channel {
 extension Workspace {
     func attention(at now: Date) -> [AttentionItem] { sidebar(at: now).attention }
 
+    // A schedule confirms a time, never that execution has started.
+    // When the receipt goes stale, Needs you takes over the same job.
+    func scheduledReads(at now: Date) -> [ActiveRead] {
+        var upcoming: [(Date, ActiveRead)] = []
+        for channel in channels {
+            guard channel.archived != true, let job = channel.snapshotJob,
+                job.owner == owner, job.channel == channel.id,
+                let due = job.scheduledDate, let progress = channel.snapshotProgress,
+                progress.step == .scheduled, progress.preview == nil,
+                channel.browserRecovery(owner: owner, now: now) == nil,
+                let host = URL(string: job.address)?.host
+            else { continue }
+            let time = due.formatted(.dateTime.month().day().hour().minute().timeZone())
+            let status = due > now ? time : "Due " + time + " · Awaiting confirmation"
+            let read = ActiveRead(
+                id: .rendering(channel: channel.id, job: job.id, owner: owner),
+                channel: channel.name, source: host, status: status)
+            upcoming.append((due, read))
+        }
+        return upcoming.sorted { $0.0 < $1.0 }.map { $0.1 }
+    }
+
     func sidebar(at now: Date) -> (
         attention: [AttentionItem], active: [ActiveAssignment], reads: [ActiveRead]
     ) {
