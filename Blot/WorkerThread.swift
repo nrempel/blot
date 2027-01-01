@@ -45,8 +45,11 @@ struct WorkerThread: View {
                                             Text(updated.formatted()).font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
-                                        if let model = attempt.requestModel {
-                                            Text("Requested model · " + model).font(.caption).foregroundStyle(
+                                        if let receipt = ModelReceipt.text(
+                                            model: attempt.requestModel, effort: attempt.requestEffort,
+                                            fallback: attempt.autoModelFallback, answered: false)
+                                        {
+                                            Text(receipt).font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
                                         if let started = attempt.responseStarted {
@@ -80,7 +83,7 @@ struct WorkerThread: View {
                                     ? "Partial answer"
                                     : (stamp?.phase == .running
                                         ? "Interrupted by your correction" : "Earlier answer")
-                                answer(previous, title: title, worker: worker, stamp: stamp)
+                                answer(previous, title: title, worker: worker, stamp: stamp, historical: true)
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
                                         VStack(alignment: .leading, spacing: 8) {
@@ -177,7 +180,9 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(_ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil)
+    private func answer(
+        _ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil, historical: Bool = false
+    )
         -> some View
     {
         VStack(alignment: .leading, spacing: 9) {
@@ -185,8 +190,14 @@ struct WorkerThread: View {
                 Ink(finished: worker.phase == .finished)
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
-            if let model = stamp?.requestModel {
-                Text("Requested model · " + model).font(.caption).foregroundStyle(.secondary)
+            let phase = stamp?.phase ?? worker.phase
+            if let receipt = ModelReceipt.text(
+                model: historical ? stamp?.requestModel : worker.requestModel,
+                effort: historical ? stamp?.requestEffort : worker.requestEffort,
+                fallback: historical ? stamp?.autoModelFallback : worker.autoModelFallback,
+                answered: phase == .finished || phase == .partial)
+            {
+                Text(receipt).font(.caption).foregroundStyle(.secondary)
             }
             if stamp?.phase == .running, let started = stamp?.responseStarted {
                 Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
@@ -254,8 +265,12 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
-            if let model = worker.requestModel, worker.phase != .finished && worker.phase != .partial {
-                Text("Requested model · " + model).font(.caption)
+            if worker.answer.isEmpty,
+                let receipt = ModelReceipt.text(
+                    model: worker.requestModel, effort: worker.requestEffort,
+                    fallback: worker.autoModelFallback, answered: false)
+            {
+                Text(receipt).font(.caption)
             }
             if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
                 Text("Response started " + started.formatted()).font(.caption)
@@ -702,7 +717,7 @@ struct ReplyReviewSheet: View {
                 }
                 Section {
                     LabeledContent("ChatGPT", value: review.account)
-                    LabeledContent("Model", value: review.model)
+                    LabeledContent("Model", value: review.model.label)
                 } footer: {
                     Text(
                         review.retry
@@ -882,7 +897,7 @@ struct DraftReviewSheet: View {
                 }
                 Section {
                     LabeledContent("ChatGPT", value: review.account)
-                    LabeledContent("Model", value: review.model)
+                    LabeledContent("Model", value: review.model.label)
                 } footer: {
                     Text(
                         channel.parallelReview == true

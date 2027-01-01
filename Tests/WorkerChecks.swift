@@ -486,11 +486,18 @@ extension Inference {
         let store = Store(localFolder: folder)
         await store.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !store.loading }
-        assert(store.model == "a" && store.state.preferredModel == nil)
+        assert(store.model == "a" && store.channel.selectedModel == nil && !store.needsModelChoice)
+        let home = store.channel.id
         store.channel.draft = "Keep my question"
         store.chooseModel("b")
         store.chooseModel("missing")
-        assert(store.model == "b" && store.state.preferredModel == "b")
+        assert(store.model == "b" && store.channel.selectedModel == "b")
+        assert(store.createChannel(named: "Another channel"))
+        let other = store.channel.id
+        assert(store.model == "a" && store.channel.selectedModel == nil)
+        store.chooseModel("a")
+        store.open(home)
+        assert(store.model == "b")
         let reopened = Store(localFolder: folder)
         await reopened.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !reopened.loading }
@@ -498,7 +505,7 @@ extension Inference {
         await reopened.loadAccount { _ in [] }
         try await Responses.waitFor { !reopened.loading }
         assert(reopened.models.isEmpty && reopened.model.isEmpty && !reopened.canRequest)
-        assert(reopened.state.preferredModel == "b" && reopened.channel.draft == "Keep my question")
+        assert(reopened.channel.selectedModel == "b" && reopened.channel.draft == "Keep my question")
         reopened.submit()
         assert(reopened.channel.turns.isEmpty)
         await reopened.loadAccount { _ in [b, a] }
@@ -509,15 +516,40 @@ extension Inference {
         assert(reopened.needsModelChoice && !reopened.canRequest)
         reopened.submit()
         assert(reopened.channel.draft == "Keep my question" && reopened.channel.turns.isEmpty)
+        reopened.open(other)
+        assert(reopened.canRequest && reopened.channel.selectedModel == "a")
+        reopened.open(home)
+        assert(reopened.needsModelChoice)
         let separate = Store(localFolder: folder, account: Account(slot: AccountSlot(id: UUID())))
         await separate.account.confirm()
         await separate.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !separate.loading }
-        assert(separate.model == "a" && separate.state.preferredModel == nil)
-        reopened.chooseModel("a")
+        assert(separate.model == "a" && separate.channel.selectedModel == nil)
+        reopened.chooseModel(nil)
         assert(reopened.canRequest && !reopened.needsModelChoice && reopened.channel.turns.isEmpty)
-        assert(Store(localFolder: folder).state.preferredModel == "a")
-        print("Model choice survives relaunch, stays account-local and blocks silent fallback")
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.selectedModel == nil)
+        restored.open(other)
+        assert(restored.channel.selectedModel == "a")
+        restored.open(home)
+        await restored.loadAccount { _ in [a, b] }
+        try await Responses.waitFor { restored.canRequest }
+        restored.channel.draft = "Quick question"
+        restored.submit()
+        try await Responses.waitFor { Responses.calls["Quick question"] != nil }
+        Responses.finish("Quick question", "Answer")
+        try await Responses.waitFor { restored.channel.workers.first?.phase == .finished }
+        let saved = Store(localFolder: folder).channel.workers.first
+        assert(
+            saved?.requestModel == "First" && saved?.requestEffort == .low && saved?.autoModelFallback == true
+        )
+        var legacy = Workspace()
+        legacy.preferredModel = "b"
+        let legacyArchive = Archive(file: folder.appending(path: "workspace.json"))
+        try legacyArchive.save(legacy)
+        let migrated = Store(localFolder: folder)
+        assert(migrated.channel.selectedModel == "b" && migrated.state.preferredModel == nil)
+        print("Auto defaults, per-channel model choices, legacy migration and unavailable choices passed")
     }
 
     static func run() async throws {
@@ -2378,6 +2410,7 @@ extension WorkerChecks {
             assert(store.channel.workers[0].responseStarted == receipt)
             let sibling = store.channel.workers[1]
             assert(sibling.responseStarted != nil && sibling.requestModel == "Current")
+            assert(sibling.requestEffort == .high && sibling.autoModelFallback == nil)
             store.model = "New choice"
             store.channel.draft = "Only include renewals"
             store.submit()
@@ -2404,6 +2437,7 @@ extension WorkerChecks {
             assert(revised.deliveryNotice.hasPrefix("OpenAI started"))
             assert(revised.requestModel == "New choice")
             assert(revised.stamp(beforeRevisionAt: 0)?.requestModel == "Current")
+            assert(revised.stamp(beforeRevisionAt: 0)?.requestEffort == .high)
             assert(revised.stamp(beforeRevisionAt: 0)?.responseStarted == receipt)
             assert(turn.workers[1].requestModel == "Current")
             var changing = restored.channel
@@ -2412,6 +2446,7 @@ extension WorkerChecks {
             let prior = replaced.attempts!.last!
             assert(prior.responseStarted == revised.responseStarted && prior.requestModel == "New choice")
             assert(prior.answer.isEmpty && replaced.requestModel == nil)
+            assert(prior.requestEffort == .high && replaced.requestEffort == nil)
             assert(
                 !changing.context(for: replaced).contains { $0["content"]?.contains("New choice") == true })
             assert(turn.workers[1].phase == .finished && turn.workers[1].answer == "Beginning to end.")

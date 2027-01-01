@@ -14,11 +14,23 @@ struct RevisionStamp: Codable, Equatable {
     let updated: Date?
     let phase: Worker.Phase
     var requestModel: String?
+    var requestEffort: ReasoningEffort?
+    var autoModelFallback: Bool?
     // Bytes visible at review time. A later delta can extend the last grapheme.
     var reviewedBytes: Int?
     var responseStarted: Date?
     // Only an explicit continuation links this output to the next instruction.
     var continued: Bool?
+}
+
+enum ModelReceipt {
+    static func text(model: String?, effort: ReasoningEffort?, fallback: Bool?, answered: Bool) -> String? {
+        guard let model else { return nil }
+        let label = (answered ? "Answered with " : "Requested model · ") + model
+        let detail = effort.map { " · " + $0.rawValue + " effort" } ?? ""
+        let note = fallback == true ? " (Auto used the discovered default)" : ""
+        return label + detail + note
+    }
 }
 
 struct SavedAnswer: Identifiable {
