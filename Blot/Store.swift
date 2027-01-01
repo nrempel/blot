@@ -239,6 +239,7 @@ final class Store: ObservableObject {
         }
     }
 
+    private(set) var returnPass: Task<Void, Never>?
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     @Published private(set) var responseWindow: ResponseWindow?
@@ -1198,6 +1199,8 @@ final class Store: ObservableObject {
         draftReview = nil
         failures.removeAll()
         resultAlerts.removeAll()
+        returnPass?.cancel()
+        returnPass = nil
         for task in repositoryJobs.values { task.cancel() }
         repositoryJobs.removeAll()
         for id in Array(jobs.keys) where id != allowed { jobs.removeValue(forKey: id)?.cancel() }
@@ -1346,20 +1349,87 @@ final class Store: ObservableObject {
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
     }
 
-    /// Called only on an active channel transition or foreground entry.
-    /// The persisted attempt time caps traffic even after a crash or failure.
+    func setWorkspaceReturn(_ enabled: Bool, permission: ReturnCheck, in id: UUID) {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch,
+            channel.id == id, channel.onReturn == permission, channel.archived != true,
+            permission.repo == channel.repo, permission.owner == state.owner,
+            let index = state.channels.firstIndex(where: { $0.id == id })
+        else { return }
+        var next = state
+        next.channels[index].onReturn?.onAppReturn = enabled ? true : nil
+        var stop: UUID?
+        if !enabled, let check = channel.repositoryCheck, check.active, check.permission == permission.id {
+            stop = check.id
+            next.channels[index].repositoryCheck = nil
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return
+        }
+        state = next
+        if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
+    }
+
+    /// Ordinary navigation can only check the channel just opened. On a
+    /// foreground return, serialize the additional, explicitly approved reads.
     func checkOnReturn(
-        now: Date = .now, read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+        now: Date = .now, includingOtherChannels: Bool = false,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) {
-        guard let permission = channel.onReturn, permission.owner == state.owner,
-            permission.repo == channel.repo, !sourceTour,
-            permission.next.map({ $0 <= now }) ?? true,
-            let previous = channel.nextReview(for: permission.repo, now: now),
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away else { return }
+        let others =
+            includingOtherChannels && returnPass == nil
+            ? state.channels.filter { $0.id != state.selected && $0.onReturn?.onAppReturn == true }
+                .compactMap { entry in entry.onReturn.map { (entry.id, $0.id) } }
+            : []
+        var halt = false
+        let checked: PublicHistory.Read = { request in
+            guard !halt else { throw Problem("GitHub limited access. Try later or paste changes.") }
+            do {
+                let (data, response) = try await read(request)
+                if let http = response as? HTTPURLResponse,
+                    [403, 429].contains(http.statusCode)
+                        || http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+                {
+                    halt = true
+                }
+                return (data, response)
+            } catch {
+                if !Task.isCancelled { halt = true }
+                throw error
+            }
+        }
+        let first = beginReturnCheck(channel, now: now, read: checked)
+        guard !others.isEmpty else { return }
+        returnPass = Task {
+            defer { if !Task.isCancelled { returnPass = nil } }
+            await first?.value
+            for (id, permission) in others {
+                guard !Task.isCancelled, !halt, !away else { return }
+                guard let origin = state.channels.first(where: { $0.id == id }),
+                    origin.onReturn?.id == permission, origin.onReturn?.onAppReturn == true
+                else { continue }
+                await beginReturnCheck(origin, now: now, read: checked)?.value
+            }
+        }
+    }
+
+    private func beginReturnCheck(_ origin: Channel, now: Date, read: @escaping PublicHistory.Read)
+        -> Task<Void, Never>?
+    {
+        guard let permission = origin.onReturn, permission.owner == state.owner,
+            permission.repo == origin.repo, permission.next.map({ $0 <= now }) ?? true,
+            let previous = origin.nextReview(for: permission.repo, now: now),
             let source = try? previous.history(permission.repo, now: now),
             source.window.end > previous.through
-        else { return }
-        try? startRepositoryCheck(
-            source, in: channel.id, automatic: (permission, previous, now), read: read)
+        else { return nil }
+        do {
+            try startRepositoryCheck(
+                source, in: origin.id, automatic: (permission, previous, now), read: read)
+            guard let check = state.channels.first(where: { $0.id == origin.id })?.repositoryCheck
+            else { return nil }
+            return repositoryJobs[check.id]
+        } catch { return nil }
     }
 
     /// The only authority granted here is a public, bounded read. Never attach to a
@@ -1390,9 +1460,11 @@ final class Store: ObservableObject {
         read: @escaping PublicHistory.Read
     ) throws {
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away,
-            channel.id == destination, channel.archived != true, channel.repositoryCheck == replacing,
-            channel.target == nil, !channel.includeSource, channel.parallelReview != true,
-            let index = state.channels.firstIndex(where: { $0.id == destination })
+            let index = state.channels.firstIndex(where: { $0.id == destination }),
+            channel.id == destination || automatic?.permission.onAppReturn == true,
+            state.channels[index].archived != true, state.channels[index].repositoryCheck == replacing,
+            state.channels[index].target == nil, !state.channels[index].includeSource,
+            state.channels[index].parallelReview != true
         else { throw Problem("Review this check in its original channel.") }
         var check = RepositoryCheck(id: UUID(), repo: source.repo, window: source.window, range: source.range)
         var next = state

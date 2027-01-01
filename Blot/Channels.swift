@@ -326,9 +326,22 @@ private struct ReturnCheckSettings: View {
                         )
                     )
                     .disabled(store.identityMismatch || store.channel.archived == true)
+                    if let permission = store.channel.onReturn {
+                        Toggle(
+                            "Also when another channel is open",
+                            isOn: Binding(
+                                get: { store.channel.onReturn?.onAppReturn == true },
+                                set: { store.setWorkspaceReturn($0, permission: permission, in: channel) }
+                            )
+                        )
+                        .disabled(store.identityMismatch || store.channel.archived == true)
+                        .accessibilityIdentifier("workspace-return")
+                    }
                 } footer: {
                     Text(
-                        "When you open this channel or return to Blot here, this iPhone checks public commits at most once every 24 hours. Blot must be open."
+                        store.channel.onReturn?.onAppReturn == true
+                            ? "Opening this channel or bringing Blot to the foreground anywhere in this workspace can start a public check. Results stay here. At most once every 24 hours."
+                            : "Check public commits when you open this channel or return to Blot here. At most once every 24 hours. Blot must be open."
                     )
                 }
                 Section {
@@ -337,7 +350,10 @@ private struct ReturnCheckSettings: View {
                             LabeledContent("Last attempt") { Text(attempted.formatted()) }
                             LabeledContent("Next visit after") { Text(next.formatted()) }
                         } else {
-                            Label("On your next visit", systemImage: "arrow.turn.down.left")
+                            Label(
+                                permission.onAppReturn == true
+                                    ? "When you reopen Blot" : "On your next visit",
+                                systemImage: "arrow.turn.down.left")
                         }
                     }
                     if let prior = store.channel.nextReview(for: repo, now: .now) {

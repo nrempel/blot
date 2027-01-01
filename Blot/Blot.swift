@@ -25,7 +25,9 @@ struct BlotApp: App {
                                 await BrowserTickets.shared.removeExpired()
                             }
                         #endif
-                        if !Task.isCancelled, phase == .active { store.checkOnReturn() }
+                        if !Task.isCancelled, phase == .active {
+                            store.checkOnReturn(includingOtherChannels: true)
+                        }
                     }
                     .onChange(of: store.state.selected) { _, _ in
                         if phase == .active { store.checkOnReturn() }
@@ -40,7 +42,7 @@ struct BlotApp: App {
                         if value == .active {
                             let returning = store.wasInBackground
                             store.enterForeground()
-                            if returning { store.checkOnReturn() }
+                            if returning { store.checkOnReturn(includingOtherChannels: true) }
                             store.refreshShare()
                         }
                         if value == .background {

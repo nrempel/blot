@@ -105,6 +105,8 @@ For repeat checks, **Since last complete review** picks up where you stopped. **
 
 After a complete GitHub review, tap the channel title and choose **Check when I return**. Confirm the repository and turn it on. The next time you open that channel or bring Blot back to it, your iPhone can check up to 40 public default branch commits. It runs at most once per 24 hours while enabled. The app must be open. It waits if you already have commits to review or attach.
 
+Turn on **Also when another channel is open** to include this repository when you bring Blot back to the foreground anywhere in the same workspace. You can enable this separately for each channel. Blot checks the current channel first, then checks the other approved sources one at a time. If GitHub limits access or a connection fails, the remaining sources wait for a later visit. Open Channels to see which repositories have changes. Your current draft stays open.
+
 If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision

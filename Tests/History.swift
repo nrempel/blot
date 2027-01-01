@@ -557,9 +557,13 @@ extension HistoryChecks {
         store.channel.repo = repo
         store.channel.draft = "Unsent"
         store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
-        store.checkOnReturn(now: now)
-        guard store.channel.repositoryCheck?.active == true else { throw Problem.invalid }
-        store.open(store.state.channels[0].id)
+        guard let permission = store.channel.onReturn else { throw Problem.invalid }
+        store.setWorkspaceReturn(true, permission: permission, in: origin)
+        let home = store.state.channels[0].id
+        store.open(home)
+        store.checkOnReturn(now: now, includingOtherChannels: true)
+        await store.returnPass?.value
+        guard store.channel.id == home else { throw Problem.invalid }
         let deadline = Date().addingTimeInterval(120)
         while let channel = store.state.channels.first(where: { $0.id == origin }) {
             guard Date() < deadline, channel.selection == nil, channel.draft == "Unsent",
@@ -712,5 +716,80 @@ extension HistoryChecks {
         let backwards = PublicHistory.ReviewDates(start: now, through: day(3, 13))
         rejects { _ = try backwards.history("example/project", now: now, calendar: calendar) }
         print("Bounded public review dates, local weekdays, invalid dates and 23/25 hour days passed")
+    }
+}
+
+extension HistoryChecks {
+    @MainActor static func checkWorkspaceReturns() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let original = Store(localFolder: root)
+        let home = original.channel.id
+        original.channel.draft = "Keep this draft"
+        for name in ["First", "Second", "Local", "Revoked", "Archived"] {
+            let repo = "example/" + name
+            let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+            let sample = Worker(
+                title: "Read", instructions: ["Question"], repo: repo,
+                phase: .finished, answer: "Complete", coverage: history.range,
+                limitedCoverage: false, sourceWindow: history.window)
+            guard original.createChannel(named: name) else { throw Problem.invalid }
+            original.channel.turns = [Turn(prompt: "Question", workers: [sample])]
+            original.channel.repo = repo
+            original.channel.draft = name
+            let id = original.channel.id
+            original.setCheckOnReturn(true, repo: repo, in: id, now: now)
+            if name != "Local" {
+                original.setWorkspaceReturn(true, permission: original.channel.onReturn!, in: id)
+            }
+            if name == "Archived" { original.channel.archived = true }
+        }
+        original.open(home)
+        let store = Store(localFolder: root)
+        func get(_ name: String) -> Channel { store.state.channels.first { $0.name == name }! }
+        var paths = [String]()
+        var limited = true
+        var outstanding = false
+        let read: PublicHistory.Read = { request in
+            assert(!outstanding)
+            outstanding = true
+            defer { outstanding = false }
+            await Task.yield()
+            let url = request.url!
+            paths.append(url.path)
+            assert(url.host == "api.github.com" && request.httpBody == nil)
+            assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let row: [String: Any] = ["sha": String(repeating: "b", count: 40), "commit": ["message": "New"]]
+            let response = HTTPURLResponse(
+                url: url, statusCode: limited ? 429 : 200, httpVersion: nil, headerFields: nil)!
+            return (try JSONSerialization.data(withJSONObject: [row]), response)
+        }
+        store.checkOnReturn(now: now, read: read)
+        assert(store.returnPass == nil && paths.isEmpty)
+        store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
+        await store.returnPass?.value
+        assert(paths == ["/repos/example/First/commits"])
+        assert(get("First").repositoryCheck?.stage == .failed && get("Second").onReturn?.attempted == nil)
+        limited = false
+        store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
+        let revoked = get("Revoked")
+        store.open(revoked.id)
+        store.setWorkspaceReturn(false, permission: revoked.onReturn!, in: revoked.id)
+        store.open(home)
+        await store.returnPass?.value
+        assert(paths == ["/repos/example/First/commits", "/repos/example/Second/commits"])
+        assert(get("Second").repositoryCheck?.summary == "Review 1 new commit")
+        assert(get("Second").unread && get("Second").draft == "Second")
+        assert(get("Local").onReturn?.attempted == nil && get("Archived").onReturn?.attempted == nil)
+        assert(get("Revoked").onReturn?.attempted == nil && get("Revoked").onReturn?.onAppReturn == nil)
+        assert(store.channel.id == home && store.channel.draft == "Keep this draft")
+        assert(store.state.channels.allSatisfy { $0.selection == nil && $0.turns.count <= 1 })
+        store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
+        await store.returnPass?.value
+        assert(paths.count == 2)
+        print(
+            "App return checks respect per-channel grants, rate limits, unopened drafts and queued revocation"
+        )
     }
 }
