@@ -36,6 +36,8 @@ Launch with `--tour` to explore Blot with fictional channels and workers. In Xco
 
 Use the demo for screenshots. Never include real conversations, accounts or credentials in screenshots, logs or issues.
 
+To check real ChatGPT sign-in with your own eligible account, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md). Keep that run private.
+
 ## Run the checks
 
 ```sh
