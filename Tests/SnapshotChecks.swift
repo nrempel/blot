@@ -81,6 +81,34 @@ import Foundation
         assert(budget.delay(after: URLError(.cannotConnectToHost), expires: expiry, now: now) == nil)
         print("Browser status retry limits, grant expiry, cancellation and TLS failures passed")
     }
+    do {
+        var watch = BrowserStatusRetry()
+        let due = now.addingTimeInterval(3600)
+        let expiry = due.timeIntervalSince1970 + 3600
+        assert(watch.nextCheck(after: .scheduled, due: due, expires: expiry, now: now) == 3600)
+        var cursor = due
+        var checks = 0
+        while let wait = watch.nextCheck(
+            after: checks < 2 ? .scheduled : .running, due: due, expires: expiry, now: cursor)
+        {
+            assert(wait > 0 && wait <= 15 && checks < 15)
+            cursor.addTimeInterval(wait)
+            checks += 1
+        }
+        assert(cursor.timeIntervalSince(due) > 120 && cursor.timeIntervalSince(due) < 150)
+        assert(watch.delay(after: URLError(.timedOut), expires: expiry, now: cursor) == 1)
+        var ending = BrowserStatusRetry()
+        assert(
+            ending.nextCheck(after: .scheduled, due: due, expires: due.timeIntervalSince1970, now: now) == nil
+        )
+        assert(
+            ending.nextCheck(after: .running, due: nil, expires: now.timeIntervalSince1970 + 1, now: now)
+                == nil)
+        for terminal in [SnapshotJob.Outcome.interrupted, .missed, .unavailable, .waiterStopped] {
+            assert(ending.nextCheck(after: terminal, due: due, expires: expiry, now: now) == nil)
+        }
+        print("Scheduled browser checks cover host collection, respect expiry and stop on terminal states")
+    }
     let invitation = try JSONSerialization.data(withJSONObject: [
         "id": job.id.uuidString, "host": host, "url": job.address, "port": 8443,
         "secret": token, "expires": now.timeIntervalSince1970 + 500, "canStart": false,

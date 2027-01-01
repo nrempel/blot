@@ -119,6 +119,8 @@ By default all access expires after ten minutes. If the read is later, leave the
 
 If the host misses the time by more than one minute, the next check records a missed read. Once Blot retrieves a missed or unavailable result, open **Channels → Needs you** to find the original page. Opening the channel leaves the notice in place until you dismiss it or approve a new job. If you requested a stop in Blot, a confirmed interruption clears the pending stop. An unexpected interruption stays in Needs you for review.
 
+When Blot is open and has access, it checks the same job promptly and then spaces checks up to 15 seconds apart. A confirmed future schedule waits until the due time before using this polling window. Checks cover just over two minutes of waiting, then stop. Use **Check status** for a slower read. Returning to the app can also check an existing job with a valid grant.
+
 During automatic status checks, **Reconnecting…** means Blot is trying to read the same job after a temporary network or host failure. It can try twice more per watch, after one and three seconds, while access is valid. This never repeats a start, stop, scroll or handback. If the connection stays down, check the original job once the computer is reachable.
 
 After the computer confirms a schedule, open **Channels → Scheduled reads**. The next read appears first. Tap its domain and local time to return to the original channel. A due time alone cannot confirm that the browser started. If the status goes stale, look in **Needs you**. Checking the list never contacts the computer.
@@ -247,6 +249,8 @@ python3 Host/test_private_phone.py
 python3 Host/test_loopback.py
 python3 Host/test_simulator.py
 ```
+
+For a longer recovery test, run `BLOT_SLOW_READ=1 python3 Host/test_loopback.py Transport.test_two_channels`. One controlled job stays open for about a minute after a temporary outage while the other returns immediately. Both must finish without another submission.
 
 The loopback tests cover lost start and stop responses. If the job finished, one review for the original job should replace the warning after relaunch.
 

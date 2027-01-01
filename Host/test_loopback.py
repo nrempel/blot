@@ -5,6 +5,7 @@ import struct
 import time
 import zlib
 import http.client
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -100,6 +101,8 @@ class Transport(unittest.TestCase):
                 grants = [stack.enter_context(session(root, key, url)) for key, url in jobs]
                 self.assertEqual(client("pair", archive, grants), "accepted both")
             calls = {key: 0 for key, url in jobs}
+            # Optionally keep one job running past the original 47-second watch.
+            running_checks = 9 if os.getenv("BLOT_SLOW_READ") == "1" else 1
 
             def check(directory, key, operation):
                 self.assertEqual(operation, "status")
@@ -107,7 +110,7 @@ class Transport(unittest.TestCase):
                 calls[key] += 1
                 if calls[key] == 1 and url == PAGES[0]:
                     raise OSError("Temporary outage")
-                if calls[key] == 2 and url == PAGES[0]:
+                if calls[key] <= running_checks + 1 and url == PAGES[0]:
                     return {"id": key, "url": url, "status": "running"}
                 return {
                     "id": key, "url": url, "status": "finished",
@@ -121,11 +124,11 @@ class Transport(unittest.TestCase):
                 self.assertEqual(client("follow-pair", archive, fresh), "both ready")
                 with self.assertRaises(RuntimeError):
                     client("follow-pair", archive, fresh)
-            self.assertEqual(calls, {jobs[0][0]: 3, jobs[1][0]: 1})
+            self.assertEqual(calls, {jobs[0][0]: running_checks + 2, jobs[1][0]: 1})
             for key, url in reversed(jobs):
                 self.assertEqual(client("attach", archive, key), "attached " + url)
             self.assertEqual(submit.call_count, 2)
-            self.assertEqual(reconcile.call_count, 4)
+            self.assertEqual(reconcile.call_count, running_checks + 3)
 
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("loopback.reconcile")

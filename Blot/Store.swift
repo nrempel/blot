@@ -3820,6 +3820,30 @@ final class Store: ObservableObject {
         struct HostUnavailable: Error {}
         private var remaining = [1, 3][...]
         private var waitedForScreen = false
+        private var waitedForSchedule = false
+        // The independent host collects an open read for up to 120 seconds.
+        // Check promptly at first, then leave room for the final receipt.
+        private var polls: ArraySlice<TimeInterval> = [1, 2, 4, 8, 8, 8, 8, 8, 12, 15, 15, 15, 15, 15]
+
+        mutating func nextCheck(
+            after outcome: SnapshotJob.Outcome, due: Date?, expires: Double,
+            now: Date = .now
+        ) -> TimeInterval? {
+            switch outcome {
+            case .scheduled:
+                guard let due, due.timeIntervalSince1970 < expires else { return nil }
+                if !waitedForSchedule && due > now {
+                    waitedForSchedule = true
+                    return min(86400, due.timeIntervalSince(now))
+                }
+            case .running: break
+            default: return nil
+            }
+            guard let delay = polls.popFirst(), now.timeIntervalSince1970 + delay < expires else {
+                return nil
+            }
+            return delay
+        }
 
         // The host bounds inspection to four minutes. Allow for whole-second
         // timestamps and process exit, then ask once about the original job.
@@ -3913,13 +3937,11 @@ final class Store: ObservableObject {
         ) async throws -> SnapshotJob.Outcome {
             let session = browserSession
             var retry = BrowserStatusRetry()
-            var last = SnapshotJob.Outcome.running
-            for delay in [0, 1, 2, 4, 8, 8, 8, 8, 8] {
-                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+            while true {
                 let result: SnapshotJob.Outcome
                 while true {
                     try Task.checkCancellation()
-                    guard session == browserSession, pendingBrowser(grant) == job else {
+                    guard !away, session == browserSession, pendingBrowser(grant) == job else {
                         throw CancellationError()
                     }
                     do {
@@ -3947,16 +3969,11 @@ final class Store: ObservableObject {
                         try await Task.sleep(for: .seconds(pause))
                     }
                 }
-                last = result
-                if result == .scheduled, let due = job.scheduledDate {
-                    guard due.timeIntervalSince1970 < grant.expires else { return result }
-                    let wait = due.timeIntervalSinceNow
-                    if wait > 0 { try await Task.sleep(for: .seconds(min(86400, wait))) }
-                    continue
-                }
-                if result != .running { return result }
+                guard
+                    let delay = retry.nextCheck(after: result, due: job.scheduledDate, expires: grant.expires)
+                else { return result }
+                try await Task.sleep(for: .seconds(delay))
             }
-            return last
         }
 
         /// Capture the destination at review time. Commit the receipt before
