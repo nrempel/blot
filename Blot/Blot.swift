@@ -195,9 +195,7 @@ struct Conversation: View {
                             if store.label != nil && !store.tour && !store.sourceTour {
                                 Section("Using ChatGPT plan") {
                                     if !store.models.isEmpty {
-                                        Picker("Model", selection: $store.model) {
-                                            ForEach(store.models) { Text($0.displayName).tag($0.slug) }
-                                        }
+                                        PlanModelMenu()
                                     }
                                     Link(destination: PlanPause.usage) {
                                         Label("Manage usage", systemImage: "arrow.up.right")
@@ -729,6 +727,7 @@ struct Conversation: View {
 
     private var canSend: Bool {
         if channel.requestsStop { return true }
+        if store.needsModelChoice && !channel.needsFollowUpReview { return false }
         return !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
             && !store.loading && !store.readingFile
     }
@@ -870,6 +869,8 @@ struct Conversation: View {
                 } else {
                     if let reason = store.state.planPause {
                         PlanNotice(reason: reason) { resume = true }
+                    } else if store.needsModelChoice {
+                        PlanModelMenu()
                     } else {
                         Button("Reload ChatGPT models") { store.discover() }
                     }
@@ -1100,6 +1101,39 @@ struct Conversation: View {
             }
             .padding(5).modifier(WritingSurface())
         }.padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+struct PlanModelMenu: View {
+    @EnvironmentObject private var store: Store
+
+    var body: some View {
+        Menu {
+            if store.needsModelChoice {
+                Text("Your saved model isn’t listed for this account.")
+            }
+            ForEach(store.models) { choice in
+                Button {
+                    store.chooseModel(choice.slug)
+                } label: {
+                    if choice.slug == store.model {
+                        Label(choice.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(choice.displayName)
+                    }
+                }
+            }
+        } label: {
+            if store.needsModelChoice {
+                Label("Choose another model", systemImage: "arrow.triangle.2.circlepath")
+                    .frame(minHeight: 44)
+            } else {
+                let name = store.models.first { $0.slug == store.model }?.displayName ?? store.model
+                Label("Model · " + name, systemImage: "cpu")
+            }
+        }
+        .disabled(store.loading || store.suspended)
+        .accessibilityIdentifier("plan-model")
     }
 }
 

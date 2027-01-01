@@ -251,3 +251,7 @@ In a channel with an unsent draft, choose **+ → Text from photo**. Cancel once
 ## Save a draft with an alert
 
 Before signing in, type a plain draft and use **+ → Make follow-up**. Cancel and confirm the original draft survives. Repeat with “Remind me to call tomorrow at noon”. Review the detected date. Check large text, VoiceOver and the keyboard. Turn on **Alert me when due**. Deny permission and reopen the app. Expect one saved item, no sent request, no notification and an empty composer. With permission enabled, repeat with a new item due in two minutes. Verify the notification hides the text and opens the right item. Complete a repeating follow-up and check that the new occurrence has no alert.
+
+## Plan acknowledgement and model choice
+
+On first plan approval, verify the usage message appears after model loading. Dismiss with **Got it**, open **… → Manage usage** and confirm it opens ChatGPT usage settings. Select a second listed model, leave a draft and relaunch. Verify the selection survives and the draft is unsent. Switch workspaces, acknowledge the other plan once and check the two choices remain independent. Return to the first account and check the welcome stays dismissed. With a saved model missing from a fresh list, verify Send stays unavailable in the conversation and worker thread until you select another listed model. Check VoiceOver announces the current choice and the usage link.

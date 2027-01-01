@@ -24,7 +24,7 @@ Set aside works with text addressed to Blot. A reply to a worker already has its
 
 ## Send and steer
 
-Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from the conversation menu.
+Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from **… → Model**. Blot remembers that choice for this workspace on this iPhone. If the model disappears from your account, choose a replacement before sending. Your draft stays put. Switching models leaves active requests on their original model.
 
 | When you want to… | Try this |
 | --- | --- |

@@ -226,7 +226,41 @@ extension Inference {
         print("Grouped results and per-thread reading survive switching and relaunch")
     }
 
+    private static func checkModelChoice() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let a = Model(slug: "a", displayName: "First", visibility: "list")
+        let b = Model(slug: "b", displayName: "Second", visibility: "list")
+        let store = Store(localFolder: folder)
+        await store.loadAccount { _ in [a, b] }
+        try await Responses.waitFor { !store.loading }
+        assert(store.model == "a" && store.state.preferredModel == nil)
+        store.channel.draft = "Keep my question"
+        store.chooseModel("b")
+        store.chooseModel("missing")
+        assert(store.model == "b" && store.state.preferredModel == "b")
+        let reopened = Store(localFolder: folder)
+        await reopened.loadAccount { _ in [a, b] }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.model == "b" && reopened.canRequest)
+        await reopened.loadAccount { _ in [a] }
+        try await Responses.waitFor { !reopened.loading }
+        assert(reopened.needsModelChoice && !reopened.canRequest)
+        reopened.submit()
+        assert(reopened.channel.draft == "Keep my question" && reopened.channel.turns.isEmpty)
+        let separate = Store(localFolder: folder, account: Account(slot: AccountSlot(id: UUID())))
+        await separate.account.confirm()
+        await separate.loadAccount { _ in [a, b] }
+        try await Responses.waitFor { !separate.loading }
+        assert(separate.model == "a" && separate.state.preferredModel == nil)
+        reopened.chooseModel("a")
+        assert(reopened.canRequest && !reopened.needsModelChoice && reopened.channel.turns.isEmpty)
+        assert(Store(localFolder: folder).state.preferredModel == "a")
+        print("Model choice survives relaunch, stays account-local and blocks silent fallback")
+    }
+
     static func run() async throws {
+        try await checkModelChoice()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = Store(localFolder: folder)

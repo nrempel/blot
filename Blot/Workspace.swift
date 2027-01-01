@@ -9,6 +9,7 @@ struct Workspace: Codable {
     var lastShare: UUID?
     var owner: UUID?
     var planPause: PlanPause?
+    var preferredModel: String?
     var channels: [Channel]
     var selected: UUID
 

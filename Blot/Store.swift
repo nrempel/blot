@@ -1035,6 +1035,24 @@ final class Store: ObservableObject {
         if model.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
     }
 
+    var needsModelChoice: Bool {
+        !loading && !identityMismatch && !suspended && label != nil && model.isEmpty && !models.isEmpty
+    }
+
+    func chooseModel(_ slug: String) {
+        guard !locked, !loading, !identityMismatch, !suspended, label != nil,
+            !slug.isEmpty, models.contains(where: { $0.slug == slug && $0.visibility == "list" })
+        else { return }
+        var next = state
+        next.preferredModel = slug
+        guard checkpointState(next) else {
+            scheduleSave()
+            return
+        }
+        state = next
+        model = slug
+    }
+
     func discover() {
         guard !suspended, !identityMismatch, label != nil else { return }
         loadCatalog(checkingAccess: false) { try await Inference(account: $0).catalog() }
@@ -1056,7 +1074,11 @@ final class Store: ObservableObject {
                 }
                 if !suspended, label != nil, !identityMismatch {
                     models = list
-                    model = first.slug
+                    if let preferred = state.preferredModel {
+                        model = list.first(where: { $0.slug == preferred })?.slug ?? ""
+                    } else {
+                        model = first.slug
+                    }
                     #if targetEnvironment(simulator)
                         SessionMilestone.modelsLoaded.record()
                     #endif

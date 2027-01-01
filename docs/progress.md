@@ -882,3 +882,9 @@ Local suite, Swift parsing, strict formatting and project checks passed. Portabl
 [Follow-up CI](https://github.com/nrempel/blot/actions/runs/53069049111) passed. Rechecked OpenAI’s [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and [UI guidelines](https://developers.openai.com/siwc/ui-ux-guidelines). Acknowledging the plan welcome now applies to the selected local workspace. Kept the existing primary preference. A separate message waits for account loading and errors to clear. Manage usage sits alongside the model picker and is the primary limit action.
 
 The portable suite, parsing and strict lint passed. Tested the existing primary preference, a second account and identity-only access. Verify welcome dismissal, switching and usage links with a real grant. No new tour.
+
+## Preserve an explicit model choice
+
+Save an explicit model selection in the local account workspace. Reconcile it with each fresh catalog. When a chosen model disappears, hold new requests in both composers and offer the listed alternatives. Existing workers retain their captured choice. First use still defaults to the first listed model.
+
+Local suite and strict lint passed. Tested relaunch, removal, rejected invalid choices, no fallback dispatch, account isolation and changing the saved choice. The [native review](device-checks.md#plan-acknowledgement-and-model-choice) requires an eligible plan.
