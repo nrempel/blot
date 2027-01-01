@@ -275,7 +275,8 @@ struct ProactiveScheduler {
         now: Date,
         inBackground: Bool = false,
         calendar: Calendar? = nil,
-        suppressedTurns: Set<UUID> = []
+        suppressedTurns: Set<UUID> = [],
+        existingPendingIdentifiers: Set<String> = []
     ) -> Plan {
         let quiet = workspace.quietHours ?? QuietHours()
 
@@ -422,8 +423,10 @@ struct ProactiveScheduler {
 
         var plan = Plan()
 
-        // Cancel previously scheduled notifications that are no longer desired.
-        for identifier in scheduled.keys.sorted() where desired[identifier] == nil {
+        // Cancel previously scheduled (or persisted across relaunch) notifications
+        // that are no longer desired.
+        let tracked = Set(scheduled.keys).union(existingPendingIdentifiers)
+        for identifier in tracked.sorted() where desired[identifier] == nil {
             plan.cancel.append(identifier)
             scheduled.removeValue(forKey: identifier)
         }

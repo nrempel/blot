@@ -119,6 +119,11 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
+
+    static func pendingProactiveIdentifiers() async -> Set<String> {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return Set(requests.map(\.identifier).filter { $0.hasPrefix("proactive.") })
+    }
 }
 
 /// Dialogs owned by a row or a pushed screen are invisible to the root

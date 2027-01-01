@@ -325,6 +325,13 @@ final class Store: ObservableObject {
             ReminderDelegate.cancelProactive(identifiers)
         #endif
     }
+    var pendingProactiveIdentifiers: () async -> Set<String> = {
+        #if os(iOS)
+            await ReminderDelegate.pendingProactiveIdentifiers()
+        #else
+            []
+        #endif
+    }
     var proactiveAuthorization: () async -> Bool = {
         #if os(iOS)
             await ReminderDelegate.canPostCheck()
@@ -384,9 +391,11 @@ final class Store: ObservableObject {
         inBackground: Bool = false, suppressedTurns: Set<UUID> = []
     ) async {
         guard !tour, !sourceTour, !locked, !identityMismatch else { return }
+        let existingPending = await pendingProactiveIdentifiers()
         let plan = proactiveScheduler.evaluate(
             workspace: state, now: proactiveNow(), inBackground: inBackground,
-            suppressedTurns: suppressedTurns)
+            suppressedTurns: suppressedTurns,
+            existingPendingIdentifiers: existingPending)
         if !plan.cancel.isEmpty { cancelProactive(plan.cancel) }
         guard !plan.schedule.isEmpty else { return }
         guard await proactiveAuthorization() else { return }

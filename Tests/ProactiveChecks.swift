@@ -398,7 +398,11 @@ enum ProactiveChecks {
         assert(reloaded.channel.notifications == ChannelNotifications(
             workFinished: true, needsDecision: true, dueReminders: true))
 
-        // Disabling all updates never prompts
+        // Disabling all updates after relaunch cancels stale pending OS requests
+        let staleID = "proactive.due.\(UUID().uuidString)"
+        var relaunchCancelled = [String]()
+        reloaded.pendingProactiveIdentifiers = { [staleID] }
+        reloaded.cancelProactive = { relaunchCancelled.append(contentsOf: $0) }
         try await reloaded.setChannelNotifications(
             ChannelNotifications(), in: channelID
         ) {
@@ -407,5 +411,6 @@ enum ProactiveChecks {
         }
         assert(promptCount == 2)
         assert(reloaded.channel.notifications == nil)
+        assert(relaunchCancelled.contains(staleID))
     }
 }
