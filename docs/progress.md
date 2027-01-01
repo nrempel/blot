@@ -1916,3 +1916,11 @@ Local scripts/test.sh, strict lint, parsing, project and diff checks passed. The
 ## Review evidence beside the latest answer
 
 In the existing [thread capture](screenshots/ink.jpg) the evidence disclosure sits above the correction. Place it below the answer and expose GitHub coverage and matching citation counts while collapsed. Counts describe matching source links, not factual accuracy. Local parsing, strict lint, project and diff checks passed. Check the revised placement with keyboard up, large type, VoiceOver, missing citations and partial coverage on the next combined review. No new screenshot tour.
+
+## Find watched changes from another channel
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53185359081) and the [unsigned Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53185358246) passed on 54ac779, including PDFKit. No simulator launch. Public identity discovery matched. The live GitHub channel check recovered 14 commits and five association reads. A separate capped review correctly reported partial coverage.
+
+New Docs watches can check when Blot returns to the foreground in any channel. Existing watches remain limited to visits to their channel. Recheck each permission before the read, stop the queue on failure and route changed excerpts through Ready for review. Only the public title and change notice appear there. Muting hides the update. No lock screen alerts, background requests or inference.
+
+Local scripts/test.sh, strict lint, parsing, project and diff checks passed. The live public Docs server returned ten pages and the watched excerpt matched after advancing the test clock by a day with another channel selected. Reopening the archive confirmed the unrelated draft stayed selected. Controlled changes covered concurrent visits, failure, archived and muted channels, owner changes, stale updates and stopped checks. Verify the timing choices, review sheet, return to the original draft, VoiceOver and a real elapsed day in the next device review. No Apple run for this revision.

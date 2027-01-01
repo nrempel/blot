@@ -237,14 +237,20 @@ extension DocsChecks {
         let id = store.channel.id
         let now = Date()
         store.channel.draft = "Private question"
-        try store.changeDocsWatch(.start(baseline), channel: id, owner: nil, expected: nil, now: now)
+        try store.changeDocsWatch(
+            .start(baseline, onAppReturn: live), channel: id, owner: nil, expected: nil, now: now)
         let saved = Store(localFolder: root).channel.docsWatch!
         assert(saved.baseline == baseline && saved.next == now.addingTimeInterval(86400))
         assert(store.checkDocsOnReturn(now: now) == nil)
         if live {
-            let task = store.checkDocsOnReturn(now: saved.next)!
+            assert(store.createChannel(named: "Elsewhere"))
+            store.channel.draft = "Unrelated"
+            let task = store.checkDocsOnReturn(now: saved.next, includingOtherChannels: true)!
             await task.value
-            let check = Store(localFolder: root).channel.docsWatch!
+            let restored = Store(localFolder: root)
+            assert(restored.channel.draft == "Unrelated" && restored.channel.id != id)
+            let check = restored.state.channels.first { $0.id == id }!.docsWatch!
+            assert(check.onAppReturn == true)
             guard check.outcome == .matched || check.pending != nil else { throw Problem.invalid }
             print(
                 "Live public Docs watch reread the original page and recorded",
@@ -257,6 +263,55 @@ extension DocsChecks {
         let wrong = try Documentation.Review(
             title: "Other", url: url.appendingPathComponent("other"), text: "New text")
         rejects { _ = try saved.compare(wrong) }
+        let app = Store(localFolder: root.appendingPathComponent("app"))
+        app.state = store.state
+        assert(app.createChannel(named: "First"))
+        let origin = app.channel.id
+        try app.changeDocsWatch(
+            .start(baseline, onAppReturn: true), channel: origin, owner: nil, expected: nil, now: now)
+        assert(app.createChannel(named: "Second"))
+        let second = app.channel.id
+        try app.changeDocsWatch(
+            .start(baseline, onAppReturn: true), channel: second, owner: nil, expected: nil, now: now)
+        assert(app.createChannel(named: "Current"))
+        app.channel.draft = "Keep me"
+        assert(app.checkDocsOnReturn(now: saved.next) == nil)
+        var calls = 0
+        let pass = app.checkDocsOnReturn(now: saved.next, includingOtherChannels: true) { _ in
+            calls += 1
+            throw Problem.invalid
+        }!
+        assert(app.checkDocsOnReturn(now: saved.next, includingOtherChannels: true) == nil)
+        await pass.value
+        assert(calls == 1 && app.state.attention(at: saved.next).isEmpty)
+        assert(app.state.channels.first { $0.id == id }!.docsWatch == saved)
+        await app.checkDocsOnReturn(now: saved.next, includingOtherChannels: true) { _ in
+            calls += 1
+            return changed
+        }!.value
+        assert(calls == 2 && app.channel.draft == "Keep me")
+        let items = app.state.attention(at: saved.next)
+        assert(items.count == 1 && items[0].kind == .ready)
+        let target = items[0].id
+        assert(target.available(in: app.state, now: saved.next))
+        assert(target.channelID == origin || target.channelID == second)
+        assert(!items[0].detail.contains("New text"))
+        for change in 0...4 {
+            var stale = app.state
+            let index = stale.channels.firstIndex { $0.id == target.channelID }!
+            switch change {
+            case 0: stale.channels[index].muteResults = true
+            case 1: stale.channels[index].archived = true
+            case 2: stale.owner = UUID()
+            case 3: stale.channels[index].docsWatch?.outcome = .saved
+            default: stale.channels[index].docsWatch = nil
+            }
+            assert(!target.available(in: stale, now: saved.next))
+            assert(stale.attention(at: saved.next).isEmpty)
+        }
+        print(
+            "App return checked only approved Docs watches, respected failure and routed a single changed excerpt"
+        )
         let first = store.checkDocsOnReturn(now: saved.next) { _ in same }!
         assert(store.checkDocsOnReturn(now: saved.next) == nil)
         await first.value

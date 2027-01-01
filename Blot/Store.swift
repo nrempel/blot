@@ -1974,6 +1974,8 @@ final class Store: ObservableObject {
         draftReview = nil
         failures.removeAll()
         resultAlerts.removeAll()
+        docsPass?.cancel()
+        docsPass = nil
         for task in docsChecks.values { task.cancel() }
         docsChecks.removeAll()
         returnPass?.cancel()
@@ -2316,8 +2318,10 @@ final class Store: ObservableObject {
 
     @Published private(set) var docsChecks = [UUID: Task<Void, Never>]()
 
+    private var docsPass: Task<Void, Never>?
+
     enum DocsAction {
-        case start(Passage)
+        case start(Passage, onAppReturn: Bool = false)
         case accept, attach, stop
     }
 
@@ -2331,9 +2335,10 @@ final class Store: ObservableObject {
         else { throw Problem("Reopen this check in its original channel.") }
         var next = state
         switch action {
-        case .start(let file):
-            guard expected == nil, let watch = DocsWatch(file, channel: id, owner: owner, now: now)
+        case .start(let file, let onAppReturn):
+            guard expected == nil, var watch = DocsWatch(file, channel: id, owner: owner, now: now)
             else { throw Problem("Choose one public excerpt to check.") }
+            watch.onAppReturn = onAppReturn ? true : nil
             next.channels[index].docsWatch = watch
         case .stop:
             guard expected != nil else { throw Problem.invalid }
@@ -2361,10 +2366,54 @@ final class Store: ObservableObject {
     }
 
     @discardableResult func checkDocsOnReturn(
-        now: Date = .now,
+        now: Date = .now, includingOtherChannels: Bool = false,
         fetch: @escaping (Passage) async throws -> Documentation.Review = {
             try await Documentation().refresh($0)
         }
+    ) -> Task<Void, Never>? {
+        guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away else { return nil }
+        let first = beginDocsCheck(channel, now: now, fetch: fetch)
+        guard includingOtherChannels, docsPass == nil else { return first }
+        // Queue only grant IDs. Resolve the current permission again before each read.
+        let queue = state.channels.compactMap { entry -> (UUID, UUID)? in
+            guard entry.id != state.selected, entry.archived != true, let watch = entry.docsWatch,
+                watch.onAppReturn == true, watch.owner == state.owner, watch.pending == nil,
+                watch.next <= now
+            else { return nil }
+            return (entry.id, watch.id)
+        }
+        guard !queue.isEmpty else { return first }
+        let selected = channel.docsWatch?.id
+        let pass = Task {
+            defer { if !Task.isCancelled { docsPass = nil } }
+            if let first {
+                await first.value
+                if state.channels.contains(where: {
+                    $0.docsWatch?.id == selected && $0.docsWatch?.outcome == .failed
+                }) {
+                    return
+                }
+            }
+            for (id, grant) in queue {
+                guard !Task.isCancelled, !away else { return }
+                guard let current = state.channels.first(where: { $0.id == id }),
+                    current.docsWatch?.id == grant, current.docsWatch?.onAppReturn == true,
+                    let read = beginDocsCheck(current, now: now, fetch: fetch)
+                else { continue }
+                await read.value
+                if state.channels.contains(where: {
+                    $0.docsWatch?.id == grant && $0.docsWatch?.outcome == .failed
+                }) {
+                    return
+                }
+            }
+        }
+        docsPass = pass
+        return pass
+    }
+
+    private func beginDocsCheck(
+        _ channel: Channel, now: Date, fetch: @escaping (Passage) async throws -> Documentation.Review
     ) -> Task<Void, Never>? {
         guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away,
             var watch = channel.docsWatch, watch.channel == channel.id, channel.archived != true,
@@ -2414,7 +2463,7 @@ final class Store: ObservableObject {
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) {
         guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away else { return }
-        checkDocsOnReturn(now: now)
+        checkDocsOnReturn(now: now, includingOtherChannels: includingOtherChannels)
         let others =
             includingOtherChannels && returnPass == nil
             ? state.channels.filter { $0.id != state.selected && $0.onReturn?.onAppReturn == true }

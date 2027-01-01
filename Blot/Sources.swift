@@ -1222,6 +1222,15 @@ struct DocumentationPicker: View {
         }
     }
 
+    private func watch(_ selection: Passage, onAppReturn: Bool) {
+        guard current else { return }
+        do {
+            try store.changeDocsWatch(
+                .start(selection, onAppReturn: onAppReturn), channel: channel, owner: owner, expected: nil)
+            dismiss()
+        } catch { issue = error.localizedDescription }
+    }
+
     @ViewBuilder private func excerpts(_ review: Documentation.Review) -> some View {
         if reviewing {
             Button("Back to page", systemImage: "chevron.left") { reviewing = false }
@@ -1257,21 +1266,17 @@ struct DocumentationPicker: View {
                     Button("Watch this text…", systemImage: "eye") { watching = true }
                         .disabled(!current)
                         .confirmationDialog(
-                            "Check this text when you return to " + store.channel.name + "?",
+                            "When should Blot check for changes?",
                             isPresented: $watching, titleVisibility: .visible
                         ) {
-                            Button("Start checking") {
-                                do {
-                                    try store.changeDocsWatch(
-                                        .start(selection), channel: channel, owner: owner, expected: nil)
-                                    dismiss()
-                                } catch { issue = error.localizedDescription }
-                            }
+                            Button("When I open this channel") { watch(selection, onAppReturn: false) }
+                            Button("When I open Blot") { watch(selection, onAppReturn: true) }
                             Button("Cancel", role: .cancel) {}
                         } message: {
                             Text(
                                 (selection.documentation?.address ?? "")
-                                    + "\n\nBlot saves the displayed text and checks the same excerpt number at most once a day when you open this channel. OpenAI Docs receives the page address. No draft, plan usage or background requests."
+                                    + "\n\nBlot saves this excerpt in " + store.channel.name
+                                    + " and checks it at most once a day. Checking when you open Blot includes visits to other channels. Only the page address goes to OpenAI Docs. No plan usage or background requests."
                             )
                         }
                 }
@@ -1506,7 +1511,9 @@ struct DocsWatchDetails: View {
                     }
                 } footer: {
                     Text(
-                        "When you return to this channel, Blot requests the public page from OpenAI Docs at most once a day. No plan usage. Your draft stays here."
+                        watch.onAppReturn == true
+                            ? "Blot checks this public page when you open the app, even in another channel. Once a day at most. No plan usage."
+                            : "Blot checks this public page when you open this channel. Once a day at most. No plan usage."
                     )
                 }
                 if let incoming = watch.pending, watch.owner == store.state.owner {

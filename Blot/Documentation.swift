@@ -281,6 +281,7 @@ struct DocsWatch: Codable, Equatable, Identifiable {
     var baseline: Passage
     var attempted: Date
     var outcome: Outcome
+    var onAppReturn: Bool?
 
     enum Outcome: Codable, Equatable {
         case saved, matched, failed, missing

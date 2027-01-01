@@ -2211,6 +2211,7 @@ struct AttentionItem: Identifiable {
         case browser(channel: UUID, job: UUID)
         case reconnect(channel: UUID, job: UUID, stopping: Bool)
         case page(channel: UUID, job: UUID, confirmed: Date)
+        case docs(channel: UUID, watch: UUID, attempted: Date)
         case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage, permission: UUID?)
         case followUp(channel: UUID, item: UUID, due: Date)
 
@@ -2221,7 +2222,7 @@ struct AttentionItem: Identifiable {
             case .reading(let channel, _, _), .rendering(let channel, _, _): return channel
             case .browser(let channel, _), .reconnect(let channel, _, _): return channel
             case .page(let channel, _, _), .followUp(let channel, _, _): return channel
-            case .repository(let channel, _, _, _): return channel
+            case .repository(let channel, _, _, _), .docs(let channel, _, _): return channel
             }
         }
 
@@ -2246,6 +2247,8 @@ struct AttentionItem: Identifiable {
                     || channel.pausedBrowser(owner: workspace.owner)?.id == id
             case .page:
                 return channel.pageAttention(owner: workspace.owner)?.id == self
+            case .docs:
+                return channel.docsAttention(owner: workspace.owner)?.id == self
             case .repository:
                 return channel.repositoryAttention(owner: workspace.owner)?.id == self
             case .found(let link, let owner):
@@ -2322,6 +2325,7 @@ struct AttentionItem: Identifiable {
         switch id {
         case .task: action = "Open thread"
         case .followUp: action = "Open follow-up"
+        case .docs: action = "Review changed excerpt"
         case .repository: action = "Review public check"
         case .page: action = "Review saved page"
         case .browser, .reconnect: action = "Open browser status"
@@ -2470,6 +2474,17 @@ extension Channel {
             detail: snapshotQuestion?.text ?? job.address, kind: .ready, date: progress.confirmed)
     }
 
+    func docsAttention(owner: UUID?) -> AttentionItem? {
+        guard muteResults != true, archived != true, let watch = docsWatch,
+            watch.owner == owner, watch.channel == id, let pending = watch.pending,
+            let link = watch.baseline.documentation?.link, pending.documentation?.link == link
+        else { return nil }
+        return AttentionItem(
+            id: .docs(channel: id, watch: watch.id, attempted: watch.attempted),
+            channel: name, archived: false, title: "OpenAI Docs excerpt changed",
+            detail: watch.baseline.name, kind: .ready, date: watch.attempted)
+    }
+
     func repositoryAttention(owner: UUID?) -> AttentionItem? {
         guard let check = repositoryCheck, selection == nil else { return nil }
         let kind: AttentionItem.Kind
@@ -2557,6 +2572,7 @@ extension Workspace {
                         title: failure.reason.message, detail: failure.job.address,
                         kind: .blocked, date: failure.confirmed ?? failure.job.scheduledDate ?? .distantPast))
             }
+            if let docs = channel.docsAttention(owner: owner) { result.append(docs) }
             if let page = channel.pageAttention(owner: owner) { result.append(page) }
             if let review = channel.repositoryAttention(owner: owner) { result.append(review) }
             for (index, turn) in channel.turns.enumerated() {

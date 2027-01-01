@@ -183,6 +183,7 @@ struct Conversation: View {
     @State private var preview = false
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
+    @State private var docsDestination: DocsWatch?
     @State private var showDocumentation = false
     @State private var reviewSource = false
     @State private var sourceAlert: ReminderTap?
@@ -477,6 +478,16 @@ struct Conversation: View {
             .sheet(isPresented: $brief, onDismiss: { reminderItem = nil }) {
                 ChannelBrief(destination: $destination, reminderItem: reminderItem).id(channel.id)
             }
+            .sheet(item: $docsDestination) { watch in
+                NavigationStack {
+                    DocsWatchDetails(id: watch.id, close: { docsDestination = nil })
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { docsDestination = nil }
+                            }
+                        }
+                }
+            }
             .sheet(item: $roleReview) { change in
                 RoleChangeSheet(change: change) { skippedRole = change }
             }
@@ -633,7 +644,7 @@ struct Conversation: View {
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             returnReview == nil, returnChoice == nil, !channels, attentionTarget == nil,
-            pageDestination == nil, !accounts, !details, !brief,
+            pageDestination == nil, docsDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, questionReview == nil,
             addingToCheck == nil, homeReview == nil, roleReview == nil,
             movingDraft == nil,
@@ -789,6 +800,14 @@ struct Conversation: View {
             return
         }
         switch target {
+        case .docs:
+            guard !store.identityMismatch else {
+                store.issue = "Check the account before reviewing this excerpt."
+                return
+            }
+            store.open(target.channelID)
+            focused = false
+            docsDestination = store.channel.docsWatch
         case .page:
             guard let origin = store.state.channels.first(where: { $0.id == target.channelID }),
                 let review = store.pageReview(in: origin)
