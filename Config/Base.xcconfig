@@ -12,5 +12,9 @@ BLOT_FREE_TEAM_FLAGS = $(BLOT_FREE_TEAM_FLAGS_$(BLOT_FREE_TEAM))
 // Empty here on purpose: Microsoft 365 shows "Not configured in this build".
 // Set your own in Local.xcconfig. It is not a secret, and no client secret exists.
 BLOT_MS_CLIENT_ID =
+// Client ID of a Google OAuth client of type iOS. Empty here on purpose:
+// Google Calendar shows "Not configured in this build". Set your own in
+// Local.xcconfig. It is not a secret, and iOS clients have no client secret.
+BLOT_GOOGLE_CLIENT_ID =
 
 #include? "Local.xcconfig"

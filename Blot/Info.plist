@@ -12,6 +12,8 @@
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).public-history</string>
     </array>
+    <key>BlotGoogleClientID</key>
+    <string>$(BLOT_GOOGLE_CLIENT_ID)</string>
     <key>BlotMicrosoftClientID</key>
     <string>$(BLOT_MS_CLIENT_ID)</string>
     <key>UIBackgroundModes</key>

@@ -146,6 +146,9 @@ struct Channel: Codable, Identifiable {
     /// The Microsoft account this channel may read. A local identifier, never a token.
     var microsoft: UUID?
     var microsoftDeclined: Bool?
+    /// The Google account whose calendar this channel may read. A local identifier, never a token.
+    var google: UUID?
+    var googleDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.

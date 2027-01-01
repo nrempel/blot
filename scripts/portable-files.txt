@@ -4,6 +4,7 @@ Blot/Connector.swift
 Blot/ConnectorAuth.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
+Blot/Google.swift
 Blot/Identity.swift
 Blot/Inference.swift
 Blot/Ink/InkCore.swift

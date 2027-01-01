@@ -511,11 +511,18 @@ final class MCPServer: ToolServer {
         return (found, false)
     }
 
-    func call(_ name: String, arguments: [String: Any]) async throws -> [[String: Any]] {
+    /// One successful call’s whole result, for an adapter that reads a
+    /// reviewed server’s structured output itself.
+    func result(_ name: String, arguments: [String: Any]) async throws -> [String: Any] {
         let result = try await request("tools/call", ["name": name, "arguments": arguments])
         guard result["isError"] == nil || result["isError"] as? Bool == false else {
             throw ConnectorFailure.toolFailed
         }
+        return result
+    }
+
+    func call(_ name: String, arguments: [String: Any]) async throws -> [[String: Any]] {
+        let result = try await result(name, arguments: arguments)
         guard let content = result["content"] as? [Object] else { throw ConnectorFailure.invalid }
         // Structured results are not read, so the caller must see an omission.
         return result["structuredContent"] == nil ? content : content + [["type": "structured"]]

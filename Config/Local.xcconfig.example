@@ -12,3 +12,6 @@ BLOT_BUNDLE_ID = com.example.blot
 // Optional. Microsoft 365 / Outlook read-only connector. Paste the Application
 // (client) ID of your own Entra app registration (see README). Not a secret.
 // BLOT_MS_CLIENT_ID = 00000000-0000-0000-0000-000000000000
+// Optional. Google Calendar read-only connector. Paste the client ID of your own
+// Google OAuth client of type iOS (see README). Not a secret.
+// BLOT_GOOGLE_CLIENT_ID = 000000000000-example.apps.googleusercontent.com
