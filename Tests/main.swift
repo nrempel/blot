@@ -11,6 +11,14 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
     }
 }
 
+// Storage work can rerun its own checks alone: .build/check --storage
+if CommandLine.arguments.contains("--storage") {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    try StorageChecks.run()
+    try StorageChecks.runStore()
+    exit(EXIT_SUCCESS)
+}
+
 func rejects(_ action: () throws -> Void) {
     do {
         try action()
@@ -614,6 +622,7 @@ try await SessionChecks.run()
 try SessionChecks.verifyObservation()
 try ShareChecks.run()
 try StorageChecks.run()
+try StorageChecks.runStore()
 try await WorkerChecks.checkAccessRecovery()
 try await WorkerChecks.checkAdmissionRecovery()
 try await WorkerChecks.checkAnswerEnding()

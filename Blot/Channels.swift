@@ -114,6 +114,12 @@ struct Channels: View {
             .navigationTitle("Channels").searchable(
                 text: $query, prompt: needs ? "Find a task or status" : "Find a channel or answer"
             )
+            .onChange(of: query) { _, value in
+                if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // Search reads only channels that allow it. Load those once, before typing continues.
+                    store.ensureChannelsLoaded(where: \.allowsSidebarSearch)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
