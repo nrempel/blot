@@ -15,7 +15,7 @@ import secrets
 import subprocess
 import sys
 import time
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 import jobs
 from loopback import PairingCodes, serving, transport
@@ -222,11 +222,6 @@ def reject_approval(folder, state):
     raise ValueError("Approval is invalid, stale or already used")
 
 
-def browser_folder(folder, step):
-    scope = encoded([str(folder.parent.resolve()), step["stepId"]]).decode("ascii")
-    return folder / str(uuid5(UUID(folder.name), scope))
-
-
 def inspect_browser(browser, intent):
     try:
         container, info = jobs.inspect(browser)
@@ -265,7 +260,7 @@ def maybe_end(folder, state):
         return False
     intent = state.get("intent", {})
     if intent.get("kind") == "read":
-        browser = browser_folder(folder, intent)
+        browser = folder / intent["browserId"]
         inspected = inspect_browser(browser, intent)
         result = None
         if (browser / "bounded-result.json").is_file() or (
@@ -290,9 +285,9 @@ def maybe_end(folder, state):
 
 
 def reconcile_read(folder, state, step):
-    browser = browser_folder(folder, step)
-    artifact = browser / "bounded-result.json"
     intent = state["intent"]
+    browser = folder / intent["browserId"]
+    artifact = browser / "bounded-result.json"
     inspected = inspect_browser(browser, intent)
     if artifact.is_file():
         result = json.loads(artifact.read_text(encoding="utf-8"))
@@ -325,11 +320,11 @@ def reconcile_read(folder, state, step):
 
 
 def launch_read(folder, state, step):
-    browser = browser_folder(folder, step)
-    browser.mkdir(mode=0o700, exist_ok=True)
-    sync_dir(folder)
+    browser_id = str(uuid4())
+    browser = folder / browser_id
+    browser.mkdir(mode=0o700)
     state["status"] = "running"
-    state["intent"] = {"kind": "read", "stepId": step["stepId"]}
+    state["intent"] = {"kind": "read", "stepId": step["stepId"], "browserId": browser_id}
     commit(folder, state, "step.intended", stepId=step["stepId"], source=step["url"])
 
     def before_container():

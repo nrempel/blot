@@ -85,9 +85,10 @@ class BoundedJobs(unittest.TestCase):
     @patch("jobs.docker")
     def test_reconcile_detached_read_after_restart(self, docker, fetch):
         self.submit(self.read, self.model)
-        browser = bounded.browser_folder(self.folder, self.read)
         docker.return_value = "container"
-        self.assertEqual(self.recover()["status"], "running")
+        state = self.recover()
+        self.assertEqual(state["status"], "running")
+        browser = self.folder / state["intent"]["browserId"]
         args = docker.call_args_list[0].args
         self.assertEqual(args[0], "create")
         self.assertEqual(docker.call_args.args, ("start", "container"))
@@ -159,24 +160,49 @@ class BoundedJobs(unittest.TestCase):
         other_read = dict(self.read, url=jobs.PAGES[1])
         self.submit(self.read)
         bounded.submit_job(other_root, self.key, [other_read])
-        first = bounded.browser_folder(self.folder, self.read).name
-        second = bounded.browser_folder(other_root / self.key, other_read).name
-        self.assertNotEqual(first, second)
         alias = self.root / "alias"
         alias.symlink_to(other_root)
-        self.assertEqual(bounded.browser_folder(alias / self.key, other_read).name, second)
         docker.return_value = "first-container"
-        self.assertEqual(self.recover()["status"], "running")
+        state = self.recover()
+        self.assertEqual(state["status"], "running")
+        first = state["intent"]["browserId"]
         docker.reset_mock()
-        missing = subprocess.CalledProcessError(1, "docker", stderr=f"No such container: blot-{second}")
         with patch("jobs.launch", side_effect=OSError("creation acknowledgement lost")):
-            self.assertEqual(bounded.recover_jobs(other_root)[0]["status"], "running")
+            state = bounded.recover_jobs(other_root)[0]
+        self.assertEqual(state["status"], "running")
+        second = state["intent"]["browserId"]
+        self.assertNotEqual(first, second)
+        missing = subprocess.CalledProcessError(1, "docker", stderr=f"No such container: blot-{second}")
         docker.side_effect = missing
-        recovered = bounded.recover_jobs(other_root)[0]
+        recovered = bounded.recover_jobs(alias)[0]
         self.assertEqual(recovered["reason"], "read_interrupted")
         self.assertEqual(recovered["results"], {})
         docker.assert_called_once_with("container", "inspect", "blot-" + second)
         fetch.assert_called_once_with(self.read["url"])
+
+    @patch("jobs.fetch", return_value=b"public")
+    @patch("jobs.docker", return_value="container")
+    def test_restart_with_different_storage_root_spelling_finds_original_browser(self, docker, fetch):
+        root = self.root / "Storage"
+        root.mkdir()
+        bounded.submit_job(root, self.key, [self.read])
+        state = bounded.recover_jobs(root)[0]
+        browser_id = state["intent"]["browserId"]
+        self.assertIn("blot-" + browser_id, docker.call_args_list[0].args)
+        alias = self.root / "storage"
+        root.rename(alias)
+        evidence = {"title": "Example", "text": "Original browser evidence", "truncated": False}
+        info = {"Id": "container", "State": {"Status": "exited", "Running": False, "ExitCode": 0},
+                "Config": {"Labels": {jobs.LABEL: browser_id}}}
+        docker.reset_mock()
+        docker.side_effect = [json.dumps([info]), json.dumps(evidence), ""]
+        recovered = bounded.recover_jobs(alias)[0]
+        self.assertEqual(recovered["status"], "done")
+        self.assertEqual(recovered["results"]["public"]["data"], evidence)
+        self.assertEqual([call.args for call in docker.call_args_list],
+                         [("container", "inspect", "blot-" + browser_id),
+                          ("logs", "container"), ("container", "rm", "container")])
+        fetch.assert_called_once()
 
     @patch("jobs.inspect", return_value=("container", {"Running": True}))
     @patch("jobs.docker", return_value="container")
@@ -209,8 +235,8 @@ class BoundedJobs(unittest.TestCase):
                 self.key = str(uuid4())
                 self.folder = self.root / self.key
                 self.submit(self.read, self.model, deadline=now + 60)
-                bounded.recover_jobs(self.root, job_id=self.key)
-                browser = bounded.browser_folder(self.folder, self.read)
+                state = bounded.recover_jobs(self.root, job_id=self.key)[0]
+                browser = self.folder / state["intent"]["browserId"]
 
                 def collect(*args):
                     if args == ("logs", "container"):
