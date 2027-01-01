@@ -1,0 +1,48 @@
+name: Deploy site to GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/oauth/client-metadata.json"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Stage Pages artifact
+        run: |
+          STAGE="$RUNNER_TEMP/pages"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R site/. "$STAGE/"
+          if [ -f docs/oauth/client-metadata.json ]; then
+            mkdir -p "$STAGE/oauth"
+            cp docs/oauth/client-metadata.json "$STAGE/oauth/client-metadata.json"
+          fi
+          touch "$STAGE/.nojekyll"
+      - name: Configure Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/pages
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
