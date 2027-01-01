@@ -319,6 +319,11 @@ extension InferenceChecks {
         for (responses, requests, readings) in [
             ([(400, reasoningDenial), (400, reasoningDenial)], 2, 0),
             ([(400, #"{"error":{"param":"tools"}}"#)], 1, 0),
+            (
+                [(400, #"{"error":{"param":"tools","message":"Tools are unavailable with 'reasoning'."}}"#)],
+                1, 0
+            ),
+            ([(400, #"{"error":{"message":"This model requires reasoning to use tools."}}"#)], 1, 0),
             ([(200, tool), (400, reasoningDenial)], 2, 1),
         ] {
             var opened = 0
@@ -348,11 +353,13 @@ extension InferenceChecks {
             let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
             assert((body["reasoning"] != nil) == (requests == 1))
             return requests == 1
-                ? feed(request, [reasoningDenial], status: 400)
+                ? feed(
+                    request, [#"{"error":{"message":"Unsupported parameter: 'reasoning'."}}"#], status: 400)
                 : feed(request, [webEvent])
         }
         assert(requests == 2)
-        print("Reasoning rejection retries at most once and never for another parameter or after a tool")
+        print(
+            "Reasoning rejection by parameter or message retries once, not for other errors or after a tool")
     }
 
     static func checkAutoModel() {

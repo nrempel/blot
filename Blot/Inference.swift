@@ -380,9 +380,7 @@ struct Inference {
                 http?.mimeType != "text/event-stream",
                 http?.value(forHTTPHeaderField: "x-should-retry")?.lowercased() != "false",
                 let envelope = try? JSONSerialization.jsonObject(with: errorBody) as? [String: Any],
-                let error = envelope["error"] as? [String: Any], let parameter = error["param"] as? String,
-                parameter == "reasoning" || parameter.hasPrefix("reasoning.")
-                    || parameter.hasPrefix("reasoning[")
+                let error = envelope["error"] as? [String: Any], Self.namesReasoningParameter(error)
             {
                 effortUnsupported = true
                 continue
@@ -390,6 +388,17 @@ struct Inference {
             try check(response, body: errorBody, truncated: truncated)
             throw Problem.interrupted.received(response)
         }
+    }
+
+    private static func namesReasoningParameter(_ error: [String: Any]) -> Bool {
+        if let parameter = error["param"] as? String {
+            return parameter == "reasoning" || parameter.hasPrefix("reasoning.")
+                || parameter.hasPrefix("reasoning[")
+        }
+        guard let message = error["message"] as? String else { return false }
+        return message.range(
+            of: #"['`"]reasoning['`"]|\breasoning\.effort\b|\bparameter\s*:?\s+reasoning\b"#,
+            options: [.caseInsensitive, .regularExpression]) != nil
     }
 }
 
