@@ -1205,16 +1205,22 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     mutating func withholdChangedContext() {
-        if currentReading?.followUpStarted != nil {
-            note = "Channel context changed. Blot stopped before the next device check."
-        } else if currentReading != nil, let index = readings?.indices.last {
-            readings?[index].followUpWithheld = true
-            note = "Channel context changed. The device result stayed on this iPhone."
+        if let reading = currentReading {
+            if reading.followUpStarted != nil {
+                note = "Channel context changed. Blot stopped before the next device check."
+            } else if reading.followUpWithheld == true {
+                note = "Channel context changed. The device result stayed on this iPhone."
+            } else {
+                note =
+                    "Channel context changed. Blot didn’t send another request. Follow-up delivery is uncertain."
+            }
         } else if responseStarted != nil {
-            note = "Channel context changed. Blot stopped before running the device tool."
-        } else {
-            requestWithheld = true
+            note =
+                "Channel context changed. Blot stopped before running a device tool or sending another request."
+        } else if requestWithheld == true {
             note = "Channel context changed. Blot held this request for review."
+        } else {
+            note = "Channel context changed. Blot didn’t send another request. Earlier delivery is uncertain."
         }
     }
 

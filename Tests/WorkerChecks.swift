@@ -11,6 +11,7 @@ private enum StreamTest {
 @MainActor private final class StreamWire {
     var duringAccess: (() -> Void)?
     var renewalDeadline: Date?
+    var retryPolicy = StreamRetryPolicy(maxRetries: 0)
     func accessing() throws {
         duringAccess?()
         if let renewalDeadline { throw Problem.renewalDelayed(until: renewalDeadline) }
@@ -123,7 +124,7 @@ extension Inference {
     ) async throws {
         if let wire = StreamTest.wire {
             var isolated = self
-            isolated.retryPolicy.maxRetries = 0
+            isolated.retryPolicy = wire.retryPolicy
             return try await isolated.stream(
                 model: model, input: input, preference: preference,
                 open: { try wire.open($0) }, started: started, performTool: performTool,
@@ -569,6 +570,7 @@ extension Inference {
         try await checkPlanDelay()
         try await checkRenewalWait()
         try await checkNetworkPause()
+        try await checkWithdrawnRetryContext()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = Store(localFolder: folder)
@@ -2373,6 +2375,61 @@ extension WorkerChecks {
         }
         print(
             "Role withdrawal during account access, before tool use and before follow-up held the correct request"
+        )
+    }
+
+    private static func checkWithdrawnRetryContext() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (prompt, afterTool) in [("Initial delivery uncertain", false), ("Tool delivery uncertain", true)]
+        {
+            let archive = root.appendingPathComponent(prompt)
+            let store = Store(localFolder: archive)
+            store.accountStatus = .enabled("Fixture")
+            store.model = "Fixture"
+            let channel = store.channel.id
+            let role = BriefItem(kind: .remit, text: "Review the archive", shared: true)
+            assert(store.reviseBrief(in: channel, replacing: nil, with: role))
+            let wire = StreamWire()
+            wire.retryPolicy = StreamRetryPolicy(maxRetries: 1) { _ in
+                await MainActor.run {
+                    var local = role
+                    local.shared = false
+                    assert(store.reviseBrief(in: channel, replacing: role, with: local))
+                }
+            }
+            try await StreamTest.$wire.withValue(wire) {
+                store.channel.draft = prompt
+                store.submit()
+                try await Responses.waitFor { wire.calls[prompt] != nil }
+                if afterTool {
+                    wire.calls[prompt]!.yield(
+                        #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"retry-clock"}]}}"#
+                    )
+                    try await Responses.waitFor { wire.calls["result-retry-clock"] != nil }
+                }
+                let opened = afterTool ? "result-retry-clock" : prompt
+                wire.calls[opened]!.finish(throwing: URLError(.networkConnectionLost))
+                try await Responses.waitFor { store.channel.workers[0].phase == .blocked }
+                let saved = Store(localFolder: archive)
+                let worker = saved.channel.workers[0]
+                assert(wire.calls.count == (afterTool ? 2 : 1) && saved.channel.sharedBrief.isEmpty)
+                assert(worker.requestWithheld == nil && worker.note.contains("delivery is uncertain"))
+                assert(worker.note.contains("didn’t send another request") && worker.canRetry)
+                if afterTool {
+                    assert(worker.responseStarted != nil && worker.currentReading != nil)
+                    assert(
+                        worker.currentReading?.followUpStarted == nil
+                            && worker.currentReading?.followUpWithheld == nil)
+                    assert(worker.deliveryNotice.contains("Follow-up delivery is uncertain"))
+                } else {
+                    assert(worker.responseStarted == nil && worker.currentReading == nil)
+                    assert(worker.deliveryNotice.contains("may have reached OpenAI"))
+                }
+            }
+        }
+        print(
+            "Context withdrawal during backoff preserves uncertain delivery of the original request and tool follow-up"
         )
     }
 
