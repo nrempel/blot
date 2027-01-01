@@ -634,7 +634,7 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
 
     private mutating func settle() {
         guard turnEnded == true else { return }
-        if hasFinalAnswer || !answer.isEmpty {
+        if hasFinalAnswer {
             change(.ready, "Ready")
         } else {
             change(.stopped, "Failed. OpenAI finished without an answer.", failed: true)
