@@ -159,7 +159,21 @@ python3 Host/private_phone.py --independent --allow-return --page https://www.ia
 
 Choose **Read later** and **Reconnect after closing** before scheduling. You can close Blot and return in any channel until one hour past the chosen time. The phone can check only that job with its saved key. Pairing and control still close after ten minutes. Leave the pairing terminal open for automatic recovery.
 
-Closing that terminal ends access but leaves the approved read running. In a fresh terminal, run `python3 Host/private_phone.py --resume JOB_ID` to collect the result. Reconnect in the original channel. A new invitation does not restore the earlier key. Use either `--independent` or `--allow-later` for scheduling. Ordinary scheduled reads still depend on the original terminal.
+Closing that terminal ends access but leaves the approved read running. Ordinary scheduled reads with `--allow-later` still depend on the original terminal.
+
+### Reopen a read-only window
+
+If you closed the pairing terminal, you can reconnect without a new code when the computer offered `--independent --allow-return` and the phone chose **Reconnect after closing** for the scheduled read. On the same computer, use the original job ID before the displayed deadline.
+
+```sh
+python3 Host/private_phone.py --restore-return JOB_ID
+```
+
+Reopen Blot with the private browser option. Check the result in the original channel. For two jobs, supply `--restore-return` twice with different IDs. Each retains its own expiration. Control-C ends access for both. This listener accepts only status requests for the specified jobs. It cannot offer a pairing code, start a read, restart a paused schedule or accept control commands.
+
+For these opted-in independent reads the computer stores a verifier in the job’s private `return.json` alongside the existing schedule. It contains a digest bound to the original host and reservation. The phone keeps the random status key in Keychain. To prevent reopening this window, close the listener and remove just that job’s `return.json`. Keep the job directory and receipts to prevent reuse.
+
+If the window expired, the phone forgot its key or the computer has no matching record, close the listener and use `python3 Host/private_phone.py --resume JOB_ID` for a fresh invitation. Reconnect in the original channel. A fresh invitation does not restore the earlier key.
 
 ### Recover a scheduled read after restarting the computer
 

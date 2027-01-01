@@ -2057,7 +2057,7 @@ struct PlanNotice: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     if later && grant.independent == true {
                         Text(
-                            "Keep the pairing terminal open for automatic reconnection. If you close it, the read continues and you’ll need a new code for this job."
+                            "Keep the pairing terminal open to reconnect automatically. If it closes, the read continues. Reopen access on your computer or pair again."
                         )
                         .font(.footnote).foregroundStyle(.secondary)
                     }

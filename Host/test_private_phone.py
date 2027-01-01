@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile, restore_waiter, start_waiter
 from live_client import CHECK, client
-from loopback import ScheduledReturns, session, sessions
+from loopback import ScheduledReturns, restore_returns, saved_return, session, sessions
 from private_phone import device, pairing_text, render_qr, tls, watch
 
 HOST = "test-node.example.ts.net"
@@ -35,7 +35,13 @@ def serve(connection, root, jobs, codes, independent, interrupt):
 
     with connection, patch("jobs.start_waiter", side_effect=track):
         private = HOST, "127.0.0.1", tls(root / "test.crt", root / "test.key"), *codes
-        with sessions(root, jobs, private=private, independent=independent):
+        if not codes:
+            with restore_returns(root, [key for key, _ in jobs], private):
+                connection.send("ready")
+                connection.recv()
+            return
+        with sessions(root, jobs, private=private, independent=independent,
+                      returns=ScheduledReturns() if independent else None):
             connection.send("ready")
             connection.recv()
         if interrupt in children:
@@ -288,12 +294,17 @@ class Pairing(unittest.TestCase):
                     self.assertEqual(self.request(self.path, "DELETE", None, Authorization=read)[0], 403)
                     status, receipt = self.request(self.path, "GET", None, Authorization=read)
                     self.assertEqual((status, receipt["status"]), (200, "finished"))
-                    self.assertEqual(client("private-read", archive, {
-                        "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
-                    }), "recovered read-only")
-                    self.assertEqual(client("attach", archive, self.job), "attached " + PAGES[0])
                     clock.time.return_value = due + 3600
                     self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 403)
+            with host_process(self.root, [(self.job, PAGES[0])], []):
+                self.assertEqual(self.request()[0], 403)
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=control)[0], 403)
+                self.assertEqual(self.request(self.path, "GET", None, Authorization=read), (200, receipt))
+                self.assertEqual(client("private-read", archive, {
+                    "ticket": base64.b64encode(ticket).decode(), "result": self.payload,
+                }), "recovered read-only")
+                self.assertEqual(client("attach", archive, self.job), "attached " + PAGES[0])
+                print("Fresh status-only process returned identical evidence to the original key")
                 print("Detached Chromium result recovered with the original read-only ticket after simulated control expiry")
         finally:
             if (folder / "schedule.json").exists():
@@ -302,6 +313,78 @@ class Pairing(unittest.TestCase):
                 container, state = inspect(folder)
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+
+    def test_optional_verifier(self):
+        windows = ScheduledReturns()
+        second = str(uuid4())
+        jobs = [(self.job, PAGES[0]), (second, PAGES[1])]
+        due = int(time.time()) + 120
+        try:
+            with sessions(self.root, jobs, private=(*self.private, "87654321"),
+                          independent=True, returns=windows):
+                for index, code in enumerate(["01234567", "87654321"]):
+                    key, url = jobs[index]
+                    grant = self.request(body=code)[1]
+                    path = "/v1/snapshots/" + key
+                    approved = path + "/at/" + str(due) + "/independent" + ("/return" if index else "")
+                    with patch("loopback.persist", side_effect=OSError("full")) as save, patch("builtins.print"):
+                        status, receipt = self.request(approved, "PUT", url, Authorization="Bearer " + grant["secret"])
+                        self.assertEqual(save.call_count, index)
+                    self.assertEqual((status, receipt["status"]), (202, "scheduled"))
+                    self.assertEqual(windows.deadline(key), due + 3600 if index else 0)
+                    self.assertFalse((self.root / key / "return.json").exists())
+                    self.assertEqual(self.request(path, "GET", None,
+                                                  Authorization="Bearer " + grant["readSecret"]), (200, receipt))
+        finally:
+            for key, _ in jobs:
+                if (self.root / key / "schedule.json").exists():
+                    reconcile(self.root, key, "stop")
+
+    def test_restore_windows(self):
+        second = str(uuid4())
+        jobs = [(self.job, PAGES[0]), (second, PAGES[1])]
+        keys = []
+        due = int(time.time()) + 120
+        try:
+            with host_process(self.root, jobs, ["01234567", "87654321"], independent=True):
+                for index, code in enumerate(["01234567", "87654321"]):
+                    grant = self.request(body=code)[1]
+                    key, url = jobs[index]
+                    path = "/v1/snapshots/" + key
+                    approved = path + "/at/" + str(due + 60 * index) + "/independent/return"
+                    control = "Bearer " + grant["secret"]
+                    self.assertEqual(self.request(approved, "PUT", url, Authorization=control)[0], 202)
+                    saved = self.root / key / "return.json"
+                    self.assertFalse(saved.stat().st_mode & 0o077)
+                    for field in ("secret", "readSecret"):
+                        self.assertNotIn(grant[field], saved.read_text())
+                    keys.append(("Bearer " + grant["readSecret"], path))
+            with restore_returns(self.root, [self.job, second], self.private[:3]) as deadline:
+                self.assertEqual(deadline, due + 3660)
+                self.assertEqual(self.request()[0], 403)
+                for index, (read, path) in enumerate(keys):
+                    self.assertEqual(self.request(path, "GET", None, Authorization=read)[1]["status"], "scheduled")
+                    digest = saved_return(self.root, HOST, jobs[index][0])["digest"]
+                    for wrong in [control, keys[1 - index][0], "Bearer " + digest]:
+                        self.assertEqual(self.request(path, "GET", None, Authorization=wrong)[0], 403)
+                    for method in ["PUT", "PATCH", "DELETE"]:
+                        self.assertEqual(self.request(path, method, None, Authorization=read)[0], 403)
+                with patch("loopback.time") as clock:
+                    clock.time.return_value = due + 3600
+                    self.assertEqual(self.request(self.path, "GET", None, Authorization=keys[0][0])[0], 403)
+                    self.assertEqual(self.request(keys[1][1], "GET", None, Authorization=keys[1][0])[0], 200)
+                    with self.assertRaises(ValueError):
+                        saved_return(self.root, HOST, self.job)
+            with self.assertRaises(ValueError):
+                saved_return(self.root, "other.example.ts.net", self.job)
+            saved = self.root / self.job / "return.json"
+            saved.write_bytes((self.root / second / "return.json").read_bytes())
+            with self.assertRaises(ValueError):
+                saved_return(self.root, HOST, self.job)
+        finally:
+            for key, _ in jobs:
+                if (self.root / key / "schedule.json").exists():
+                    reconcile(self.root, key, "stop")
 
     def test_independent_disconnect(self):
         children = []
@@ -344,6 +427,7 @@ class Pairing(unittest.TestCase):
             status, receipt = self.request(path, "PUT", PAGES[0], Authorization=auth)
             self.assertEqual(status, 202)
             self.assertTrue(receipt["independent"])
+            self.assertFalse((self.root / self.job / "return.json").exists())
             self.assertNotEqual(self.request(path, "PUT", PAGES[0], Authorization=auth)[0], 202)
             self.assertEqual(self.request(self.path, "DELETE", None, Authorization=auth)[1]["status"], "interrupted")
         self.assertEqual(reconcile(self.root, self.job)["status"], "interrupted")

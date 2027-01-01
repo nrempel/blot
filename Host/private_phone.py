@@ -16,7 +16,7 @@ import time
 from uuid import UUID, uuid4
 
 from jobs import WIKIPEDIA, page_arg, read_source, supported, scheduled, INSPECTION_IMAGE
-from loopback import ScheduledReturns, sessions
+from loopback import ScheduledReturns, restore_returns, sessions
 
 
 def device(status):
@@ -80,6 +80,8 @@ def main():
     mode.add_argument("--wikipedia", action="store_true",
                       help="Let the paired phone choose one English Wikipedia article")
     mode.add_argument("--resume", type=UUID, action="append", help="One job ID per option, up to two")
+    mode.add_argument("--restore-return", type=UUID, action="append",
+                      help="Reopen read-only access for one approved independent job per option, up to two")
     timing = parser.add_mutually_exclusive_group()
     timing.add_argument("--independent", action="store_true",
                         help="Allow one scheduled read to continue after this terminal closes")
@@ -92,11 +94,14 @@ def main():
     parser.add_argument("--qr", action="store_true",
                         help="Show an optional scannable code in this private terminal (requires qrcode)")
     args = parser.parse_args()
+    if args.restore_return and (args.allow_later or args.independent or args.allow_inspection
+                                or args.allow_return or args.qr):
+        parser.error("Restoring read-only access never offers pairing or controls.")
     if args.allow_return and not (args.allow_later or args.independent):
         parser.error("Use --allow-return with --allow-later or --independent.")
     if (args.allow_later or args.independent) and args.resume:
         parser.error("Resume only checks an existing job.")
-    if len(args.page or args.resume or []) > 2:
+    if len(args.page or args.resume or args.restore_return or []) > 2:
         parser.error("Use up to two jobs at a time.")
     if not sys.stdout.isatty() or os.getenv("CI"):
         raise SystemExit("Use a private terminal.")
@@ -105,6 +110,16 @@ def main():
     folder = Path.home() / ".blot-jobs"
     folder.mkdir(mode=0o700, exist_ok=True)
     context = tls(folder / (host + ".crt"), folder / (host + ".key"))
+    if args.restore_return:
+        identifiers = [str(key) for key in args.restore_return]
+        try:
+            with restore_returns(folder, identifiers, (host, address, context)) as deadline:
+                print("Read-only access restored until the original expirations. Control-C ends access.")
+                while time.time() < deadline:
+                    time.sleep(1)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            raise SystemExit("Check the saved jobs, their deadlines and port 8443. Use --resume for a new invitation.") from error
+        return
     jobs = []
     if args.resume:
         for key in args.resume:
@@ -160,6 +175,8 @@ def main():
                 print("Pairing and browser control expire in ten minutes.")
                 if returns:
                     print("Keep this listener open for phone recovery until one hour after an opted-in read.")
+                if args.independent and returns:
+                    print("Opted-in jobs save a status key verifier. Reopen with --restore-return JOB_ID.")
                 if args.independent:
                     print("Scheduled reads continue after Control-C. Stop one with python3 Host/jobs.py stop JOB_ID.")
                 if args.allow_later:

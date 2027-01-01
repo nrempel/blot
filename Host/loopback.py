@@ -1,6 +1,7 @@
 """Local integration transport. Each short-lived grant covers exactly one public read."""
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import hashlib
 import json
 import secrets
 import re
@@ -10,7 +11,156 @@ from socketserver import ThreadingMixIn
 from threading import BoundedSemaphore, Lock, Thread
 from uuid import UUID
 
-from jobs import PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule, control
+from jobs import persist, PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule, control
+
+
+def transport(private):
+    """Bounded listener shared by pairing and status-only sessions."""
+    if private:
+        host, address, context = private[:3]
+    capacity = BoundedSemaphore(6)
+
+    class Listener(ThreadingMixIn, HTTPServer):
+        # Bound concurrent handshakes as well as requests. Wait for accepted
+        # work at shutdown, but never start another operation after closing.
+        closing = False
+        daemon_threads = False
+
+        def process_request(self, request, client_address):
+            if not capacity.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                capacity.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                capacity.release()
+
+        def finish_request(self, request, client_address):
+            if not private:
+                return super().finish_request(request, client_address)
+            request.settimeout(5)
+            try:
+                secured = context.wrap_socket(request, server_side=True)
+            except OSError:
+                return
+            try:
+                super().finish_request(secured, client_address)
+            finally:
+                # The TLS wrapper owns the socket. Flush the response even
+                # when a rejected request still has an unread body.
+                self.shutdown_request(secured)
+
+    class Request(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def log_message(self, *args):
+            pass
+
+        def reply(self, status, result=None):
+            # The app may have closed. Never turn a lost acknowledgement
+            # into another response or a second submission.
+            try:
+                self.write_result(status, result)
+            except (ConnectionError, TimeoutError):
+                self.close_connection = True
+
+        def write_result(self, status, result):
+            data = json.dumps(result or {}, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def direct(self):
+            expected = host if private else "127.0.0.1"
+            return (self.headers.get_all("Host") == [f"{expected}:{self.server.server_port}"]
+                    and self.headers.get("Origin") is None
+                    and self.headers.get("Transfer-Encoding") is None)
+
+    return Listener, Request
+
+
+def verifier(host, reservation, authorization):
+    # Bind the high-entropy status key to its original computer, page, job and time.
+    scope = json.dumps([host, reservation], sort_keys=True).encode()
+    return hashlib.sha256(scope + b"\0" + authorization).hexdigest()
+
+
+def saved_return(root, host, identifier):
+    folder = root / str(UUID(identifier))
+    record = json.loads((folder / "return.json").read_text())
+    reservation = json.loads((folder / "confirmed.json").read_text())
+    due = reservation.get("scheduledFor")
+    if (type(due) is not int or not time.time() < due + 3600 <= time.time() + 90000
+            or reservation.get("id") != identifier or not supported(reservation.get("url"))
+            or reservation.get("independent") is not True or reservation.get("status") != "scheduled"
+            or json.loads((folder / "schedule.json").read_text()) != reservation
+            or record.get("host") != host or record.get("reservation") != reservation
+            or not re.fullmatch("[a-f0-9]{64}", record.get("digest", ""))):
+        raise ValueError("No matching unexpired read-only window")
+    return record
+
+
+@contextmanager
+def restore_returns(root, identifiers, private):
+    """Reopen only the original GET windows. No pairing, controls or dispatch."""
+    host, address, context = private
+    if len(identifiers) not in (1, 2) or len(set(identifiers)) != len(identifiers):
+        raise ValueError("Choose one or two different jobs")
+    records = {"/v1/snapshots/" + key: saved_return(root, host, key) for key in identifiers}
+    locks = {path: Lock() for path in records}
+    Listener, Request = transport(private)
+
+    class Status(Request):
+        def reject(self):
+            self.reply(403)
+
+        do_POST = do_PUT = do_DELETE = do_PATCH = reject
+
+        def do_GET(self):
+            record = records.get(self.path)
+            headers = self.headers.get_all("Authorization", [])
+            if not record or not self.direct() or len(headers) != 1:
+                return self.reject()
+            reservation = record["reservation"]
+            expected = verifier(host, reservation, headers[0].encode())
+            if not secrets.compare_digest(record["digest"], expected):
+                return self.reject()
+            with locks[self.path]:
+                if self.server.closing or time.time() >= reservation["scheduledFor"] + 3600:
+                    return self.reject()
+                try:
+                    result = reconcile(root, reservation["id"])
+                    if result["id"] != reservation["id"] or result["url"] != reservation["url"]:
+                        return self.reply(409)
+                    return self.reply(200, result)
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                    return self.reply(503)
+
+    with Listener((address, 8443), Status) as listener:
+        with serving(listener):
+            yield max(item["reservation"]["scheduledFor"] + 3600 for item in records.values())
+
+
+@contextmanager
+def serving(listener):
+    thread = Thread(target=listener.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        listener.closing = True
+        listener.shutdown()
+        thread.join()
 
 
 class ScheduledReturns:
@@ -84,74 +234,9 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
 
     pairing = Lock()
     operations = {key: Lock() for key in selections}
-    capacity = BoundedSemaphore(6)
+    Listener, Request = transport(private)
 
-    class Listener(ThreadingMixIn, HTTPServer):
-        # Bound concurrent handshakes as well as requests. Wait for accepted
-        # work at shutdown, but never start another operation after closing.
-        closing = False
-        daemon_threads = False
-
-        def process_request(self, request, client_address):
-            if not capacity.acquire(blocking=False):
-                self.shutdown_request(request)
-                return
-            try:
-                super().process_request(request, client_address)
-            except BaseException:
-                capacity.release()
-                raise
-
-        def process_request_thread(self, request, client_address):
-            try:
-                super().process_request_thread(request, client_address)
-            finally:
-                capacity.release()
-
-        def finish_request(self, request, client_address):
-            if not private:
-                return super().finish_request(request, client_address)
-            request.settimeout(5)
-            try:
-                secured = context.wrap_socket(request, server_side=True)
-            except OSError:
-                return
-            try:
-                super().finish_request(secured, client_address)
-            finally:
-                # The TLS wrapper owns the socket. Flush the response even
-                # when a rejected request still has an unread body.
-                self.shutdown_request(secured)
-
-    class Handler(BaseHTTPRequestHandler):
-        timeout = 5
-
-        def log_message(self, *args):
-            pass
-
-        def reply(self, status, result=None):
-            # The app may have closed. Never turn a lost acknowledgement
-            # into another response or a second submission.
-            try:
-                self.write_result(status, result)
-            except (ConnectionError, TimeoutError):
-                self.close_connection = True
-
-        def write_result(self, status, result):
-            data = json.dumps(result or {}, ensure_ascii=False).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def direct(self):
-            expected = host if private else "127.0.0.1"
-            return (self.headers.get_all("Host") == [f"{expected}:{self.server.server_port}"]
-                    and self.headers.get("Origin") is None
-                    and self.headers.get("Transfer-Encoding") is None)
-
+    class Handler(Request):
         def do_POST(self):
             nonlocal attempts
             if (not private or not self.direct() or self.path != "/v1/pair"
@@ -207,9 +292,9 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
             with operations[identifier]:
                 if self.server.closing or time.time() >= deadline:
                     return self.reply(403)
-                return self.operate(identifier)
+                return self.operate(identifier, grant)
 
-        def operate(self, identifier):
+        def operate(self, identifier, grant):
             selected = selections[identifier]
             try:
                 if self.command == "PUT":
@@ -236,6 +321,16 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                                 return self.reply(403)
                         else:
                             reservation = schedule(root, identifier, selected, self.due, independent=independent)
+                        if independent and self.recover:
+                            key = ("Bearer " + grant["readSecret"]).encode()
+                            try:
+                                persist(root / identifier / "return.json", {
+                                    "host": host, "reservation": reservation,
+                                    "digest": verifier(host, reservation, key),
+                                })
+                            except OSError:
+                                # The job is already committed. Preserve the acknowledgement.
+                                print("Keep this listener open. Cannot restore status for", identifier)
                         if not independent:
                             on_schedule(reservation)
                         return self.reply(202, reservation)
@@ -287,11 +382,5 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
             if private:
                 grant["host"] = host
                 grant["readSecret"] = secrets.token_urlsafe(32)
-        thread = Thread(target=listener.serve_forever, daemon=True)
-        thread.start()
-        try:
+        with serving(listener):
             yield grants
-        finally:
-            listener.closing = True
-            listener.shutdown()
-            thread.join()
