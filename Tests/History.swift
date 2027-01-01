@@ -37,7 +37,9 @@ struct HistoryChecks {
             do {
                 _ = try await source.read { _ in try page(0..<0, status: status) }
                 fatalError("HTTP failure reported as success")
-            } catch is Problem {}
+            } catch let error as Problem {
+                if status == 401 { assert(error.message.contains("denied this public read")) }
+            }
         }
         let empty = try await source.read { _ in try page(0..<0) }
         assert(empty.rows.isEmpty)
@@ -1681,5 +1683,100 @@ extension HistoryChecks {
         print(
             "Quiet evidence preserved across relaunch, next daily match surfaced without moving the manual review"
         )
+    }
+}
+
+extension HistoryChecks {
+    @MainActor static func publicQuestion(live: Bool = false) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let project = live ? "nrempel/blot" : "example/project"
+        let draft = "What changed in Studio since Friday?"
+        store.channel.name = "Studio"
+        store.channel.draft = draft
+        assert(store.publicQuestion == nil)
+        store.channel.repo = project
+        for text in [
+            "What changed in Travel since Friday?", "What changed since Friday at noon?",
+            "What changed since Friday or Saturday?", "What changed since Friday? https://github.com/a/b",
+            "What changed in Studio before today?", "What changed in Studio last yesterday?",
+            "Explain what changed yesterday", "What changed in the forecast today?",
+        ] {
+            store.channel.draft = text
+            assert(store.publicQuestion == nil)
+        }
+        for text in ["What changed yesterday?", "What changed in " + project + " on 2024-03-01?", draft] {
+            store.channel.draft = text
+            assert(store.publicQuestion?.source.repo == project)
+        }
+        store.channel.passage = try Passage(name: "Local", bytes: Data("Private".utf8))
+        assert(store.publicQuestion == nil)
+        store.channel.passage = nil
+        store.channel.parallelReview = true
+        assert(store.publicQuestion == nil)
+        store.channel.parallelReview = nil
+        if live { store.channel.draft = "What changed in Studio today?" }
+        guard let review = store.publicQuestion else { throw Problem.invalid }
+        assert(review.explanation.contains(project) && !review.explanation.contains(review.question.text))
+        var calls = 0
+        let empty: PublicHistory.Read = { request in
+            calls += 1
+            assert(request.httpMethod == "GET" && request.url?.host == "api.github.com")
+            assert(!request.url!.absoluteString.contains("Studio"))
+            assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+            return (
+                Data("[]".utf8),
+                HTTPURLResponse(
+                    url: request.url!, statusCode: 200,
+                    httpVersion: nil, headerFields: nil)!
+            )
+        }
+        store.channel.repo = "example/other"
+        rejects { try store.checkChanges(review, read: empty) }
+        store.channel.repo = project
+        store.channel.draft = "Changed question"
+        rejects { try store.checkChanges(review, read: empty) }
+        store.channel.draft = review.question.text
+        store.state.owner = UUID()
+        rejects { try store.checkChanges(review, read: empty) }
+        store.state.owner = review.question.owner
+        assert(calls == 0 && store.channel.savedDrafts == nil)
+        if live { try store.checkChanges(review) } else { try store.checkChanges(review, read: empty) }
+        rejects { try store.checkChanges(review, read: empty) }
+        let id = store.channel.repositoryCheck!.id
+        assert(store.createChannel(named: "Elsewhere"))
+        store.channel.draft = "Keep writing"
+        let limit = Date().addingTimeInterval(live ? 120 : 5)
+        while store.state.channels[0].repositoryCheck?.active == true {
+            guard Date() < limit else { throw Problem.invalid }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard store.save() else { throw Problem.invalid }
+        let restored = Store(localFolder: root)
+        let home = restored.state.channels[0]
+        guard let result = home.repositoryCheck, result.stage == .ready, let rows = result.rows,
+            let item = home.repositoryAttention(owner: restored.state.owner)
+        else {
+            throw Problem(home.repositoryCheck?.message ?? "The public question did not return a review.")
+        }
+        assert(item.kind == (result.partial ? .partial : .ready))
+        assert(item.id.available(in: restored.state, now: .now))
+        assert(result.id == id && result.window == review.source.window)
+        assert(home.turns.isEmpty && home.selection == nil && restored.channel.draft == "Keep writing")
+        assert(
+            home.savedDrafts?.first?.id == result.questionID
+                && home.savedDrafts?.first?.text == review.question.text)
+        if !live {
+            assert(calls == 1 && rows.isEmpty)
+            restored.state.channels[0].muteResults = true
+            assert(!item.id.available(in: restored.state, now: .now))
+            restored.state.channels[0].muteResults = false
+            restored.state.channels[0].savedDrafts = nil
+            assert(!item.id.available(in: restored.state, now: .now))
+        }
+        print(
+            live ? "Live" : "Fixture", "channel question restored for review with", rows.count,
+            "commits. Partial:", result.partial)
     }
 }

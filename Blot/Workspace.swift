@@ -1186,6 +1186,54 @@ struct PullReview: Codable, Equatable {
     }
 }
 
+/// A local proposal only. Keep the approved time window fixed even if the
+/// person leaves the confirmation open across midnight.
+struct PublicQuestion {
+    let question: DraftToSave
+    let channelName: String
+    let source: PublicHistory
+    let zone: TimeZone
+
+    init?(_ channel: Channel, owner: UUID?, now: Date = .now, calendar: Calendar = .current) {
+        guard channel.archived != true, channel.repositoryCheck == nil,
+            let repo = channel.repo, channel.draft.utf8.count <= 512,
+            let draft = channel.draftToSave(owner: owner), draft.followUps == nil
+        else { return nil }
+        let text = draft.text.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let prefixes = [
+            "what changed in " + channel.name.lowercased() + " ",
+            "what changed in " + repo.lowercased() + " ", "what changed ",
+        ]
+        guard let prefix = prefixes.first(where: { text.hasPrefix($0) }) else { return nil }
+        let period = String(text.dropFirst(prefix.count))
+        // No qualifiers or second subject. Let the shared date parser resolve
+        // the final day, including the preceding weekday and local DST.
+        let qualifier = period.lastIndex(of: " ").map { String(period[..<$0]) } ?? ""
+        let day = period.split(separator: " ").last?.trimmingCharacters(in: .punctuationCharacters)
+        if day == "today" || day == "yesterday" {
+            guard qualifier.isEmpty || qualifier == "since" else { return nil }
+        } else if !["since", "last", "since last", "on"].contains(qualifier) {
+            return nil
+        }
+        guard !period.contains("://"),
+            let dates = PublicHistory.suggestedDates(period, now: now, calendar: calendar),
+            let history = try? dates.history(repo, now: now, calendar: calendar)
+        else { return nil }
+        question = draft
+        channelName = channel.name
+        source = history
+        zone = calendar.timeZone
+    }
+
+    var explanation: String {
+        var local = Date.FormatStyle.dateTime.year().month().day().hour().minute().second().timeZone()
+        local.timeZone = zone
+        return source.repo + "\n" + source.window.start.formatted(local) + " – "
+            + source.window.end.formatted(local)
+            + "\n\nBlot saves your question here. GitHub receives the repository and dates for up to 40 public commits, then IDs for up to five pull request lookups. Review the results before sharing with ChatGPT."
+    }
+}
+
 /// The reviewed composer and optional saved question must still match at attachment.
 struct SourceDestination: Equatable {
     let owner: UUID?
@@ -2015,11 +2063,18 @@ extension Channel {
         if let issue = check.attentionKind {
             kind = issue
         } else {
-            guard check.stage == .ready, muteResults != true, archived != true,
-                let rule = onReturn, rule.owner == owner, rule.id == check.permission,
-                rule.repo == repo, rule.repo == check.repo,
-                check.rows?.contains(where: { $0.reviewedBefore != true }) == true
-            else { return nil }
+            guard check.stage == .ready, muteResults != true, archived != true else { return nil }
+            if check.permission == nil {
+                guard let question = check.questionID,
+                    savedDrafts?.contains(where: { $0.id == question }) == true,
+                    check.rows != nil
+                else { return nil }
+            } else {
+                guard let rule = onReturn, rule.owner == owner, rule.id == check.permission,
+                    rule.repo == repo, rule.repo == check.repo,
+                    check.rows?.contains(where: { $0.reviewedBefore != true }) == true
+                else { return nil }
+            }
             kind = .ready
         }
         return AttentionItem(

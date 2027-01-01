@@ -155,6 +155,7 @@ struct Conversation: View {
     @State private var answerCapture: AnswerCapture?
     @State private var planReview: FollowUpReview?
     @State private var timing: CheckTiming?
+    @State private var questionReview: PublicQuestion?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var weeklyReview: WeeklyRevisit?
@@ -540,7 +541,8 @@ struct Conversation: View {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour,
             returnReview == nil, returnChoice == nil, !channels, attentionTarget == nil,
             pageDestination == nil, !accounts, !details, !brief,
-            capture == nil, answerCapture == nil, planReview == nil, timing == nil, movingDraft == nil,
+            capture == nil, answerCapture == nil, planReview == nil, timing == nil, questionReview == nil,
+            movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
             reminderRequest == nil, weeklyReview == nil, revisit == nil, historyRequest == nil,
@@ -1045,7 +1047,9 @@ struct Conversation: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 10) {
+        let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
+        let enabled = proposal == nil ? canSend : !login.busy && !store.loading
+        return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
                     focused = false
@@ -1257,7 +1261,8 @@ struct Conversation: View {
                         reviewSource = true
                     }.accessibilityIdentifier("suggested-source")
                     Spacer()
-                    Button("Later") { declined[channel.id] = repo }
+                    Button(proposal == nil ? "Later" : "Skip check") { declined[channel.id] = repo }
+                        .frame(minHeight: 44)
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -1286,6 +1291,9 @@ struct Conversation: View {
                     } else if let proposal = channel.timingProposal() {
                         focused = false
                         timing = proposal
+                    } else if let proposal {
+                        focused = false
+                        questionReview = proposal
                     } else if let review = channel.followUpReview {
                         focused = false
                         planReview = review
@@ -1302,29 +1310,50 @@ struct Conversation: View {
                         store.discover()
                     }
                 } label: {
-                    Image(systemName: sendIcon).font(.headline.bold())
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(width: 36, height: 36)
-                        .background(Color(uiColor: .label).opacity(canSend ? 1 : 0.22), in: Circle()).frame(
-                            width: 44, height: 44
-                        ).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(sendLabel)
-                    .accessibilityIdentifier("send").disabled(!canSend)
-                    .alert(
-                        timing?.prompt ?? "Automatic checks",
-                        isPresented: Binding(
-                            get: { timing != nil }, set: { if !$0 { timing = nil } }
-                        ), presenting: timing
-                    ) { proposal in
-                        Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
-                            PublicRefresh.apply(proposal, to: store)
+                    Image(systemName: proposal == nil ? sendIcon : "doc.text.magnifyingglass").font(
+                        .headline.bold()
+                    )
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(width: 36, height: 36)
+                    .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle()).frame(
+                        width: 44, height: 44
+                    ).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(
+                    proposal == nil ? sendLabel : "Review public changes"
+                )
+                .accessibilityIdentifier("send").disabled(!enabled)
+                .alert(
+                    "Check public changes?",
+                    isPresented: Binding(
+                        get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
+                    ), presenting: questionReview
+                ) { review in
+                    Button("Save question and check") {
+                        do { try store.checkChanges(review) } catch {
+                            store.issue = error.localizedDescription
                         }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { proposal in
-                        Text(proposal.explanation)
                     }
+                    Button("Edit source or dates") { reviewSource = true }
+                    Button("Cancel", role: .cancel) {}
+                } message: { review in
+                    Text(verbatim: review.explanation)
+                }
+                .alert(
+                    timing?.prompt ?? "Automatic checks",
+                    isPresented: Binding(
+                        get: { timing != nil }, set: { if !$0 { timing = nil } }
+                    ), presenting: timing
+                ) { proposal in
+                    Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
+                        PublicRefresh.apply(proposal, to: store)
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { proposal in
+                    Text(proposal.explanation)
+                }
             }
             .padding(5).modifier(WritingSurface())
+            .onChange(of: channel.draft) { _, _ in declined[channel.id] = nil }
         }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 }

@@ -1951,6 +1951,22 @@ final class Store: ObservableObject {
         } catch { return nil }
     }
 
+    var publicQuestion: PublicQuestion? {
+        guard canChangeDraft, !testingDrafts else { return nil }
+        return PublicQuestion(channel, owner: state.owner)
+    }
+
+    func checkChanges(
+        _ proposal: PublicQuestion,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
+        guard canChangeDraft, channel.repo == proposal.source.repo, channel.name == proposal.channelName,
+            draftToSave(in: channel.id) == proposal.question
+        else { throw Problem("The channel or question changed. Review the source again.") }
+        try checkRepository(
+            proposal.source, in: proposal.question.channel, saving: proposal.question, read: read)
+    }
+
     /// The only authority granted here is a public, bounded read. Never attach to a
     /// moving draft, follow provider-supplied links or send evidence on completion.
     func checkRepository(

@@ -317,6 +317,7 @@ print("Explicit result sharing, isolation, grant rotation and stale revision che
 try StorageChecks.run()
 try await HistoryChecks.run()
 try await HistoryChecks.channelRead()
+try await HistoryChecks.publicQuestion()
 try await HistoryChecks.checkContinuation()
 try HistoryChecks.revisit()
 try HistoryChecks.revisitVersion()
@@ -632,6 +633,9 @@ do {
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
+    if CommandLine.arguments.contains("--live-question") {
+        try await HistoryChecks.publicQuestion(live: true)
+    }
     if CommandLine.arguments.contains("--live-association") { try await HistoryChecks.liveAssociation() }
 } catch {
     let message =

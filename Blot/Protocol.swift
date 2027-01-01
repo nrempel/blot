@@ -720,6 +720,7 @@ struct PublicHistory {
                 try Task.checkCancellation()
                 switch (response as? HTTPURLResponse)?.statusCode {
                 case 200: break
+                case 401: throw Problem("GitHub denied this public read. Try again later or paste changes.")
                 case 403, 429: throw Problem("GitHub limited access. Try later or paste changes.")
                 default: throw Problem("Can’t read this public repository. Check the name or paste changes.")
                 }

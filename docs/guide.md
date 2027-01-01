@@ -133,9 +133,11 @@ Tap **Remove** to discard the attachment and keep the message.
 
 **Public GitHub.** Paste a public link or choose **+ → Public GitHub**. If you paste several links, choose one repository. Review **From** and **Through** in your local time zone. Blot suggests dates for phrases at the end of a question such as “since Friday”, “yesterday”, “since yesterday” and “on 2027-01-15”. A weekday after “since” means the preceding occurrence, even on that same weekday. Today ends at the time of the read. If no dates are recognized, the default starts seven calendar days ago.
 
+Once a public repository is saved in a channel, try asking “What changed since Friday?” or “What changed in Studio yesterday?” in Studio. For a matching plain question, the send arrow becomes a review button. Tap it to check the repository, dates and time zone. **Save question and check** reads public evidence without ChatGPT sign-in. **Edit source or dates** opens the full picker. To keep writing without a lookup, choose **Skip check** above the composer. Nothing sends automatically.
+
 Preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. With a plain question in the composer, choose **Save question and check**. Your text moves to Saved drafts. Keep Blot open during the read.
 
-Return to the original channel and open the result. Choose the titles to include. **Attach to** lets you restore the saved question or keep writing in your current draft. Restoring the question sets newer text aside. If your new draft has attachments, finish it or remove them first. Discarding a check leaves its question in Saved drafts. Nothing sends to OpenAI until you send the message.
+Return to the original channel and open the result. Complete checks with a saved question also appear in **Channels → Ready for review** for active, unmuted channels, even if there were no commits. Incomplete reads appear in **Needs you**. Choose the titles to include. **Attach to** lets you restore the saved question or keep writing in your current draft. Restoring the question sets newer text aside. If your new draft has attachments, finish it or remove them first. Discarding a check leaves its question in Saved drafts. Nothing sends to OpenAI until you send the message.
 
 Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
