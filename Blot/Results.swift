@@ -344,6 +344,13 @@ extension Workspace {
         }
     }
 
+    // Local navigation only. These items are never candidates for prepareCatchUp.
+    // Future commitments belong in Plan my day until the deadline passes.
+    func catchUpActions(at now: Date) -> [AttentionItem] {
+        let visible = Set(channels.filter { $0.archived != true && $0.muteResults != true }.map(\.id))
+        return attention(at: now).filter { visible.contains($0.id.channelID) && $0.kind != .upcoming }
+    }
+
     var catchUpCount: Int {
         var count = 0
         visitCatchUp { _, _, _ in count += 1 }

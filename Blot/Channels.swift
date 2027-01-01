@@ -69,11 +69,15 @@ struct Channels: View {
                                 }.accessibilityIdentifier("saved-workers")
                             }
                             let count = store.state.catchUpCount
-                            if count > 0 {
+                            if count > 0 && !store.identityMismatch {
                                 NavigationLink {
-                                    CatchUpReview { link in
-                                        if let link { selection = .catchUp(link) }
-                                        dismiss()
+                                    TimelineView(.everyMinute) { clock in
+                                        CatchUpReview(
+                                            actions: store.state.catchUpActions(at: max(clock.date, Date.now))
+                                        ) { target in
+                                            selection = target
+                                            dismiss()
+                                        }
                                     }
                                 } label: {
                                     Label("Catch Up", systemImage: "text.quote")
@@ -1518,7 +1522,7 @@ struct HomeReview: View {
     @Environment(\.dismiss) private var dismiss
     let request: HomeRequest
     let skip: () -> Void
-    let open: (ResultLink) -> Void
+    let open: (AttentionItem.Target) -> Void
 
     @State private var newFollowUp: BriefItem?
 
@@ -1570,16 +1574,19 @@ struct HomeReview: View {
                         "Message changed", systemImage: "pencil",
                         description: Text("Return to the conversation to review your draft."))
                 } else if request.kind == .catchUp {
-                    if store.state.catchUpCount == 0 {
-                        empty(
-                            "All caught up",
-                            detail:
-                                "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
-                        )
-                    } else {
-                        CatchUpReview(request: request) { link in
-                            if let link { open(link) }
-                            dismiss()
+                    TimelineView(.everyMinute) { clock in
+                        let actions = store.state.catchUpActions(at: max(clock.date, Date.now))
+                        if store.state.catchUpCount == 0 && actions.isEmpty {
+                            empty(
+                                "Nothing waiting for review",
+                                detail:
+                                    "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
+                            )
+                        } else {
+                            CatchUpReview(request: request, actions: actions) { target in
+                                if let target { open(target) }
+                                dismiss()
+                            }
                         }
                     }
                 } else {
@@ -1610,53 +1617,95 @@ private struct CatchUpReview: View {
     @EnvironmentObject private var store: Store
     @State private var chosen: [ResultSummary] = []
     @State private var problem: String?
-    let finish: (ResultLink?) -> Void
+    @State private var expanded = false
+    let actions: [AttentionItem]
+    let finish: (AttentionItem.Target?) -> Void
+
+    private func shortcut(_ item: AttentionItem) -> some View {
+        Button {
+            finish(item.id)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: item.channel + " · " + item.kind.label)
+                        .font(.subheadline.weight(.semibold))
+                    Text(verbatim: item.displayText.primary).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityHint("Open in the original channel")
+    }
 
     var body: some View {
         let results = store.state.catchUp
         let home = store.state.channels[0]
         let stale = !chosen.allSatisfy(results.contains)
         List {
-            Section {
-                ForEach(results) { result in
-                    row(result)
+            if !actions.isEmpty {
+                Section {
+                    ForEach(actions.prefix(expanded ? actions.count : 3)) { item in
+                        shortcut(item)
+                    }
+                    if actions.count > 3 {
+                        Button(expanded ? "Show fewer" : "Show all " + String(actions.count)) {
+                            expanded.toggle()
+                        }
+                    }
+                } header: {
+                    Text("Waiting for you")
+                } footer: {
+                    Text("Open an item in its channel. These items stay out of the summary.")
                 }
-            } header: {
-                Text("Finished while you were away")
-            } footer: {
-                Text("From channels with result selection enabled. Muted and archived channels stay out.")
             }
-            if stale {
-                Button("Remove unavailable selections") { chosen.removeAll { !results.contains($0) } }
+            if !results.isEmpty || stale {
+                Section {
+                    ForEach(results) { result in
+                        row(result)
+                    }
+                } header: {
+                    Text("Finished while you were away")
+                } footer: {
+                    Text("From channels with result selection enabled. Muted and archived channels stay out.")
+                }
+                if stale {
+                    Button("Remove unavailable selections") { chosen.removeAll { !results.contains($0) } }
+                }
             }
         }
         .navigationTitle("Catch Up")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                let saving = request == nil ? store.draftToSave(in: home.id) : nil
-                if request == nil && !home.emptyComposer && saving == nil {
-                    Text(
-                        "There’s already a draft in " + home.name + ". Finish it first to prepare a summary."
-                    )
-                    .font(.subheadline)
-                } else {
-                    Text("Pick up to four answers. Review the draft before sending to OpenAI.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button {
-                        do {
-                            try store.prepareCatchUp(chosen, in: home.id, saving: saving, replacing: request)
-                            finish(nil)
-                        } catch { problem = error.localizedDescription }
-                    } label: {
-                        Text((saving == nil ? "Draft in " : "Save draft and prepare in ") + home.name).font(
-                            .headline
+            if !results.isEmpty {
+                VStack(spacing: 10) {
+                    let saving = request == nil ? store.draftToSave(in: home.id) : nil
+                    if request == nil && !home.emptyComposer && saving == nil {
+                        Text(
+                            "There’s already a draft in " + home.name
+                                + ". Finish it first to prepare a summary."
                         )
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.glassProminent)
-                        .disabled(chosen.isEmpty || stale)
-                }
-            }.padding().background(.bar)
+                        .font(.subheadline)
+                    } else {
+                        Text("Pick up to four answers. Review the draft before sending to OpenAI.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            do {
+                                try store.prepareCatchUp(
+                                    chosen, in: home.id, saving: saving, replacing: request)
+                                finish(nil)
+                            } catch { problem = error.localizedDescription }
+                        } label: {
+                            Text((saving == nil ? "Draft in " : "Save draft and prepare in ") + home.name)
+                                .font(
+                                    .headline
+                                )
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(.glassProminent)
+                            .disabled(chosen.isEmpty || stale)
+                    }
+                }.padding().background(.bar)
+            }
         }
         .alert(
             "Draft unchanged",
@@ -1698,7 +1747,7 @@ private struct CatchUpReview: View {
             DisclosureGroup(result.truncated ? "Review excerpt" : "Review answer") {
                 Text(verbatim: result.excerpt).textSelection(.enabled).padding(.vertical, 6)
             }
-            Button("Open thread", systemImage: "arrow.up.right") { finish(result.link) }
+            Button("Open thread", systemImage: "arrow.up.right") { finish(.catchUp(result.link)) }
                 .buttonStyle(.borderless).frame(minHeight: 44)
         }.multilineTextAlignment(.leading).padding(.top, 6)
     }

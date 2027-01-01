@@ -516,6 +516,8 @@ import Foundation
     scoped.channels[index].savedItems = [call]
     let combined = scoped.attention(at: now)
     assert(combined.map(\.kind) == [.upcoming, .ready])
+    assert(scoped.catchUpActions(at: now).map(\.id) == [ready.id])
+    assert(scoped.catchUp.isEmpty)
     let split = AttentionList(combined)
     assert(split.heading == "Needs you · 1" && split.subtitle == "Ready for review · 1")
     assert(split.ready.map(\.id) == [ready.id] && split.pending.first?.followUp == call)

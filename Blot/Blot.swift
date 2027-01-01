@@ -425,8 +425,8 @@ struct Conversation: View {
             }
         }
         .sheet(item: $homeReview, onDismiss: openAttention) { request in
-            HomeReview(request: request, skip: { skippedHome = request }) { link in
-                attentionTarget = .catchUp(link)
+            HomeReview(request: request, skip: { skippedHome = request }) { target in
+                attentionTarget = target
             }
         }
         .sheet(isPresented: $channels, onDismiss: openAttention) {

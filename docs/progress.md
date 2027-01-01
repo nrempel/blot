@@ -1550,3 +1550,9 @@ Local Swift checks passed for relaunch, changed and duplicate drafts, workspace 
 Weekly phrases now carry an explicit clock time and optional region or UTC into the existing version review. The review shows the next alert in both zones when they differ. A spring-forward gap must not permanently shift the time in the picker. The notification still opens the saved request for review. No model or network work is scheduled.
 
 Local scripts/test.sh, Swift parsing, lint and project checks passed. Cases cover noon, midnight, AM/PM, 24-hour times, invalid input, mismatched zones and a missing Sunday wall time. Verify cross-day previews, delivery and VoiceOver in the next combined device review. No new hosted Mac run.
+
+## Surface missed work when someone asks for a catch-up
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53134819893) passed on b6d9c85. Previously the first conversation could say “All caught up” during a failed check. Catch Up now puts local shortcuts to blocked and interrupted work, overdue follow-ups, partial evidence and ready reviews ahead of selectable answers. It uses the sidebar's validated destinations. No permission to select an answer is inferred from the presence of a shortcut. Only shared answers enable summary preparation.
+
+Local scripts/test.sh passed including checks for a failed and interrupted read, changed targets, a pending browser page, overdue transitions, muted and archived channels and an empty summary selection. Lint, Swift parsing and project checks passed. Check ordering, live navigation, VoiceOver and the three-row expansion in the next combined Apple review. No hosted tour.

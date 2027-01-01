@@ -115,6 +115,8 @@ Only channels with **Allow result selection** turned on contribute answers. Mute
 
 In the first conversation, type **Catch me up** or **What did I miss?** and tap the quotation mark button. You can review eligible results before signing in. Nothing starts selected. Open a thread to return to its channel or choose answers and prepare a draft. **Use chat** brings back the send arrow for your original question without adding answers or sending it. These English shortcuts require a plain draft and match the whole message.
 
+**Waiting for you** shows blocked and interrupted tasks, overdue follow-ups, partial checks and sources ready for review. Tap a row to go to the original channel. For example, if a check failed, open it to review the missed dates. You can see these shortcuts even if no channel shares answers. They stay on this phone and cannot be selected for the summary. Muted and archived channels stay out. For upcoming deadlines, use **Plan my day**.
+
 Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.
 
 Tap **Open thread** for the original conversation. For a combined update, select up to four answers in the order you want them numbered. Expand each excerpt to check it. Tap **Draft in General** to prepare an editable request in your first channel. If you were writing there, use **Save draft and prepare** to set that text aside. Review before sending. Preparing a draft leaves the source updates and pending decisions in place.

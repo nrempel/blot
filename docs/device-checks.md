@@ -242,6 +242,8 @@ Prepare a plan for two follow-ups, edit the text and switch to a worker reply. R
 
 ## Open a local review from the first conversation
 
+Leave a failed public check in an unmuted channel without result sharing. In the first conversation, type “What did I miss?”. Confirm **Waiting for you** opens the missed dates in the right channel and the original message survives. No summary action should appear. Add a blocked worker, an overdue follow-up and a pending source review. Check **Show all** and the order at accessibility sizes. With one shared answer available, confirm that only the answer can be selected. Mute the failed channel and repeat.
+
 Before signing in, type “Plan my day” and “Catch me up” separately. Verify the sun and quotation mark actions with VoiceOver and large text. Check the empty states and the ink character with Reduce Motion. Add a follow-up for the next hour from the planner. Verify the first item opens the selection list and you can add another without leaving the planner. Choose **Use chat** and confirm no message sends. Editing the text should restore the shortcut. In a different channel, with attachments or with a longer sentence, verify normal chat remains available.
 
 Repeat with two due follow-ups and two unread shared results. Verify nothing starts selected. Cancel and check the text. Open a source thread and return. Prepare each type of draft and relaunch. Confirm only selected material appears, Calendar copies start with Time only, other channels retain their drafts and the shortcut does not accumulate in Saved Drafts. Check that a reminder tap waits until the review closes.

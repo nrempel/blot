@@ -57,6 +57,20 @@ func checkAttention() throws {
     assert(
         items[0].displayText.primary == "Access required" && items[0].displayText.secondary == items[0].title)
     assert(items[1].displayText.primary == "Late" && items[2].displayText.primary == items[2].title)
+    var local = state
+    assert(local.catchUpActions(at: now).isEmpty)
+    local.channels[1].archived = false
+    assert(local.catchUpActions(at: now).isEmpty)
+    local.channels[1].muteResults = false
+    let actions = local.catchUpActions(at: now)
+    assert(actions.map(\.id) == items.prefix(3).map(\.id))
+    assert(local.catchUp.isEmpty && local.channels[1].sharingGrant == nil)
+    assert(
+        local.catchUpActions(at: now.addingTimeInterval(101)).map(\.kind) == [
+            .blocked, .overdue, .overdue, .paused,
+        ])
+    local.channels[1].archived = true
+    assert(local.catchUpActions(at: now).isEmpty)
     let pending = AttentionList(items)
     assert(pending.heading == "Needs you · 4" && pending.subtitle == nil)
     assert(AttentionList(items, matching: "  ACCESS required  ").pending.map(\.id) == [items[0].id])
@@ -100,15 +114,19 @@ func checkAttention() throws {
     assert(interruption.kind == .paused && interruption.id.available(in: reviews, now: now))
     reviews.open(reviews.selected)
     assert(reviews.attention(at: now).count == 1)
+    assert(reviews.catchUpActions(at: now).first?.id == interruption.id)
     reviews.channels[0].repositoryCheck?.stage = .failed
     assert(!interruption.id.available(in: reviews, now: now))
     assert(reviews.attention(at: now).first?.kind == .blocked)
+    assert(reviews.catchUpActions(at: now).first?.kind == .blocked && reviews.catchUp.isEmpty)
     reviews.channels[0].repositoryCheck?.stage = .ready
     assert(reviews.attention(at: now).isEmpty)
     reviews.channels[0].repositoryCheck?.incomplete = true
     let partial = reviews.attention(at: now).first!
     assert(partial.kind == .partial && partial.id.available(in: reviews, now: now))
+    assert(reviews.catchUpActions(at: now).first?.id == partial.id)
     reviews.channels[0].repositoryCheck = nil
+    assert(reviews.catchUpActions(at: now).isEmpty)
     assert(!partial.id.available(in: reviews, now: now))
     state.remove(work.id)
     assert(!single.tasks[0].id.available(in: state, now: now))
