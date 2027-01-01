@@ -259,7 +259,16 @@ final class Archive: @unchecked Sendable {
         }
 
         let decoder = JSONDecoder()
+        if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let format = raw["format"] as? Int, format > 2 {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            if raw["format"] == nil, let version = raw["version"] as? Int, version > 1 {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
         if let index = try? decoder.decode(Index.self, from: data) {
+            if index.format > 2 { throw CocoaError(.fileReadCorruptFile) }
             guard index.format == 2, index.pages.count == index.workspace.channels.count else {
                 return try recoverFromCorruptIndex(badData: data, lazyThreshold: lazyThreshold)
             }
