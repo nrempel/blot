@@ -1580,7 +1580,11 @@ struct ReturnReviewSheet: View {
                     Button {
                         choose(.result(update))
                     } label: {
-                        HStack(alignment: .top, spacing: 12) {
+                        let layout =
+                            typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                        layout {
                             if update.needsAttention {
                                 Image(
                                     systemName: update.phase == .blocked
@@ -1603,10 +1607,12 @@ struct ReturnReviewSheet: View {
                                     VStack(alignment: .leading) { status(update) }
                                 }.font(.caption).foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.medium))
-                                .foregroundStyle(.tertiary).accessibilityHidden(true)
-                        }.padding(.vertical, 5).frame(minHeight: 44)
+                            if !typeSize.isAccessibilitySize {
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                                    .foregroundStyle(.tertiary).accessibilityHidden(true)
+                            }
+                        }.padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle()).multilineTextAlignment(.leading)
                     }.buttonStyle(.plain).accessibilityHint("Opens this task in its thread.")
                         .accessibilityIdentifier("return-update-" + update.phase.rawValue)

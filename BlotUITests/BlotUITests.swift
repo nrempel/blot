@@ -216,6 +216,28 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 5))
     }
 
+    @MainActor func testReturnReviewAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--review-updates", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        let summary = app.buttons["review-channel-updates"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 12))
+        summary.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        let decision = app.buttons["return-update-Needs you"].firstMatch
+        XCTAssertTrue(decision.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !decision.isHittable { app.swipeUp() }
+        XCTAssertTrue(decision.isHittable)
+        XCTAssertTrue(decision.label.contains("Funnel comparison"))
+        decision.tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+    }
+
     @MainActor func testScreenshotTour() {
         continueAfterFailure = false
         let app = XCUIApplication()

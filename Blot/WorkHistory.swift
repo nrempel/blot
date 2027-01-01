@@ -16,6 +16,7 @@ func highlighted(_ text: String, matching search: String) -> AttributedString {
 
 struct WorkHistory: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var matches: [WorkMatch]?
     let reuse: (Revisit) -> Void
@@ -73,13 +74,22 @@ struct WorkHistory: View {
 
     private func summary(_ row: WorkMatch) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(row.status)
-                Spacer()
-                Text(row.date, style: .date)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(row.status)
+                    Spacer()
+                    Text(row.date, style: .date)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.status)
+                    Text(row.date, style: .date)
+                }
             }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            Text(row.title).font(.headline).lineLimit(2)
-            Text(highlighted(row.preview, matching: row.search)).lineLimit(2).foregroundStyle(.secondary)
+            Text(row.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            Text(highlighted(row.preview, matching: row.search)).lineLimit(
+                typeSize.isAccessibilitySize ? 4 : 2
+            )
+            .foregroundStyle(.secondary)
             if let source = row.source {
                 Label(source, systemImage: "point.3.connected.trianglepath.dotted")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -168,20 +178,31 @@ struct AnswerReview: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if versions.count > 1 {
-                    Picker(
-                        "Version",
-                        selection: Binding(
-                            get: { answer.id },
-                            set: {
-                                selected = $0
-                                sources = false
-                                joinedVersion = nil
-                            })
-                    ) {
-                        ForEach(Array(versions.enumerated()), id: \.element.id) { index, value in
-                            Text(versionLabel(value, number: versions.count - index)).tag(value.id)
+                    let number = versions.count - (versions.firstIndex(where: { $0.id == answer.id }) ?? 0)
+                    Menu {
+                        Picker(
+                            "Version",
+                            selection: Binding(
+                                get: { answer.id },
+                                set: {
+                                    selected = $0
+                                    sources = false
+                                    joinedVersion = nil
+                                })
+                        ) {
+                            ForEach(Array(versions.enumerated()), id: \.element.id) { index, value in
+                                Text(versionLabel(value, number: versions.count - index)).tag(value.id)
+                            }
                         }
-                    }.pickerStyle(.menu)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(versionLabel(answer, number: number)).multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                        }
+                    }
+                    .accessibilityLabel("Version")
+                    .accessibilityValue(versionLabel(answer, number: number))
+                    .accessibilityIdentifier("answer-version")
                 }
                 if versions.count == 1 {
                     Text(versionLabel(answer, number: 1)).font(.subheadline).foregroundStyle(.secondary)
@@ -285,13 +306,20 @@ struct AnswerReview: View {
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
         .safeAreaInset(edge: .bottom) {
-            HStack {
-                Button("Save to Files", systemImage: "folder") {
-                    document = AnswerFile(text: output)
-                    exporting = true
+            let save = Button("Save to Files", systemImage: "folder") {
+                document = AnswerFile(text: output)
+                exporting = true
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    save
+                    Spacer()
+                    ShareLink(item: output)
                 }
-                Spacer()
-                ShareLink(item: output)
+                VStack(alignment: .leading, spacing: 12) {
+                    save
+                    ShareLink(item: output)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.font(.headline).padding().background(.bar).disabled(store.tour || store.sourceTour)
         }
     }
