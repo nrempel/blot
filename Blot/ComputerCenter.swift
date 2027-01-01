@@ -1,0 +1,352 @@
+import Foundation
+
+struct ComputerNotice: Equatable, Sendable {
+    let task: UUID
+    let state: ComputerTask.State
+
+    var identifier: String { "computer." + task.uuidString }
+    /// No prompt, answer, site or account detail leaves the app.
+    var message: String {
+        state == .ready ? "A computer task is ready in Blot." : "A computer task needs you in Blot."
+    }
+}
+
+/// A request waiting for the optional key. Nothing is sent until the user
+/// connects and confirms.
+struct ComputerSetup: Identifiable, Equatable {
+    let id = UUID()
+    let prompt: String
+    let channel: UUID
+}
+
+/// Owns hosted computer work for one local account. Chat never reads the
+/// key and never runs through this path.
+@MainActor final class ComputerCenter: ObservableObject {
+    struct Services {
+        var keys: any ComputerKeys
+        var transport: any AgentsTransport
+        var files: any ComputerFiles
+        var configuration = ComputerConfiguration()
+        /// Asks once for permission to post the two local notices.
+        var permit: @Sendable () async -> Void = {}
+        var notify: @Sendable (ComputerNotice) async -> Void = { _ in }
+        var pause: @Sendable (Int) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
+    }
+
+    @Published private(set) var identity: KeyIdentity?
+    @Published private(set) var connected = false
+    @Published private(set) var checking = false
+    @Published var setup: ComputerSetup?
+    private(set) var services: Services
+    /// Weak: a request can still be in flight when its store goes away.
+    private weak var store: Store?
+    private var key: String?
+    private var loaded = false
+    private var following = [UUID: Task<Void, Never>]()
+    private var active = true
+    private var answering = Set<String>()
+
+    var testServer: Bool { services.configuration.testServer }
+
+    init(store: Store, services: Services) {
+        self.store = store
+        self.services = services
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        // A locked Keychain is not a missing key. Try again next time.
+        let found: ComputerCredential?
+        do { found = try services.keys.load() } catch { return }
+        loaded = true
+        guard let saved = found else { return }
+        key = saved.key
+        identity = saved.identity
+        connected = true
+    }
+
+    private func runner() -> ComputerRunner? {
+        load()
+        guard let key else { return nil }
+        let api = AgentsAPI(configuration: services.configuration, key: key, transport: services.transport)
+        return ComputerRunner(
+            api: api, files: services.files,
+            update: { [weak self] id, change in await self?.update(id, change) },
+            pause: services.pause)
+    }
+
+    private func locate(_ id: UUID) -> (channel: Int, task: Int)? {
+        guard let store else { return nil }
+        for (c, channel) in store.state.channels.enumerated() {
+            if let t = channel.computerTasks?.firstIndex(where: { $0.id == id }) { return (c, t) }
+        }
+        return nil
+    }
+
+    func task(_ id: UUID) -> ComputerTask? {
+        guard let store else { return nil }
+        return locate(id).flatMap { store.state.channels[$0.channel].computerTasks?[$0.task] }
+    }
+
+    private func update(_ id: UUID, _ change: (inout ComputerTask) -> Void) -> ComputerTask? {
+        guard let store else { return nil }
+        guard let place = locate(id),
+            var task = store.state.channels[place.channel].computerTasks?[place.task]
+        else { return nil }
+        let before = task
+        change(&task)
+        guard task != before else { return task }
+        store.state.channels[place.channel].computerTasks?[place.task] = task
+        if task.state != before.state || task.session != before.session || task.creation != before.creation
+            || task.remote != before.remote || task.actions != before.actions
+        {
+            // Identifiers, decisions and outcomes reach disk before the next request.
+            store.save()
+        } else {
+            store.saveSoon()
+        }
+        let allowed = store.state.channels[place.channel].computerOrigins ?? []
+        let known = task.actions.filter { action in
+            action.kind == .origin && action.validOrigin && action.origin.map(allowed.contains) == true
+                && !answering.contains(action.id)
+        }
+        for action in known {
+            // The person already chose “Allow in this channel” for this exact origin.
+            answering.insert(action.id)
+            Task { [weak self] in
+                await self?.respond(id, action: action, reply: .origin(approve: true))
+                self?.answering.remove(action.id)
+            }
+        }
+        let waiting = task.actions.count > known.count || task.state == .ready
+        if task.state != before.state, waiting, task.state == .needsYou || task.state == .ready {
+            if store.state.selected != store.state.channels[place.channel].id || store.wasInBackground {
+                store.state.channels[place.channel].unread = true
+            }
+            let notice = ComputerNotice(task: id, state: task.state)
+            let notify = services.notify
+            Task { await notify(notice) }
+        }
+        return task
+    }
+
+    /// Applies one event as if it had arrived from the stream.
+    func apply(_ id: UUID, _ event: AgentEvent) async { _ = update(id) { $0.apply(event) } }
+
+    /// The composer’s entry. Without a key this only opens the guided setup.
+    func request(_ prompt: String, in channel: UUID) {
+        guard let store else { return }
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            store.issue = "Write what the computer should look up first."
+            return
+        }
+        load()
+        setup = ComputerSetup(prompt: text, channel: channel)
+    }
+
+    /// One cheap authenticated read. The key is saved only after OpenAI accepts it.
+    func connect(_ entered: String) async -> String? {
+        let candidate = entered.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard AgentsAPI.plausibleKey(candidate) else {
+            return
+                "That doesn’t look like an OpenAI API key. Keys start with sk-. Never paste a ChatGPT password or token."
+        }
+        checking = true
+        defer { checking = false }
+        let api = AgentsAPI(
+            configuration: services.configuration, key: candidate, transport: services.transport)
+        do {
+            let found = try await api.validate()
+            try services.keys.save(ComputerCredential(key: candidate, identity: found))
+            key = candidate
+            identity = found
+            connected = true
+            loaded = true
+            return nil
+        } catch let failure as ComputerFailure {
+            return failure == .unknown
+                ? "Couldn’t reach OpenAI to check the key. Nothing was saved." : failure.message
+        } catch {
+            return "Couldn’t save the key to Keychain. Nothing was saved."
+        }
+    }
+
+    var openTasks: [ComputerTask] { store?.state.channels.flatMap(\.openComputerTasks) ?? [] }
+
+    /// Deleting the key only disconnects. Running sessions are named first
+    /// and stopped only when the user chooses that.
+    func disconnect(stopping: Bool) async -> String? {
+        if stopping {
+            for task in openTasks { await stop(task.id) }
+        }
+        do { try services.keys.delete() } catch {
+            return "Couldn’t delete the key from Keychain. Unlock the iPhone and try again."
+        }
+        for job in following.values { job.cancel() }
+        following = [:]
+        key = nil
+        identity = nil
+        connected = false
+        loaded = true
+        for task in openTasks {
+            _ = update(task.id) {
+                $0.state = .paused
+                $0.actions = []
+                $0.note =
+                    $0.session == nil
+                    ? "Paused. The API key was deleted from this iPhone."
+                    : "Paused. The API key was deleted from this iPhone. OpenAI’s session may still be running on your account."
+            }
+        }
+        return nil
+    }
+
+    /// Saves the task as sent, then sends it once.
+    func start(_ pending: ComputerSetup) {
+        guard let store else { return }
+        guard let runner = runner(), !store.usesFictionalIntentWorkspace || testServer,
+            let index = store.state.channels.firstIndex(where: { $0.id == pending.channel })
+        else { return }
+        let task = ComputerTask(
+            prompt: pending.prompt, environment: services.configuration.environment, testServer: testServer)
+        store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
+        if store.state.channels[index].draft == pending.prompt { store.state.channels[index].draft = "" }
+        setup = nil
+        let permit = services.permit
+        Task { await permit() }
+        guard store.save() else {
+            // Without a saved record a relaunch could not find the session again.
+            store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }
+            store.issue = "Couldn’t save the task, so nothing was sent to OpenAI."
+            return
+        }
+        following[task.id] = Task { [weak self] in
+            await runner.create(task.id)
+            await runner.follow(task.id)
+            self?.following[task.id] = nil
+        }
+    }
+
+    private func follow(_ id: UUID) {
+        guard active, following[id] == nil, let runner = runner() else { return }
+        following[id] = Task { [weak self] in
+            await runner.follow(id)
+            self?.following[id] = nil
+        }
+    }
+
+    /// Launch and return to the foreground. A task saved as sent without a
+    /// session is looked up, never created again.
+    func resume() {
+        active = true
+        load()
+        for task in openTasks where task.needsReconcile {
+            if key == nil {
+                _ = update(task.id) {
+                    if $0.state == .working || $0.state == .needsYou {
+                        $0.state = .paused
+                        $0.actions = []
+                        $0.note = "Paused. Connect your API key again to check this task."
+                    }
+                }
+            } else {
+                follow(task.id)
+            }
+        }
+    }
+
+    func suspend() {
+        active = false
+        for job in following.values { job.cancel() }
+        following = [:]
+    }
+
+    /// One bounded pass for Background App Refresh. No stream stays open.
+    func refresh() async {
+        guard let runner = runner() else { return }
+        for task in openTasks where task.needsReconcile && following[task.id] == nil {
+            guard !Task.isCancelled else { return }
+            await runner.reconcile(task.id)
+        }
+    }
+
+    var needsRefresh: Bool { !openTasks.filter(\.needsReconcile).isEmpty }
+
+    func check(_ id: UUID) async {
+        guard let runner = runner() else { return }
+        if following[id] == nil {
+            await runner.reconcile(id)
+            if task(id)?.needsReconcile == true { follow(id) }
+        }
+    }
+
+    /// `remember` keeps an allowed origin for later tasks in the same channel.
+    func respond(_ id: UUID, action: ComputerAction, reply: ComputerReply, remember: Bool = false) async {
+        guard let store else { return }
+        guard let runner = runner() else {
+            store.issue = "Connect your API key to answer this request."
+            return
+        }
+        if remember, reply == .origin(approve: true), action.validOrigin, let origin = action.origin,
+            let place = locate(id)
+        {
+            let saved = store.state.channels[place.channel].computerOrigins ?? []
+            if !saved.contains(origin) {
+                store.state.channels[place.channel].computerOrigins = saved + [origin]
+            }
+            store.save()
+        }
+        if let problem = await runner.respond(id, action: action, reply: reply) { store.issue = problem }
+        if task(id)?.needsReconcile == true { follow(id) }
+    }
+
+    func stop(_ id: UUID) async {
+        following[id]?.cancel()
+        following[id] = nil
+        guard let runner = runner() else {
+            _ = update(id) {
+                $0.stopRequested = true
+                $0.actions = []
+                $0.state = .stopped
+                $0.failed = false
+                $0.remote = $0.session == nil && $0.creation != .sent ? $0.remote : .uncertain
+                $0.note =
+                    "Stopped on this iPhone. Without the API key Blot can’t stop OpenAI’s session. Check your API account."
+            }
+            return
+        }
+        await runner.stop(id)
+    }
+
+    func download(_ id: UUID, file: String) async {
+        guard let store else { return }
+        guard let runner = runner() else { return }
+        if await runner.download(id, only: file) > 0 {
+            store.issue = "Couldn’t save that file. It may be larger than 25 MB or no longer on OpenAI."
+        }
+    }
+
+    func forget(origin: String, in channel: UUID) {
+        guard let store else { return }
+        guard let index = store.state.channels.firstIndex(where: { $0.id == channel }) else { return }
+        store.state.channels[index].computerOrigins?.removeAll { $0 == origin }
+        if store.state.channels[index].computerOrigins?.isEmpty == true {
+            store.state.channels[index].computerOrigins = nil
+        }
+        store.save()
+    }
+
+    /// Only a task with nothing left on OpenAI, or one the user has been
+    /// told may remain there, leaves the channel.
+    func remove(_ id: UUID) {
+        guard let store else { return }
+        guard let place = locate(id), let task = task(id), task.settled else { return }
+        store.state.channels[place.channel].computerTasks?.remove(at: place.task)
+        if store.state.channels[place.channel].computerTasks?.isEmpty == true {
+            store.state.channels[place.channel].computerTasks = nil
+        }
+        store.save()
+        services.files.remove(task: id)
+    }
+}

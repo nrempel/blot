@@ -75,7 +75,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 | | How it works |
 | --- | --- |
-| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
+| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. Chat never uses the optional Agents API key. |
 | **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
 | **Your time** | AI work runs in the foreground. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
@@ -88,8 +88,9 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **iPhone permissions** | Take a camera photo to review and attach to a draft, preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
+| **Use a computer (unverified)** | With an optional API key from your own OpenAI API organization, the composer menu can send one read-only browser task to a computer OpenAI hosts through the [Agents API](docs/providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for it. Built and tested only against a scripted transport and a local test server. No live OpenAI session has been run. |
 
-Blot doesn’t provision a hosted computer, run scheduled investigations while closed or control a signed-in browser. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
+Blot runs no server and doesn’t run scheduled investigations. Chat never uses the optional API key. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
 
 </details>
 

@@ -128,6 +128,12 @@ struct Channel: Codable, Identifiable {
             }
         }
     }
+    /// Agents API sessions on the user’s own OpenAI API account. Never the key.
+    var computerTasks: [ComputerTask]?
+    /// Origins the person allowed for every hosted task in this channel.
+    var computerOrigins: [String]?
+    /// Saved shape only. Nothing schedules work yet.
+    var computerSchedules: [ComputerSchedule]?
     var snapshotJob: SnapshotJob?
     var snapshotQuestionID: UUID?
     var snapshotReservedAt: Date?

@@ -14,6 +14,7 @@ struct BlotApp: App {
         let workspace = hub
         return WindowGroup {
             let store = hub.current
+            let _ = store.prepareComputer()
             Group {
                 if store.historyAvailable {
                     Conversation().id(store.account.slot)
@@ -54,12 +55,14 @@ struct BlotApp: App {
                             if value == .active {
                                 let returning = store.wasInBackground
                                 store.enterForeground()
+                                store.computers?.resume()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if presented { store.refreshShare() }
                                 presented = true
                             }
                             if value == .background && presented {
                                 store.enterBackground()
+                                store.computers?.suspend()
                                 PublicRefresh.schedule(store)
                             } else if value == .inactive && presented {
                                 store.save()
@@ -131,7 +134,9 @@ private struct IntentScene: ViewModifier {
 
     static func schedule(_ store: Store) {
         let scheduler = BGTaskScheduler.shared
-        guard let date = store.nextPublicRefresh() else {
+        // Hosted computer work is only checked, never started, in the background.
+        let computer = store.computers?.needsRefresh == true ? Date().addingTimeInterval(15 * 60) : nil
+        guard let date = [store.nextPublicRefresh(), computer].compactMap({ $0 }).min() else {
             scheduler.cancel(taskRequestWithIdentifier: identifier)
             return
         }
@@ -156,6 +161,7 @@ private struct IntentScene: ViewModifier {
         let store = workspace.current
         guard store.historyAvailable else { return }
         defer { if workspace.current === store { schedule(store) } }
+        if UIApplication.shared.isProtectedDataAvailable { await store.computers?.refresh() }
         await store.refreshPublicHistory(available: {
             workspace.current === store && UIApplication.shared.isProtectedDataAvailable
                 && UIApplication.shared.backgroundRefreshStatus == .available
@@ -411,6 +417,7 @@ struct Conversation: View {
 
     private var importSheets: some View {
         conversationNavigation
+            .computerSetup(store.computers)
             .sheet(item: $picker, onDismiss: finishChoice) { choice in
                 RunningTaskPicker(choice: choice) { action in
                     if let id = choice.direction {
@@ -1152,7 +1159,7 @@ struct Conversation: View {
         let running = latest?.workers.contains { $0.phase == .running } == true
         return Group {
             ScrollView {
-                if channel.turns.isEmpty {
+                if channel.turns.isEmpty && channel.computerTasks?.isEmpty != false {
                     TimelineView(.everyMinute) { time in
                         opening(at: time.date)
                     }.padding(.vertical, 16).id(channel.id)
@@ -1213,6 +1220,7 @@ struct Conversation: View {
                             .padding(.horizontal, 20)
                             .id(turn.id)
                         }
+                        ComputerTasks(channel: channel).padding(.horizontal, 20)
                         Color.clear.frame(height: 16)
                     }.scrollTargetLayout().padding(.top, 16)
                 }
@@ -1333,6 +1341,12 @@ struct Conversation: View {
                 Button("Earlier answer", systemImage: "text.quote") {
                     focused = false
                     choosingResult = true
+                }
+                if let computers = store.computers {
+                    Button("Use a computer…", systemImage: "desktopcomputer") {
+                        focused = false
+                        computers.request(channel.draft, in: channel.id)
+                    }.accessibilityIdentifier("use-computer")
                 }
                 if !store.tour && !store.sourceTour && store.canAttachPage {
                     Button("OpenAI Docs", systemImage: "book") {

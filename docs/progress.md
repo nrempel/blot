@@ -453,6 +453,35 @@ Needs you now offers Prepare in the original channel and Complete without switch
 
 The delegation milestone now names the isolated workspace and browser explicitly. The iPhone-only experience is the target. A paired Mac remains optional. Checked the OpenAI [routes and limits](providers.md#an-isolated-computer-and-browser-for-a-worker). Blot has no live execution host yet. Browser takeover, unattended execution and artifact retrieval remain unverified.
 
+## One browser task on OpenAI’s computer with the person’s own API key
+
+Maintainer decision: hosted computer work uses OpenAI’s Agents API with an optional key from the person’s own API organization. Updated the product contract in `AGENTS.md`.
+
+Added **Use a computer…** to the composer menu. The first use opens the only new screen, a setup sheet that says who pays, links to the key page, names the three permissions and asks for a spend limit. The key is checked with one list request and saved to Keychain on this device only. Starting saves the task as sent, then creates one `openai_hosted` session with the desktop and `computer_use`. The inline card reads **Runs on OpenAI’s computer · your API account** and shows Working, Needs you, Paused, Ready or Stopped. Origin requests, sign-in requests and questions appear on the card. Blot follows events while open and reconciles on launch, foreground and Background App Refresh. Stop cancels, keeps the partial result, saves files and deletes the session. Local notices for Needs you and Ready carry no content.
+
+Checked with portable tests over a scripted transport (`Tests/ComputerChecks.swift`): one creation with an unknown outcome, recovery by request identifier after relaunch, malformed events, the approval round trip, key storage and deletion, no key in the archive or request bodies, and stop.
+
+Checked on an iPhone simulator against `scripts/agents-test-server.py` with `--computer-test-server` (`testComputerTaskAgainstLocalTestServer`, which is skipped unless `BLOT_COMPUTER_TEST_SERVER` is set): setup sheet, key saved to the simulator Keychain, one origin request answered with Allow once, Ready with the test answer, and Ready again after relaunch. Every screen was labeled as the test server. This needs a signed simulator build, because an unsigned one cannot use Keychain. It proves nothing about OpenAI.
+
+Unverified: every live Agents API behavior. No API key was available, so no real session, stream, approval, sign-in, artifact, spend limit or deletion has run. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
+
+Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
+
+- 1: the task stays one card in the conversation. No Browser tab.
+- 3: a running task on OpenAI says “Runs in OpenAI’s cloud while Blot is closed.” Test-server tasks never show it.
+- 4: a site request offers **Allow once**, **Allow in this channel** and **Deny**. The channel choice saves the exact origin locally, answers the same origin for later tasks in that channel without asking, and can be forgotten under **How this was made**. It never covers sign-in, questions or another origin.
+- 8 (part): Stop shows “Stopping…” until OpenAI answers the cancel and delete. The composer is never locked.
+- 9 (part): a working card shows how long ago Blot last confirmed anything. A failed, blocked or answerless session settles as Stopped or Needs you, never Ready.
+- 10 (part): the agent is told to end with a “Couldn’t check:” list. Blot shows it above the answer. It is the agent’s own account, not something Blot verified.
+- 11 (part): each task carries a default limit of about $5 and pauses when OpenAI reports the limit. Reported cost sits under **How this was made**.
+
+Skipped for follow-ups: 2 (peekable live view), 5 (a review card per consequential action; the API does not ask Blot before each action), 6 (takeover sheet with a live browser), 7 (list of saved remote sign-ins), the steering note in 8, automatic bot-block detection by host and a freshness threshold that changes state in 9, per-claim source links and timestamps in 10, an editable limit and a Continue button in 11, and 12 (per-channel Alerts choice for these notices).
+
+
+Known limits: read-only browsing is an instruction, since OpenAI does not confirm each action inside an allowed origin. The key check proves read permission only. The project is not reported by any documented response. Scheduled jobs, vaults and self-hosted environments are seams only.
+
+Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.
