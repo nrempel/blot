@@ -7,7 +7,11 @@ import Foundation
 /// One reviewed external service. Entries are code, changed only by a
 /// reviewed pull request. Listing a tool here never enables it.
 struct ConnectorEntry: Equatable, Identifiable {
-    enum Purpose: String, Codable { case documentation }
+    enum Purpose: String, Codable {
+        case documentation
+        /// A read the person asked a server they added themselves for.
+        case custom
+    }
     enum Access: Equatable {
         case anonymous
         /// OAuth for a public client with PKCE. Blot bundles no client
@@ -32,6 +36,25 @@ struct ConnectorEntry: Equatable, Identifiable {
     /// Date of the last live read through this client. Nil hides the entry.
     let verified: String?
     let limitations: String
+    /// Added by the person by address. Nothing is listed by Blot, so only
+    /// tools the server annotates read-only, or the person marks, are used.
+    private(set) var custom = false
+
+    /// A server the person typed. It must sign them in before any read.
+    init?(custom endpoint: URL, account: UUID) {
+        guard Self.safe(endpoint), let host = endpoint.host else { return nil }
+        id = "custom"
+        name = host
+        self.endpoint = endpoint
+        self.account = account.uuidString
+        access = .publicClient(scopes: [])
+        purposes = [.custom]
+        reads = []
+        sources = [host]
+        verified = nil
+        limitations = "Read-only tools only."
+        custom = true
+    }
 
     init?(
         id: String, name: String, endpoint: String, account: String, access: Access,
@@ -163,8 +186,7 @@ struct AuthChallenge: Equatable {
             else { return nil }
             return url
         }
-        scopes = (parameter("scope") ?? "").split(separator: " ").map(String.init).filter(
-            ConnectorEntry.identifier)
+        scopes = OAuthText.scopes(parameter("scope")) ?? []
     }
 
     /// Authorization servers named by protected resource metadata. The
@@ -493,26 +515,35 @@ final class Connector {
     let entry: ConnectorEntry
     private let server: ToolServer
     private let allowed: () -> Bool
+    private let marked: () -> Set<String>
     private var cache: [Tool]?
+    /// Names a custom server listed without saying whether they only read.
+    private(set) var unannotated = [String]()
+    /// How many listed tools stay hidden until writes can be approved.
+    private(set) var withheld = 0
     private var closed = false
     /// False when the server listed more pages than Blot inspects.
     private(set) var discoveryComplete = true
 
     /// Create one per entry, account and grant so nothing cached outlives
     /// them. `allowed` is consulted before and after every request.
-    init(entry: ConnectorEntry, server: ToolServer, allowed: @escaping () -> Bool) {
+    init(
+        entry: ConnectorEntry, server: ToolServer, marked: @escaping () -> Set<String> = { [] },
+        allowed: @escaping () -> Bool
+    ) {
         self.entry = entry
         self.server = server
+        self.marked = marked
         self.allowed = allowed
     }
 
     convenience init(
         entry: ConnectorEntry, authorizer: ConnectorAuthorizer = AnonymousAccess(),
-        allowed: @escaping () -> Bool
+        marked: @escaping () -> Set<String> = { [] }, allowed: @escaping () -> Bool
     ) {
         self.init(
             entry: entry, server: MCPServer(endpoint: entry.endpoint, authorizer: authorizer),
-            allowed: allowed)
+            marked: marked, allowed: allowed)
     }
 
     private func check() throws {
@@ -526,6 +557,12 @@ final class Connector {
         if let cache { return cache }
         let listing = try await server.tools()
         try check()
+        if entry.custom {
+            let permitted = annotated(listing.tools)
+            discoveryComplete = listing.complete
+            cache = permitted
+            return permitted
+        }
         let permitted = entry.reads.compactMap { read -> Tool? in
             let matches = listing.tools.filter { $0.name == read.tool }
             // The allowlist grants. A server hint can only take away.
@@ -538,6 +575,41 @@ final class Connector {
         }
         discoveryComplete = listing.complete
         cache = permitted
+        return permitted
+    }
+
+    /// A custom server’s callable tools. The server’s own read-only hint
+    /// or the person’s mark grants. A contrary hint always removes, and
+    /// the server’s description never reaches the model.
+    private func annotated(_ listing: [RemoteTool]) -> [Tool] {
+        let chosen = marked()
+        var permitted = [Tool]()
+        var open = [String]()
+        var hidden = 0
+        for tool in listing {
+            guard ConnectorEntry.identifier(tool.name), listing.filter({ $0.name == tool.name }).count == 1,
+                tool.readOnly != false, tool.destructive != true,
+                let (parameters, required) = Self.reduce(tool.schema)
+            else {
+                hidden += 1
+                continue
+            }
+            guard tool.readOnly == true || chosen.contains(tool.name) else {
+                if open.count < 64 { open.append(tool.name) } else { hidden += 1 }
+                continue
+            }
+            guard permitted.count < 64 else {
+                hidden += 1
+                continue
+            }
+            permitted.append(
+                Tool(
+                    name: entry.id + "__" + tool.name, remote: tool.name,
+                    summary: "Read-only tool \(tool.name) on \(entry.name).", parameters: parameters,
+                    required: required))
+        }
+        unannotated = open
+        withheld = hidden
         return permitted
     }
 

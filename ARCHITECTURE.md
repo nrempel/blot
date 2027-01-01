@@ -47,7 +47,7 @@ Never assume access to ChatGPT history, memory, connected services, API project 
 
 ### Connector foundation
 
-`Blot/Connector.swift` holds the first pieces of this design. Nothing in the app uses them yet, and no connection appears in the interface.
+`Blot/Connector.swift` holds the first pieces of this design. No model request uses them yet. `Blot/ConnectorAuth.swift` and `Blot/Connections.swift` add sign-in to a remote server the person adds by address.
 
 | Piece | Role |
 | --- | --- |
@@ -55,9 +55,10 @@ Never assume access to ChatGPT history, memory, connected services, API project 
 | `ConnectorSettings` | The person’s choices. Empty by default. Ordinary chat states no purpose and sees no entries or tools. A task that needs a kind of read gets matching suggestions to offer inline. |
 | `ToolServer` | The small Swift interface in front of the protocol. `MCPServer` implements it with Streamable HTTP, using Foundation only. |
 | `ConnectorAuthorizer` | Supplies a token for one resource and handles one refusal. Implementations are public OAuth clients with PKCE and keep credentials in Keychain. Blot bundles no client secret or client ID. |
+| `OAuthConnections` and `GrantAuthorizer` | [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) for a public client: discovery, registration, PKCE, resource indicators, refresh with rotation and revocation. One Keychain item per server and account. |
 | `Connector` | The only path to a server. It filters tools, validates arguments, rechecks the setting before and after each request and turns results into labelled `ConnectorEvidence`. |
 
-A tool reaches the model only when the entry lists it by name and the server offers exactly one tool of that name with a flat schema. A server’s read-only hint can remove a tool and can never add one. Server descriptions, instructions and nested schemas are dropped. Custom servers, writes, a Connections screen, workspace storage and model-initiated calls are later work. See [provider notes](docs/providers.md#connector-client-and-directory).
+A tool reaches the model only when the entry lists it by name and the server offers exactly one tool of that name with a flat schema. A server’s read-only hint can remove a tool and can never add one. Server descriptions, instructions and nested schemas are dropped. A server the person adds has no reviewed list, so only tools it annotates read-only, or the person marks, are callable. Writes, workspace storage and model-initiated calls are later work. See [provider notes](docs/providers.md#connector-client-and-directory).
 
 ## Continuity and privacy
 

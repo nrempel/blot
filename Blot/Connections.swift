@@ -1,0 +1,421 @@
+import AuthenticationServices
+import Security
+import SwiftUI
+
+/// Generic-password items that never leave this device or enter a backup
+/// restored elsewhere. One item per account, holding that account only.
+final class KeychainVault: OAuthVault {
+    private let service = "com.nrempel.blot.connector"
+
+    private func query(_ key: String?) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+        ]
+        if let key { query[kSecAttrAccount as String] = key }
+        return query
+    }
+
+    func read(_ key: String) throws -> Data? {
+        var query = query(key)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var value: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &value)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = value as? Data else { throw OAuthFailure.storage }
+        return data
+    }
+
+    func write(_ key: String, _ value: Data) throws {
+        let values: [String: Any] = [
+            kSecValueData as String: value,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(query(key) as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query(key).merging(values) { _, new in new } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw OAuthFailure.storage }
+    }
+
+    func remove(_ key: String) throws {
+        let status = SecItemDelete(query(key) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw OAuthFailure.storage }
+    }
+
+    func keys() throws -> [String] {
+        var query = query(nil)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var value: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &value)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = value as? [[String: Any]] else {
+            throw OAuthFailure.storage
+        }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+    }
+}
+
+extension OAuthConnections {
+    /// The redirect scheme is this build’s bundle identifier, so a fork
+    /// returns to itself. The metadata document address is empty until the
+    /// maintainer hosts one. See docs/providers.md.
+    static let scheme = Bundle.main.bundleIdentifier ?? "com.nrempel.blot"
+    static let device = OAuthConnections(
+        vault: KeychainVault(),
+        document: OAuthClient.document(
+            configured: Bundle.main.object(forInfoDictionaryKey: "BlotClientMetadataURL") as? String),
+        redirect: OAuthRedirect.address(scheme: scheme))
+}
+
+/// Connections the person added by address. Reached from channel details.
+struct ConnectionList: View {
+    @State private var grants = [OAuthGrant]()
+    @State private var problem: String?
+    @State private var adding = false
+    @State private var loaded = false
+
+    var body: some View {
+        List {
+            if let problem { Text(problem).foregroundStyle(.secondary) }
+            if loaded, grants.isEmpty, problem == nil {
+                Text("No servers connected.").foregroundStyle(.secondary)
+            }
+            ForEach(grants, id: \.id) { grant in
+                NavigationLink {
+                    ConnectionDetail(id: grant.id, changed: reload)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(grant.endpoint.host ?? "").font(.headline)
+                        Text(
+                            grant.label + " · "
+                                + (grant.connected ? "Connected · Read-only" : "Sign in again")
+                        )
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Section {
+                Button("Add a server", systemImage: "plus") { adding = true }
+                    .accessibilityIdentifier("add-server")
+            } footer: {
+                Text(
+                    "Blot connects from this iPhone straight to the server, using sign-in the server publishes. Read-only tools only. Blot doesn’t use these servers in conversations yet, so nothing from them is sent to OpenAI."
+                )
+            }
+        }
+        .navigationTitle("Your servers").navigationBarTitleDisplayMode(.inline)
+        .task { await reload() }
+        .sheet(isPresented: $adding, onDismiss: refresh) {
+            ConnectionSetup(reconnecting: nil)
+        }
+    }
+
+    private func refresh() { Task { await reload() } }
+
+    private func reload() async {
+        do {
+            grants = try await OAuthConnections.device.grants()
+            problem = nil
+        } catch { problem = error.localizedDescription }
+        loaded = true
+    }
+}
+
+/// Address, then the consent card, then the system sign-in sheet.
+struct ConnectionSetup: View {
+    let reconnecting: OAuthGrant?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.webAuthenticationSession) private var browser
+    @State private var address = ""
+    @State private var label = ""
+    @State private var plan: OAuthPlan?
+    @State private var busy = false
+    @State private var problem: String?
+
+    private var endpoint: URL? {
+        if let reconnecting { return reconnecting.endpoint }
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), url.absoluteString == text, ConnectorEntry.safe(url) else {
+            return nil
+        }
+        return url
+    }
+
+    private var account: String { reconnecting?.label ?? OAuthConnections.label(label) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let plan { consent(plan) } else { entry }
+                if busy {
+                    ProgressView(plan == nil ? "Asking the server how it signs in…" : "Waiting for sign-in…")
+                }
+                if let problem {
+                    Text(problem).foregroundStyle(.secondary).accessibilityIdentifier("connection-problem")
+                }
+            }
+            .navigationTitle(reconnecting == nil ? "Add a server" : "Sign in again")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .interactiveDismissDisabled(busy)
+        }
+    }
+
+    @ViewBuilder private var entry: some View {
+        Section {
+            if let reconnecting {
+                Text(reconnecting.endpoint.absoluteString).textSelection(.enabled)
+            } else {
+                TextField("https://example.com/mcp", text: $address)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("server-address")
+                TextField("Name for this account, such as Work", text: $label)
+            }
+        } header: {
+            Text("Server address")
+        } footer: {
+            Text(
+                "An HTTPS address of a remote MCP server. Blot first asks it, without any credentials, how it signs people in. Nothing is saved until you approve."
+            )
+        }
+        Section {
+            Button("Continue") { discover() }.disabled(endpoint == nil || busy)
+        }
+    }
+
+    @ViewBuilder private func consent(_ plan: OAuthPlan) -> some View {
+        Section("Before the browser opens") {
+            LabeledContent("Server", value: plan.endpoint.absoluteString)
+            LabeledContent("Signs in at", value: plan.signIn)
+            LabeledContent("Account", value: account)
+            LabeledContent("Access", value: "Read-only tools")
+        }.accessibilityIdentifier("connection-consent")
+        Section {
+            if plan.scopes.isEmpty {
+                Text("The server named none. Its sign-in page decides.").foregroundStyle(.secondary)
+            }
+            ForEach(plan.scopes, id: \.self) { Text($0).font(.body.monospaced()) }
+        } header: {
+            Text("Permissions Blot will ask for")
+        } footer: {
+            Text("Only what the server said this connection needs. The names are the server’s own.")
+        }
+        Section {
+            Text(
+                "Nothing during sign-in. Blot doesn’t use this server in conversations yet. When it does, only replies to reads you ask for will go to OpenAI with your request. Sign-in tokens never do."
+            )
+        } header: {
+            Text("What goes to OpenAI")
+        }
+        Section {
+            Text(
+                "You choose the account in the browser. Blot keeps its sign-in in this iPhone’s Keychain as “\(account)” and sends it only to \(plan.server)."
+                    + (plan.registration == .dynamic
+                        ? " Blot first registers itself with \(plan.signIn) as a public app with no secret."
+                        : "")
+                    + " Tools that can change anything stay hidden."
+            )
+            Button("Continue in browser") { signIn(plan) }.disabled(busy)
+                .accessibilityIdentifier("connection-continue")
+        }
+    }
+
+    private func discover() {
+        guard let endpoint, !busy else { return }
+        busy = true
+        problem = nil
+        Task {
+            do { plan = try await OAuthConnections.device.plan(for: endpoint) } catch {
+                problem = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+
+    private func signIn(_ plan: OAuthPlan) {
+        guard !busy else { return }
+        busy = true
+        problem = nil
+        Task {
+            do {
+                let attempt = try await OAuthConnections.device.begin(plan)
+                let callback: URL
+                do {
+                    // A private session shares no cookies, so a second account stays separate.
+                    callback = try await browser.authenticate(
+                        using: attempt.url, callback: .customScheme(OAuthConnections.scheme),
+                        preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
+                } catch {
+                    throw OAuthFailure.denied
+                }
+                _ = try await OAuthConnections.device.finish(
+                    attempt, callback: callback.absoluteString, label: account, reconnecting: reconnecting?.id
+                )
+                dismiss()
+            } catch { problem = error.localizedDescription }
+            busy = false
+        }
+    }
+}
+
+/// One account on one server: its read-only tools, reconnect and disconnect.
+struct ConnectionDetail: View {
+    let id: UUID
+    let changed: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var grant: OAuthGrant?
+    @State private var tools = [String]()
+    @State private var unannotated = [String]()
+    @State private var withheld = 0
+    @State private var partial = false
+    @State private var checking = false
+    @State private var problem: String?
+    @State private var reconnect = false
+    @State private var confirming = false
+    @State private var notice: String?
+
+    var body: some View {
+        List {
+            if let grant {
+                Section {
+                    LabeledContent("Server", value: grant.endpoint.absoluteString)
+                    LabeledContent("Account", value: grant.label)
+                    LabeledContent("Signs in at", value: URL(string: grant.issuer.issuer)?.host ?? "")
+                    LabeledContent(
+                        "Permissions",
+                        value: grant.scopes.isEmpty ? "Server default" : grant.scopes.joined(separator: " "))
+                    if !grant.connected {
+                        Button("Sign in again") { reconnect = true }.accessibilityIdentifier(
+                            "connection-reconnect")
+                    }
+                } footer: {
+                    Text(
+                        grant.connected
+                            ? "Sign-in is kept in this iPhone’s Keychain and sent only to this server."
+                            : "The server no longer accepts this sign-in. Blot removed its tokens from this iPhone."
+                    )
+                }
+                if grant.connected { toolSections(grant) }
+                Section {
+                    Button("Disconnect", role: .destructive) { confirming = true }
+                } footer: {
+                    Text(
+                        grant.issuer.revocation == nil
+                            ? "Removes the sign-in from this iPhone. This server doesn’t offer a way to revoke it, so also remove Blot in your account settings there."
+                            : "Removes the sign-in from this iPhone and asks the server to revoke it.")
+                }
+            }
+            if checking { ProgressView("Asking the server for its tools…") }
+            if let problem { Text(problem).foregroundStyle(.secondary) }
+            if let notice { Text(notice).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(grant?.endpoint.host ?? "Server").navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .sheet(isPresented: $reconnect, onDismiss: refresh) {
+            if let grant { ConnectionSetup(reconnecting: grant) }
+        }
+        .confirmationDialog("Disconnect this account?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) { disconnect() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Blot stops reading from this server. Anything already in your conversations stays.")
+        }
+    }
+
+    @ViewBuilder private func toolSections(_ grant: OAuthGrant) -> some View {
+        Section {
+            if tools.isEmpty, !checking { Text("None yet.").foregroundStyle(.secondary) }
+            ForEach(tools, id: \.self) { name in
+                if grant.marked.contains(name) {
+                    Toggle(name, isOn: mark(name))
+                } else {
+                    Text(name)
+                }
+            }
+        } header: {
+            Text("Read-only tools")
+        } footer: {
+            Text(
+                "Tools the server marks read-only, and ones you marked."
+                    + (partial ? " The list may be incomplete." : "")
+            )
+        }
+        if !unannotated.isEmpty || withheld > 0 {
+            Section {
+                ForEach(unannotated, id: \.self) { Toggle($0, isOn: mark($0)) }
+            } header: {
+                Text("Not marked by the server")
+            } footer: {
+                Text(
+                    "The server doesn’t say whether these only read. Turn one on only if you know it changes nothing. Blot can’t check."
+                        + (withheld > 0
+                            ? " \(withheld) more can make changes or need input Blot can’t check, and stay hidden."
+                            : "")
+                )
+            }
+        }
+    }
+
+    private func mark(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { grant?.marked.contains(name) == true },
+            set: { value in
+                Task {
+                    do {
+                        try await OAuthConnections.device.mark(id, tool: name, readOnly: value)
+                    } catch { problem = error.localizedDescription }
+                    await load()
+                }
+            })
+    }
+
+    private func refresh() { Task { await load() } }
+
+    private func load() async {
+        do {
+            grant = try await OAuthConnections.device.grant(id)
+        } catch { problem = error.localizedDescription }
+        guard let grant, grant.connected, !checking,
+            let entry = ConnectorEntry(custom: grant.endpoint, account: id)
+        else { return }
+        checking = true
+        defer { checking = false }
+        let marked = grant.marked
+        let connector = Connector(
+            entry: entry, authorizer: GrantAuthorizer(.device, account: id), marked: { marked },
+            allowed: { true })
+        do {
+            tools = try await connector.tools(for: .custom).map(\.remote)
+            unannotated = connector.unannotated
+            withheld = connector.withheld
+            partial = !connector.discoveryComplete
+            problem = nil
+        } catch {
+            tools = []
+            unannotated = []
+            problem = error.localizedDescription
+        }
+        await connector.disconnect()
+        self.grant = try? await OAuthConnections.device.grant(id)
+        await changed()
+    }
+
+    private func disconnect() {
+        Task {
+            do {
+                let revocable = grant?.issuer.revocation != nil
+                let confirmed = try await OAuthConnections.device.disconnect(id)
+                await changed()
+                if revocable, !confirmed {
+                    grant = nil
+                    notice =
+                        "Removed from this iPhone. The server didn’t confirm it revoked the sign-in, so also remove Blot in your account settings there."
+                } else {
+                    dismiss()
+                }
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}

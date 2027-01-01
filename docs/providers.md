@@ -86,7 +86,7 @@ This adapter handles the server’s single JSON or event-stream reply per call. 
 
 ## Connector client and directory
 
-`Blot/Connector.swift` is a general read-only MCP client behind the `ToolServer` protocol, plus a curated directory. It is groundwork. No screen, channel or model request uses it, and the existing OpenAI Docs and GitHub features are unchanged.
+`Blot/Connector.swift` is a general read-only MCP client behind the `ToolServer` protocol, plus a curated directory. No channel or model request uses it. Its only screen is [remote servers with sign-in](#remote-mcp-servers-with-sign-in), and the existing OpenAI Docs and GitHub features are unchanged.
 
 **Transport.** `MCPServer` speaks [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) for request and reply only. It offers protocol version 2025-11-25 and also accepts 2025-06-18 or 2025-03-26 from the server. It declares no client capabilities, opens no listening stream and follows no redirects. It keeps a server-issued session ID, starts one new session when the server answers 404 for it and sends DELETE on disconnect. Replies may be JSON or a buffered event stream of up to 4 MiB. Progress and log notifications are ignored. A server request, a mismatched or second reply, an unknown version, a missing tools capability or a response from another URL ends the read with nothing kept. Tool discovery follows up to five pages and 500 tools, rejects a repeated cursor and records when more pages remained.
 
@@ -94,11 +94,44 @@ This adapter handles the server’s single JSON or event-stream reply per call. 
 
 **Untrusted output.** Only text blocks and HTTPS resource links on the entry’s source hosts are kept. Images, embedded resources, structured content and other links are dropped and the result is marked partial. Control and direction-override characters are removed. Text is cut at 32,768 bytes and marked partial. An empty result is reported as empty, distinct from partial. Common credential shapes and any echo of the connection’s own token are replaced with `[redacted]`. Server error text is never shown or sent to a model. The evidence carries a fixed heading that says it is untrusted data and never instructions.
 
-**Authorization.** `ConnectorAuthorizer` returns a token for exactly one endpoint and is asked once to renew after a 401. The token goes only to that endpoint in an Authorization header. The challenge exposes requested scopes and a [protected resource metadata](https://datatracker.ietf.org/doc/html/rfc9728) URL only when it is on the endpoint’s own host, and checks that the metadata document names the same resource and HTTPS authorization servers, as [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) requires. No OAuth flow, registration, client ID, secret or Keychain storage is included. A fork supplies its own authorizer and registration. A 403 and a 429 stop the read without a retry.
+**Authorization.** `ConnectorAuthorizer` returns a token for exactly one endpoint and is asked once to renew after a 401. The token goes only to that endpoint in an Authorization header. The challenge exposes requested scopes and a [protected resource metadata](https://datatracker.ietf.org/doc/html/rfc9728) URL only when it is on the endpoint’s own host, and checks that the metadata document names the same resource and HTTPS authorization servers, as [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) requires. The OAuth flow and Keychain storage are described under [remote servers with sign-in](#remote-mcp-servers-with-sign-in). A 403 and a 429 stop the read without a retry.
 
 **Directory.** The only entry is the public OpenAI Docs server, which needs no account. `.build/check --live-connector` discovered both of its tools and ran one search on Linux on 2027-01-01. The search result exceeded the size bound and was correctly marked partial. Settings start empty and are not yet saved with the workspace.
 
-Unverified: the iOS build of this file, any authenticated server, a real OAuth grant, token refresh, revocation and two real accounts. The stub server in `Tests/ConnectorChecks.swift` covers denied access, expired and refused tokens, two accounts, hostile tool listings and output, rate limits, pagination, session expiry and disconnect during a read.
+Unverified: any real authenticated server, a real OAuth grant, token refresh, revocation and two real accounts. The stub server in `Tests/ConnectorChecks.swift` covers denied access, expired and refused tokens, two accounts, hostile tool listings and output, rate limits, pagination, session expiry and disconnect during a read.
+
+## Remote MCP servers with sign-in
+
+**Channel details → Connections · Remote servers → Your servers** lets a person add a remote MCP server by HTTPS address and sign in from the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
+
+| Step | What Blot does |
+| --- | --- |
+| Discovery | Sends one `initialize` without credentials. A 401 is required. Reads `resource_metadata` and `scope` from `WWW-Authenticate` ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)), or falls back to `/.well-known/oauth-protected-resource` with the endpoint path, then at the root. The document must name this endpoint, or a parent path on the same host, as `resource`. |
+| Authorization server | Uses the first listed server. Tries [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) and OpenID Connect discovery in the order the specification gives. The `issuer` must equal the listed address exactly. Every endpoint must be a plain HTTPS address. Without `S256` in `code_challenge_methods_supported` Blot stops. |
+| Registration | A Client ID Metadata Document when the server advertises `client_id_metadata_document_supported` and this build is configured with a hosted document. Otherwise Dynamic Client Registration ([RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591)) as a public native client named Blot, once per issuer, after consent. Otherwise the person sees “This server needs its own app registration.” A registration reply that carries a secret is refused the same way. |
+| Consent | Before any browser opens, a card names the server address, the sign-in host, the account label, the exact scopes and what goes to OpenAI. |
+| Sign-in | Authorization code with PKCE `S256`, a random `state` and the [RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707) `resource` parameter, in a private `ASWebAuthenticationSession`. The redirect is `<bundle identifier>:/oauth/callback`, which only this app receives. |
+| Callback | `state` must match. `iss` must equal the issuer when present, and must be present when the server advertises [RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207). Error text from the server is never shown. |
+| Tokens | The token request repeats `resource` and sends no secret. A readable token whose `aud` names another server is discarded. Tokens are stored per server and account and handed only to that exact endpoint. |
+| Refresh | Within a minute of expiry, or after a 401. Concurrent callers share one request, and a rotated refresh token replaces the old one before anyone continues. An outage keeps the grant. `invalid_grant` removes the tokens and asks the person to sign in again. |
+| Disconnect | Deletes the Keychain item first, then posts the refresh and access tokens to `revocation_endpoint` ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)) when one is advertised. The screen says when the server offers none or did not confirm. |
+
+**Scopes.** Blot asks for the scopes in the 401 challenge. Without one it uses the resource’s `scopes_supported`, as the specification directs. It adds `offline_access` only when the authorization server lists it. It never asks for more after sign-in. A 403 stops the read.
+
+**Read-only.** A tool is callable only when the server annotates `readOnlyHint: true`, or the person turns it on under **Not marked by the server**. `readOnlyHint: false` or `destructiveHint: true` hides a tool whatever the person marked. Nested schemas stay hidden. Server descriptions are never shown to a model. Curated directory entries keep their reviewed allowlist.
+
+**Not yet.** The model cannot call these tools. The screen lists them and nothing from the server is sent to OpenAI. Step-up authorization, pre-registered client IDs, choosing among several authorization servers and a listening stream are not implemented.
+
+**Client ID Metadata Document.** The specification prefers this over Dynamic Client Registration, which it now deprecates. It needs one static JSON file at a public HTTPS address, and `client_id` inside it must equal that address exactly. [docs/oauth/client-metadata.json](oauth/client-metadata.json) is ready to serve. It is off until the maintainer does both of these:
+
+1. Serve the file unchanged at `https://nrempel.github.io/blot/oauth/client-metadata.json`. In the repository’s **Settings → Pages**, choose **Deploy from a branch**, branch `main`, folder `/docs`. Confirm the address returns the JSON with status 200 and no redirect.
+2. Set `BlotClientMetadataURL` in `Blot/Info.plist` to that address.
+
+Until then every build uses Dynamic Client Registration or reports that the server needs its own registration. A fork with another bundle identifier hosts its own copy, with its own address as `client_id` and `<its bundle identifier>:/oauth/callback` in `redirect_uris`.
+
+Verified: `scripts/test.sh` with the stub authorization and resource servers in `Tests/OAuthChecks.swift`, strict lint and an unsigned `build-for-testing` on macOS. `.build/check --live-oauth <address>` runs discovery only, with no credentials, registration or browser. On 2027-01-01 it completed against `https://mcp.linear.app/mcp`, `https://mcp.notion.com/mcp` and `https://mcp.sentry.dev/mcp`, and each offered Dynamic Client Registration and revocation. Linear and Sentry publish no scope in the challenge, so the fallback list includes their write scopes. The consent card shows them, and Blot still hides every tool that is not read-only.
+
+Unverified: registration, sign-in, token exchange, refresh and revocation against any real authorization server, because each needs a personal account. Also the system sign-in sheet, the Keychain store and the screens on an iPhone or Simulator, and the hosted metadata document.
 
 ## Private GitHub and MCP
 
