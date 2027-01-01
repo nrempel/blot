@@ -1119,17 +1119,34 @@ enum PendingDeviceTool: Codable, Equatable, Error {
 
     case clock
     case calculator([Step])
+    /// A Calendar or Reminders read waiting for the person. Nothing was read.
+    case data(DeviceDataQuery)
 
     var action: String {
         switch self {
         case .clock: "Read clock and draft reply"
         case .calculator: "Calculate and draft reply"
+        case .data(let query): "Choose " + query.kind.containers
+        }
+    }
+
+    var query: DeviceDataQuery? {
+        if case .data(let query) = self { return query }
+        return nil
+    }
+
+    var name: String {
+        switch self {
+        case .clock: "device clock"
+        case .calculator: "calculator"
+        case .data(let query): query.kind.name
         }
     }
 
     func calculate() throws -> Calculation? {
         switch self {
         case .clock: return nil
+        case .data: throw Problem.invalid
         case .calculator(let steps):
             if steps.count == 1 { return try Calculation(arguments: steps[0].fields) }
             return try Calculation(worksheet: ["steps": steps.map(\.fields)])
@@ -1144,26 +1161,38 @@ struct DeviceCall {
         case clock
         case calculate([String: Any])
         case worksheet([String: Any])
+        case data(DeviceDataQuery)
     }
     private let action: Action
 
-    init?(output: [[String: Any]], round: Int, allowSecond: Bool = false) throws {
+    /// `data` offers the Calendar and Reminders reads. `afterClock` permits one
+    /// of them in the round after a clock reading, so the model can learn the date first.
+    init?(
+        output: [[String: Any]], round: Int, allowSecond: Bool = false, data: Bool = false,
+        afterClock: Bool = false
+    ) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
         let invalid = Problem(
             round == 0
                 ? "Unsupported tool request. Nothing was executed."
                 : "Blot stopped before running another device check.")
-        guard round == 0 || (round == 1 && allowSecond), calls.count == 1, let call = calls.first,
+        let name = calls.first?["name"] as? String ?? ""
+        let chained = round == 1 && data && afterClock && DeviceDataQuery.names.contains(name)
+        guard round == 0 || (round == 1 && allowSecond) || chained, calls.count == 1,
+            let call = calls.first,
             call["namespace"] as? String == "blot",
             let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
             let args = call["arguments"] as? String, args.utf8.count <= 2048,
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }
-        switch call["name"] as? String {
+        switch name {
         case "utc_now" where object.isEmpty: action = .clock
         case "calculate": action = .calculate(object)
         case "calculate_steps": action = .worksheet(object)
+        case "calendar_events" where data, "reminders" where data:
+            guard let query = DeviceDataQuery(name: name, arguments: object) else { throw invalid }
+            action = .data(query)
         default: throw invalid
         }
         self.id = id
@@ -1185,7 +1214,18 @@ struct DeviceCall {
                 steps.append(step)
             }
             return .calculator(steps)
+        case .data(let query): return .data(query)
         }
+    }
+
+    var query: DeviceDataQuery? {
+        if case .data(let query) = action { return query }
+        return nil
+    }
+
+    var isClock: Bool {
+        if case .clock = action { return true }
+        return false
     }
 
     var needsForeground: Problem {
@@ -1193,6 +1233,7 @@ struct DeviceCall {
         switch action {
         case .clock: tool = "the device clock"
         case .calculate, .worksheet: tool = "the calculator"
+        case .data(let query): tool = query.kind.name
         }
         return Problem(
             "ChatGPT requested " + tool
@@ -1202,7 +1243,7 @@ struct DeviceCall {
 
     func calculate() throws -> Calculation? {
         switch action {
-        case .clock: nil
+        case .clock, .data: nil
         case .calculate(let arguments): try Calculation(arguments: arguments)
         case .worksheet(let arguments): try Calculation(worksheet: arguments)
         }
@@ -1213,6 +1254,10 @@ struct DeviceCall {
             "type": "function_call_output", "call_id": id,
             "output": calculation?.equation ?? ISO8601DateFormatter().string(from: now),
         ]
+    }
+
+    func result(data: DeviceDataReading) -> [String: String] {
+        ["type": "function_call_output", "call_id": id, "output": data.output]
     }
 }
 

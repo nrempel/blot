@@ -26,7 +26,8 @@ The Share extension uses no required-reason API, so it has no manifest of its ow
 
 | Permission | Build | Status |
 | --- | --- | --- |
-| Calendar, full access | All | Explains what is shown, what is copied and that importing never changes the calendar. |
+| Calendar, full access | All | Explains what is shown, what is copied and that importing never changes the calendar. The same text covers the read-only `calendar_events` tool, which asks only after the person allows Calendar on the inline card in a channel. |
+| Reminders, full access | All | Explains that titles, due dates and completion are read from chosen lists when asked in a channel, and that Blot never changes reminders. Requested only from the inline card, never at onboarding. |
 | Camera | Debug only | Used to scan a private browser invitation. Release builds contain no camera code or text. |
 | Notifications | All | iOS supplies the prompt. No usage text exists for it. |
 | Photos | None needed | The system picker shares only the chosen photo. |
@@ -47,7 +48,7 @@ In App Store Connect, answer **Yes, we collect data from this app**. Then enter:
 
 | Data type | Purpose | Linked to the user | Tracking | What it covers |
 | --- | --- | --- | --- | --- |
-| User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text and calendar titles sent to OpenAI |
+| User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text, calendar titles and, once allowed in a channel, event titles, times and locations and reminder titles and due dates sent to OpenAI |
 | Identifiers → Device ID | App Functionality | Yes | No | A random ID made by Blot and sent to OpenAI at sign-in. Accounts on the same iPhone share it. |
 | Search History → Search History | App Functionality | No | No | Terms typed in OpenAI Docs search. They go to OpenAI without an account or identifier. |
 
@@ -81,7 +82,9 @@ Adapt this text for the **Notes** field. Replace the bracketed parts in App Stor
 >
 > BACKGROUND. Background refresh is used only for public GitHub checks that the user turns on. No AI request runs in the background.
 >
-> CALENDAR. Full access is requested only after the user chooses From Calendar and then Choose calendar. Importing never writes to the calendar.
+> CALENDAR. Full access is requested only after the user chooses From Calendar and then Choose calendar, or taps Choose calendars on the card shown when the assistant asks to read events in a channel. Blot never writes to the calendar.
+>
+> REMINDERS. Full access is requested only after the user taps Choose lists on the card shown when the assistant asks to read reminders in a channel. It is off for every channel until then and can be turned off in channel details. Blot never writes to Reminders.
 
 Questions to prepare for:
 

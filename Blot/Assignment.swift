@@ -164,7 +164,15 @@ struct Assignment: View {
     }
 
     @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
-        if !expanded, worker.pendingTool != nil, store.channel.archived != true, !store.identityMismatch {
+        if !expanded, worker.phase == .blocked, let query = worker.pendingTool?.query,
+            store.channel.archived != true, !store.identityMismatch
+        {
+            DeviceDataConsentCard(
+                route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id),
+                worker: worker, query: query)
+        } else if !expanded, worker.pendingTool != nil, store.channel.archived != true,
+            !store.identityMismatch
+        {
             NavigationLink(
                 value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
             ) {

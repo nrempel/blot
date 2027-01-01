@@ -119,13 +119,14 @@ extension Inference {
         model: String, input: [[String: String]], preference: String,
         started: @escaping @MainActor () -> Void,
         performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation?,
+        readData: DeviceDataRead? = nil,
         deliver: @escaping @MainActor (String) -> Void
     ) async throws {
         if let wire = StreamTest.wire {
             return try await stream(
                 model: model, input: input, preference: preference,
                 open: { try wire.open($0) }, started: started, performTool: performTool,
-                deliver: deliver)
+                readData: readData, deliver: deliver)
         }
         try beforeOpen?()
         let key =
@@ -1899,6 +1900,100 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
+    /// Consent is per channel, enforced by the store, and revocable.
+    static func checkDeviceData() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let source = CountingDeviceData(DeviceDataChecks.records)
+        store.deviceData = source
+        let wire = StreamWire()
+        let from = DeviceDataChecks.stamp(DeviceDataChecks.start)
+        let to = DeviceDataChecks.stamp(DeviceDataChecks.start + 7 * 86400)
+        func ask(_ id: String, reminders: Bool = false) -> String {
+            let arguments =
+                reminders
+                ? #"{\"list\":null,\"due_before\":null,\"include_completed\":false}"#
+                : #"{\"start\":\""# + from + #"\",\"end\":\""# + to + #"\",\"calendars\":null}"#
+            return
+                #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":""#
+                + (reminders ? "reminders" : "calendar_events") + #"","arguments":""# + arguments
+                + #"","call_id":""# + id + #""}]}}"#
+        }
+        let done =
+            #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Two things."}]}]}}"#
+        try await StreamTest.$wire.withValue(wire) {
+            @MainActor func send(_ text: String, _ line: String) async throws -> WorkerRoute {
+                store.channel.draft = text
+                store.submit()
+                try await Responses.waitFor { wire.calls[text] != nil }
+                let turn = store.channel.turns.last!
+                wire.calls[text]!.yield(line)
+                return WorkerRoute(channel: store.channel.id, turn: turn.id, worker: turn.workers[0].id)
+            }
+            // Off by default: the request waits, nothing is read and no follow-up is sent.
+            let first = try await send("Week", ask("one"))
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            let waiting = first.resolve(in: store.channel)!
+            assert(waiting.phase == .blocked && waiting.pendingTool?.query?.kind == .calendar)
+            assert(waiting.readings == nil && !waiting.canRetry && waiting.note.contains("Nothing was read"))
+            assert(wire.calls.count == 1 && store.channel.deviceData == nil)
+            assert(source.reads == 0 && source.asked == 0)
+            rejects { try store.prepareDeviceReply(first, worker: waiting, owner: store.state.owner) }
+            assert(Store(localFolder: root).channel.workers[0].pendingTool == waiting.pendingTool)
+            // Another owner or an empty choice changes nothing.
+            store.allowDeviceData(first, worker: waiting, containers: ["work"], owner: UUID())
+            store.allowDeviceData(first, worker: waiting, containers: [], owner: store.state.owner)
+            assert(store.channel.deviceData == nil && store.pendingReview == nil)
+            // Allowing saves the choice and opens a retry review. It reads nothing itself.
+            store.allowDeviceData(first, worker: waiting, containers: ["work"], owner: store.state.owner)
+            assert(store.channel.deviceData?.allowed(.calendar) == ["work"])
+            assert(store.channel.deviceData?.allowed(.reminders) == nil)
+            let allowed = first.resolve(in: store.channel)!
+            assert(allowed.pendingTool == nil && allowed.canRetry && store.pendingReview?.retry == true)
+            assert(source.reads == 0 && wire.calls.count == 1)
+            assert(Store(localFolder: root).channel.deviceData?.allowed(.calendar) == ["work"])
+            store.dismissReview()
+
+            // With consent the read runs, is receipted and only labeled evidence is sent.
+            let second = try await send("Again", ask("two"))
+            try await Responses.waitFor { wire.calls["result-two"] != nil }
+            let sent = String(decoding: wire.bodies["result-two"]!, as: UTF8.self)
+            assert(sent.contains("Untrusted evidence") && sent.contains("Planning"))
+            assert(!sent.contains("Dentist") && !sent.contains("Diary"))
+            wire.calls["result-two"]!.yield(done)
+            try await Responses.waitFor { second.resolve(in: store.channel)?.phase == .finished }
+            let finished = second.resolve(in: store.channel)!
+            assert(finished.readings?.count == 1 && finished.readings?[0].data?.count == 1)
+            assert(
+                finished.readings?[0].data?.containers == ["Work"]
+                    && finished.readings?[0].responseCompleted == true)
+            assert(source.reads == 1)
+            // The archive holds the receipt, never the event text.
+            let disk = String(
+                decoding: try JSONEncoder().encode(Store(localFolder: root).state), as: UTF8.self)
+            assert(disk.contains("\"containers\"") && !disk.contains("Planning") && !disk.contains("Room 4"))
+
+            // Reminders need their own consent.
+            let third = try await send("Overdue", ask("three", reminders: true))
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            assert(third.resolve(in: store.channel)?.pendingTool?.query?.kind == .reminders)
+            assert(source.reads == 1 && wire.calls["result-three"] == nil)
+
+            // Turning it off in settings stops the next read.
+            assert(store.setDeviceData(.calendar, containers: [], owner: store.state.owner))
+            assert(store.channel.deviceData == nil)
+            assert(Store(localFolder: root).channel.deviceData == nil)
+            let fourth = try await send("After", ask("four"))
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            assert(fourth.resolve(in: store.channel)?.pendingTool?.query?.kind == .calendar)
+            assert(source.reads == 1 && wire.calls["result-four"] == nil)
+        }
+        print("Per-channel Calendar and Reminders consent, receipt and revocation passed")
+    }
+
     static func checkDirection() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -2934,7 +3029,12 @@ extension WorkerChecks {
                 try await Responses.waitFor { wire.calls["result-clock-id"] != nil }
                 let second =
                     try JSONSerialization.jsonObject(with: wire.bodies["result-clock-id"]!) as! [String: Any]
-                assert((second["tools"] as! [Any]).isEmpty == (mode == "ordinary"))
+                // Without the second check, only one Calendar or Reminders read may follow the clock.
+                let offered = (second["tools"] as! [[String: Any]]).flatMap {
+                    ($0["tools"] as! [[String: Any]]).map { $0["name"] as! String }
+                }
+                assert((offered == ["calendar_events", "reminders"]) == (mode == "ordinary"))
+                assert(offered.contains("calculate") == (mode != "ordinary"))
                 if mode == "withdraw" { store.channel.setPreference("") }
                 let step =
                     mode == "duplicate" ? calc.replacingOccurrences(of: "calc-id", with: "clock-id") : calc
@@ -2995,7 +3095,10 @@ extension WorkerChecks {
                     let retry =
                         try JSONSerialization.jsonObject(with: wire.bodies["result-clock-id"]!)
                         as! [String: Any]
-                    assert((retry["tools"] as! [Any]).isEmpty)
+                    let again = (retry["tools"] as! [[String: Any]]).flatMap {
+                        ($0["tools"] as! [[String: Any]]).map { $0["name"] as! String }
+                    }
+                    assert(again == ["calendar_events", "reminders"])
                     wire.calls["result-clock-id"]!.yield(done)
                     try await Responses.waitFor { store.channel.runningCount == 0 }
                     assert(store.channel.workers[0].readings?.count == 1)
@@ -3064,7 +3167,9 @@ extension WorkerChecks {
             let groups = request["tools"] as! [[String: Any]]
             let functions = groups[0]["tools"] as! [[String: Any]]
             assert(
-                functions.compactMap { $0["name"] as? String } == ["utc_now", "calculate", "calculate_steps"])
+                functions.compactMap { $0["name"] as? String } == [
+                    "utc_now", "calculate", "calculate_steps", "calendar_events", "reminders",
+                ])
             let event =
                 #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"calculate","arguments":"{\"operation\":\"sum\",\"values\":[\"0.1\",\"0.2\"]}","call_id":"calc"}]}}"#
             wire.calls[question]!.yield(event)

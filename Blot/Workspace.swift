@@ -147,6 +147,8 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    /// Calendars and reminder lists this channel may read. Nil until allowed inline.
+    var deviceData: DeviceDataGrant?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -1115,6 +1117,8 @@ struct ToolReading: Codable, Equatable {
     let instruction: Int
     let date: Date
     var calculation: Calculation?
+    /// Scope and count of a Calendar or Reminders read. Never the text read.
+    var data: DeviceDataReceipt?
     var followUpStarted: Date?
     var followUpWithheld: Bool?
     var draftedLocally: Bool?
@@ -1255,12 +1259,18 @@ struct Worker: Codable, Identifiable, Equatable {
         }
     }
 
-    mutating func recordTool(_ date: Date, calculation: Calculation? = nil) {
+    mutating func recordTool(_ date: Date, calculation: Calculation? = nil, data: DeviceDataReceipt? = nil) {
         // Another validated tool request arrived in a completed follow-up.
         if currentReading?.followUpStarted != nil { completeToolResponse() }
         var records = readings ?? []
-        records.append(ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation))
+        records.append(
+            ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation, data: data)
+        )
         readings = records
+        if let data {
+            note = "Read " + data.kind.name + " on this iPhone. Waiting for ChatGPT."
+            return
+        }
         note =
             calculation == nil
             ? "Read the device clock. Waiting for ChatGPT."

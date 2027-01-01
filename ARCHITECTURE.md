@@ -31,7 +31,7 @@ Never assume access to ChatGPT history, memory, connected services, API project 
 
 ## One tool interface
 
-1. Use native Apple frameworks for device capabilities such as EventKit for calendars and reminders. Request the narrowest useful access in context.
+1. Use native Apple frameworks for device capabilities such as EventKit for calendars and reminders. Request the narrowest useful access in context. The read-only `calendar_events` and `reminders` tools sit behind `DeviceDataSource` in `Blot/DeviceData.swift`, with per-channel consent checked in `Store`.
 2. Default to a **Blot-side Model Context Protocol client** for external services. Evaluate the [official Swift SDK](https://github.com/modelcontextprotocol/swift-sdk) against the deployment target, license, transport and OAuth needs before adoption. Keep the protocol behind a small Swift interface.
 3. Use a direct provider API with supported public-client OAuth when MCP lacks the needed capability, narrow scopes or reliability.
 4. Consider a stateless exchange broker only if a provider requires a confidential secret. Document the exchange and refresh paths, revocation, operational cost and security review before enabling it. Keep client secrets server-side. Never persist user tokens or log request bodies. A broker cannot by itself provide autonomous execution.

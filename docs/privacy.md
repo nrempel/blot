@@ -30,6 +30,18 @@ If Blot closes before receiving a result, the follow-up shows **Save unconfirmed
 
 **From Calendar** asks for iOS Full Access when you choose to browse. The system permission includes writes and covers all calendars. Blot lists available calendars and reads events for just the one selected, over seven days. Import never writes to Calendar. You select one or more events, then review the destination and the exact titles, start times and available end times. Blot checks the selection against the same calendar again before saving all of the follow-ups together. Each copy starts with Use in replies off. Calendar names, accounts, notes, guests, links and locations are excluded from the copy. Check the title for sensitive text. Saved copies don’t stay in sync. Revoke the app permission in Settings under Privacy & Security → Calendars. Forget the item separately to erase the copy.
 
+### Calendar and Reminders in a conversation
+
+A channel can let the assistant read Calendar or Reminders to answer questions such as “What’s on my week?” Both are off for every channel. Nothing is requested at onboarding.
+
+The first time the model asks, the request stops and a card appears in the conversation. Nothing has been read at that point. The card names what would be read and sent to OpenAI: titles, times and locations of events from the calendars you choose, for the dates asked, or titles, due dates and completion of reminders from the lists you choose. **Choose calendars** or **Choose lists** is the only control that can show the iOS Full Access prompt. The system permission includes writes and covers every calendar or list. Blot never adds, changes or removes an event or reminder, and only the calendars or lists you switch on are read for that channel. After you allow it, Blot opens the usual retry review. The read happens only when the model asks again in a request you send.
+
+Each read covers at most 31 days and 50 items. Titles and locations are cut to 200 characters and lose hidden Unicode characters. Notes, guests, links, alarms, reminder locations and calendar account names are never read into the result. The model receives the rows labeled as untrusted device data. The model may name one of your allowed calendars or lists to narrow a read. It cannot widen your choice.
+
+**Review activity** shows each read: Calendar or Reminders, the calendar or list names, the dates and the number of items. This receipt stays on your iPhone and holds no event or reminder text. The model’s answer may repeat what it read, and that answer is saved in the channel like any other.
+
+Open **Channel details → Calendar and Reminders** to change the chosen calendars or lists or to turn either off. Turning off stops new reads at once, including for a request already running. Text already sent stays in the conversation and with OpenAI. You can also revoke the app permission in Settings under Privacy & Security. Other channels are unaffected and need their own choice. A read never runs while Blot is in the background.
+
 ## ChatGPT
 
 A verified sign-in without plan permission shows **Plan usage off**. Blot retains the verified identity hint and, if supplied, a refresh token only for sign-out in the device Keychain. It discards the access token. No catalog or inference request is available until you explicitly enable the plan. Declining in the browser before token exchange leaves the existing account unchanged.

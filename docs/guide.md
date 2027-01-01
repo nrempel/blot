@@ -347,6 +347,8 @@ The alert repeats every week even if nothing changed. It takes a tap to review t
 
 Repeating keeps the same **Use in replies** setting. Turn on **Alert on future dates** to request one alert for the next date each time you mark an occurrence complete. This starts off. It leaves any alert on the current date unchanged. Review scheduled alerts under **Reminders**. If you complete a follow-up late, skipped dates get no alerts. A denied notification request leaves the follow-up in your brief.
 
+**Ask about your week.** Ask “What’s on my week?” or “Which reminders are overdue?” in a channel. The first time, Blot stops and shows what it would read and send to OpenAI. Tap **Choose calendars** or **Choose lists**, switch on the ones this channel may read, then **Allow** and confirm the retry. Blot only reads. Change or turn this off in **Channel details → Calendar and Reminders**.
+
 Calendar events are separate. Imported Calendar events can’t repeat in Blot. Changing a copy’s start time removes its end time and leaves Calendar unchanged.
 
 If you edit, reschedule, complete or delete a follow-up after using **Prepare** or **Plan together** in its channel, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.

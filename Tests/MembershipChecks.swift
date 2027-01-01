@@ -124,6 +124,8 @@ func checkMembership() throws {
             assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID)")
             let usage = settings["INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription"] as? String
             assert(usage?.isEmpty == false, "Missing Calendar usage description")
+            let reminders = settings["INFOPLIST_KEY_NSRemindersFullAccessUsageDescription"] as? String
+            assert(reminders?.isEmpty == false, "Missing Reminders usage description")
         }
     }
     print("App and test source membership, bundled resources and Calendar disclosure passed")

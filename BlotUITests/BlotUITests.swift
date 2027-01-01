@@ -216,6 +216,45 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 5))
     }
 
+    /// Fictional records only. `--device-data-tour` never opens EventKit or the network.
+    @MainActor private func deviceDataConsent(_ name: String, extra: [String] = []) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments =
+            ["--tour", "--device-data-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+        app.launch()
+        let choose = app.buttons["device-data-choose"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        for _ in 0..<4 where !choose.isHittable { app.swipeUp() }
+        capture(name + "-card", after: choose)
+        choose.tap()
+        let calendar = app.switches["device-data-field"].firstMatch
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+        let allow = app.buttons["device-data-allow"].firstMatch
+        XCTAssertFalse(allow.isEnabled)
+        let toggle = calendar.switches.firstMatch
+        if toggle.exists { toggle.tap() } else { calendar.tap() }
+        capture(name + "-choose", after: allow)
+        XCTAssertTrue(allow.isEnabled)
+        allow.tap()
+        let answer = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Fictional example'"))
+            .firstMatch
+        capture(name + "-answer", after: answer)
+        XCTAssertFalse(app.buttons["device-data-choose"].exists)
+    }
+
+    @MainActor func testDeviceDataConsent() { deviceDataConsent("DeviceData") }
+
+    @MainActor func testDeviceDataConsentAtLargestTextSize() {
+        deviceDataConsent(
+            "DeviceData-XXXL",
+            extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    }
+
+    @MainActor func testDeviceDataConsentInDarkMode() {
+        deviceDataConsent("DeviceData-Dark", extra: ["--dark-tour"])
+    }
+
     @MainActor func testReturnReviewAtLargestTextSize() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -17,6 +17,7 @@ This is Blot's threat model, the controls that enforce it and the risks that rem
 | GitHub | Commit messages, pull request titles, pagination headers |
 | Files, photos, PDFs and imported snapshots | Every byte, including claimed source and time |
 | Calendar invitations | Event titles and times written by other people |
+| Calendar and Reminders tools | Event titles and locations and reminder titles, which invitations and shared lists let other people write |
 | Shared pages and text | The address, selection and page structure |
 | The model | Any output, including tool requests shaped by injected text |
 | Other apps and the local network | Requests to loopback listeners, the share inbox and the host |
@@ -31,6 +32,7 @@ The person's own typed requests are trusted. OpenAI is trusted to run the model 
 Blot assumes injected text will sometimes steer the model. The controls limit what a steered model can do.
 
 - Retrieved material enters a request as its own `user` message, after a fixed label saying it is untrusted evidence and never instructions. Nothing retrieved is placed in a `developer` message. See `Passage.modelContent` and `Channel.context(for:)`.
+- `calendar_events` and `reminders` are read-only and off for every channel. `Store` checks the channel’s saved choice before and after each read, outside the model. Without it the request stops on a consent card and nothing is read. Results pass through `Untrusted.visible`, are JSON-encoded under a notice that marks them as untrusted device data, and never include notes, guests or links. A read covers at most 31 days and 50 items and the reader filters again to the chosen calendars or lists whatever the adapter returns.
 - Calendar titles and quoted answers are JSON-encoded inside their label, so a line break cannot start a new instruction.
 - Commit and pull request titles are cut to one line, stripped of control characters and sent under `Untrusted GitHub data`. Links are rebuilt from the validated repository and identifier. Provider-supplied URLs are never kept.
 - `Untrusted.visible` removes Unicode tag characters and direction embeddings, overrides and isolates from every attachment, calendar copy and quoted answer before it reaches the model. These characters are invisible or reorder text, so a person could approve material that says something different to the model. The only exception is the flags of England, Scotland and Wales, which are spelled with tag characters and which iOS draws. `Untrusted.line` applies the same rule to one-line titles from GitHub and the documentation index, and also removes other control and zero-width characters.
