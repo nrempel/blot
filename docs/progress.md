@@ -809,6 +809,18 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Dictate into a draft on the iPhone
+
+Read-aloud already existed, so this adds only dictation. It is off until someone reads the explanation and turns it on. Blot then asks for the microphone and speech recognition. Apple's on-device `DictationTranscriber` has no server fallback, and the microphone stays hidden for an unsupported language. Words follow the existing draft. Typing, sending, changing destination, leaving the app or playing an answer stops dictation.
+
+Verified locally:
+
+- `scripts/test.sh`, strict Swift lint on the changed files, the unsigned Simulator build and the unsigned Release build passed. Portable tests cover opt-in, each permission being denied or restricted, recovery after access is allowed, late and revised words, draft edits, destination changes, interruption and a dictated “send” staying unsent.
+- On an iPhone 17 Simulator (iOS 26.5), the real permission alert appeared only after opting in, and denying the microphone kept the draft. The fictional `--dictation-tour` passed in light mode and at the largest text size in dark mode, and its screenshots were inspected.
+- Apple's transcriber returned progressive and final text from a synthesized audio file in a separate Mac probe. That probe did not use Blot's microphone code. The same probe failed in the Simulator with an unsupported audio format.
+
+Still unverified: all real microphone input, including audio conversion, recognition quality, the language download inside Blot, calls and headset changes, read-aloud volume after dictating, and VoiceOver. Use the [dictation device checks](device-checks.md#dictation). No hosted tour.
+
 ## Combined build and signed-out ChatGPT handoff
 
 At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) and the [combined Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53022121569) passed, including Mac checks. Xcode printed an exit-code-zero diagnostic copying XCTestCore.framework, and the build step succeeded. This covers the article picker, return settings and speech player at compile time. Rechecked existing phone-size captures of the thread, home, suggestion, selection, brief, channel landing and sidebar. The earlier thread has little horizontal room. Check long titles next to playback and export, accessibility sizes and the player on the next combined visual pass. No new screenshot tour.
@@ -2030,15 +2042,3 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
-
-## Dictate into a draft on the iPhone
-
-Read-aloud already existed, so this adds only dictation. It is off until someone reads the explanation and turns it on. Blot then asks for the microphone and speech recognition. Apple's on-device `DictationTranscriber` has no server fallback, and the microphone stays hidden for an unsupported language. Words follow the existing draft. Typing, sending, changing destination, leaving the app or playing an answer stops dictation.
-
-Verified locally:
-
-- `scripts/test.sh`, strict Swift lint on the changed files, the unsigned Simulator build and the unsigned Release build passed. Portable tests cover opt-in, each permission being denied or restricted, recovery after access is allowed, late and revised words, draft edits, destination changes, interruption and a dictated “send” staying unsent.
-- On an iPhone 17 Simulator (iOS 26.5), the real permission alert appeared only after opting in, and denying the microphone kept the draft. The fictional `--dictation-tour` passed in light mode and at the largest text size in dark mode, and its screenshots were inspected.
-- Apple's transcriber returned progressive and final text from a synthesized audio file in a separate Mac probe. That probe did not use Blot's microphone code. The same probe failed in the Simulator with an unsupported audio format.
-
-Still unverified: all real microphone input, including audio conversion, recognition quality, the language download inside Blot, calls and headset changes, read-aloud volume after dictating, and VoiceOver. Use the [dictation device checks](device-checks.md#dictation). No hosted tour.
