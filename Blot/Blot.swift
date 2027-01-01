@@ -813,9 +813,13 @@ struct Conversation: View {
                     if let remit {
                         roleSummary(remit)
                     } else {
-                        Text("Bring me a question, a loose end or the beginning of a plan.")
-                            .font(.body).foregroundStyle(.secondary).lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            store.accountStatus == .signedOut && !store.tour
+                                ? "Draft a question or a plan. Signing in won’t send it."
+                                : "Bring me a question, a loose end or the beginning of a plan."
+                        )
+                        .font(.body).foregroundStyle(.secondary).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     Button(channel.brief.isEmpty ? "Give Blot a role" : "Open brief", systemImage: "bookmark")
                     {
@@ -975,35 +979,6 @@ struct Conversation: View {
         }
     }
 
-    private var sendIcon: String {
-        if channel.requestsStop { return "stop.fill" }
-        if store.recurringRevisit != nil { return "bell.badge" }
-        if channel.timingProposal() != nil { return "calendar.badge.clock" }
-        return channel.needsFollowUpReview ? "doc.text.magnifyingglass" : "arrow.up"
-    }
-
-    private var sendLabel: String {
-        if channel.requestsStop { return "Stop task" }
-        if let proposal = store.recurringRevisit {
-            return proposal.frequency == .daily ? "Review daily reminder" : "Review weekly reminder"
-        }
-        if let proposal = channel.timingProposal() {
-            if case .once = proposal.action { return "Review one-time public check" }
-            return "Review automatic checks"
-        }
-        return channel.needsFollowUpReview ? "Review draft" : (ready ? "Send" : store.accountStatus.action)
-    }
-
-    private var canSend: Bool {
-        if channel.timingProposal() != nil || store.recurringRevisit != nil {
-            return !store.identityMismatch && !login.busy && !store.loading && !store.readingFile
-        }
-        if channel.requestsStop { return true }
-        if store.needsModelChoice && !channel.needsFollowUpReview { return false }
-        return !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !login.busy
-            && !store.loading && !store.readingFile
-    }
-
     private var contextActions: some View {
         Menu {
             Section {
@@ -1126,20 +1101,41 @@ struct Conversation: View {
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
-        let reviewing =
-            weekly != nil || role != nil || proposal != nil || format != nil || routeCorrection || home != nil
-        let enabled = reviewing ? !login.busy && !store.loading : canSend
-        let icon =
-            weekly != nil
-            ? "calendar.badge.clock"
-            : role != nil ? "pencil" : home?.icon ?? (reviewing ? "doc.text.magnifyingglass" : sendIcon)
-        let reviewLabel =
-            routeCorrection
-            ? "Review correction" : (format != nil ? "Review format example" : "Review public changes")
-        let label =
-            weekly != nil
-            ? "Review weekly public check"
-            : role != nil ? "Review channel role" : home?.label ?? (reviewing ? reviewLabel : sendLabel)
+        let reminder = store.recurringRevisit
+        let schedule = channel.timingProposal()
+        let stop = channel.requestsStop
+        let plan = channel.followUpReview
+        let available =
+            ready || stop || role != nil || home != nil || routeCorrection || format != nil
+            || weekly != nil || reminder != nil || schedule != nil || proposal != nil || plan != nil
+        let enabled =
+            stop
+            || (!login.busy && !store.loading && !store.readingFile
+                && !store.identityMismatch
+                && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        let key: (icon: String, label: String) = {
+            if stop { return ("stop.fill", "Stop task") }
+            if role != nil { return ("pencil", "Review channel role") }
+            if let home { return (home.icon, home.label) }
+            if routeCorrection { return ("doc.text.magnifyingglass", "Review correction") }
+            if format != nil { return ("doc.text.magnifyingglass", "Review format example") }
+            if weekly != nil { return ("calendar.badge.clock", "Review weekly public check") }
+            if let reminder {
+                return (
+                    "bell.badge",
+                    reminder.frequency == .daily ? "Review daily reminder" : "Review weekly reminder"
+                )
+            }
+            if let schedule {
+                if case .once = schedule.action {
+                    return ("calendar.badge.clock", "Review one-time public check")
+                }
+                return ("calendar.badge.clock", "Review automatic checks")
+            }
+            if proposal != nil { return ("doc.text.magnifyingglass", "Review public changes") }
+            if plan != nil { return ("doc.text.magnifyingglass", "Review draft") }
+            return ("arrow.up", "Send")
+        }()
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
@@ -1168,6 +1164,7 @@ struct Conversation: View {
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .background(Color(uiColor: .label), in: Capsule())
                     }.buttonStyle(.plain).accessibilityIdentifier("signin")
+                        .accessibilityHint("Review plan access. Your draft stays unsent.")
                 } else {
                     if let reason = store.state.requestPause {
                         PlanNotice(reason: reason) { resume = true }
@@ -1218,7 +1215,7 @@ struct Conversation: View {
                     focused = false
                     weeklyReview = weekly
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            } else if store.recurringRevisit == nil, let item = channel.capture {
+            } else if reminder == nil, let item = channel.capture {
                 Button(
                     item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
                     systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
@@ -1399,8 +1396,11 @@ struct Conversation: View {
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
                     "draft")
-                Button {
-                    if channel.requestsStop {
+                ComposerKey(
+                    available: available, enabled: enabled, icon: key.icon, label: key.label,
+                    identifier: "send", focus: $focused
+                ) {
+                    if stop {
                         let options = channel.stopOptions
                         let reads = store.readStops
                         if reads != nil || options.count > 1
@@ -1427,71 +1427,55 @@ struct Conversation: View {
                     } else if let weekly {
                         focused = false
                         weeklyReview = weekly
-                    } else if let proposal = store.recurringRevisit {
+                    } else if let proposal = reminder {
                         focused = false
                         recurringReview = proposal
-                    } else if let proposal = channel.timingProposal() {
+                    } else if let proposal = schedule {
                         focused = false
                         timing = proposal
                     } else if let proposal {
                         focused = false
                         questionReview = proposal
-                    } else if let review = channel.followUpReview {
+                    } else if let review = plan {
                         focused = false
                         planReview = review
-                    } else if store.identityMismatch {
-                        accounts = true
                     } else if ready {
                         store.submit(keepingSeparate: additions)
                         declined[channel.id] = nil
-                    } else if store.label == nil {
-                        consent = true
-                    } else if store.suspended {
-                        resume = true
-                    } else {
-                        store.discover()
                     }
-                } label: {
-                    Image(systemName: icon).font(.headline.bold())
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(width: 36, height: 36)
-                        .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle()).frame(
-                            width: 44, height: 44
-                        ).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(Text(label))
-                    .accessibilityIdentifier("send").disabled(!enabled)
-                    .alert(
-                        "Check public changes?",
-                        isPresented: Binding(
-                            get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
-                        ), presenting: questionReview
-                    ) { review in
-                        Button("Save question and check") {
-                            do { try store.checkChanges(review) } catch {
-                                store.issue = error.localizedDescription
-                            }
+                }
+                .alert(
+                    "Check public changes?",
+                    isPresented: Binding(
+                        get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
+                    ), presenting: questionReview
+                ) { review in
+                    Button("Save question and check") {
+                        do { try store.checkChanges(review) } catch {
+                            store.issue = error.localizedDescription
                         }
-                        Button("Edit source or dates") {
-                            freshRepo = review.prior == nil ? nil : review.source.repo
-                            reviewSource = true
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { review in
-                        Text(verbatim: review.explanation)
                     }
-                    .alert(
-                        timing?.prompt ?? "Automatic checks",
-                        isPresented: Binding(
-                            get: { timing != nil }, set: { if !$0 { timing = nil } }
-                        ), presenting: timing
-                    ) { proposal in
-                        Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
-                            PublicRefresh.apply(proposal, to: store)
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { proposal in
-                        Text(proposal.explanation)
+                    Button("Edit source or dates") {
+                        freshRepo = review.prior == nil ? nil : review.source.repo
+                        reviewSource = true
                     }
+                    Button("Cancel", role: .cancel) {}
+                } message: { review in
+                    Text(verbatim: review.explanation)
+                }
+                .alert(
+                    timing?.prompt ?? "Automatic checks",
+                    isPresented: Binding(
+                        get: { timing != nil }, set: { if !$0 { timing = nil } }
+                    ), presenting: timing
+                ) { proposal in
+                    Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
+                        PublicRefresh.apply(proposal, to: store)
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { proposal in
+                    Text(proposal.explanation)
+                }
             }
             .padding(5).modifier(WritingSurface())
             .sheet(item: $addingToCheck) { choice in

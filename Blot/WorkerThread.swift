@@ -8,6 +8,7 @@ struct WorkerThread: View {
     let route: WorkerRoute
     let connect: () -> Void
     @State private var keeping: Worker?
+    @FocusState private var focused: Bool
 
     private var draft: Binding<String> {
         Binding(
@@ -288,15 +289,20 @@ struct WorkerThread: View {
             && (stop || (!store.loading && !store.needsModelChoice))
         return VStack(alignment: .leading, spacing: 8) {
             if !store.canRequest && !stop {
-                if let reason = store.state.requestPause, store.label != nil {
+                if store.loading {
+                    ProgressView("Connecting…")
+                } else if store.identityMismatch {
+                    Button("Choose another account", action: connect)
+                } else if let reason = store.state.requestPause, store.label != nil {
                     PlanNotice(reason: reason, resume: connect)
                 } else if store.needsModelChoice {
                     PlanModelMenu()
                 } else {
                     Button(
-                        store.accountStatus.action, action: connect
+                        store.label == nil ? store.accountStatus.action : "Reload ChatGPT models",
+                        action: connect
                     )
-                    .font(.subheadline).disabled(store.loading)
+                    .font(.subheadline).frame(minHeight: 44)
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -304,22 +310,15 @@ struct WorkerThread: View {
                     .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).padding(.vertical, 12).padding(
                         .leading, 14
                     )
-                    .accessibilityIdentifier("thread-draft")
-                Button {
-                    if stop || store.canRequest {
-                        store.submitReply(route, generation: worker.generation)
-                    } else {
-                        connect()
-                    }
-                } label: {
-                    Image(systemName: stop ? "stop.fill" : "arrow.up").font(.headline.bold())
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(width: 36, height: 36)
-                        .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(!enabled)
-                    .accessibilityLabel((stop ? "Stop " : "Send to ") + worker.title)
-                    .accessibilityIdentifier("thread-send")
+                    .focused($focused).accessibilityIdentifier("thread-draft")
+                ComposerKey(
+                    available: stop || store.canRequest, enabled: enabled,
+                    icon: stop ? "stop.fill" : "arrow.up",
+                    label: (stop ? "Stop " : "Send to ") + worker.title,
+                    identifier: "thread-send", focus: $focused
+                ) {
+                    store.submitReply(route, generation: worker.generation)
+                }
             }.padding(5).modifier(WritingSurface())
         }.padding(.horizontal, 16).padding(.vertical, 8)
     }

@@ -151,6 +151,45 @@ struct WorkingInk: View {
     }
 }
 
+/// Account access has its own control above the composer. An arrow always
+/// targets a message or a local action, never sign-in or account recovery.
+struct ComposerKey: View {
+    let available: Bool
+    let enabled: Bool
+    let icon: String
+    let label: String
+    let identifier: String
+    let focus: FocusState<Bool>.Binding
+    let action: () -> Void
+
+    var body: some View {
+        if available {
+            Button(action: action) {
+                Image(systemName: icon).font(.headline.bold())
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(width: 36, height: 36)
+                    .background(Color(uiColor: .label).opacity(enabled ? 1 : 0.22), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!enabled)
+                .accessibilityLabel(Text(label))
+                .accessibilityIdentifier(identifier)
+        } else if focus.wrappedValue {
+            Button {
+                focus.wrappedValue = false
+            } label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+                    .font(.body.weight(.medium)).foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("Dismiss keyboard")
+                .accessibilityHint("Leaves your draft here.")
+                .accessibilityIdentifier("dismiss-draft-keyboard")
+        } else {
+            Color.clear.frame(width: 6, height: 1).accessibilityHidden(true)
+        }
+    }
+}
+
 struct WritingSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     func body(content: Content) -> some View {

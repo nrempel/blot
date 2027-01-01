@@ -49,6 +49,14 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
         draft.typeText("Review the launch")
+        XCTAssertFalse(app.buttons["send"].exists)
+        let hide = app.buttons["dismiss-draft-keyboard"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        hide.tap()
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "Review the launch")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        draft.tap()
         app.buttons["signin"].tap()
         let cancel = app.alerts.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
@@ -86,6 +94,27 @@ final class BlotUITests: XCTestCase {
         general.tap()
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertNotEqual(draft.value as? String, "Review the launch")
+    }
+
+    @MainActor func testLocalStopWithoutSignIn() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Stop")
+        let stop = app.buttons["send"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertEqual(stop.label, "Stop task")
+        stop.tap()
+        XCTAssertTrue(
+            app.alerts.staticTexts["Nothing is running in this channel."].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertEqual(draft.value as? String, "Stop")
+        XCTAssertTrue(app.buttons["signin"].exists)
     }
 
     @MainActor func testSwitchUnsentDraftsAfterRelaunch() {

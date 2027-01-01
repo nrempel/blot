@@ -4,6 +4,8 @@
 
 ## Start with one channel
 
+You can start typing in **General** before signing in. Tap the keyboard icon to put the keyboard away and keep your draft. **Continue with ChatGPT** opens a plan disclosure. You can cancel and keep writing. After you grant access and a model is ready, tap the arrow to send. Signing in alone never sends your draft.
+
 Open **Channels → New channel** and give it a name. You can also describe what Blot should look after and when to ask first. The ink seal you see beside the name stays with the channel. The role starts private. Turn on **Use in replies** to send it with messages in this channel. This grants no access to services and schedules no work.
 
 You can also start writing in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
