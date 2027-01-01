@@ -76,7 +76,7 @@ actor Account: PlanGrant {
 }
 
 @MainActor
-private enum Responses {
+enum Responses {
     struct Pending {
         let input: [[String: String]]
         let preference: String

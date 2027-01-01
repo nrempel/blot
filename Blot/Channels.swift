@@ -1137,7 +1137,7 @@ struct Details: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            "Archive this channel? Return checks turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
+            "Archive this channel? Return checks and Docs watches turn off. Local work continues while Blot is open. Pending requests and upcoming follow-ups stay in Needs you. Scheduled reminders continue.",
             isPresented: $archive, titleVisibility: .visible
         ) {
             Button("Archive") {
@@ -1175,7 +1175,7 @@ struct Details: View {
                     }
                 }
                 .confirmationDialog(
-                    "Stop all local work and sign out? Local history remains.", isPresented: $signOut,
+                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.", isPresented: $signOut,
                     titleVisibility: .visible
                 ) {
                     Button("Sign out", role: .destructive) {

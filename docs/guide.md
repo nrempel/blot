@@ -22,6 +22,8 @@ The selected requests and all their answers stay readable. Direct replies, manua
 
 Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
 
+Archiving a channel turns off its return checks and Docs watches. Local work keeps running while Blot is open, pending requests and upcoming follow-ups stay in **Needs you**, and scheduled reminders continue. Archiving never deletes the channel.
+
 ### Keep a specialist
 
 After a worker has finished a follow-up, open its thread and choose **Keep as specialist**. Give it a name and describe its role in your own words. You can copy individual instructions into working preferences and edit them before saving. The fields start empty. Saving stays local.
@@ -94,6 +96,8 @@ If OpenAI says your account or workspace is ineligible, new ChatGPT requests pau
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
 
 If **ChatGPT accounts** says **Sign in again** after a connection loss, Blot couldn’t confirm that the renewed session was saved. For the current account, return to the conversation and choose **Continue with ChatGPT**. For another account, choose its saved row. Use the same account. Your drafts stay in their workspace. Nothing sends automatically. If you prefer to remove access, sign out from the account list and disconnect Blot in ChatGPT Settings.
+
+If you sign out while tasks are running, Blot pauses them and labels each one **Paused when you signed out**. Nothing resumes on its own after you sign in again. Earlier answers and drafts stay on this iPhone. To remove a channel’s history, choose **Clear channel** in its settings.
 
 If **Checking ChatGPT models…** takes too long, tap **Cancel** to stop checking and keep writing. If the check fails, reconnect and choose **Reload ChatGPT models** beside your draft or worker reply. The check uses your current account and sends no message. When available, the info button shows details about the failed check.
 

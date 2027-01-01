@@ -1903,7 +1903,24 @@ final class Store: ObservableObject {
     func disconnect() {
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
+        let running = Set(state.channels.flatMap(\.workers).filter { $0.phase == .running }.map(\.id))
         interrupt()
+        if !running.isEmpty {
+            var next = state
+            for i in next.channels.indices {
+                for j in next.channels[i].turns.indices {
+                    for k in next.channels[i].turns[j].workers.indices
+                    where running.contains(next.channels[i].turns[j].workers[k].id)
+                        && next.channels[i].turns[j].workers[k].phase == .paused
+                    {
+                        next.channels[i].turns[j].workers[k].note =
+                            "Paused when you signed out. " + next.channels[i].turns[j].workers[k].note
+                    }
+                }
+            }
+            state = next
+            save()
+        }
         cancelCatalog()
         models = []
         model = ""
