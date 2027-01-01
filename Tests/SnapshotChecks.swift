@@ -258,6 +258,23 @@ import Foundation
     let origin = reopened.state.channels.first { $0.id == job.channel }!
     assert(reopened.pageReview == nil && reopened.pageReview(in: origin) == review(file))
     assert(reopened.channel.name == "Other")
+    let relaunched = Store(localFolder: root)
+    let ready = relaunched.state.attention(at: now).first!
+    assert(ready.kind == .ready && ready.title == "Review page" && ready.detail == job.address)
+    assert(ready.id.channelID == job.channel && ready.id.available(in: relaunched.state, now: now))
+    assert(relaunched.channel.name == "Other" && relaunched.pageReview == nil)
+    var scoped = relaunched.state
+    let index = scoped.channels.firstIndex { $0.id == job.channel }!
+    scoped.channels[index].comparisonPage = file
+    assert(scoped.attention(at: now).first?.title == "Captured title and text match")
+    scoped.channels[index].muteResults = true
+    assert(!ready.id.available(in: scoped, now: now))
+    scoped.channels[index].muteResults = nil
+    scoped.channels[index].archived = true
+    assert(!ready.id.available(in: scoped, now: now))
+    scoped.channels[index].archived = nil
+    scoped.owner = UUID()
+    assert(!ready.id.available(in: scoped, now: now))
     reopened.open(job.channel)
     let cached = reopened.channel.snapshotProgress
     assert(cached?.preview == file && reopened.channel.passage?.text == "Private")
@@ -271,6 +288,7 @@ import Foundation
     assert(reopened.channel.snapshotProgress == cached)
     try reopened.finishSnapshot(review(file), choice: .discard)
     assert(reopened.channel.snapshotProgress == nil && reopened.channel.passage?.text == "Private")
+    assert(!ready.id.available(in: reopened.state, now: now))
     reopened.channel.passage = nil
     try reopened.reserveSnapshot(job)
     try reopened.recordSnapshot(job, response: data, status: 200)
@@ -287,6 +305,7 @@ import Foundation
     assert(staged && restored.channel.passage == nil && restored.pageReview?.job == nil)
     let local = Store(localFolder: root)
     let page = local.pageReview!
+    assert(local.state.attention(at: now).isEmpty)
     let comparisonFolder = root.appendingPathComponent("comparisons")
     let first = Store(localFolder: comparisonFolder)
     first.channel.draft = "Keep"
@@ -536,7 +555,11 @@ import Foundation
         guard let origin = store.state.channels.first(where: { $0.snapshotJob?.id == id }) else {
             throw Problem.invalid
         }
-        store.open(origin.id)
+        let ready = store.state.attention(at: .now).filter { $0.id.channelID == origin.id }
+        guard ready.count == 1, let item = ready.first, item.kind == .ready,
+            item.id.available(in: store.state, now: .now)
+        else { throw Problem.invalid }
+        store.open(item.id.channelID)
         guard let job = store.channel.snapshotJob, job.id == id,
             let file = store.channel.snapshotProgress?.preview
         else { throw Problem.invalid }
@@ -545,6 +568,7 @@ import Foundation
         }
         try store.finishSnapshot(review, choice: .attach)
         let restored = Store(localFolder: folder)
+        assert(!item.id.available(in: restored.state, now: .now))
         let article = job.address.hasPrefix(BrowserSource.wikipedia)
         let draft =
             job.computer == nil && restored.state.channels.count == 1 || article

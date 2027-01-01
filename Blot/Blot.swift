@@ -613,27 +613,41 @@ struct Conversation: View {
             store.issue = "Check the account before opening this result."
             return
         }
-        store.open(target.channelID)
+        if case .repository = target, store.identityMismatch {
+            store.issue = "Check the account for this channel before reviewing its source."
+            return
+        }
         switch target {
-        case .browser, .reconnect:
-            focused = false
-        case .repository:
-            guard !store.identityMismatch else {
-                store.issue = "Check the account for this channel before reviewing its source."
+        case .page:
+            guard let origin = store.state.channels.first(where: { $0.id == target.channelID }),
+                let review = store.pageReview(in: origin)
+            else {
+                store.issue = "Check the account before opening this page."
                 return
             }
+            store.open(origin.id)
+            focused = false
+            pageReview = review
+        case .browser, .reconnect:
+            store.open(target.channelID)
+            focused = false
+        case .repository:
+            store.open(target.channelID)
             focused = false
             freshRepo = nil
             reviewSource = true
         case .catchUp(let link), .found(let link, _):
+            store.open(target.channelID)
             expanded.insert(link.turn)
             store.channel.anchor = link.turn
             path = [WorkerRoute(channel: link.channel, turn: link.turn, worker: link.worker)]
         case .task(let route, _), .active(let route, _):
+            store.open(target.channelID)
             expanded.insert(route.turn)
             store.channel.anchor = route.turn
             path = [route]
         case .followUp(_, let id, _):
+            store.open(target.channelID)
             reminderItem = id
             brief = true
         }

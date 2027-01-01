@@ -265,6 +265,7 @@ struct Channels: View {
         if case .browser = item.id { return item.title }
         if case .reconnect = item.id { return item.title }
         switch item.kind {
+        case .ready: return item.title
         case .paused, .blocked, .partial: return item.detail
         case .upcoming, .overdue:
             return item.date.formatted(.relative(presentation: .named)) + " · " + item.title
@@ -276,6 +277,7 @@ struct Channels: View {
         case .blocked: return "Blocked"
         case .paused: return "Interrupted"
         case .partial: return "Partial results"
+        case .ready: return "Ready for review"
         case .overdue: return "Overdue"
         case .upcoming: return "Coming up"
         }
@@ -309,7 +311,9 @@ struct Channels: View {
                                         .lineLimit(2)
                                 }
                                 Spacer()
-                                if first[channel.id] != nil {
+                                if first[channel.id]?.kind == .ready {
+                                    Image(systemName: "tray.full").accessibilityLabel("Ready for review")
+                                } else if first[channel.id] != nil {
                                     Image(systemName: "exclamationmark.circle.fill").accessibilityLabel(
                                         "Needs you")
                                 } else if channel.unread {

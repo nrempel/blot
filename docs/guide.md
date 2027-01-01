@@ -139,7 +139,7 @@ To take a break, choose **Pause checks** under **Check when I return**, or type 
 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
 
-If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or tap the new commit count in **Channels → Needs you**. This shortcut appears for active, unmuted channels with checks still enabled. The optional title filter only affects notifications. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision
 

@@ -1112,3 +1112,13 @@ Portable tests inspected the input after an interruption and relaunch, fresh sel
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53087754200) passed at 18f584d. From Calendar now shows and rechecks the [EventKit end date](https://developer.apple.com/documentation/eventkit/ekevent/enddate) when available. Plan my day flags overlapping events and follow-ups on the device before selection. Only selected ranges enter the reviewed day plan. Ordinary brief sharing and preparation keep their existing scope.
 
 The local suite, strict formatting, parsing and project checks passed. Coverage includes nested meetings, adjacent meetings, the repeated hour, revalidation before import, persistence and editing a copy. Verify real EventKit access, overnight ranges, VoiceOver and large type in the next combined [device review](device-checks.md#plan-my-day). No new screenshot tour.
+
+## Return to a finished read from Needs you
+
+[Native build and macOS checks](https://github.com/nrempel/blot/actions/runs/53088300786) and [portable CI](https://github.com/nrempel/blot/actions/runs/53088302003) passed for 065899d.
+
+Needs you now shows completed host reads and new commits from authorized automatic checks in active, unmuted channels. Tapping a row rechecks its destination and opens the local review. A page row can summarize a comparison with a previously kept copy. Manual imports, unchanged checks and ordinary successful one-off GitHub reads stay out. An alert phrase filters notifications only.
+
+The local suite, strict formatting, parsing and project checks passed. Tests cover relaunch, revoked permission, changed owners, archived or muted channels, stale targets and separate drafts. A live public GitHub check read 20 commits, including seven on return. The captured notification and the Needs you row resolved to the same saved review. No model request or device notification was sent.
+
+All 13 private HTTPS checks passed with the live flag on Linux. Two independent Chromium jobs recovered into separate channels and the Swift client resolved each review from Needs you in reverse order. A scheduled read ran after the client and listener closed. The private host remains a Debug experiment. Include [automatic checks](device-checks.md#check-a-public-source-on-return) and [scheduled reads](device-checks.md#one-scheduled-browser-read) in the next combined native build and accessibility walkthrough. SwiftUI navigation and real phone pairing remain unverified. No simulator tour ran.

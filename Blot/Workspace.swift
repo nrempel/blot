@@ -1585,7 +1585,8 @@ struct AttentionItem: Identifiable {
         case found(ResultLink, owner: UUID?)
         case browser(channel: UUID, job: UUID)
         case reconnect(channel: UUID, job: UUID, stopping: Bool)
-        case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage)
+        case page(channel: UUID, job: UUID, confirmed: Date)
+        case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage, permission: UUID?)
         case followUp(channel: UUID, item: UUID, due: Date)
 
         var channelID: UUID {
@@ -1593,7 +1594,8 @@ struct AttentionItem: Identifiable {
             case .task(let route, _), .active(let route, _): return route.channel
             case .catchUp(let link), .found(let link, _): return link.channel
             case .browser(let channel, _), .reconnect(let channel, _, _): return channel
-            case .followUp(let channel, _, _), .repository(let channel, _, _): return channel
+            case .page(let channel, _, _), .followUp(let channel, _, _): return channel
+            case .repository(let channel, _, _, _): return channel
             }
         }
 
@@ -1605,11 +1607,10 @@ struct AttentionItem: Identifiable {
             case .browser(_, let id):
                 return channel.browserIssue(owner: workspace.owner)?.job.id == id
                     || channel.pausedBrowser(owner: workspace.owner)?.id == id
-            case .repository(_, let id, let stage):
-                guard let check = channel.repositoryCheck, check.id == id, check.stage == stage,
-                    channel.selection == nil
-                else { return false }
-                return check.attentionKind != nil
+            case .page:
+                return channel.pageAttention(owner: workspace.owner)?.id == self
+            case .repository:
+                return channel.repositoryAttention(owner: workspace.owner)?.id == self
             case .found(let link, let owner):
                 guard workspace.owner == owner, channel.allowsSidebarSearch,
                     channel.sharingGrant == link.grant
@@ -1637,7 +1638,7 @@ struct AttentionItem: Identifiable {
         }
     }
 
-    enum Kind: Int { case blocked, overdue, paused, partial, upcoming }
+    enum Kind: Int { case blocked, overdue, paused, partial, ready, upcoming }
     let id: Target
     let channel: String
     let archived: Bool
@@ -1670,6 +1671,47 @@ struct ActiveAssignment: Identifiable {
     }
 }
 
+extension Channel {
+    // Only completed remote jobs need a prompt. Local imports already went
+    // through the picker and stay available from the original channel.
+    func pageAttention(owner: UUID?) -> AttentionItem? {
+        guard muteResults != true, archived != true, let job = snapshotJob,
+            job.owner == owner, job.channel == id, let progress = snapshotProgress,
+            let file = progress.preview, let source = file.source,
+            source.address == job.address, source.link != nil
+        else { return nil }
+        let comparison = PageComparison(saved: comparisonPage, incoming: file)
+        return AttentionItem(
+            id: .page(channel: id, job: job.id, confirmed: progress.confirmed),
+            channel: name, archived: false,
+            title: comparison?.summary
+                ?? (job.scheduledDate == nil ? "Review page" : "Review scheduled read"),
+            detail: job.address, kind: .ready, date: progress.confirmed)
+    }
+
+    func repositoryAttention(owner: UUID?) -> AttentionItem? {
+        guard let check = repositoryCheck, selection == nil else { return nil }
+        let kind: AttentionItem.Kind
+        if let issue = check.attentionKind {
+            kind = issue
+        } else {
+            guard check.stage == .ready, muteResults != true, archived != true,
+                let rule = onReturn, rule.owner == owner, rule.id == check.permission,
+                rule.repo == repo, rule.repo == check.repo,
+                check.rows?.contains(where: { $0.reviewedBefore != true }) == true
+            else { return nil }
+            kind = .ready
+        }
+        return AttentionItem(
+            id: .repository(
+                channel: id, check: check.id, stage: check.stage,
+                permission: kind == .ready ? check.permission : nil),
+            channel: name, archived: archived == true, title: check.summary,
+            detail: kind == .ready ? check.repo + " · " + check.range : check.message ?? check.range,
+            kind: kind, date: check.window.end)
+    }
+}
+
 extension Workspace {
     func attention(at now: Date) -> [AttentionItem] { sidebar(at: now).attention }
 
@@ -1699,13 +1741,8 @@ extension Workspace {
                         title: failure.reason.message, detail: failure.job.address,
                         kind: .blocked, date: failure.confirmed ?? failure.job.scheduledDate ?? .distantPast))
             }
-            if let check = channel.repositoryCheck, let kind = check.attentionKind, channel.selection == nil {
-                result.append(
-                    AttentionItem(
-                        id: .repository(channel: channel.id, check: check.id, stage: check.stage),
-                        channel: channel.name, archived: channel.archived == true, title: check.summary,
-                        detail: check.message ?? check.range, kind: kind, date: check.window.end))
-            }
+            if let page = channel.pageAttention(owner: owner) { result.append(page) }
+            if let review = channel.repositoryAttention(owner: owner) { result.append(review) }
             for (index, turn) in channel.turns.enumerated() {
                 var tasks: [ActiveAssignment.TaskRow] = []
                 for worker in turn.workers {
@@ -1748,6 +1785,7 @@ extension Workspace {
         }
         result.sort {
             if $0.kind != $1.kind { return $0.kind.rawValue < $1.kind.rawValue }
+            if $0.kind == .ready { return $0.date > $1.date }
             return $0.date < $1.date
         }
         active.sort { $0.date > $1.date }

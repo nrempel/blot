@@ -649,7 +649,12 @@ extension HistoryChecks {
                             identifier: expected.identifier, attempt: expected.rule.uuidString),
                         store.state.publicDestination(for: tap) == origin
                     else { throw Problem.invalid }
-                    print("Live public changes routed to the exact pending review with a captured notice")
+                    let ready = store.state.attention(at: now).filter { $0.id.channelID == origin }
+                    guard ready.count == 1, ready.first?.kind == .ready,
+                        ready.first?.id.available(in: store.state, now: now) == true,
+                        store.channel.id == home
+                    else { throw Problem.invalid }
+                    print("Live public changes reached Needs you and the same review as the captured notice")
                 } else if !notices.isEmpty {
                     throw Problem.invalid
                 }
@@ -1189,6 +1194,33 @@ extension HistoryChecks {
         assert(ReminderTap(identifier: notice.identifier) == nil)
         let restored = Store(localFolder: root)
         assert(restored.state.publicDestination(for: tap) == channel)
+        let review = restored.state.attention(at: now).first!
+        assert(review.kind == .ready && review.title == "Review 1 new commit")
+        assert(review.detail.contains(repo) && review.id.channelID == channel)
+        assert(review.id.available(in: restored.state, now: now))
+        assert(restored.channel.id == other && restored.channel.draft == "Untouched")
+        var scoped = restored.state
+        let index = scoped.channels.firstIndex { $0.id == channel }!
+        scoped.channels[index].onReturn?.alert = nil
+        assert(review.id.available(in: scoped, now: now))
+        scoped.channels[index].repositoryCheck?.rows?[0].reviewedBefore = true
+        assert(!review.id.available(in: scoped, now: now))
+        scoped = restored.state
+        scoped.channels[index].onReturn?.id = UUID()
+        assert(!review.id.available(in: scoped, now: now))
+        scoped = restored.state
+        scoped.channels[index].archived = true
+        assert(!review.id.available(in: scoped, now: now))
+        scoped = restored.state
+        scoped.channels[index].muteResults = true
+        assert(!review.id.available(in: scoped, now: now))
+        scoped = restored.state
+        scoped.owner = UUID()
+        assert(!review.id.available(in: scoped, now: now))
+        scoped = restored.state
+        scoped.channels[index].repositoryCheck?.incomplete = true
+        assert(!review.id.available(in: scoped, now: now))
+        assert(scoped.attention(at: now).first?.kind == .partial)
         let stale = ReminderTap(identifier: notice.identifier, attempt: UUID().uuidString)!
         assert(restored.state.publicDestination(for: stale) == nil)
         restored.state.owner = UUID()
