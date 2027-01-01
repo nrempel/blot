@@ -193,16 +193,17 @@ struct DeviceDataSettings: View {
                 }
             }
         } header: {
+            // One presenter. A sheet on the section would attach to every row.
             Text("Calendar and Reminders")
+                .sheet(item: $choosing) { kind in
+                    DeviceDataChooser(kind: kind, action: "Save") { chosen in
+                        store.setDeviceData(kind, containers: chosen, owner: store.state.owner)
+                    }
+                }
         } footer: {
             Text(
                 "Read-only and off until you allow it in the conversation. Turning off stops new reads. Anything already sent stays in this channel and with OpenAI."
             )
-        }
-        .sheet(item: $choosing) { kind in
-            DeviceDataChooser(kind: kind, action: "Save") { chosen in
-                store.setDeviceData(kind, containers: chosen, owner: store.state.owner)
-            }
         }
     }
 }

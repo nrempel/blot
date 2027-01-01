@@ -241,6 +241,22 @@ final class BlotUITests: XCTestCase {
             .firstMatch
         capture(name + "-answer", after: answer)
         XCTAssertFalse(app.buttons["device-data-choose"].exists)
+
+        // Channel details can change the choice or turn it off.
+        app.buttons["Options"].firstMatch.tap()
+        app.buttons["Channel details"].firstMatch.tap()
+        let change = app.buttons["Change Calendar access"].firstMatch
+        _ = change.waitForExistence(timeout: 4)
+        for _ in 0..<8 where !(change.exists && change.isHittable) { app.swipeUp(velocity: .slow) }
+        capture(name + "-settings", after: change)
+        change.tap()
+        XCTAssertTrue(app.buttons["device-data-allow"].waitForExistence(timeout: 8))
+        sleep(2)
+        XCTAssertTrue(app.buttons["device-data-allow"].exists, "The chooser closed by itself")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(change.waitForExistence(timeout: 8))
+        app.buttons["device-data-off-calendar"].firstMatch.tap()
+        XCTAssertTrue(change.waitForNonExistence(timeout: 8))
     }
 
     @MainActor func testDeviceDataConsent() { deviceDataConsent("DeviceData") }

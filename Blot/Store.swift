@@ -4570,7 +4570,7 @@ final class Store: ObservableObject {
                 $0.note = "Fictional example"
                 $0.answer =
                     "Fictional example. You have " + reading.receipt.summary
-                    + ". The harbour survey on Saturday at 7 AM is the first one."
+                    + ". The harbour shorebird survey at North pier is the first one."
             }
         }
 
