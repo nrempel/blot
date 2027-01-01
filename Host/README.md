@@ -165,13 +165,23 @@ python3 Host/private_phone.py --independent --allow-return --page https://www.ia
 
 Choose **Read later** and **Reconnect after closing** before scheduling. You can close Blot and return in any channel until one hour past the chosen time. The phone can check only that job with its saved key. Pairing and control still close after ten minutes. Leave the pairing terminal open for automatic recovery or use the background option below.
 
-Closing the terminal normally ends access but leaves the approved read running. Ordinary scheduled reads with `--allow-later` still depend on the original terminal.
+Closing the terminal before handoff normally ends access but leaves the approved read running. Ordinary scheduled reads with `--allow-later` still depend on the original terminal.
 
 ### Leave results available after closing the terminal
 
-With `--independent --allow-return`, wait for the phone to confirm each scheduled read with **Reconnect after closing** enabled. In the original private terminal, type `keep` and press Return. Wait for **Pairing closed** before closing the terminal. You can now quit Blot, return later and check the result without a new code or another trip to your computer.
+To finish setup from your phone, choose automatic handoff when creating the invitation.
 
-This ends pairing and phone controls immediately, even within the first ten minutes. A separate process accepts only status reads on the same private port. Each job keeps its original deadline. With two invitations, both must be scheduled with recovery before handoff. If either is missing, the original listener stays open. No service is installed. Keep the computer awake and logged in. After a restart, check the original schedule and reopen access manually if needed.
+```sh
+python3 Host/private_phone.py --independent --allow-return --keep-after-pairing --page https://www.iana.org/help/example-domains
+```
+
+Leave the terminal open for the ten-minute pairing window. On the phone choose **Read later** and **Reconnect after closing** and confirm the schedule. You can now leave the app. Once pairing expires the terminal command exits and a temporary listener keeps read-only access for each confirmed read with reconnection enabled. An unused second invitation or a read without reconnection stays out. Control-C before expiry cancels the handoff and leaves confirmed independent reads scheduled. If the handoff fails, check the original job before trying [read-only recovery](#reopen-a-read-only-window).
+
+To close pairing early instead, omit `--keep-after-pairing`. With `--independent --allow-return`, wait for the phone to confirm each scheduled read with **Reconnect after closing** enabled. In the original private terminal, type `keep` and press Return. Wait for **Pairing closed** before closing the terminal. You can now quit Blot, return later and check the result without a new code or another trip to your computer.
+
+Typing `keep` ends pairing and phone controls immediately, even within the first ten minutes. With two invitations, both must be scheduled with recovery before this manual handoff. If either is missing, the original listener stays open.
+
+Both modes use a separate process that accepts only status reads on the same private port. Each job keeps its original deadline. No service is installed. Keep the computer awake and logged in. After a restart, check the original schedule and reopen access manually if needed.
 
 Open the job in Blot to refresh its controls. **Read-only access** means you can still collect results, and stopping the work requires the computer. If Stop reaches the background listener during handoff, Blot reports the refusal. A lost reply stays **Stop unconfirmed** until the job ends. Check that same ID on the computer. Blot won’t repeat the stop.
 

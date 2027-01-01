@@ -17,7 +17,7 @@ import time
 from uuid import UUID, uuid4
 
 from jobs import start_detached, WIKIPEDIA, page_arg, read_source, supported, scheduled, INSPECTION_IMAGE
-from loopback import ScheduledReturns, restore_returns, saved_return, sessions
+from loopback import ScheduledReturns, restore_returns, saved_return, sessions, verifier
 
 
 def device(status):
@@ -108,6 +108,31 @@ def pairing_window(grants, returns, root, host):
     return []
 
 
+def expired_pairing_jobs(grants, returns, root, host):
+    """After closing the listener, carry forward only this pairing's opted-in jobs."""
+    now = time.time()
+    if any(grant["expires"] > now for grant in grants):
+        return []
+    approved = []
+    for grant in grants:
+        key = grant["id"]
+        deadline = returns.deadline(key)
+        if deadline <= now:
+            continue
+        try:
+            record = saved_return(root, host, key)
+            schedule = record["reservation"]
+            auth = ("Bearer " + grant["readSecret"]).encode()
+            if (schedule["scheduledFor"] + 3600 != deadline
+                    or not secrets.compare_digest(record["digest"], verifier(host, schedule, auth))):
+                raise ValueError("Different return permission")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            print("Could not retain read-only access for", key, "Check this job on the computer.")
+            continue
+        approved.append(key)
+    return approved
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -126,11 +151,15 @@ def main():
                         help="Allow one phone-approved read per new job within 24 hours")
     parser.add_argument("--allow-return", action="store_true",
                         help="Offer read-only recovery until one hour after the chosen time")
+    parser.add_argument("--keep-after-pairing", action="store_true",
+                        help="After ten minutes, leave only approved read-only windows running in the background")
     parser.add_argument("--allow-inspection", action="store_true",
                         help="Allow the paired phone to scroll an isolated public page before capture")
     parser.add_argument("--qr", action="store_true",
                         help="Show an optional scannable code in this private terminal (requires qrcode)")
     args = parser.parse_args()
+    if args.keep_after_pairing and not (args.independent and args.allow_return):
+        parser.error("Use --keep-after-pairing with --independent and --allow-return.")
     if (args.restore_return or args.end_return) and (
             args.allow_later or args.independent or args.allow_inspection or args.allow_return or args.qr):
         parser.error("Read-only windows never offer pairing or controls.")
@@ -223,7 +252,12 @@ def main():
                     print("Scheduled reads continue after Control-C. Stop one with python3 Host/jobs.py stop JOB_ID.")
                 if args.allow_later:
                     print("Keep this terminal open for scheduled reads. Control-C cancels waiting jobs.")
-                if args.independent and returns and sys.stdin.isatty():
+                if args.keep_after_pairing:
+                    print("Leave this terminal open for ten minutes. After pairing, approved jobs keep"
+                          " read-only access in the background. Control-C before expiry cancels handoff.")
+                    while time.time() < grants[0]["expires"]:
+                        time.sleep(1)
+                elif args.independent and returns and sys.stdin.isatty():
                     print("After all reads are scheduled with recovery, type keep to close pairing and leave"
                           " status access running in the background until expiry. Control-C closes access.")
                     handoff = pairing_window(grants, returns, folder, host)
@@ -234,6 +268,12 @@ def main():
                         print("Pairing closed. Keeping read-only access open for approved jobs.")
                         while time.time() < returns.deadline():
                             time.sleep(1)
+            if args.keep_after_pairing:
+                # sessions() joins outstanding HTTPS handlers, including any
+                # reservation still writing its verifier at the deadline.
+                handoff = expired_pairing_jobs(grants, returns, folder, host)
+                if not handoff:
+                    print("Pairing closed. No background access retained.")
             if handoff:
                 try:
                     keep_access(folder, host, address, handoff)

@@ -21,7 +21,8 @@ from unittest.mock import patch
 from jobs import PAGES, WIKIPEDIA, inspect, reconcile, restore_waiter, start_waiter
 from live_client import CHECK, client
 from loopback import ScheduledReturns, restore_returns, saved_return, session, sessions
-from private_phone import close_access, keep_access, pairing_window, device, pairing_text, render_qr, tls, watch
+from private_phone import (close_access, keep_access, pairing_window, device, expired_pairing_jobs,
+                           main, pairing_text, render_qr, tls, watch)
 
 HOST = "test-node.example.ts.net"
 LIVE = "--live" in sys.argv
@@ -334,14 +335,19 @@ class Pairing(unittest.TestCase):
         folder = self.root / self.job
         child = None
         try:
+            windows = ScheduledReturns()
             with sessions(self.root, [(self.job, PAGES[0])], private=self.private,
-                          independent=True, returns=ScheduledReturns()):
+                          independent=True, returns=windows) as grants:
                 grant = self.request()[1]
                 due = int(time.time()) + 8
                 path, ticket = self.reserve_with_ticket(archive, due=due, independent=True, recoverAfterClose=True)
                 control = "Bearer " + grant["secret"]
                 self.assertEqual(self.request(path, "PUT", PAGES[0], Authorization=control)[0], 202)
-            child = self.keep([self.job])
+            with patch("private_phone.time") as clock:
+                clock.time.return_value = grants[0]["expires"]
+                handoff = expired_pairing_jobs(grants, windows, self.root, HOST)
+            self.assertEqual(handoff, [self.job])
+            child = self.keep(handoff)
             self.assertLess(time.time(), due)
             self.assertFalse((folder / "claimed.json").exists())
             for _ in range(155):
@@ -400,6 +406,62 @@ class Pairing(unittest.TestCase):
         for suffix in [".crt", ".key"]:
             (self.root / (HOST + suffix)).symlink_to(self.root / ("test" + suffix))
         return keep_access(self.root, HOST, "127.0.0.1", keys)
+
+    def test_expiry_requires_independent_recovery(self):
+        for args in ([], ["--independent"], ["--allow-later", "--allow-return"], ["--allow-return"]):
+            with patch.object(sys, "argv", ["host", "--page", PAGES[0], "--keep-after-pairing", *args]), patch(
+                    "sys.stderr"), self.assertRaises(SystemExit) as caught:
+                main()
+            self.assertEqual(caught.exception.code, 2)
+
+    def test_expiry_one_of_two(self):
+        other = str(uuid4())
+        jobs = [(self.job, PAGES[0]), (other, PAGES[1])]
+        windows = ScheduledReturns()
+        due = int(time.time()) + 1200
+        child = None
+        try:
+            with sessions(self.root, jobs, private=(*self.private, "87654321"),
+                          independent=True, returns=windows) as grants:
+                for index, code in enumerate(["01234567", "87654321"]):
+                    key, url = jobs[index]
+                    grant = self.request(body=code)[1]
+                    path = "/v1/snapshots/" + key + "/at/" + str(due) + "/independent"
+                    if index == 0:
+                        path += "/return"
+                    self.assertEqual(self.request(path, "PUT", url, Authorization="Bearer " + grant["secret"])[0], 202)
+
+            def approved():
+                return expired_pairing_jobs(grants, windows, self.root, HOST)
+
+            self.assertEqual(approved(), [])
+            with patch("private_phone.time") as clock:
+                clock.time.return_value = due + 3600
+                self.assertEqual(approved(), [])
+                clock.time.return_value = grants[0]["expires"]
+                with patch.dict(grants[0], readSecret=grants[1]["readSecret"]), patch("builtins.print"):
+                    self.assertEqual(approved(), [])
+                handoff = approved()
+                self.assertEqual(handoff, [self.job])
+            child = self.keep(handoff)
+            read = "Bearer " + grants[0]["readSecret"]
+            self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 200)
+            self.assertEqual(self.access, "status-only")
+            self.assertEqual(self.request("/v1/snapshots/" + other, "GET", None,
+                                          Authorization="Bearer " + grants[1]["readSecret"])[0], 403)
+            self.assertEqual(self.request(self.path, "DELETE", None, Authorization=read)[0], 403)
+            self.assertEqual(self.request()[0], 403)
+            close_access(self.root, self.job)
+            self.assertEqual(child.wait(timeout=6), 0)
+            for key, _ in jobs:
+                self.assertEqual(reconcile(self.root, key)["status"], "scheduled")
+        finally:
+            for key, _ in jobs:
+                close_access(self.root, key)
+                if (self.root / key / "schedule.json").exists():
+                    reconcile(self.root, key, "stop")
+            if child:
+                child.wait(timeout=6)
 
     def test_keep_both(self):
         keys = [self.job, str(uuid4())]
