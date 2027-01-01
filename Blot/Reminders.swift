@@ -43,6 +43,21 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         UIApplication.shared.applicationState == .background
     }
 
+    static func requestDueAccess() async throws -> Bool {
+        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+    }
+
+    static func addDueAlert(_ id: UUID, schedule: ReminderSchedule) async throws {
+        let trigger = UNCalendarNotificationTrigger(dateMatching: schedule.components, repeats: false)
+        guard trigger.nextTriggerDate() != nil else {
+            throw Problem("Choose a future minute in the brief.")
+        }
+        let content = UNMutableNotificationContent()
+        content.body = "Open Blot to revisit a request."
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: id.uuidString, content: content, trigger: trigger))
+    }
+
     static func clearCheck(_ id: UUID) {
         let identifiers = ["check." + id.uuidString]
         let center = UNUserNotificationCenter.current()

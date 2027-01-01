@@ -104,7 +104,10 @@ struct Channels: View {
                 if let next = row.followUp?.nextOccurrence(now: .now)?.due {
                     Text(
                         row.channel + " · " + row.title + "\n\nBlot will add the next follow-up for "
-                            + next.formatted() + ". Its alert won’t repeat.")
+                            + next.formatted()
+                            + (row.followUp?.alertOnRepeat == true
+                                ? ". Blot will request an alert for that date." : ". Its alert won’t repeat.")
+                    )
                 } else {
                     Text(
                         row.channel + " · " + row.title

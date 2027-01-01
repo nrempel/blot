@@ -1044,3 +1044,9 @@ A channel with cross-channel checks can separately opt into local alerts for new
 The Linux live client saved 13 real commits and found 14 in a later window. It captured one notice locally and resolved it to the pending review. No system notification was sent. Remaining [iPhone checks](device-checks.md#verify-a-public-change-alert) include system delivery, navigation across a modal and lock-screen privacy. Include the alert disclosure, matching title label and pause controls in the next combined visual review.
 
 The final portable suite also muted the channel during the notification settings check and confirmed delivery was suppressed. A second live pass saved 12 commits, returned 14 and resolved one captured notice. Strict Swift formatting and project checks passed.
+
+## One optional alert for the next follow-up
+
+A repeating follow-up can request an alert on each new due date. The preference starts off. Completion saves the completed entry and successor together, then uses the successor’s own ID to request one generic local notification. Denied permission keeps the saved date. Switching workspace during authorization or scheduling invalidates the in-flight attempt. No series of future alerts is queued.
+
+Portable tests passed for completion from a different channel, stale completion, save before scheduling, denial, opt-out, relaunch and cleanup during account retirement. Strict Swift lint, parsing and project checks passed. [Portable alert CI](https://github.com/nrempel/blot/actions/runs/53081356250) passed for 60fcafb. Verify [actual follow-up delivery](device-checks.md#repeating-follow-ups) on iPhone and include the new repeat toggle in the next combined accessibility review.

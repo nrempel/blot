@@ -265,6 +265,8 @@ Open [Second look](examples/second-look.json) from Files. Verify the two entries
 
 Set a monthly follow-up on the 31st and a weekly follow-up before a daylight saving change. Check the preview and time zone. Change the device time zone and verify the original schedule survives relaunch. Complete one from Needs you and the other from the channel brief. Each should have one completed entry and one open successor. Check the new alert is off, no Calendar event was added, and only the active entry appears in enabled context. Set Repeat to Never, complete the last entry and check that no further date appears.
 
+Repeat with **Alert on future dates** enabled. Leave another draft open and complete a late repeating follow-up from Needs you. Check **Reminders** for one alert on the first future occurrence in the original channel. Verify the alert opens that exact follow-up after relaunch. Turn off the future preference, confirm the existing alert stays in place, then complete it and confirm no new alert appears. Deny permission in another run and verify the new entry survives with an explanation.
+
 ## Review a question while another draft is open
 
 1. Start with a known public source. Paste two different public GitHub links into a plain draft ending in “since Friday”. Confirm neither repository is selected. Pick one and check the local dates. Cancel and compare “yesterday” with “since yesterday”. Confirm no read before approval.

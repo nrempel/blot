@@ -20,6 +20,7 @@ struct BriefItem: Identifiable, Codable, Equatable {
     var answerCopy: Bool?
     var copiedBrief: Bool?
     var recurrence: FollowUpRecurrence?
+    var alertOnRepeat: Bool?
     // Original alerts used the entry ID. Rotate only the notification target
     // when the original deadline is replaced or the item becomes active again.
     private(set) var reminderRevision: UUID?
@@ -36,6 +37,7 @@ struct BriefItem: Identifiable, Codable, Equatable {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 600
             && (answerCopy != true || (calendarCopy != true && kind != .remit))
             && (kind == .commitment) == (due != nil) && (kind == .commitment || !done)
+            && (alertOnRepeat != true || recurrence != nil)
             && (recurrence == nil
                 || (kind == .commitment && calendarCopy != true && !done
                     && recurrence?.zone != nil))
@@ -116,21 +118,24 @@ extension BriefItem {
         else { return nil }
         return BriefItem(
             kind: .commitment, text: text, source: source, shared: shared, due: next,
-            answerCopy: answerCopy, recurrence: recurrence)
+            answerCopy: answerCopy, recurrence: recurrence, alertOnRepeat: alertOnRepeat)
     }
 }
 
 extension Channel {
     /// Publish the completed entry and its successor in the same checkpoint.
-    /// The new item gets its own identity, with no Calendar receipt or alert.
-    mutating func recordBrief(_ value: BriefItem, now: Date) -> Bool {
+    /// Hand the caller the exact successor so an opted-in reminder can be
+    /// scheduled only after the durable checkpoint succeeds.
+    mutating func recordBrief(_ value: BriefItem, now: Date, successor: inout BriefItem?) -> Bool {
         guard value.done, value.recurrence != nil else { return keep(value) }
         guard let following = value.nextOccurrence(now: now) else { return false }
         var completed = value
         completed.recurrence = nil
+        completed.alertOnRepeat = nil
         var updated = self
         guard updated.keep(completed), updated.keep(following) else { return false }
         self = updated
+        successor = following
         return true
     }
 }

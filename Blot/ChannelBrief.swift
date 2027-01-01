@@ -1,6 +1,5 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import UserNotifications
 
 struct BriefEditor: View {
     @EnvironmentObject private var store: Store
@@ -15,6 +14,7 @@ struct BriefEditor: View {
     @State private var failed = false
     @State private var forgetting = false
     @State private var alertAtDue = false
+    @State private var alertOnRepeat: Bool
     @State private var scheduling = false
     @State private var alertFailure: String?
 
@@ -37,6 +37,7 @@ struct BriefEditor: View {
         self.answer = answer
         _item = State(initialValue: item)
         _frequency = State(initialValue: item.recurrence?.frequency)
+        _alertOnRepeat = State(initialValue: item.alertOnRepeat == true)
         let dates = item.answerCopy == true ? [] : BriefItem.dates(in: item.text)
         let detected = dates.count == 1 ? dates.first : nil
         _date = State(initialValue: item.due ?? detected ?? Date.now.addingTimeInterval(86400))
@@ -62,6 +63,10 @@ struct BriefEditor: View {
                 if let recurrence, let zone = recurrence.zone,
                     let next = recurrence.next(after: date, now: .now)
                 {
+                    if !store.tour && !store.sourceTour {
+                        Toggle("Alert on future dates", isOn: $alertOnRepeat)
+                            .accessibilityIdentifier("alert-on-repeat")
+                    }
                     LabeledContent("After completion") {
                         Text(
                             next.formatted(
@@ -71,7 +76,9 @@ struct BriefEditor: View {
             } footer: {
                 if frequency != nil {
                     Text(
-                        "Complete this to add the next future date. Alerts and Calendar events don’t carry over. Blot won’t run a task."
+                        alertOnRepeat
+                            ? "Each time you complete this, Blot asks iOS for one alert at the next due time. This leaves the current alert unchanged. No task runs."
+                            : "Complete this to add the next future date. Alerts and Calendar events don’t carry over. Blot won’t run a task."
                     )
                 }
             }
@@ -174,6 +181,7 @@ struct BriefEditor: View {
                         saved.due = item.kind == .commitment ? date : nil
                         saved.done = saved.due != nil && item.done
                         saved.recurrence = recurrence
+                        saved.alertOnRepeat = recurrence != nil && alertOnRepeat ? true : nil
                         commit(saved)
                     }.disabled(
                         scheduling || alertFailure != nil || alertIsLate
@@ -224,22 +232,10 @@ struct BriefEditor: View {
         Task {
             defer { scheduling = false }
             do {
-                let center = UNUserNotificationCenter.current()
                 try await store.scheduleDueAlert(
                     value, in: channelID, owner: owner,
-                    authorize: { try await center.requestAuthorization(options: [.alert]) },
-                    add: { key, schedule in
-                        let trigger = UNCalendarNotificationTrigger(
-                            dateMatching: schedule.components, repeats: false)
-                        guard trigger.nextTriggerDate() != nil else {
-                            throw Problem("Choose a future minute in the brief.")
-                        }
-                        let content = UNMutableNotificationContent()
-                        content.body = "Open Blot to revisit a request."
-                        try await center.add(
-                            UNNotificationRequest(
-                                identifier: key.uuidString, content: content, trigger: trigger))
-                    }, clear: { ReminderDelegate.clear([$0]) })
+                    authorize: store.authorizeDueAlert,
+                    add: store.addDueAlert, clear: store.clearDueAlert)
                 dismiss()
             } catch {
                 alertFailure =
@@ -471,6 +467,10 @@ struct ChannelBrief: View {
                     systemImage: "repeat"
                 )
                 .font(.caption).foregroundStyle(.secondary)
+                if item.alertOnRepeat == true {
+                    Label("Alert on future dates", systemImage: "bell")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if let receipt = item.calendarReceipt {
                 if receipt.status == .unconfirmed {

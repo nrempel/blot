@@ -446,6 +446,7 @@ final class Store: ObservableObject {
         else { throw Problem("This follow-up changed. Check Needs you again.") }
 
         var next = state
+        var successor: BriefItem?
         switch action {
         case .prepare:
             guard !readingFile, pendingReview == nil, draftReview == nil,
@@ -461,7 +462,7 @@ final class Store: ObservableObject {
             } else {
                 var completed = item
                 completed.done = true
-                guard next.channels[index].recordBrief(completed, now: now) else {
+                guard next.channels[index].recordBrief(completed, now: now, successor: &successor) else {
                     throw Problem("Check the follow-up date and repeat settings.")
                 }
             }
@@ -472,6 +473,7 @@ final class Store: ObservableObject {
         }
         state = next
         if action == .prepare { cancelFileSelection() }
+        scheduleSuccessor(successor, in: id)
         #if os(iOS)
             if action == .complete && !tour { ReminderDelegate.clear([item.reminderID]) }
         #endif
@@ -664,6 +666,7 @@ final class Store: ObservableObject {
             return false
         }
         var next = state
+        var successor: BriefItem?
         if let draft {
             guard channel.draft == draft, channel.draftRole != nil, value != nil else { return false }
             next.channels[index].draft = ""
@@ -671,7 +674,8 @@ final class Store: ObservableObject {
         if var value {
             guard value.calendarReceipt == old?.calendarReceipt else { return false }
             value.inheritReminder(from: old)
-            guard value.id == key, next.channels[index].recordBrief(value, now: now) else { return false }
+            guard value.id == key, next.channels[index].recordBrief(value, now: now, successor: &successor)
+            else { return false }
             if let source = value.source,
                 let turn = next.channels[index].turns.firstIndex(where: { $0.id == source })
             {
@@ -685,6 +689,7 @@ final class Store: ObservableObject {
             return false
         }
         state = next
+        scheduleSuccessor(successor, in: id)
         #if os(iOS)
             if !tour, let old, old.due != nil, value?.done == true || value?.due != old.due {
                 ReminderDelegate.clear([old.reminderID])
@@ -693,17 +698,61 @@ final class Store: ObservableObject {
         return true
     }
 
+    private var dueAlertSession = UUID()
+    var authorizeDueAlert: () async throws -> Bool = {
+        #if os(iOS)
+            try await ReminderDelegate.requestDueAccess()
+        #else
+            false
+        #endif
+    }
+    var addDueAlert: (UUID, ReminderSchedule) async throws -> Void = { id, schedule in
+        #if os(iOS)
+            try await ReminderDelegate.addDueAlert(id, schedule: schedule)
+        #endif
+    }
+    var clearDueAlert: (UUID) -> Void = { id in
+        #if os(iOS)
+            ReminderDelegate.clear([id])
+        #endif
+    }
+
+    private func scheduleSuccessor(_ item: BriefItem?, in id: UUID) {
+        guard let item, item.alertOnRepeat == true, item.recurrence != nil,
+            !tour, !sourceTour, !testingDrafts, !identityMismatch
+        else { return }
+        let owner = state.owner
+        let session = dueAlertSession
+        Task {
+            guard session == dueAlertSession else { return }
+            do {
+                try await scheduleDueAlert(
+                    item, in: id, owner: owner, authorize: authorizeDueAlert,
+                    add: addDueAlert, clear: clearDueAlert, successor: true)
+            } catch {
+                guard session == dueAlertSession, state.owner == owner,
+                    state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true
+                else { return }
+                issue =
+                    "The next follow-up was saved without an alert. Check notification settings and set one in the brief."
+            }
+        }
+    }
+
     /// A saved follow-up survives denied permission. Never schedule for a
     /// replacement entry, even if it has the same deadline.
     func scheduleDueAlert(
         _ item: BriefItem, in id: UUID, owner: UUID?,
         authorize: () async throws -> Bool, add: (UUID, ReminderSchedule) async throws -> Void,
-        clear: (UUID) -> Void, now: () -> Date = { .now }
+        clear: (UUID) -> Void, now: () -> Date = { .now }, successor: Bool = false
     ) async throws {
         let changed = Problem("The follow-up changed. Check the channel brief.")
+        let session = dueAlertSession
         func current() -> Bool {
-            !locked && !identityMismatch && !tour && !sourceTour && state.owner == owner
-                && channel.id == id && channel.upcoming.contains(item)
+            session == dueAlertSession && !locked && !identityMismatch && !tour && !sourceTour
+                && state.owner == owner
+                && (channel.id == id || (successor && item.alertOnRepeat == true && item.recurrence != nil))
+                && state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true
         }
         guard item.kind == .commitment, let due = item.due, current() else { throw changed }
         let schedule = ReminderSchedule(date: due, weekly: false, zone: .current)
@@ -715,7 +764,7 @@ final class Store: ObservableObject {
         guard current() else { throw changed }
         guard minute > now() else { throw late }
         try await add(item.reminderID, schedule)
-        guard state.owner == owner,
+        guard session == dueAlertSession, state.owner == owner,
             state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true
         else {
             clear(item.reminderID)
@@ -1124,6 +1173,7 @@ final class Store: ObservableObject {
     var historyAvailable: Bool { !locked }
 
     func retire() -> Bool {
+        dueAlertSession = UUID()
         #if DEBUG || targetEnvironment(simulator) || !os(iOS)
             browserSession = UUID()
         #endif
@@ -1282,6 +1332,7 @@ final class Store: ObservableObject {
     }
 
     func disconnect() {
+        dueAlertSession = UUID()
         interrupt()
         catalogTask?.cancel()
         models = []

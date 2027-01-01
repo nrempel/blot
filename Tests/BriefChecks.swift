@@ -776,3 +776,72 @@ import Foundation
     assert(cleared == [item.reminderID] && store.channel.upcoming.first?.reminderID != item.reminderID)
     print("Draft follow-up, denied permission, account change and stale due alert passed")
 }
+
+@MainActor func checkSuccessorAlerts() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Store(localFolder: folder)
+    let id = store.channel.id
+    let now = Date()
+    let overdue = now.addingTimeInterval(-3600)
+    let rule = FollowUpRecurrence(.weekly, starting: overdue)
+    let item = BriefItem(
+        kind: .commitment, text: "Check in", due: overdue, recurrence: rule, alertOnRepeat: true)
+    var invalid = item
+    invalid.recurrence = nil
+    assert(!invalid.valid)
+    var added = [UUID]()
+    var requests = 0
+    store.authorizeDueAlert = {
+        requests += 1
+        return true
+    }
+    store.addDueAlert = { key, schedule in
+        let saved = Store(localFolder: folder)
+        let successor = saved.state.channels.first { $0.id == id }!.upcoming.first!
+        assert(successor.reminderID == key && !schedule.weekly && schedule.date == successor.due)
+        assert(saved.state.reminderDestination(item.reminderID) == .completed)
+        added.append(key)
+    }
+    assert(store.reviseBrief(in: id, replacing: nil, with: item))
+    assert(store.createChannel(named: "Other"))
+    store.channel.draft = "Still here"
+    let row = store.state.attention(at: now).first!
+    try store.actOnFollowUp(row, action: .complete, now: now)
+    rejects { try store.actOnFollowUp(row, action: .complete, now: now) }
+    for _ in 0..<1000 where added.isEmpty { await Task.yield() }
+    assert(store.channel.draft == "Still here" && store.channel.id != id)
+    store.open(id)
+    let next = store.channel.upcoming.first!
+    assert(added == [next.reminderID] && next.alertOnRepeat == true && requests == 1)
+    assert(store.channel.brief.first { $0.id == item.id }?.alertOnRepeat == nil)
+    store.authorizeDueAlert = {
+        requests += 1
+        return false
+    }
+    var complete = next
+    complete.done = true
+    assert(store.reviseBrief(in: id, replacing: next, with: complete))
+    for _ in 0..<1000 where store.issue == nil { await Task.yield() }
+    assert(store.issue != nil && requests == 2 && added.count == 1)
+    let later = store.channel.upcoming.first!
+    assert(later.id != next.id && later.alertOnRepeat == true)
+    var quiet = later
+    quiet.done = true
+    quiet.alertOnRepeat = nil
+    assert(store.reviseBrief(in: id, replacing: later, with: quiet))
+    await Task.yield()
+    assert(store.channel.upcoming.first?.alertOnRepeat == nil && requests == 2)
+    let restored = Store(localFolder: folder)
+    assert(restored.channel.upcoming == store.channel.upcoming && restored.channel.turns.isEmpty)
+    var stale = [UUID]()
+    let current = restored.channel.upcoming.first!
+    do {
+        try await restored.scheduleDueAlert(
+            current, in: id, owner: nil, authorize: { true },
+            add: { _, _ in assert(restored.retire()) }, clear: { stale.append($0) })
+        assertionFailure("Retired workspace kept a new alert")
+    } catch is Problem {}
+    assert(stale == [current.reminderID])
+    print("Next-date alerts follow exact saved successors across channels and survive denial without replay")
+}

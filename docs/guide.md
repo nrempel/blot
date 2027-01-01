@@ -140,7 +140,7 @@ Open **Needs you → Plan my day** when at least two follow-ups are overdue or d
 For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
 
 - To keep a plain draft without sending it, choose **+ → Make follow-up**. A draft starting with “Remind me to…” also offers this above the composer. Review the wording and time. Saving moves the draft into the channel brief. Cancel keeps the draft.
-- Turn on **Alert me when due** for a single local notification on a new follow-up. Allow notifications if prompted. If permission is denied, your follow-up stays saved. You can set an alert later from the brief. A repeating follow-up needs a new alert for each occurrence.
+- Turn on **Alert me when due** for a single local notification on a new follow-up. Allow notifications if prompted. If permission is denied, your follow-up stays saved. You can set an alert later from the brief. This choice applies to the current date only.
 - Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
 - On a future follow-up, tap the calendar-plus button to **Review in Calendar**. Blot suggests a 30-minute event starting at the due time. Check the title, duration and destination calendar in Apple’s editor. Choose **Add** or cancel. The event and your Blot follow-up stay independent. If you see **Save unconfirmed**, check Calendar first. Confirm what you found in the brief. Blot never retries on its own.
 - In **Channel brief → From Calendar**, select titles and start times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
@@ -150,7 +150,9 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 **Repeat a follow-up.** In the brief, edit a follow-up and choose **Repeat → Daily**, **Weekly** or **Monthly**. Check the time zone and preview. When you complete it, Blot keeps that entry under **Completed** and adds the first future date. Completing a late item skips dates already past. A monthly follow-up on January 31 falls on the last day of February and returns to March 31. Choose **Never** to end repetition.
 
-Repeating keeps the same **Use in replies** setting. Alerts and Calendar events are separate. Set an alert on the new item if needed. Imported Calendar events keep their original date and can’t repeat in Blot.
+Repeating keeps the same **Use in replies** setting. Turn on **Alert on future dates** to request one alert for the next date each time you mark an occurrence complete. This starts off. It leaves any alert on the current date unchanged. Review scheduled alerts under **Reminders**. If you complete a follow-up late, skipped dates get no alerts. A denied notification request leaves the follow-up in your brief.
+
+Calendar events are separate. Imported Calendar events keep their original date and can’t repeat in Blot.
 
 If you edit, reschedule, complete or delete a follow-up after using **Prepare** or **Plan together** in its channel, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
 
