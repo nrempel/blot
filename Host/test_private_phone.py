@@ -262,6 +262,17 @@ class Pairing(unittest.TestCase):
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
 
+    def assert_retired(self, folder):
+        for _ in range(100):
+            if not (folder / "document.html").exists():
+                break
+            time.sleep(0.1)
+        self.assertFalse((folder / "document.html").exists())
+        container = json.loads((folder / "browser.json").read_text())
+        self.assertEqual(subprocess.check_output(
+            ["docker", "ps", "-aq", "--filter", "id=" + container]), b"")
+        self.assertTrue((folder / "evidence.json").exists())
+
     @unittest.skipUnless(LIVE, "Pass --live for independent read-only recovery")
     def test_independent_return_live(self):
         archive = self.root / "swift"
@@ -297,6 +308,7 @@ class Pairing(unittest.TestCase):
                     self.assertEqual((status, receipt["status"]), (200, "finished"))
                     clock.time.return_value = due + 3600
                     self.assertEqual(self.request(self.path, "GET", None, Authorization=read)[0], 403)
+            self.assert_retired(folder)
             with host_process(self.root, [(self.job, PAGES[0])], []):
                 self.assertEqual(self.request()[0], 403)
                 self.assertEqual(self.request(self.path, "GET", None, Authorization=control)[0], 403)
@@ -310,7 +322,7 @@ class Pairing(unittest.TestCase):
         finally:
             if (folder / "schedule.json").exists():
                 reconcile(self.root, self.job, "stop")
-            if (folder / "source.json").exists():
+            if (folder / "document.html").exists() and (folder / "source.json").exists():
                 container, state = inspect(folder)
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
@@ -336,6 +348,7 @@ class Pairing(unittest.TestCase):
                 if (folder / "evidence.json").exists():
                     break
                 time.sleep(1)
+            self.assert_retired(folder)
             receipt = json.loads((folder / "evidence.json").read_text())
             self.assertEqual(receipt["status"], "finished")
             self.assertEqual(self.request(self.path, "GET", None, Authorization=control)[0], 403)
@@ -352,7 +365,7 @@ class Pairing(unittest.TestCase):
                 child.wait(timeout=6)
             if (folder / "schedule.json").exists():
                 reconcile(self.root, self.job, "stop")
-            if (folder / "source.json").exists():
+            if (folder / "document.html").exists() and (folder / "source.json").exists():
                 container, state = inspect(folder)
                 if state["Status"] == "exited":
                     subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
@@ -565,11 +578,8 @@ class Pairing(unittest.TestCase):
                 receipt = json.loads((folder / "evidence.json").read_text())
                 self.assertEqual((receipt["id"], receipt["url"], receipt["status"]), (key, page, "finished"))
                 self.assertIn("viewport", receipt["untrustedPage"])
-                container, state = inspect(folder)
-                self.assertEqual(state["Status"], "exited")
-                subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+                self.assert_retired(folder)
                 released.add(key)
-                (folder / "document.html").unlink()
             codes = ["01357924", "24681357"]
             with host_process(self.root, jobs, codes):
                 for index in (1, 0):

@@ -61,6 +61,45 @@ class Jobs(unittest.TestCase):
         self.assertFalse((self.folder / "evidence.json").exists())
         fetch.assert_called_once()
 
+    @patch("jobs.docker")
+    @patch("jobs.fetch", return_value=b"fixture")
+    def test_retire_only_archived_original(self, fetch, docker):
+        container = "a" * 64
+        plan = {"id": self.key, "url": self.page, "scheduledFor": 100,
+                "status": "scheduled", "independent": True}
+        self.folder.mkdir()
+        jobs.persist(self.folder / "schedule.json", plan)
+        jobs.persist(self.folder / "claimed.json", plan)
+        docker.return_value = container
+        jobs.launch(self.folder, self.page)
+        exited = dict(self.info, Id=container, State={"Status": "exited", "Running": False,
+                                                     "ExitCode": 0, "FinishedAt": "time"})
+        docker.side_effect = [json.dumps([exited]), json.dumps(self.result)]
+        receipt = jobs.collect_read(self.root, self.key)
+        document = self.folder / "document.html"
+        docker.reset_mock()
+        with self.assertRaises(ValueError):
+            jobs.release_completed(self.folder, plan, dict(receipt, url=jobs.PAGES[1]))
+        jobs.persist(self.folder / "evidence.json", dict(receipt, status="interrupted"))
+        with self.assertRaises(ValueError):
+            jobs.release_completed(self.folder, plan, receipt)
+        docker.assert_not_called()
+        jobs.persist(self.folder / "evidence.json", receipt)
+        for other in (dict(exited, Id="b" * 64), dict(self.info, Id=container),
+                      dict(exited, State=dict(exited["State"], ExitCode=1))):
+            docker.side_effect = [json.dumps([other])]
+            with self.assertRaises(ValueError):
+                jobs.release_completed(self.folder, plan, receipt)
+        self.assertTrue(document.exists())
+        docker.side_effect = [json.dumps([exited]), OSError("lost removal reply")]
+        with self.assertRaises(OSError):
+            jobs.release_completed(self.folder, plan, receipt)
+        self.assertTrue(document.exists())
+        self.assertEqual(jobs.reconcile(self.root, self.key), receipt)
+        docker.assert_called_with("rm", container)
+        self.assertEqual(sum(call.args[0] == "rm" for call in docker.call_args_list), 1)
+        fetch.assert_called_once()
+
     def test_restore_waiter(self):
         due = int(jobs.time.time()) + 120
         children = []

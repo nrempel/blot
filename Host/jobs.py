@@ -209,7 +209,9 @@ def run_waiter(root, identifier, approved):
     while True:
         record = scheduled(root, identifier, "dispatch", approved)
         if record is None:
-            collect_read(root, identifier)
+            receipt = collect_read(root, identifier)
+            if receipt and receipt["status"] == "finished":
+                release_completed(root / identifier, approved, receipt)
             return
         if record["status"] != "scheduled":
             return
@@ -223,7 +225,7 @@ def collect_read(root, identifier):
         try:
             receipt = reconcile(root, identifier)
             if receipt["status"] not in ("created", "running"):
-                return
+                return receipt
         except (OSError, subprocess.SubprocessError):
             # A temporary outage is safe to retry for status, never for launch.
             if time.monotonic() >= deadline:
@@ -231,6 +233,31 @@ def collect_read(root, identifier):
         if time.monotonic() >= deadline:
             return
         time.sleep(2)
+
+
+def release_completed(folder, approved, receipt):
+    """Retire only this waiter's successfully archived browser, once."""
+    with (folder / "schedule.json").open() as plan:
+        fcntl.flock(plan, fcntl.LOCK_EX)
+        if (json.load(plan) != approved or approved.get("independent") is not True
+                or approved["id"] != folder.name or receipt["id"] != folder.name
+                or receipt["url"] != approved["url"] or receipt["status"] != "finished"
+                or json.loads((folder / "evidence.json").read_text()) != receipt):
+            raise ValueError("Unconfirmed scheduled evidence")
+        evidence(json.dumps(receipt["untrustedPage"]))
+        expected = json.loads((folder / "browser.json").read_text())
+        container, state = inspect(folder)
+        if (not re.fullmatch(r"[0-9a-f]{64}", container) or expected != container
+                or state["Status"] != "exited" or state["ExitCode"] != 0):
+            raise ValueError("Check the original browser")
+        # Flush the receipt rename before dropping the recoverable source.
+        descriptor = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        docker("rm", container)
+        (folder / "document.html").unlink(missing_ok=True)
 
 
 def scheduled(root, identifier, action="status", approved=None):
@@ -276,7 +303,7 @@ def launch(folder, url, *, inspection=False):
         "url": url, "id": folder.name, "fetched": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
         **({"inspection": True} if inspection else {}),
     })
-    docker(
+    container = docker(
         "run", "--detach", "--pull=never", "--name", "blot-" + folder.name,
         "--label", LABEL + "=" + folder.name, "--network=none", "--read-only",
         "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", "10001:10001",
@@ -286,6 +313,8 @@ def launch(folder, url, *, inspection=False):
         "--mount", f"type=bind,source={document.resolve()},target=/document.html,readonly",
         *((INSPECTION_IMAGE, "inspect") if inspection else (IMAGE,)),
     )
+    if (folder / "claimed.json").exists() and isinstance(container, str):
+        persist(folder / "browser.json", container)
     return folder.name
 
 
@@ -388,6 +417,17 @@ def reconcile(root, identifier, action="status"):
                     return {**pending, "status": "waiter-stopped"}
         else:
             return pending
+    # A status request may have passed the schedule check just before
+    # collection finished. Recheck the receipt under the cleanup lock.
+    plan = folder / "schedule.json"
+    if plan.exists():
+        with plan.open() as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+            return browser_status(folder, action)
+    return browser_status(folder, action)
+
+
+def browser_status(folder, action):
     artifact = folder / "evidence.json"
     if artifact.exists():
         return json.loads(artifact.read_text())

@@ -151,7 +151,9 @@ Keep the job ID. On the paired Debug iPhone, choose **Read later**, review the a
 
 Keep the computer awake, signed in and connected, with Docker running. This mode installs no service. Restarting the computer or logging out can end the waiting process. Recovery requires an explicit action on the computer. Check the job after the scheduled time. A check more than a minute late marks an unclaimed read missed.
 
-After launch the independent process checks the same container for up to two minutes and saves the validated result in `~/.blot-jobs/JOB_ID/evidence.json`. No phone or listener needs to be open. The process never retries the page fetch. If collection times out or Docker becomes unavailable, check the original job before removing the container. Use `python3 Host/jobs.py release JOB_ID` once the browser exits to retain its receipt and remove the container and raw HTML.
+After launch the independent process checks the same container for up to two minutes and saves the validated result in `~/.blot-jobs/JOB_ID/evidence.json`. No phone or listener needs to be open. The process never retries the page fetch.
+
+After a successful independent read, the waiting process checks the saved receipt and the exact container ID from launch. It then removes the exited browser and raw HTML. The job directory keeps the approved address, schedule and evidence for reconnection. A finished receipt confirms the read only. If collection times out, Docker becomes unavailable or cleanup is interrupted, check the original job and container. Use `python3 Host/jobs.py release JOB_ID` for a remaining exited browser once you have confirmed its identity. Ordinary immediate and terminal-dependent reads still need manual release.
 
 For automatic recovery after the ten-minute pairing window, use both options when you create the invitation.
 
