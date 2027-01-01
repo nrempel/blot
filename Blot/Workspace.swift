@@ -49,6 +49,7 @@ struct Workspace: Codable {
         else { throw CocoaError(.fileReadCorruptFile) }
         for i in channels.indices {
             channels[i].pauseRunning()
+            channels[i].recoverWrites()
         }
     }
 
@@ -150,6 +151,8 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    /// Decisions about actions outside Blot. See WriteApproval.swift.
+    var writes: [WriteProposal]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -511,6 +514,7 @@ struct Channel: Codable, Identifiable {
         var revised = turns[i].workers[j]
         if continuing && (!revised.canContinueAnswer || reviewedBytes != nil) { return nil }
         updates?.removeAll { $0 == target }
+        if !continuing { withdrawWrites(from: turns[i].id) }
 
         let positionsBeforeReply = revised.answerPositions ?? revised.legacyPositions
         if !revised.answer.isEmpty {
