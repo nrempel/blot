@@ -304,8 +304,11 @@ struct WorkerThread: View {
             && store.channel.archived != true && !store.sourceTour
         {
             HStack(spacing: 12) {
-                Button("Continue from here", systemImage: "arrow.right.circle") {
+                Button {
                     store.reviewContinuation(worker, at: route)
+                } label: {
+                    Label("Continue from here", systemImage: "arrow.right.circle")
+                        .foregroundStyle(Color(uiColor: .systemBackground))
                 }
                 .buttonStyle(.borderedProminent).tint(.primary)
                 .accessibilityIdentifier("review-continuation")

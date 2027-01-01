@@ -10,6 +10,58 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(found, "Missing expected content in " + name)
     }
 
+    #if targetEnvironment(simulator)
+        @MainActor func testSyntheticStreamRecovery() {
+            continueAfterFailure = false
+            for (prompt, reason) in [
+                ("Test network recovery", "Connection lost at "),
+                ("Test background recovery", "Paused in background at "),
+            ] {
+                let app = XCUIApplication()
+                app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+                app.launchArguments = [
+                    "--synthetic-stream-recovery", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                    "-planAcknowledged", "YES",
+                ]
+                app.launch()
+                let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+                XCTAssertTrue(draft.waitForExistence(timeout: 12))
+                draft.tap()
+                draft.typeText(prompt)
+                app.buttons["send"].tap()
+                let partial = app.staticTexts["Synthetic partial answer."]
+                XCTAssertTrue(partial.waitForExistence(timeout: 8))
+                if prompt == "Test background recovery" {
+                    XCUIDevice.shared.press(.home)
+                    app.activate()
+                }
+                XCTAssertTrue(app.buttons["Keep partial work"].waitForExistence(timeout: 12))
+                app.terminate()
+                app.launch()
+                XCTAssertTrue(partial.waitForExistence(timeout: 8))
+                let assignment = app.buttons["assignment"].firstMatch
+                XCTAssertTrue(assignment.exists)
+                if assignment.value as? String != "Expanded" { assignment.tap() }
+                let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "thread-"))
+                    .firstMatch
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+                row.tap()
+                let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", reason))
+                    .firstMatch
+                capture(prompt, after: note)
+                let continuation = app.buttons["review-continuation"]
+                XCTAssertTrue(continuation.exists)
+                continuation.tap()
+                let send = app.buttons["Send and continue"]
+                XCTAssertTrue(send.waitForExistence(timeout: 5))
+                send.tap()
+                XCTAssertTrue(
+                    app.staticTexts["Synthetic continuation complete."].waitForExistence(timeout: 8))
+                app.terminate()
+            }
+        }
+    #endif
+
     @MainActor func testPrivateRoleSurvivesChannelCreation() {
         continueAfterFailure = false
         let app = XCUIApplication()
