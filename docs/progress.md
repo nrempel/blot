@@ -1208,3 +1208,11 @@ The controlled HTTP stream checks reloaded the workspace immediately after the f
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53096422329) passed at 9a9f70f. The private Debug host can now [show a QR invitation](../Host/README.md#scan-an-invitation). Checked Apple’s [VisionKit guide](https://developer.apple.com/documentation/visionkit/scanning-data-with-the-camera) and [scanner delegate](https://developer.apple.com/documentation/visionkit/datascannerviewcontrollerdelegate). The person taps one highlighted code, checks the computer and job, then connects. The fixed text format supplies no URL or bearer key. Resume checks the original job and computer before pairing. A scanned response must match the job and expiry. Manual pairing remains available.
 
 The full local Swift suite, format, parse and project checks passed. Twelve private HTTPS tests passed including an independent ZXing decode of terminal output, Swift validation, one-time use and absence of any browser start. Five live browser tests were skipped. Fixtures used a temporary local certificate and fictional secrets. [Physical scanning, permission denial and private networking](device-checks.md#scan-a-private-invitation) remain open. No simulator or screenshot tour.
+
+## Surface the next timing conflict
+
+[Native checks](https://github.com/nrempel/blot/actions/runs/53096982067) and [portable CI](https://github.com/nrempel/blot/actions/runs/53096974695) passed on 84adffa. The expanded private HTTPS run passed all 17 tests including QR decoding and live Chromium reads of two public pages. Physical scanning and private networking on iPhone remain unverified.
+
+Needs you previews the count and time of the next conflict in Plan my day. The planner groups only the first clash, separates ongoing meetings from overdue tasks and leaves all sharing decisions with the user. Point reminders use absolute minutes. Calendar durations use exact start and end times. The scan uses the existing sorted list of open commitments and requires no new permissions.
+
+Local checks cover the repeated fall hour, same-minute reminders, nested meetings, advancing to a later conflict in a different channel and a follow-up exactly at a short meeting’s end. Queue [VoiceOver, large text and moving selections](device-checks.md#plan-my-day) for the next combined review. No hosted tour.

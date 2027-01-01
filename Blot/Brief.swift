@@ -639,12 +639,48 @@ struct DayPlan: Identifiable {
         var id: UUID { item.id }
     }
 
-    /// Compare absolute minutes so repeated local times at the fall clock
-    /// change remain distinct. This also covers copies without an end date.
-    static func simultaneous(_ entries: [Entry]) -> Set<UUID> {
-        let minutes = Dictionary(grouping: entries) {
-            Int(floor($0.date.timeIntervalSinceReferenceDate / 60))
+    /// Repeated wall times at the fall clock change are distinct.
+    private static func minute(_ date: Date) -> Double {
+        floor(date.timeIntervalSinceReferenceDate / 60)
+    }
+
+    struct Conflict {
+        let date: Date
+        let entries: [Entry]
+    }
+
+    /// Scan the chronological list from available. A long event can span
+    /// several conflicts. Group only the items sharing the first one.
+    static func nextConflict(in available: [Entry], at now: Date) -> Conflict? {
+        let pending = available.filter { $0.date >= now || ($0.item.calendarEnd ?? .distantPast) > now }
+        var activeUntil = Date.distantPast
+        var previousPoint: Date?
+        for entry in pending {
+            let instant = max(now, entry.date)
+            let point = entry.item.calendarEnd == nil
+            if instant < activeUntil || previousPoint == entry.date
+                || (point && previousPoint.map(minute) == minute(entry.date))
+            {
+                // Only points without a duration use minute precision.
+                // An event ending seconds later still has a strict boundary.
+                let timed = instant < activeUntil || !point
+                let participants = pending.filter {
+                    if let end = $0.item.calendarEnd { return $0.date <= instant && end > instant }
+                    return timed ? $0.date == instant : minute($0.date) == minute(instant)
+                }
+                return Conflict(date: instant, entries: participants)
+            }
+            if let end = entry.item.calendarEnd {
+                activeUntil = max(activeUntil, end)
+            } else {
+                previousPoint = entry.date
+            }
         }
+        return nil
+    }
+
+    static func simultaneous(_ entries: [Entry]) -> Set<UUID> {
+        let minutes = Dictionary(grouping: entries.filter { $0.item.calendarEnd == nil }) { minute($0.date) }
         return Set(minutes.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
     }
 

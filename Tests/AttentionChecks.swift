@@ -205,6 +205,28 @@ func checkAttention() throws {
     assert(DayPlan.overlaps(available).isEmpty)
     assert(DayPlan.overlaps(day.reversed()) == [calendar.id, later.id, nested.id])
     assert(DayPlan.simultaneous(day).isEmpty)
+    assert(DayPlan.nextConflict(in: available, at: now) == nil)
+    let same = DayPlan.available(in: simultaneous, at: now)
+    assert(Set(DayPlan.nextConflict(in: same, at: now)!.entries.map(\.id)) == [calendar.id, near.id])
+    assert(DayPlan.nextConflict(in: same, at: now.addingTimeInterval(60)) == nil)
+    let first = DayPlan.nextConflict(in: day, at: now)
+    assert(first?.date == nested.due && first?.entries.map(\.id) == [meeting.id, nested.id])
+    let during = now.addingTimeInterval(1000)
+    assert(DayPlan.nextConflict(in: day, at: during)?.date == during)
+    let second = DayPlan.nextConflict(in: day, at: nested.calendarEnd!)
+    assert(second?.date == later.due && second?.entries.map(\.id) == [meeting.id, later.id])
+    assert(DayPlan.nextConflict(in: day, at: now.addingTimeInterval(3601)) == nil)
+    var seconds = simultaneous
+    var short = calendar
+    short.calendarEnd = near.due
+    seconds.channels[0].savedItems = [short, near]
+    let consecutive = DayPlan.available(in: seconds, at: now)
+    assert(DayPlan.nextConflict(in: consecutive, at: now) == nil)
+    assert(DayPlan.simultaneous(consecutive).isEmpty)
+    let inside = BriefItem(kind: .commitment, text: "During", due: now.addingTimeInterval(20))
+    seconds.channels[0].savedItems?.append(inside)
+    let shortDay = DayPlan.available(in: seconds, at: now)
+    assert(DayPlan.nextConflict(in: shortDay, at: now)?.entries.map(\.id) == [short.id, inside.id])
     let selected = day.filter { $0.id == meeting.id || $0.id == later.id }
     let timed = try DayPlan(selected, in: timeline, now: now, zone: zone)
     assert(timed.file.text.contains("01:00 (-04:00) to ") && timed.file.text.contains("01:30 (-05:00)"))

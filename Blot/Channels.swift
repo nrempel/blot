@@ -38,14 +38,28 @@ struct Channels: View {
                             "needs-you")
                     }
                     if needs {
-                        if query.isEmpty, !store.tour, !store.sourceTour,
-                            DayPlan.available(in: store.state, at: time.date).count >= 2
-                        {
-                            NavigationLink {
-                                PlanDay { dismiss() }
-                            } label: {
-                                Label("Plan my day", systemImage: "sun.max")
-                            }.accessibilityIdentifier("plan-day")
+                        if query.isEmpty, !store.tour, !store.sourceTour, !store.identityMismatch {
+                            let available = DayPlan.available(in: store.state, at: time.date)
+                            if available.count >= 2 {
+                                NavigationLink {
+                                    PlanDay { dismiss() }
+                                } label: {
+                                    Label {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text("Plan my day")
+                                            if let conflict = DayPlan.nextConflict(
+                                                in: available, at: time.date)
+                                            {
+                                                Text(conflict.title(at: time.date))
+                                                    .font(.subheadline).foregroundStyle(.secondary)
+                                                    .privacySensitive()
+                                            }
+                                        }
+                                    } icon: {
+                                        Image(systemName: "sun.max")
+                                    }
+                                }.accessibilityIdentifier("plan-day")
+                            }
                         }
                         attentionRows(items)
                     } else {
@@ -1372,6 +1386,14 @@ private struct CatchUpReview: View {
     }
 }
 
+extension DayPlan.Conflict {
+    fileprivate func title(at now: Date) -> String {
+        if date <= now { return "\(entries.count) items overlap now" }
+        return "\(entries.count) items overlap · "
+            + date.formatted(.dateTime.weekday().hour().minute().timeZone())
+    }
+}
+
 private struct PlanDay: View {
     @EnvironmentObject private var store: Store
     @State private var chosen = [DayPlan.Entry]()
@@ -1382,6 +1404,9 @@ private struct PlanDay: View {
     var body: some View {
         TimelineView(.everyMinute) { clock in
             let available = DayPlan.available(in: store.state, at: clock.date)
+            let conflict = DayPlan.nextConflict(in: available, at: clock.date)
+            let pinned = Set(conflict?.entries.map(\.id) ?? [])
+            let remaining = available.filter { !pinned.contains($0.id) }
             let stale = !chosen.allSatisfy(available.contains)
             let simultaneous = DayPlan.simultaneous(available)
             let overlaps = DayPlan.overlaps(available)
@@ -1415,11 +1440,25 @@ private struct PlanDay: View {
                             }
                         }
                     }
+                    if let conflict {
+                        rows(
+                            conflict.title(at: clock.date), entries: conflict.entries,
+                            simultaneous: [], overlaps: [])
+                    }
                     rows(
-                        "Overdue", entries: available.filter { $0.date < clock.date },
+                        "In progress",
+                        entries: remaining.filter {
+                            $0.date < clock.date && ($0.item.calendarEnd ?? .distantPast) > clock.date
+                        },
                         simultaneous: simultaneous, overlaps: overlaps)
                     rows(
-                        "Next 24 hours", entries: available.filter { $0.date >= clock.date },
+                        "Overdue",
+                        entries: remaining.filter {
+                            $0.date < clock.date && ($0.item.calendarEnd ?? .distantPast) <= clock.date
+                        },
+                        simultaneous: simultaneous, overlaps: overlaps)
+                    rows(
+                        "Next 24 hours", entries: remaining.filter { $0.date >= clock.date },
                         simultaneous: simultaneous, overlaps: overlaps)
                     Section {
                         Text(
