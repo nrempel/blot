@@ -247,7 +247,9 @@ final class BlotUITests: XCTestCase {
     }
 
     /// Waits for a control, then drags the conversation until the control is clear of the composer.
-    @MainActor private func reachable(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
+    @discardableResult @MainActor private func reachable(_ element: XCUIElement, in app: XCUIApplication)
+        -> XCUIElement
+    {
         XCTAssertTrue(element.waitForExistence(timeout: 12))
         let window = app.windows.firstMatch.frame
         for _ in 0..<30 where element.frame.maxY > window.height * 0.7 {
@@ -297,7 +299,7 @@ final class BlotUITests: XCTestCase {
                 .waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("Nothing has been sent"))
 
-        // Two quick taps produce one confirmed result with a link.
+        // Two quick taps produce one confirmed result. The demo offers no link because nothing exists.
         approve.tap()
         if approve.exists && approve.isHittable { approve.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
@@ -306,9 +308,7 @@ final class BlotUITests: XCTestCase {
         snap("receipt")
 
         // Declining the second decision closes it.
-        let decline = app.buttons["write-decline"].firstMatch
-        if !decline.isHittable { app.swipeUp() }
-        decline.tap()
+        reachable(app.buttons["write-decline"].firstMatch, in: app).tap()
         XCTAssertTrue(app.staticTexts["Declined. Nothing was sent."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["write-approve"].exists)
     }

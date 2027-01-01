@@ -165,7 +165,12 @@ struct WriteReview: View {
             .buttonStyle(.bordered).tint(.primary).disabled(working).font(.subheadline.weight(.medium))
             .accessibilityIdentifier("write-check")
         case .completed:
-            if let receipt = item.receipt {
+            if store.tour, item.receipt != nil {
+                // The demo created nothing, so there is nothing real to open.
+                Text("Demo only. Nothing was created on \(item.identity.provider).")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("write-receipt")
+            } else if let receipt = item.receipt {
                 Link(destination: receipt.url) {
                     Label("Open on \(item.identity.provider)", systemImage: "arrow.up.right")
                 }
