@@ -1,6 +1,20 @@
 {
   "images": [
-    { "filename": "Blot.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
+    { "filename": "Blot.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "Blot-Dark.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "tinted" }],
+      "filename": "Blot-Tinted.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
   ],
   "info": { "author": "xcode", "version": 1 }
 }
