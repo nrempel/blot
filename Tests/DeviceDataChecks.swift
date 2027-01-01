@@ -284,6 +284,24 @@ enum DeviceDataChecks {
         assert(localDay == ["Morning walk", "Late ferry"])
         let utcDay = try await day("2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z")
         assert(utcDay == ["Late ferry"])
+        // Plain dates are local midnights, also across a daylight-saving change
+        // where the offset differs at each end of the day.
+        let spring = DeviceDataQuery(
+            name: "calendar_events", arguments: ["start": "2027-03-14", "end": "2027-03-15"], zone: west)
+        assert(
+            spring
+                == .events(
+                    start: iso.date(from: "2027-03-14T07:00:00Z")!,
+                    end: iso.date(from: "2027-03-15T06:00:00Z")!,
+                    capped: false, calendars: nil))
+        let due = DeviceDataQuery(name: "reminders", arguments: ["due_before": "2027-01-02"], zone: west)
+        assert(
+            due
+                == .reminders(
+                    list: nil, dueBefore: iso.date(from: "2027-01-02T07:00:00Z")!, includeCompleted: false))
+        for bad in ["2027-02-30", "2027-13-01", "2027-1-01", "27-01-01", "2027-01-0a", "2027/01/01"] {
+            assert(DeviceDataQuery(name: "reminders", arguments: ["due_before": bad], zone: west) == nil, bad)
+        }
         let shown = try await DeviceDataReader.read(
             .events(
                 start: iso.date(from: "2027-01-01T07:00:00Z")!, end: iso.date(from: "2027-01-02T07:00:00Z")!,

@@ -60,8 +60,22 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
         }
     }
 
-    private static func date(_ value: Any?) -> Date? {
+    /// A plain `YYYY-MM-DD` is local midnight on this iPhone, which stays right across
+    /// a daylight-saving change where one fixed offset would not.
+    private static func date(_ value: Any?, zone: TimeZone) -> Date? {
         guard let text = value as? String, text.utf8.count <= 40 else { return nil }
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false)
+        if text.utf8.count == 10, parts.count == 3, parts.map(\.count) == [4, 2, 2],
+            text.utf8.allSatisfy({ $0 == 45 || (48...57).contains($0) })
+        {
+            var days = Calendar(identifier: .gregorian)
+            days.timeZone = zone
+            let wanted = DateComponents(year: Int(parts[0]), month: Int(parts[1]), day: Int(parts[2]))
+            guard let day = days.date(from: wanted),
+                days.dateComponents([.year, .month, .day], from: day) == wanted
+            else { return nil }
+            return day
+        }
         let plain = ISO8601DateFormatter()
         if let date = plain.date(from: text) { return date }
         let fractional = ISO8601DateFormatter()
@@ -74,12 +88,13 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
         return text
     }
 
-    init?(name: String, arguments: [String: Any]) {
+    init?(name: String, arguments: [String: Any], zone: TimeZone = .current) {
         let fields = arguments.filter { !($0.value is NSNull) }
         switch name {
         case "calendar_events":
             guard Set(arguments.keys).isSubset(of: ["start", "end", "calendars"]),
-                let start = Self.date(fields["start"]), let requested = Self.date(fields["end"]),
+                let start = Self.date(fields["start"], zone: zone),
+                let requested = Self.date(fields["end"], zone: zone),
                 requested > start
             else { return nil }
             var calendars: [String]?
@@ -103,7 +118,7 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
             }
             var due: Date?
             if let value = fields["due_before"] {
-                guard let date = Self.date(value) else { return nil }
+                guard let date = Self.date(value, zone: zone) else { return nil }
                 due = date
             }
             var completed = false
@@ -140,8 +155,16 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
             "parameters": [
                 "type": "object",
                 "properties": [
-                    "start": ["type": "string", "description": "ISO 8601 date-time with offset."],
-                    "end": ["type": "string", "description": "ISO 8601 date-time with offset, after start."],
+                    "start": [
+                        "type": "string",
+                        "description":
+                            "Local date YYYY-MM-DD, read as local midnight on this iPhone, or ISO 8601 date-time with offset.",
+                    ],
+                    "end": [
+                        "type": "string",
+                        "description":
+                            "Local date YYYY-MM-DD (exclusive), or ISO 8601 date-time with offset, after start.",
+                    ],
                     "calendars": [
                         "type": ["array", "null"], "items": ["type": "string"],
                         "description": "Calendar names to keep, or null for every allowed calendar.",
@@ -161,7 +184,8 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
                     "list": ["type": ["string", "null"], "description": "One list name, or null for all."],
                     "due_before": [
                         "type": ["string", "null"],
-                        "description": "ISO 8601 date-time with offset. Keeps reminders due earlier.",
+                        "description":
+                            "Local date YYYY-MM-DD, or ISO 8601 date-time with offset. Keeps reminders due earlier.",
                     ],
                     "include_completed": ["type": "boolean", "description": "Normally false."],
                 ],
