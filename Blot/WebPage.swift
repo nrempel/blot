@@ -114,17 +114,17 @@ struct PageReader {
         }
         guard let wanted = key(Substring(url.absoluteString)) else { return false }
         for text in texts {
-            for word in text.split(whereSeparator: { $0.isWhitespace || "<>\"`“”‘’«»".contains($0) }) {
+            for word in text.split(whereSeparator: { $0.isWhitespace || "<>\"`“”«»".contains($0) }) {
                 // A link can sit inside Markdown or end a sentence.
                 var candidate = word
                 if let scheme = candidate.range(of: "https://", options: .caseInsensitive) {
                     candidate = candidate[scheme.lowerBound...]
                 } else {
-                    candidate = candidate.drop(while: { "([{'".contains($0) })
+                    candidate = candidate.drop(while: { "([{'‘’".contains($0) })
                 }
                 while !candidate.isEmpty {
                     if key(candidate) == wanted { return true }
-                    guard let last = candidate.last, ".,;:!?)]}'".contains(last) else { break }
+                    guard let last = candidate.last, ".,;:!?)]}'‘’".contains(last) else { break }
                     candidate = candidate.dropLast()
                 }
             }

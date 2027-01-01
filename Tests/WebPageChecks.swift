@@ -153,12 +153,14 @@ struct WebPageChecks {
         for text in [
             "See https://example.com/report.", "[report](https://example.com/report)",
             "(example.com/report/)",
-            "<https://example.com/report#top>", "“https://example.com/report”",
+            "<https://example.com/report#top>", "“https://example.com/report”", "‘example.com/report’",
         ] { assert(PageReader.mentioned(page, in: [text]), text) }
         for text in [
             "myexample.com/report", "https://example.com/report/private", "https://example.com/Report",
             "https://example.com/report?draft=1", "http://example.com/report", "example.com",
         ] { assert(!PageReader.mentioned(page, in: [text]), text) }
+        let curly = PageReader.destination("https://example.com/it%E2%80%99s")!.url
+        assert(PageReader.mentioned(curly, in: ["Read https://example.com/it’s."]))
         let accented = PageReader.destination("https://example.com/caf%C3%A9?q=th%C3%A9")!.url
         assert(PageReader.mentioned(accented, in: ["Read https://example.com/café?q=thé please"]))
         assert(PageReader.mentioned(accented, in: ["https://example.com/cafe\u{301}?q=the\u{301}"]))
