@@ -136,15 +136,19 @@ struct StorageChecks {
         let badPageID = pageLists[1][1]  // middle page of Studio
         let badPageURL = pages.appendingPathComponent(badPageID + ".json")
         let originalPageData = try Data(contentsOf: badPageURL)
+        let indexBeforeRecovery = try Data(contentsOf: file)
         let truncatedBytes = Data(originalPageData.prefix(originalPageData.count / 3))
         try truncatedBytes.write(to: badPageURL)
 
         let fresh1 = Archive(file: file)
         let res1 = try fresh1.loadRecovering()
         guard let report1 = res1.recovery else { fatalError("Expected recovery report for truncated page") }
-        assert(report1.droppedPages == 1 && report1.backups.count == 1)
+        // The damaged page and the index that still named it are both copied first.
+        assert(report1.droppedPages == 1 && report1.backups.count == 2)
         let backup1 = try Data(contentsOf: report1.backups[0])
         assert(backup1 == truncatedBytes)
+        let indexCopy1 = try Data(contentsOf: report1.backups[1])
+        assert(indexCopy1 == indexBeforeRecovery)
         assert(res1.workspace.channels.count == 3)
         assert(res1.workspace.channels[0].turns == ws.channels[0].turns)
         assert(res1.workspace.channels[0].draft == "Home draft")
@@ -165,7 +169,7 @@ struct StorageChecks {
 
         let res2 = try Archive(file: file).loadRecovering()
         guard let report2 = res2.recovery else { fatalError("Expected recovery report for invalid page") }
-        assert(report2.droppedPages == 1 && report2.backups.count == 1)
+        assert(report2.droppedPages == 1 && report2.backups.count == 2)
         let backup2 = try Data(contentsOf: report2.backups[0])
         let backup1Still = try Data(contentsOf: report1.backups[0])
         assert(backup2 == invalidBytes && backup1Still == truncatedBytes)
@@ -427,11 +431,12 @@ struct StorageChecks {
         let lazyArchive = Archive(file: file)
         let loaded = try lazyArchive.loadRecovering(lazyThreshold: 10)
         assert(loaded.recovery == nil)
-        assert(lazyArchive.hasUnloadedChannels)
+        assert(loaded.workspace.channels.filter(\.turnsDeferred).count == 18)
         assert(loaded.workspace.channels[0].turns.count == 64)
         assert(loaded.workspace.channels[3].turns.count == 64)  // eagerly loaded due to saved reply target
-        assert(loaded.workspace.channels[5].turns.isEmpty)
+        assert(loaded.workspace.channels[5].turnsDeferred && !loaded.workspace.channels[3].turnsDeferred)
         assert(loaded.workspace.channels[5].preview == "Room 5 answer 63")
+        assert(lazyArchive.deferredLoads == 0)
 
         // Saving a draft-only edit while channels are unloaded must preserve unloaded pages
         // AND keep workspace.json.backup in sync with the latest draft.
@@ -470,23 +475,23 @@ struct StorageChecks {
         // Hydrate a single channel on demand from a fresh lazy load.
         let lazyArchive2 = Archive(file: file)
         let loaded2 = try lazyArchive2.loadRecovering(lazyThreshold: 10)
-        guard let (room5Turns, room5Report) = lazyArchive2.loadTurns(for: loaded2.workspace.channels[5].id)
-        else {
-            fatalError("Expected Room 5 to be lazily loaded")
-        }
-        assert(room5Report == nil && room5Turns == ws.channels[5].turns)
-        assert(lazyArchive2.loadTurns(for: loaded2.workspace.channels[5].id) == nil)
+        let room5 = loaded2.workspace.channels[5]
+        assert(room5.turnsDeferred && lazyArchive2.deferredLoads == 0)
+        assert(room5.turns == ws.channels[5].turns && lazyArchive2.deferredLoads == 1)
+        assert(room5.turns == ws.channels[5].turns && lazyArchive2.deferredLoads == 1)
+        assert(lazyArchive2.drainNotices().recovery == nil)
 
         // Hydrate all remaining channels and verify full equality.
-        let (rest, restReport) = lazyArchive2.loadAllUnloaded()
-        assert(restReport == nil && rest.count == 17 && !lazyArchive2.hasUnloadedChannels)
         for i in 1..<20 where i != 3 && i != 5 {
             if i == 6 {
-                assert(rest[ws.channels[i].id]?.count == 65)
+                assert(loaded2.workspace.channels[i].turns.count == 65)
             } else {
-                assert(rest[ws.channels[i].id] == ws.channels[i].turns)
+                assert(loaded2.workspace.channels[i].turns == ws.channels[i].turns)
             }
         }
+        assert(lazyArchive2.deferredLoads == 18)
+        // A save of the still-deferred snapshot keeps every page, loaded or not.
+        try lazyArchive2.save(loaded2.workspace)
 
         // Full strict reload verifies nothing was lost.
         let full = try Archive(file: file).load()
@@ -660,6 +665,7 @@ struct StorageChecks {
             let bad = file.appendingPathExtension("pages").appendingPathComponent(try pageLists(file)[1][0] + ".json")
             try Data("{".utf8).write(to: bad)
             let before = try Data(contentsOf: file)
+            var copies: [Int] = []
             for _ in 0..<3 {
                 let full = Archive(file: file) { data, destination, options in
                     guard destination.lastPathComponent.contains(".corrupt") else {
@@ -669,8 +675,9 @@ struct StorageChecks {
                 }
                 let loaded = try full.loadRecovering()
                 expect(loaded.recovery?.droppedPages == 1, "damaged page not reported on relaunch")
+                copies.append(try corruptCopies(file).count)
             }
-            expect(try corruptCopies(file).count == 1, "each relaunch added another .corrupt copy of the same bytes")
+            expect(copies[0] > 0 && copies[2] == copies[0], "each relaunch added another .corrupt copy of the same bytes")
             expect(try Data(contentsOf: file) == before, "failed repair changed the committed index")
         }
 

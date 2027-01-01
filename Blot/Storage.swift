@@ -2,7 +2,12 @@ import Foundation
 
 /// Immutable history pages are published together by replacing one small index.
 /// A single writer orders autosaves before explicit checkpoints, including on scene exit.
+///
+/// A quiet channel in a large workspace can stay on disk as deferred history. Its `turns`
+/// load on first read, and a save keeps the committed pages of any channel that is still
+/// deferred. Nothing here treats a channel with no turns in memory as an empty channel.
 final class Archive: @unchecked Sendable {
+    /// `backups` are copies of files as they were before recovery replaced anything.
     struct RecoveryReport: Equatable, Sendable {
         let backups: [URL]
         let droppedPages: Int
@@ -34,6 +39,15 @@ final class Archive: @unchecked Sendable {
         let turns: [Turn]
     }
 
+    private struct Gathered {
+        var turns: [Turn] = []
+        var ids: [UUID] = []
+        var pages: [UUID: Page] = [:]
+        var damaged: [UUID] = []
+        var dropped = 0
+        var unreadable = false
+    }
+
     typealias Writer = @Sendable (Data, URL, Data.WritingOptions) throws -> Void
     typealias Reader = @Sendable (URL) throws -> Data
 
@@ -41,15 +55,21 @@ final class Archive: @unchecked Sendable {
     let backupFile: URL
     private let directory: URL
     private let queue = DispatchQueue(label: "Blot.storage", qos: .userInitiated)
+    private static let current = DispatchSpecificKey<ObjectIdentifier>()
     private let pageSize = 32
     private let writeData: Writer
     private let readData: Reader
-    // Only touched on queue. The cache always describes a committed index.
+    // Only touched on queue. `committed` names the pages of every channel in the last index
+    // that was read or written. `committedTurns` and `cache` hold the ones already in memory.
     private var committed: [UUID: [UUID]] = [:]
     private var committedTurns: [UUID: [Turn]] = [:]
-    private var unloaded: [UUID: [UUID]] = [:]
     private var summaries: [UUID: ChannelSummary] = [:]
     private var cache: [UUID: Page] = [:]
+    // Channels whose pages could not all be read. Their history is merged, never replaced.
+    private var unreadable = Set<UUID>()
+    private var pendingRecovery: RecoveryReport?
+    private var readFailed = false
+    private var loads = 0
 
     init(
         file: URL,
@@ -63,106 +83,44 @@ final class Archive: @unchecked Sendable {
         directory = file.appendingPathExtension("pages")
         self.writeData = writeData
         self.readData = readData
+        queue.setSpecific(key: Self.current, value: ObjectIdentifier(self))
     }
 
-    var hasUnloadedChannels: Bool {
-        queue.sync { !unloaded.isEmpty }
+    /// History reads can start inside a load or save that already holds the queue.
+    private func sync<T>(_ body: () throws -> T) rethrows -> T {
+        if DispatchQueue.getSpecific(key: Self.current) == ObjectIdentifier(self) { return try body() }
+        return try queue.sync(execute: body)
+    }
+
+    /// How many channels had their deferred history read from disk.
+    var deferredLoads: Int { sync { loads } }
+
+    /// Damage found or a failed read while loading deferred history, reported once.
+    func drainNotices() -> (recovery: RecoveryReport?, unreadable: Bool) {
+        sync {
+            defer {
+                pendingRecovery = nil
+                readFailed = false
+            }
+            return (pendingRecovery, readFailed)
+        }
     }
 
     func load(allowNew: Bool = true) throws -> Workspace {
-        try queue.sync {
-            try loadStrict(allowNew: allowNew)
-        }
+        try sync { try loadStrict(allowNew: allowNew) }
     }
 
     /// Loads the workspace, recovering from truncated or invalid JSON when intact channels
-    /// or pages survive. Corrupt files are copied to a `.corrupt` backup before recovery.
-    /// When `lazyThreshold` is set and total pages exceed it, quiet background channels keep
-    /// their turns unloaded until requested via `loadTurns(for:)` or `loadAllUnloaded()`.
+    /// or pages survive. Every file that recovery replaces is first copied to a `.corrupt`
+    /// file beside the index. A file that cannot be read right now is not damage: the load
+    /// fails and nothing changes. When `lazyThreshold` is set and the index names more pages
+    /// than that, quiet channels keep their history deferred.
     func loadRecovering(allowNew: Bool = true, lazyThreshold: Int? = nil) throws -> LoadResult {
-        try queue.sync {
-            try loadWithRecovery(allowNew: allowNew, lazyThreshold: lazyThreshold)
-        }
-    }
-
-    /// Hydrates turns for a single lazily-unloaded channel. Returns nil if already loaded.
-    func loadTurns(for channelID: UUID) -> ([Turn], RecoveryReport?)? {
-        queue.sync {
-            guard let pageIDs = unloaded[channelID] else { return nil }
-            let decoded = decodePagesParallel(pageIDs)
-            var turns: [Turn] = []
-            var loadedIDs: [UUID] = []
-            var backups: [URL] = []
-            var dropped = 0
-            var seen = Set<UUID>()
-            for (id, result) in decoded {
-                switch result {
-                case .success(let page)
-                where page.channel == channelID && !page.turns.isEmpty && seen.insert(id).inserted:
-                    turns += page.turns
-                    cache[id] = page
-                    loadedIDs.append(id)
-                case .success, .failure:
-                    dropped += 1
-                    if let saved = preserveCorrupt(url(id)) { backups.append(saved) }
-                }
-            }
-            unloaded[channelID] = nil
-            committed[channelID] = loadedIDs
-            committedTurns[channelID] = turns
-            let report: RecoveryReport? =
-                dropped > 0
-                ? RecoveryReport(
-                    backups: backups, droppedPages: dropped, recoveredChannels: 1, salvagedLegacy: false)
-                : nil
-            return (turns, report)
-        }
-    }
-
-    /// Hydrates all remaining lazily-unloaded channels.
-    func loadAllUnloaded() -> ([UUID: [Turn]], RecoveryReport?) {
-        queue.sync {
-            guard !unloaded.isEmpty else { return ([:], nil) }
-            let pending = unloaded
-            let allIDs = pending.values.flatMap { $0 }
-            let decodedMap = Dictionary(
-                decodePagesParallel(allIDs), uniquingKeysWith: { first, _ in first })
-            var hydrated: [UUID: [Turn]] = [:]
-            var backups: [URL] = []
-            var dropped = 0
-            for (channelID, pageIDs) in pending {
-                var turns: [Turn] = []
-                var loadedIDs: [UUID] = []
-                var seen = Set<UUID>()
-                for id in pageIDs {
-                    switch decodedMap[id] {
-                    case .success(let page)
-                    where page.channel == channelID && !page.turns.isEmpty && seen.insert(id).inserted:
-                        turns += page.turns
-                        cache[id] = page
-                        loadedIDs.append(id)
-                    default:
-                        dropped += 1
-                        if let saved = preserveCorrupt(url(id)) { backups.append(saved) }
-                    }
-                }
-                unloaded[channelID] = nil
-                committed[channelID] = loadedIDs
-                committedTurns[channelID] = turns
-                hydrated[channelID] = turns
-            }
-            let report: RecoveryReport? =
-                dropped > 0
-                ? RecoveryReport(
-                    backups: backups, droppedPages: dropped, recoveredChannels: hydrated.count,
-                    salvagedLegacy: false)
-                : nil
-            return (hydrated, report)
-        }
+        try sync { try loadWithRecovery(allowNew: allowNew, lazyThreshold: lazyThreshold) }
     }
 
     func save(_ state: Workspace) throws {
-        try queue.sync { try write(state) }
+        try sync { try write(state) }
     }
 
     func enqueue(_ state: Workspace, completion: @escaping @Sendable (Bool) -> Void) {
@@ -178,6 +136,122 @@ final class Archive: @unchecked Sendable {
         directory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
     }
 
+    private static func missing(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain {
+            return error.code == CocoaError.fileReadNoSuchFile.rawValue
+                || error.code == CocoaError.fileNoSuchFile.rawValue
+        }
+        return error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)
+    }
+
+    /// A newer version wrote this. Refuse before recovery can replace anything.
+    private static func refuseNewer(_ data: Data) throws {
+        guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        if let format = raw["format"] as? Int, format > 2 { throw CocoaError(.fileReadCorruptFile) }
+        let workspace = raw["workspace"] as? [String: Any] ?? raw
+        if let version = workspace["version"] as? Int, version > 1 {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
+    private func pageIDs() throws -> [UUID] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                .filter { $0.hasSuffix(".json") }.compactMap { UUID(uuidString: String($0.dropLast(5))) }
+        } catch let error where Self.missing(error) {
+            return []
+        }
+    }
+
+    private func reset() {
+        committed = [:]
+        committedTurns = [:]
+        summaries = [:]
+        cache = [:]
+        unreadable = []
+    }
+
+    private func deferred(_ channel: UUID) -> History.Deferred {
+        History.Deferred(owner: self) { self.turns(for: channel) }
+    }
+
+    /// The committed history of a channel. An incomplete read marks the channel so a later
+    /// save merges with the pages on disk instead of replacing them.
+    private func turns(for channel: UUID) -> (turns: [Turn], complete: Bool) {
+        sync {
+            if let known = committedTurns[channel] { return (known, true) }
+            guard let ids = committed[channel] else { return ([], true) }
+            loads += 1
+            let found = gather(ids, channel: channel, from: decode(ids))
+            var copies: [URL] = []
+            var failed = found.unreadable
+            if !failed {
+                do {
+                    for id in found.damaged {
+                        if let copy = try preserve(url(id)) { copies.append(copy) }
+                    }
+                } catch { failed = true }
+            }
+            guard !failed else {
+                unreadable.insert(channel)
+                readFailed = true
+                return (found.turns, false)
+            }
+            unreadable.remove(channel)
+            committedTurns[channel] = found.turns
+            for (id, page) in found.pages { cache[id] = page }
+            if found.dropped > 0 {
+                committed[channel] = found.ids
+                summaries[channel] = nil
+                let earlier = pendingRecovery
+                pendingRecovery = RecoveryReport(
+                    backups: (earlier?.backups ?? []) + copies,
+                    droppedPages: (earlier?.droppedPages ?? 0) + found.dropped,
+                    recoveredChannels: (earlier?.recoveredChannels ?? 0) + 1, salvagedLegacy: false)
+            }
+            return (found.turns, true)
+        }
+    }
+
+    private func decode(_ ids: [UUID]) -> [UUID: Result<Page, Error>] {
+        Dictionary(decodePagesParallel(ids), uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Sorts the pages of one channel into intact, damaged, missing and unreadable.
+    /// Only a page that decodes as something else is damage. Any other failed read of an
+    /// existing file may succeed later, for example once the device is unlocked.
+    private func gather(_ ids: [UUID], channel: UUID, from decoded: [UUID: Result<Page, Error>]) -> Gathered {
+        var found = Gathered()
+        for id in ids {
+            guard found.pages[id] == nil else {
+                found.dropped += 1
+                continue
+            }
+            switch decoded[id] {
+            case .success(let page)? where page.channel == channel && !page.turns.isEmpty:
+                found.turns += page.turns
+                found.pages[id] = page
+                found.ids.append(id)
+            case .success?:
+                found.damaged.append(id)
+                found.dropped += 1
+            case .failure(let error)?:
+                if error is DecodingError {
+                    found.damaged.append(id)
+                    found.dropped += 1
+                } else if Self.missing(error) {
+                    found.dropped += 1
+                } else {
+                    found.unreadable = true
+                }
+            case nil:
+                found.dropped += 1
+            }
+        }
+        return found
+    }
+
     private func loadStrict(allowNew: Bool) throws -> Workspace {
         // fileExists can also return false for inaccessible protected files.
         // Only initialize a blank workspace after a confirmed missing index
@@ -185,16 +259,10 @@ final class Archive: @unchecked Sendable {
         let data: Data
         do {
             data = try readData(file)
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+        } catch let error where Self.missing(error) {
             guard allowNew else { throw CocoaError(.fileReadNoSuchFile) }
-            do {
-                let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-                guard !names.contains(where: { $0.hasSuffix(".json") }) else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-            } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
-                // Fresh installation or account.
-            }
+            guard try pageIDs().isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            reset()
             return Workspace()
         }
         let decoder = JSONDecoder()
@@ -212,21 +280,23 @@ final class Archive: @unchecked Sendable {
             guard Set(allPageIDs).count == allPageIDs.count else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let decodedMap = Dictionary(
-                decodePagesParallel(allPageIDs), uniquingKeysWith: { first, _ in first })
+            let decoded = decode(allPageIDs)
             for i in state.channels.indices {
                 let channel = state.channels[i].id
                 guard state.channels[i].turns.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                state.channels[i].cachedPreview = nil
+                var turns: [Turn] = []
                 references[channel] = index.pages[i]
                 for id in index.pages[i] {
-                    guard case .success(let page) = decodedMap[id],
-                        page.channel == channel, page.offset == state.channels[i].turns.count,
+                    guard case .success(let page) = decoded[id],
+                        page.channel == channel, page.offset == turns.count,
                         !page.turns.isEmpty, loaded[id] == nil
                     else { throw CocoaError(.fileReadCorruptFile) }
-                    state.channels[i].turns += page.turns
+                    turns += page.turns
                     loaded[id] = page
                 }
-                turnsCache[channel] = state.channels[i].turns
+                state.channels[i].turns = turns
+                turnsCache[channel] = turns
             }
             loadedSummaries = index.summaries ?? [:]
         } else {
@@ -234,9 +304,9 @@ final class Archive: @unchecked Sendable {
             state = try decodeLegacyWorkspace(from: data)
         }
         try state.restore()
+        reset()
         committed = references
         committedTurns = turnsCache
-        unloaded = [:]
         summaries = loadedSummaries
         cache = loaded
         removeOrphans()
@@ -247,128 +317,122 @@ final class Archive: @unchecked Sendable {
         let data: Data
         do {
             data = try readData(file)
-        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+        } catch let error where Self.missing(error) {
             guard allowNew else { throw CocoaError(.fileReadNoSuchFile) }
-            let hasPages: Bool = {
-                guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
-                    return false
-                }
-                return names.contains(where: { $0.hasSuffix(".json") })
-            }()
-            if !hasPages && !FileManager.default.fileExists(atPath: backupFile.path) {
+            var hasBackup = true
+            do { _ = try readData(backupFile) } catch let error where Self.missing(error) { hasBackup = false }
+            if try pageIDs().isEmpty && !hasBackup {
+                reset()
                 return LoadResult(workspace: Workspace(), recovery: nil)
             }
             // Index disappeared while backup or pages survive: attempt recovery.
-            return try recoverFromCorruptIndex(badData: nil, lazyThreshold: lazyThreshold)
+            return try recoverIndex(damaged: nil, lazyThreshold: lazyThreshold)
         }
 
-        let decoder = JSONDecoder()
-        if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let format = raw["format"] as? Int, format > 2 {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            if raw["format"] == nil, let version = raw["version"] as? Int, version > 1 {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-        }
-        if let index = try? decoder.decode(Index.self, from: data) {
-            if index.format > 2 { throw CocoaError(.fileReadCorruptFile) }
+        try Self.refuseNewer(data)
+        if let index = try? JSONDecoder().decode(Index.self, from: data) {
             guard index.format == 2, index.pages.count == index.workspace.channels.count else {
-                return try recoverFromCorruptIndex(badData: data, lazyThreshold: lazyThreshold)
+                return try recoverIndex(damaged: data, lazyThreshold: lazyThreshold)
             }
-            return try loadIndexWithRecovery(index, lazyThreshold: lazyThreshold, extraBackups: [])
+            return try loadIndex(index, from: file, lazyThreshold: lazyThreshold, copies: [], repair: false)
         }
 
         if var legacy = try? decodeLegacyWorkspace(from: data) {
             try legacy.restore()
-            committed = [:]
-            committedTurns = [:]
-            unloaded = [:]
-            summaries = [:]
-            cache = [:]
+            reset()
             removeOrphans()
             return LoadResult(workspace: legacy, recovery: nil)
         }
 
-        return try recoverFromCorruptIndex(badData: data, lazyThreshold: lazyThreshold)
+        return try recoverIndex(damaged: data, lazyThreshold: lazyThreshold)
     }
 
-    private func loadIndexWithRecovery(
-        _ index: Index, lazyThreshold: Int?, extraBackups: [URL]
+    /// `source` is the file `index` was read from. `copies` are copies already made of files
+    /// this load will replace. `repair` asks for the index to be written again.
+    private func loadIndex(
+        _ index: Index, from source: URL, lazyThreshold: Int?, copies: [URL], repair: Bool
     ) throws -> LoadResult {
         var state = index.workspace
         let totalPages = index.pages.reduce(0) { $0 + $1.count }
         let useLazy = lazyThreshold.map { totalPages > $0 } ?? false
-        var eagerIndices = Set<Int>()
+        // Defer only history that a summary proves quiet. An index written before summaries
+        // existed, and any channel with work, a reply or a follow-up in progress, loads now.
+        var quiet: [Int: ChannelSummary] = [:]
+        var eagerPageIDs: [UUID] = []
         for i in state.channels.indices {
-            let ch = state.channels[i]
-            if !useLazy || ch.id == state.selected || ch.unread || ch.updates?.isEmpty == false
-                || ch.target != nil || ch.parkedDrafts?.isEmpty == false
-                || ch.repositoryCheck != nil || ch.snapshotJob != nil
-                || index.summaries?[ch.id]?.hasActiveOrAttention == true
+            let channel = state.channels[i]
+            if useLazy, let summary = index.summaries?[channel.id], !summary.hasActiveOrAttention,
+                !index.pages[i].isEmpty, channel.id != state.selected, !channel.unread,
+                channel.updates?.isEmpty != false, channel.target == nil,
+                channel.parkedDrafts?.isEmpty != false, channel.repositoryCheck == nil,
+                channel.snapshotJob == nil, channel.brief.isEmpty
             {
-                eagerIndices.insert(i)
+                quiet[i] = summary
+            } else {
+                eagerPageIDs.append(contentsOf: index.pages[i])
             }
         }
-
-        var eagerPageIDs: [UUID] = []
-        for i in eagerIndices {
-            eagerPageIDs.append(contentsOf: index.pages[i])
-        }
-        let decodedMap = Dictionary(
-            decodePagesParallel(eagerPageIDs), uniquingKeysWith: { first, _ in first })
+        let decoded = decode(eagerPageIDs)
 
         var loaded: [UUID: Page] = [:]
         var references: [UUID: [UUID]] = [:]
         var turnsCache: [UUID: [Turn]] = [:]
-        var nextUnloaded: [UUID: [UUID]] = [:]
-        var backups = extraBackups
+        var listed: [UUID: [UUID]] = [:]
+        var damaged: [UUID] = []
         var dropped = 0
-
         for i in state.channels.indices {
-            let channelID = state.channels[i].id
-            if !state.channels[i].turns.isEmpty {
-                state.channels[i].turns = []
-            }
-            if !eagerIndices.contains(i) {
-                references[channelID] = index.pages[i]
-                nextUnloaded[channelID] = index.pages[i]
-                if let summary = index.summaries?[channelID] {
-                    state.channels[i].cachedPreview = summary.preview
-                }
+            let channel = state.channels[i].id
+            state.channels[i].turns = []
+            state.channels[i].cachedPreview = nil
+            listed[channel, default: []] += index.pages[i]
+            if let summary = quiet[i] {
+                references[channel] = index.pages[i]
+                state.channels[i].deferTurns(deferred(channel), preview: summary.preview)
                 continue
             }
-            var validIDs: [UUID] = []
-            for id in index.pages[i] {
-                if case .success(let page) = decodedMap[id],
-                    page.channel == channelID, !page.turns.isEmpty, loaded[id] == nil
-                {
-                    state.channels[i].turns += page.turns
-                    loaded[id] = page
-                    validIDs.append(id)
-                } else {
-                    dropped += 1
-                    if let saved = preserveCorrupt(url(id)) { backups.append(saved) }
-                }
-            }
-            references[channelID] = validIDs
-            turnsCache[channelID] = state.channels[i].turns
+            let found = gather(index.pages[i], channel: channel, from: decoded)
+            guard !found.unreadable else { throw CocoaError(.fileReadNoPermission) }
+            state.channels[i].turns = found.turns
+            references[channel] = found.ids
+            turnsCache[channel] = found.turns
+            loaded.merge(found.pages) { first, _ in first }
+            damaged += found.damaged
+            dropped += found.dropped
         }
 
-        let recovered = dropped > 0 || !extraBackups.isEmpty
-        if recovered {
-            sanitizeRecovered(&state)
-        }
-        try state.restore()
-        committed = references
-        committedTurns = turnsCache
-        unloaded = nextUnloaded
-        summaries = index.summaries ?? [:]
-        cache = loaded
-        if !recovered {
+        guard dropped > 0 || repair || !copies.isEmpty else {
+            try state.restore()
+            reset()
+            committed = references
+            committedTurns = turnsCache
+            summaries = index.summaries ?? [:]
+            cache = loaded
             removeOrphans()
             return LoadResult(workspace: state, recovery: nil)
         }
+
+        // Copy everything this repair is about to replace before anything is written.
+        var backups = copies
+        for id in damaged {
+            if let copy = try preserve(url(id)) { backups.append(copy) }
+        }
+        let repaired = sanitizeRecovered(&state)
+        if dropped > 0 || !repaired.isEmpty {
+            // The index being replaced still names every page, damaged or not.
+            if let copy = try preserve(source) { backups.append(copy) }
+        }
+        for channel in repaired {
+            for id in listed[channel] ?? [] {
+                if let copy = try preserve(url(id)) { backups.append(copy) }
+            }
+        }
+        try state.restore()
+        reset()
+        committed = references
+        committedTurns = turnsCache
+        summaries = index.summaries ?? [:]
+        cache = loaded
+        // Orphans stay until a clean launch. A failed write is retried by the next save.
         try? write(state)
         return LoadResult(
             workspace: state,
@@ -377,92 +441,104 @@ final class Archive: @unchecked Sendable {
                 recoveredChannels: state.channels.count, salvagedLegacy: false))
     }
 
-    private func recoverFromCorruptIndex(badData: Data?, lazyThreshold: Int?) throws -> LoadResult {
-        var backups: [URL] = []
-
-        // 1. Try last-known-good index backup if available.
-        if let backupData = try? Data(contentsOf: backupFile),
-            let backupIndex = try? JSONDecoder().decode(Index.self, from: backupData),
-            backupIndex.format == 2, backupIndex.pages.count == backupIndex.workspace.channels.count
-        {
-            if badData != nil, let saved = preserveCorrupt(file) { backups.append(saved) }
-            return try loadIndexWithRecovery(backupIndex, lazyThreshold: lazyThreshold, extraBackups: backups)
+    private func recoverIndex(damaged: Data?, lazyThreshold: Int?) throws -> LoadResult {
+        // 1. Try the last index written beside the primary one.
+        var backupData: Data?
+        do { backupData = try readData(backupFile) } catch let error where Self.missing(error) {}
+        if let backupData {
+            try Self.refuseNewer(backupData)
+            if let index = try? JSONDecoder().decode(Index.self, from: backupData),
+                index.format == 2, index.pages.count == index.workspace.channels.count
+            {
+                var copies: [URL] = []
+                if damaged != nil, let copy = try preserve(file) { copies.append(copy) }
+                return try loadIndex(
+                    index, from: backupFile, lazyThreshold: lazyThreshold, copies: copies, repair: true)
+            }
         }
 
         // 2. Try rebuilding channels from surviving page files on disk.
-        let pageNames =
-            (try? FileManager.default.contentsOfDirectory(atPath: directory.path))?
-            .filter { $0.hasSuffix(".json") } ?? []
-        if !pageNames.isEmpty {
-            let pageIDs = pageNames.compactMap { UUID(uuidString: String($0.dropLast(5))) }
-            let decoded = decodePagesParallel(pageIDs)
-            var byChannel: [UUID: [(UUID, Page)]] = [:]
-            var dropped = 0
-            var pageBackups: [URL] = []
-            for (id, result) in decoded {
-                switch result {
-                case .success(let page) where !page.turns.isEmpty:
-                    byChannel[page.channel, default: []].append((id, page))
-                default:
+        let fs = FileManager.default
+        var byChannel: [UUID: [(id: UUID, page: Page, modified: Date)]] = [:]
+        var damagedPages: [UUID] = []
+        var dropped = 0
+        for (id, result) in decodePagesParallel(try pageIDs()) {
+            switch result {
+            case .success(let page) where !page.turns.isEmpty:
+                let modified = (try? fs.attributesOfItem(atPath: url(id).path))?[.modificationDate] as? Date
+                byChannel[page.channel, default: []].append((id, page, modified ?? .distantPast))
+            case .success:
+                damagedPages.append(id)
+                dropped += 1
+            case .failure(let error):
+                if error is DecodingError {
+                    damagedPages.append(id)
                     dropped += 1
-                    if let saved = preserveCorrupt(url(id)) { pageBackups.append(saved) }
+                } else if Self.missing(error) {
+                    dropped += 1
+                } else {
+                    throw error
                 }
             }
-            if !byChannel.isEmpty {
-                if badData != nil, let saved = preserveCorrupt(file) { backups.append(saved) }
-                backups.append(contentsOf: pageBackups)
-                let sortedChannels = byChannel.keys.sorted { $0.uuidString < $1.uuidString }
-                var channels: [Channel] = []
-                var loaded: [UUID: Page] = [:]
-                var references: [UUID: [UUID]] = [:]
-                var turnsCache: [UUID: [Turn]] = [:]
-                for (idx, channelID) in sortedChannels.enumerated() {
-                    let entries = byChannel[channelID]!.sorted { $0.1.offset < $1.1.offset }
-                    var ch = Channel(id: channelID, name: idx == 0 ? "General" : "Recovered \(idx)")
-                    var ids: [UUID] = []
-                    for (pid, page) in entries {
-                        ch.turns += page.turns
-                        loaded[pid] = page
-                        ids.append(pid)
-                    }
-                    channels.append(ch)
-                    references[channelID] = ids
-                    turnsCache[channelID] = ch.turns
-                }
-                var state = Workspace(channels[0])
-                state.channels = channels
-                state.selected = channels[0].id
-                sanitizeRecovered(&state)
-                try state.restore()
-                committed = references
-                committedTurns = turnsCache
-                unloaded = [:]
-                summaries = [:]
-                cache = loaded
-                try? write(state)
-                return LoadResult(
-                    workspace: state,
-                    recovery: RecoveryReport(
-                        backups: backups, droppedPages: dropped,
-                        recoveredChannels: state.channels.count, salvagedLegacy: true))
+        }
+        if !byChannel.isEmpty {
+            var backups: [URL] = []
+            if damaged != nil, let copy = try preserve(file) { backups.append(copy) }
+            if backupData != nil, let copy = try preserve(backupFile) { backups.append(copy) }
+            for id in damagedPages {
+                if let copy = try preserve(url(id)) { backups.append(copy) }
             }
+            var channels: [Channel] = []
+            var loaded: [UUID: Page] = [:]
+            var references: [UUID: [UUID]] = [:]
+            var turnsCache: [UUID: [Turn]] = [:]
+            for (position, channelID) in byChannel.keys.sorted(by: { $0.uuidString < $1.uuidString }).enumerated() {
+                // A stale page can share an offset with its replacement. The newer file leads,
+                // and a repeated turn keeps the first copy seen.
+                let entries = byChannel[channelID]!.sorted {
+                    $0.page.offset == $1.page.offset ? $0.modified > $1.modified : $0.page.offset < $1.page.offset
+                }
+                var channel = Channel(id: channelID, name: position == 0 ? "General" : "Recovered \(position)")
+                var turns: [Turn] = []
+                for entry in entries {
+                    turns += entry.page.turns
+                    loaded[entry.id] = entry.page
+                }
+                channel.turns = turns
+                channels.append(channel)
+                references[channelID] = entries.map(\.id)
+                turnsCache[channelID] = turns
+            }
+            var state = Workspace(channels[0])
+            state.channels = channels
+            state.selected = channels[0].id
+            _ = sanitizeRecovered(&state)
+            try state.restore()
+            reset()
+            committed = references
+            committedTurns = turnsCache
+            cache = loaded
+            try? write(state)
+            return LoadResult(
+                workspace: state,
+                recovery: RecoveryReport(
+                    backups: backups, droppedPages: dropped,
+                    recoveredChannels: state.channels.count, salvagedLegacy: true))
         }
 
         // 3. Try salvaging complete Channel JSON objects from a truncated single-file archive.
-        if let badData {
-            let salvaged = salvageChannels(from: badData)
+        if let damaged {
+            let salvaged = salvageChannels(from: damaged)
             if !salvaged.isEmpty {
-                if let saved = preserveCorrupt(file) { backups.append(saved) }
+                var backups: [URL] = []
+                if let copy = try preserve(file) { backups.append(copy) }
+                if backupData != nil, let copy = try preserve(backupFile) { backups.append(copy) }
                 var state = Workspace(salvaged[0])
                 state.channels = salvaged
                 state.selected = salvaged[0].id
-                sanitizeRecovered(&state)
+                _ = sanitizeRecovered(&state)
                 try state.restore()
-                committed = [:]
-                committedTurns = [:]
-                unloaded = [:]
-                summaries = [:]
-                cache = [:]
+                reset()
                 try? write(state)
                 return LoadResult(
                     workspace: state,
@@ -600,65 +676,81 @@ final class Archive: @unchecked Sendable {
         return salvaged
     }
 
-    /// Repairs dangling references in a recovered workspace so `restore()` succeeds
-    /// without losing any intact channels or turns.
-    private func sanitizeRecovered(_ state: inout Workspace) {
+
+    /// Removes only what `restore()` would reject, so one damaged page never costs an
+    /// intact turn elsewhere. Returns the channels whose history changed.
+    private func sanitizeRecovered(_ state: inout Workspace) -> Set<UUID> {
         if state.channels.isEmpty {
             let home = Channel(name: "General")
             state.channels = [home]
             state.selected = home.id
-            return
+            return []
         }
-        if !state.channels.contains(where: { $0.id == state.selected }) {
-            state.selected = state.channels[0].id
-        }
+        var repaired = Set<UUID>()
         var seenChannels = Set<UUID>()
         var seenTurns = Set<UUID>()
         var seenWorkers = Set<UUID>()
-        state.channels = state.channels.filter { seenChannels.insert($0.id).inserted }
-        for i in state.channels.indices {
-            var validTurns: [Turn] = []
+        state.channels = state.channels.filter {
+            if seenChannels.insert($0.id).inserted { return true }
+            repaired.insert($0.id)
+            return false
+        }
+        for i in state.channels.indices where !state.channels[i].turnsDeferred {
+            var kept: [Turn] = []
+            var changed = false
             for var turn in state.channels[i].turns {
-                guard seenTurns.insert(turn.id).inserted else { continue }
-                turn.workers = turn.workers.filter {
+                guard seenTurns.insert(turn.id).inserted else {
+                    changed = true
+                    continue
+                }
+                let workers = turn.workers.filter {
                     !$0.instructions.isEmpty && seenWorkers.insert($0.id).inserted
                 }
-                if !turn.workers.isEmpty { validTurns.append(turn) }
+                if workers.count != turn.workers.count {
+                    changed = true
+                    if workers.isEmpty { continue }
+                    turn.workers = workers
+                }
+                kept.append(turn)
             }
-            state.channels[i].turns = validTurns
-            if let target = state.channels[i].target, state.channels[i].recipient == nil {
+            if changed {
+                state.channels[i].turns = kept
+                repaired.insert(state.channels[i].id)
+            }
+            if state.channels[i].target != nil, state.channels[i].recipient == nil {
                 state.channels[i].target = nil
-                _ = target
             }
-            if let anchor = state.channels[i].anchor,
-                !state.channels[i].turns.contains(where: { $0.id == anchor })
-            {
+            if let anchor = state.channels[i].anchor, !kept.contains(where: { $0.id == anchor }) {
                 state.channels[i].anchor = nil
             }
         }
         if !state.channels.contains(where: { $0.id == state.selected }) {
             state.selected = state.channels[0].id
         }
+        return repaired
     }
 
-    /// Copies a corrupt file to a sibling `.corrupt` backup (never overwriting prior backups).
-    private func preserveCorrupt(_ source: URL) -> URL? {
-        let fs = FileManager.default
-        guard fs.fileExists(atPath: source.path) else { return nil }
+    /// Copies a file to a `.corrupt` file beside the index before recovery replaces it.
+    /// Identical bytes are kept once, so repeated launches cannot fill the disk. Throws when
+    /// the file exists but no copy could be made, so the caller replaces nothing.
+    private func preserve(_ source: URL) throws -> URL? {
+        let data: Data
+        do { data = try readData(source) } catch let error where Self.missing(error) { return nil }
         let parent = file.deletingLastPathComponent()
-        let baseName = source.lastPathComponent + ".corrupt"
-        var candidate = parent.appendingPathComponent(baseName)
+        let name = source.lastPathComponent + ".corrupt"
+        var candidate = parent.appendingPathComponent(name)
         var counter = 1
-        while fs.fileExists(atPath: candidate.path) {
-            candidate = parent.appendingPathComponent("\(baseName).\(counter)")
+        while true {
+            do {
+                if try readData(candidate) == data { return candidate }
+            } catch let error where Self.missing(error) {
+                break
+            }
+            candidate = parent.appendingPathComponent("\(name).\(counter)")
             counter += 1
         }
-        do {
-            try fs.copyItem(at: source, to: candidate)
-            return candidate
-        } catch {
-            return nil
-        }
+        try writeData(data, candidate, [.atomic, .completeFileProtection])
+        return candidate
     }
 
     private func decodePagesParallel(_ ids: [UUID]) -> [(UUID, Result<Page, Error>)] {
@@ -698,22 +790,14 @@ final class Archive: @unchecked Sendable {
             }
         }
     }
-
-    private static func summarize(_ channel: Channel) -> ChannelSummary {
-        var hasActiveOrAttention = false
-        for turn in channel.turns {
-            for worker in turn.workers {
-                if worker.phase == .running || worker.phase == .blocked || worker.phase == .paused {
-                    hasActiveOrAttention = true
-                    break
-                }
-            }
-            if hasActiveOrAttention { break }
+    private static func summarize(_ turns: [Turn]) -> ChannelSummary {
+        let active = turns.contains { turn in
+            turn.workers.contains { $0.phase == .running || $0.phase == .blocked || $0.phase == .paused }
         }
+        // Only the line that history alone decides. A draft or notice is read live.
         return ChannelSummary(
-            turnCount: channel.turns.count,
-            preview: channel.preview,
-            hasActiveOrAttention: hasActiveOrAttention)
+            turnCount: turns.count, preview: String((Channel.lastLine(turns) ?? "").prefix(240)),
+            hasActiveOrAttention: active)
     }
 
     private func write(_ state: Workspace) throws {
@@ -730,8 +814,8 @@ final class Archive: @unchecked Sendable {
         var references: [UUID: [UUID]] = [:]
         var nextTurns: [UUID: [Turn]] = [:]
         var next: [UUID: Page] = [:]
-        var nextUnloaded: [UUID: [UUID]] = [:]
         var nextSummaries: [UUID: ChannelSummary] = [:]
+        var readable = Set<UUID>()
         let encoder = JSONEncoder()
         let options: Data.WritingOptions = [.atomic, .completeFileProtection]
         var staged = [UUID]()
@@ -739,51 +823,43 @@ final class Archive: @unchecked Sendable {
             for (i, channel) in state.channels.enumerated() {
                 index.workspace.channels[i].turns = []
                 index.workspace.channels[i].cachedPreview = nil
-                // Preserve untouched unloaded channels without touching disk.
-                var turnsToWrite = channel.turns
-                var old = committed[channel.id] ?? []
-                if let pendingIDs = unloaded[channel.id] {
-                    if turnsToWrite.isEmpty {
-                        references[channel.id] = pendingIDs
-                        nextUnloaded[channel.id] = pendingIDs
-                        index.pages.append(pendingIDs)
-                        if let existing = summaries[channel.id] {
-                            nextSummaries[channel.id] = existing
-                        }
-                        continue
-                    }
-                    // Defensive merge: if a caller appended turns before hydrating an unloaded channel,
-                    // load its pending pages first so unloaded history is never erased.
-                    let decodedPending = decodePagesParallel(pendingIDs)
-                    var existingTurns: [Turn] = []
-                    var existingIDs: [UUID] = []
-                    for (id, result) in decodedPending {
-                        if case .success(let page) = result, page.channel == channel.id, !page.turns.isEmpty {
-                            existingTurns += page.turns
-                            cache[id] = page
-                            existingIDs.append(id)
-                        }
-                    }
-                    let existingTurnIDs = Set(existingTurns.map(\.id))
-                    turnsToWrite = existingTurns + turnsToWrite.filter { !existingTurnIDs.contains($0.id) }
-                    old = existingIDs
-                }
-                if let prevTurns = committedTurns[channel.id],
-                    Self.turnsUnchanged(turnsToWrite, prevTurns)
-                {
+                let old = committed[channel.id] ?? []
+                if let source = channel.$turns, source.owner === self {
+                    // Still deferred: the committed pages are this channel's history.
                     references[channel.id] = old
-                    nextTurns[channel.id] = prevTurns
+                    index.pages.append(old)
+                    for id in old {
+                        if let page = cache[id] { next[id] = page }
+                    }
+                    if let known = committedTurns[channel.id] { nextTurns[channel.id] = known }
+                    nextSummaries[channel.id] =
+                        summaries[channel.id] ?? committedTurns[channel.id].map(Self.summarize)
+                    continue
+                }
+                var turns = channel.turns
+                if unreadable.contains(channel.id) {
+                    // Memory holds only the part that could be read. Keep the rest from disk
+                    // or fail this save and leave the committed pages alone.
+                    let found = gather(old, channel: channel.id, from: decode(old))
+                    guard !found.unreadable else { throw CocoaError(.fileReadNoPermission) }
+                    for id in found.damaged { _ = try preserve(url(id)) }
+                    let present = Set(turns.map(\.id))
+                    turns = found.turns.filter { !present.contains($0.id) } + turns
+                    readable.insert(channel.id)
+                } else if let previous = committedTurns[channel.id], Self.turnsUnchanged(turns, previous) {
+                    references[channel.id] = old
+                    nextTurns[channel.id] = previous
                     for id in old {
                         if let page = cache[id] { next[id] = page }
                     }
                     index.pages.append(old)
-                    nextSummaries[channel.id] = summaries[channel.id] ?? Self.summarize(channel)
+                    nextSummaries[channel.id] = summaries[channel.id] ?? Self.summarize(turns)
                     continue
                 }
                 var ids = [UUID]()
-                for offset in stride(from: 0, to: turnsToWrite.count, by: pageSize) {
-                    let end = min(offset + pageSize, turnsToWrite.count)
-                    let slice = turnsToWrite[offset..<end]
+                for offset in stride(from: 0, to: turns.count, by: pageSize) {
+                    let end = min(offset + pageSize, turns.count)
+                    let slice = turns[offset..<end]
                     if ids.count < old.count, let page = cache[old[ids.count]],
                         page.offset == offset, page.turns.elementsEqual(slice)
                     {
@@ -800,11 +876,9 @@ final class Archive: @unchecked Sendable {
                     }
                 }
                 references[channel.id] = ids
-                nextTurns[channel.id] = turnsToWrite
+                nextTurns[channel.id] = turns
                 index.pages.append(ids)
-                var summarizedChannel = channel
-                summarizedChannel.turns = turnsToWrite
-                nextSummaries[channel.id] = Self.summarize(summarizedChannel)
+                nextSummaries[channel.id] = Self.summarize(turns)
             }
             index.summaries = nextSummaries
             let indexData = try encoder.encode(index)
@@ -819,32 +893,27 @@ final class Archive: @unchecked Sendable {
             for id in staged { try? fs.removeItem(at: url(id)) }
             throw error
         }
-        let retainedUnloaded = Set(nextUnloaded.values.flatMap { $0 })
-        for id in cache.keys where next[id] == nil && !retainedUnloaded.contains(id) {
+        // Remove only pages the previous index named and the new one does not.
+        let retained = Set(references.values.joined())
+        var replaced = Set(cache.keys)
+        for ids in committed.values { replaced.formUnion(ids) }
+        for id in replaced where !retained.contains(id) {
             try? fs.removeItem(at: url(id))
-        }
-        // Also remove pages for channels that were deleted while unloaded.
-        let retainedAll = Set(references.values.flatMap { $0 })
-        for ids in unloaded.values {
-            for id in ids where !retainedAll.contains(id) {
-                try? fs.removeItem(at: url(id))
-            }
         }
         cache = next
         committed = references
         committedTurns = nextTurns
-        unloaded = nextUnloaded
         summaries = nextSummaries
+        unreadable = unreadable.subtracting(readable).intersection(references.keys)
     }
 
+    /// Only a clean load calls this. Pages of deferred channels are named by `committed`.
     private func removeOrphans() {
         let fs = FileManager.default
         guard let names = try? fs.contentsOfDirectory(atPath: directory.path) else { return }
-        let retainedUnloaded = Set(unloaded.values.flatMap { $0 })
+        let retained = Set(committed.values.joined())
         for name in names where name.hasSuffix(".json") {
-            if let id = UUID(uuidString: String(name.dropLast(5))),
-                cache[id] == nil && !retainedUnloaded.contains(id)
-            {
+            if let id = UUID(uuidString: String(name.dropLast(5))), !retained.contains(id) {
                 try? fs.removeItem(at: url(id))
             }
         }

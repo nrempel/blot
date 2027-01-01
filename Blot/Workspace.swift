@@ -65,7 +65,8 @@ struct Workspace: Codable {
                 }
             }
             var foundTarget = channel.target == nil
-            for turn in channel.turns {
+            // Deferred history was quiet when saved and is checked when it loads.
+            for turn in channel.liveTurns {
                 guard seenDestinations.insert(turn.id).inserted else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
@@ -76,7 +77,7 @@ struct Workspace: Codable {
                     if !foundTarget && worker.id == channel.target { foundTarget = true }
                 }
             }
-            guard foundTarget else { throw CocoaError(.fileReadCorruptFile) }
+            guard foundTarget || channel.recipient != nil else { throw CocoaError(.fileReadCorruptFile) }
         }
         for i in channels.indices {
             channels[i].pauseRunning()
@@ -112,7 +113,7 @@ struct Workspace: Codable {
         _ id: UUID, generation: UUID, reading: WorkerRoute? = nil, reviewingUpdates: UUID? = nil,
         _ change: (inout Worker) -> Void
     ) -> Bool {
-        for i in channels.indices {
+        for i in channels.indices where !channels[i].turnsDeferred {
             for j in channels[i].turns.indices {
                 guard
                     let k = channels[i].turns[j].workers.firstIndex(where: {
@@ -248,8 +249,17 @@ struct Channel: Codable, Identifiable {
         parkedDrafts = pending.isEmpty ? nil : pending
     }
 
-    var turns: [Turn] = []
+    @History var turns: [Turn] = []
+    /// The last saved line of deferred history. Only shown while the history is deferred.
     var cachedPreview: String?
+    /// The archive still holds this history. Reading `turns` loads it.
+    var turnsDeferred: Bool { $turns != nil }
+    /// Only for scans of running, blocked or paused work, which deferred history never contains.
+    var liveTurns: [Turn] { turnsDeferred ? [] : turns }
+    mutating func deferTurns(_ source: History.Deferred, preview: String) {
+        _turns = History(deferred: source)
+        cachedPreview = preview
+    }
     var repo: String?
     var selection: SourceSelection?
     var repositoryCheck: RepositoryCheck?
@@ -414,14 +424,14 @@ struct Channel: Codable, Identifiable {
         return nil
     }
     var blocked: Worker? {
-        for turn in turns {
+        for turn in liveTurns {
             for worker in turn.workers where worker.phase == .blocked { return worker }
         }
         return nil
     }
     var runningCount: Int {
         var count = 0
-        for turn in turns {
+        for turn in liveTurns {
             for worker in turn.workers where worker.phase == .running { count += 1 }
         }
         return count
@@ -439,19 +449,24 @@ struct Channel: Codable, Identifiable {
                 }
             }
         }
-        for turn in turns {
+        for turn in liveTurns {
             if let running = turn.workers.first(where: { $0.phase == .running }) {
                 return "Working · " + running.title
             }
         }
-        if let last = turns.last {
-            return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
-        }
-        return cachedPreview ?? "Start a conversation"
+        if turnsDeferred, let cachedPreview { return cachedPreview }
+        return Self.lastLine(turns) ?? "Start a conversation"
+    }
+
+    /// The part of a preview that depends only on history. Drafts and notices are never cached.
+    static func lastLine(_ turns: [Turn]) -> String? {
+        guard let last = turns.last else { return nil }
+        return last.workers.last.flatMap { $0.answer.isEmpty ? nil : $0.answer } ?? last.prompt
     }
 
     mutating func pauseRunning(except allowed: Set<UUID> = []) {
         if repositoryCheck?.active == true { repositoryCheck?.stage = .paused }
+        guard !turnsDeferred else { return }
         for i in turns.indices {
             for j in turns[i].workers.indices
             where turns[i].workers[j].phase == .running && !allowed.contains(turns[i].workers[j].id) {
@@ -1119,6 +1134,73 @@ struct RunningTask: Identifiable, Hashable {
             result.generation == generation, result.phase == .finished, !result.answer.isEmpty
         else { return nil }
         return route
+    }
+}
+
+/// A channel's turns, either in memory or still held by the archive that loaded the channel.
+/// Reading deferred turns loads them, so no reader can mistake unloaded history for an empty
+/// channel. Saving a channel that is still deferred keeps its committed pages as they are.
+@propertyWrapper
+struct History: Codable, Sendable {
+    final class Deferred: @unchecked Sendable {
+        /// The archive that holds the pages. Another archive must read the turns to save them.
+        let owner: AnyObject
+        private let lock = NSLock()
+        private var cached: [Turn]?
+        private let load: @Sendable () -> (turns: [Turn], complete: Bool)
+
+        init(owner: AnyObject, load: @escaping @Sendable () -> (turns: [Turn], complete: Bool)) {
+            self.owner = owner
+            self.load = load
+        }
+
+        /// An incomplete read is never cached, so a later read can see the whole history.
+        func turns() -> [Turn] {
+            lock.lock()
+            defer { lock.unlock() }
+            if let cached { return cached }
+            let result = load()
+            if result.complete { cached = result.turns }
+            return result.turns
+        }
+    }
+
+    private var loaded: [Turn]
+    private var source: Deferred?
+
+    init(wrappedValue: [Turn]) {
+        loaded = wrappedValue
+    }
+
+    init(deferred: Deferred) {
+        loaded = []
+        source = deferred
+    }
+
+    var wrappedValue: [Turn] {
+        get { source?.turns() ?? loaded }
+        set {
+            loaded = newValue
+            source = nil
+        }
+        _modify {
+            if let source {
+                loaded = source.turns()
+                self.source = nil
+            }
+            yield &loaded
+        }
+    }
+
+    var projectedValue: Deferred? { source }
+
+    init(from decoder: Decoder) throws {
+        loaded = try decoder.singleValueContainer().decode([Turn].self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
     }
 }
 
@@ -2724,7 +2806,7 @@ extension Workspace {
             if let docs = channel.docsAttention(owner: owner) { result.append(docs) }
             if let page = channel.pageAttention(owner: owner) { result.append(page) }
             if let review = channel.repositoryAttention(owner: owner) { result.append(review) }
-            for (index, turn) in channel.turns.enumerated() {
+            for (index, turn) in channel.liveTurns.enumerated() {
                 var tasks: [ActiveAssignment.TaskRow] = []
                 for worker in turn.workers {
                     guard worker.phase == .running || worker.phase == .blocked || worker.phase == .paused

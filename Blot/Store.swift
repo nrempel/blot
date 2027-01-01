@@ -527,33 +527,31 @@ final class Store: ObservableObject {
         scheduleSave()
     }
 
+    /// Reading deferred history loads it. Do that where a pause is expected, such as
+    /// opening a channel, and report damage or a failed read found on the way.
     func ensureChannelLoaded(_ id: UUID) {
-        guard let archive, archive.hasUnloadedChannels,
-            let index = state.channels.firstIndex(where: { $0.id == id }),
-            state.channels[index].turns.isEmpty,
-            let (turns, report) = archive.loadTurns(for: id)
-        else { return }
-        state.channels[index].turns = turns
-        state.channels[index].cachedPreview = nil
-        if let report {
-            recoveryReport = report
-            issue = "Recovered this channel after a storage error. A backup of the bad file was kept."
-        }
+        guard let channel = state.channels.first(where: { $0.id == id }), channel.turnsDeferred else { return }
+        _ = channel.turns
+        reportStorageNotices(channelOnly: true)
     }
 
-    func ensureAllChannelsLoaded() {
-        guard let archive, archive.hasUnloadedChannels else { return }
-        let (hydrated, report) = archive.loadAllUnloaded()
-        guard !hydrated.isEmpty else { return }
-        for i in state.channels.indices {
-            if let turns = hydrated[state.channels[i].id] {
-                state.channels[i].turns = turns
-                state.channels[i].cachedPreview = nil
-            }
-        }
-        if let report {
+    func ensureChannelsLoaded(where included: (Channel) -> Bool) {
+        let pending = state.channels.filter { $0.turnsDeferred && included($0) }
+        guard !pending.isEmpty else { return }
+        for channel in pending { _ = channel.turns }
+        reportStorageNotices(channelOnly: false)
+    }
+
+    private func reportStorageNotices(channelOnly: Bool) {
+        guard let notices = archive?.drainNotices() else { return }
+        if let report = notices.recovery {
             recoveryReport = report
-            issue = "Recovered your workspace after a storage error. A backup of the bad file was kept."
+            issue =
+                channelOnly
+                ? "Recovered this channel after a storage error. A backup of the bad file was kept."
+                : "Recovered your workspace after a storage error. A backup of the bad file was kept."
+        } else if notices.unreadable {
+            issue = "Some earlier messages couldn’t be read right now. They are still saved. Try again after unlocking."
         }
     }
 

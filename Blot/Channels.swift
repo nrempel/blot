@@ -116,7 +116,8 @@ struct Channels: View {
             )
             .onChange(of: query) { _, value in
                 if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    store.ensureAllChannelsLoaded()
+                    // Search reads only channels that allow it. Load those once, before typing continues.
+                    store.ensureChannelsLoaded(where: \.allowsSidebarSearch)
                 }
             }
             .toolbar {

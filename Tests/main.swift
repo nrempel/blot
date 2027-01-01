@@ -13,6 +13,7 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
 
 // Storage work can rerun its own checks alone: .build/check --storage
 if CommandLine.arguments.contains("--storage") {
+    setvbuf(stdout, nil, _IOLBF, 0)
     try StorageChecks.run()
     exit(EXIT_SUCCESS)
 }
