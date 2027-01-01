@@ -1542,3 +1542,11 @@ The local suite exercised 429 and 503 responses, an immediate second attempt, re
 If Safari provides a nonempty highlight, the script offers a bounded selection from one visible article block. It skips unsupported selections instead of widening them to the article. Blocks containing hidden descendants are omitted. The extension still defaults to link only.
 
 Local Swift checks passed for relaunch, changed and duplicate drafts, workspace isolation, an occupied inbox and a hostile article excerpt. All 19 host tests, lint, Swift parsing and project checks passed. Tests/article.py passed in Chromium with a local page, including hidden and editable content, an oversize selection and a Unicode selection. The [device checks](device-checks.md) still need Safari, App Group entitlements, large type and VoiceOver. No hosted tour.
+
+## Keep the requested time when revisiting a result
+
+[Native build](https://github.com/nrempel/blot/actions/runs/53134128056) and [portable checks](https://github.com/nrempel/blot/actions/runs/53134129352) passed on 36f6d52 including the share extension changes.
+
+Weekly phrases now carry an explicit clock time and optional region or UTC into the existing version review. The review shows the next alert in both zones when they differ. A spring-forward gap must not permanently shift the time in the picker. The notification still opens the saved request for review. No model or network work is scheduled.
+
+Local scripts/test.sh, Swift parsing, lint and project checks passed. Cases cover noon, midnight, AM/PM, 24-hour times, invalid input, mismatched zones and a missing Sunday wall time. Verify cross-day previews, delivery and VoiceOver in the next combined device review. No new hosted Mac run.

@@ -356,7 +356,13 @@ extension HistoryChecks {
         let text = proposal.text(for: worker)
         assert(text == "Check\n\nKeep it short")
         for text in [
-            "Do this every day", "Run this every Friday at noon", "Do this every Friday?",
+            "Do this every day", "Run this every Friday at 5",
+            "Run this every Friday at 5:00", "Run this every Friday at 13 PM",
+            "Run this every Friday at 5 pm in CST", "Run this every Friday at 5 pm in Earth/Moon",
+            "Do this every Friday at 24:00", "Do this every Friday at 09:60",
+            "Do this every Friday at 1:2 pm", "Do this every Friday at 00 am",
+            "Do this every Friday at pm", "Do this every Friday at 4 PM and email it",
+            "Do this every Friday?",
             "Remind me to do this every Thursday and Monday", "Do this every Friday and send it",
         ] {
             store.channel.draft = text
@@ -371,6 +377,28 @@ extension HistoryChecks {
         assert(weekly.suggestion(after: friday.addingTimeInterval(-1), zone: zone) == friday)
         let nextFriday = weekly.suggestion(after: friday, zone: zone)!
         assert(nextFriday == clock.date(from: "2026-03-13T16:00:00Z"))
+        for (time, hour, minute) in [
+            ("noon", 12, 0), ("Midnight", 0, 0), ("12 AM", 0, 0), ("12:05pm", 12, 5),
+            ("9am", 9, 0), ("2:45 PM", 14, 45), ("23:59", 23, 59), ("00:00", 0, 0),
+        ] {
+            store.channel.draft = "Run this every Friday at " + time
+            let timed = store.weeklyRevisit!
+            assert(timed.hour == hour && timed.minute == minute && timed.timeZone == nil)
+        }
+        store.channel.draft =
+            "Do this every Friday at 9 AM in America/Los_Angeles. Only bother me if something changed."
+        let pacific = store.weeklyRevisit!
+        let utc = TimeZone(secondsFromGMT: 0)!
+        assert(pacific.timeZone == zone && pacific.suggestion(after: friday, zone: utc) == nextFriday)
+        store.channel.draft = "Do this every Friday at 18:45 in UTC"
+        assert(
+            store.weeklyRevisit!.suggestion(after: friday, zone: zone)
+                == clock.date(from: "2026-03-06T18:45:00Z"))
+        store.channel.draft = "Remind me to do this every Sunday at 2:30 am"
+        assert(
+            store.weeklyRevisit!.suggestion(after: friday, zone: zone)
+                == clock.date(from: "2026-03-15T09:30:00Z"))
+        store.channel.draft = weekly.draft
         let parts = ReminderSchedule(date: nextFriday, weekly: true, zone: zone).components
         assert(parts.weekday == 6 && parts.hour == 9 && parts.minute == 0 && parts.timeZone == zone)
         store.channel.passage = try Passage(name: "Note", bytes: Data("Keep".utf8))

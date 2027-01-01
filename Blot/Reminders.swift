@@ -156,6 +156,7 @@ struct ReminderSheet: View {
         self.previewOnly = previewOnly
         let now = Date()
         let suggested = proposal?.suggestion(after: now, zone: .current)
+        _zone = State(initialValue: proposal?.timeZone ?? .current)
         _weekly = State(initialValue: proposal != nil)
         _day = State(initialValue: proposal?.weekday)
         _date = State(
@@ -248,7 +249,13 @@ struct ReminderSheet: View {
                         DatePicker("Remind me", selection: $date, in: Date.now...)
                             .environment(\.timeZone, zone)
                     }
-                    Text(zone.identifier).foregroundStyle(.secondary)
+                    LabeledContent("Time zone", value: zone.identifier)
+                    if zone != TimeZone.current, let next = trigger.nextTriggerDate() {
+                        LabeledContent("On this iPhone") {
+                            Text(next, format: .dateTime.weekday().month().day().hour().minute().timeZone())
+                                .environment(\.timeZone, TimeZone.current)
+                        }
+                    }
                 } footer: {
                     if weekly && version != nil {
                         Text("You’ll get a reminder every week, even if nothing changed.")

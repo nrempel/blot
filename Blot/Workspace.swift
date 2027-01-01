@@ -2906,6 +2906,9 @@ struct WeeklyRevisit: Identifiable, Equatable {
     let sample: Revisit
     let draft: String
     let weekday: Int
+    let hour: Int
+    let minute: Int
+    let timeZone: TimeZone?
     var id: UUID { sample.id }
 
     init?(sample: Revisit, draft: String) {
@@ -2920,19 +2923,71 @@ struct WeeklyRevisit: Identifiable, Equatable {
         guard
             let prefix = ["do this every ", "remind me to do this every ", "run this every "]
                 .first(where: { phrase.hasPrefix($0) }),
-            let index = days.firstIndex(of: String(phrase.dropFirst(prefix.count)))
+            let day = phrase.dropFirst(prefix.count).split(separator: " ").first,
+            let index = days.firstIndex(of: String(day))
         else { return nil }
+        let suffix = phrase.dropFirst(prefix.count + day.count)
+        var clock = (9, 0)
+        var zone: TimeZone?
+        if !suffix.isEmpty {
+            guard suffix.hasPrefix(" at ") else { return nil }
+            let parts = suffix.dropFirst(4).components(separatedBy: " in ")
+            guard parts.count <= 2, let parsed = Self.parseClock(parts[0]) else { return nil }
+            clock = parsed
+            if parts.count == 2 {
+                // Short zone names like CST have different meanings around the world.
+                let name = parts[1]
+                if name == "utc" {
+                    zone = TimeZone(secondsFromGMT: 0)
+                } else {
+                    guard name.contains("/"),
+                        let identifier = TimeZone.knownTimeZoneIdentifiers.first(where: {
+                            $0.lowercased() == name
+                        }), let region = TimeZone(identifier: identifier)
+                    else { return nil }
+                    zone = region
+                }
+            }
+        }
         self.sample = sample
         self.draft = draft
         weekday = index + 1
+        (hour, minute) = clock
+        timeZone = zone
+    }
+
+    private static func parseClock(_ text: String) -> (Int, Int)? {
+        if text == "noon" { return (12, 0) }
+        if text == "midnight" { return (0, 0) }
+        let suffix = ["am", "pm"].first { text.hasSuffix($0) }
+        var digits = text.dropLast(suffix == nil ? 0 : 2)
+        if suffix != nil, digits.last == " " { digits.removeLast() }
+        let fields = digits.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count <= 2, fields[0].count <= 2,
+            fields.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+            let hour = Int(fields[0])
+        else { return nil }
+        var minute = 0
+        if fields.count == 2 {
+            guard fields[1].count == 2, let value = Int(fields[1]), value < 60 else { return nil }
+            minute = value
+        }
+        if let suffix {
+            guard (1...12).contains(hour) else { return nil }
+            return (hour % 12 + (suffix == "pm" ? 12 : 0), minute)
+        }
+        guard fields.count == 2, fields[0].count == 2, hour < 24 else { return nil }
+        return (hour, minute)
     }
 
     func suggestion(after now: Date, zone: TimeZone) -> Date? {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
+        calendar.timeZone = timeZone ?? zone
+        // The picker derives every week's wall time from this date. A nonexistent
+        // spring-forward time must never shift all future reminders to 3 AM.
         return calendar.nextDate(
-            after: now, matching: DateComponents(hour: 9, minute: 0, second: 0, weekday: weekday),
-            matchingPolicy: .nextTime)
+            after: now, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
+            matchingPolicy: .strict)
     }
 }
 
