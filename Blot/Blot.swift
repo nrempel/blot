@@ -12,6 +12,7 @@ struct BlotApp: App {
 
     var body: some Scene {
         let workspace = hub
+        let connections = github
         return WindowGroup {
             let store = hub.current
             Group {
@@ -70,7 +71,7 @@ struct BlotApp: App {
             .modifier(IntentScene(store: store))
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
-            await PublicRefresh.run(workspace)
+            await PublicRefresh.run(workspace, github: connections)
         }
     }
 }
@@ -150,9 +151,11 @@ private struct IntentScene: ViewModifier {
         } catch { store.issue = error.localizedDescription }
     }
 
-    static func run(_ workspace: WorkspaceHub) async {
+    static func run(_ workspace: WorkspaceHub, github: GitHubConnections) async {
         let store = workspace.current
         guard store.historyAvailable else { return }
+        // A cold background wake has no view yet. Bound channels must still be skipped.
+        github.follow(store)
         defer { if workspace.current === store { schedule(store) } }
         await store.refreshPublicHistory(available: {
             workspace.current === store && UIApplication.shared.isProtectedDataAvailable

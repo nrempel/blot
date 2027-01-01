@@ -347,6 +347,9 @@ final class Store: ObservableObject {
         #endif
     }
 
+    /// Set by the app from the channel's GitHub binding. Store reads are anonymous only.
+    var usesPrivateGitHub: (UUID) -> Bool = { _ in false }
+
     var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in
         #if os(iOS)
             try await ReminderDelegate.post(notice)
@@ -2746,6 +2749,12 @@ final class Store: ObservableObject {
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
+        // These reads are anonymous. A channel bound to a GitHub account never falls back to them.
+        guard !usesPrivateGitHub(destination) else {
+            throw Problem(
+                "This channel uses a private GitHub account. Preview commits from Public GitHub in the + menu, or choose None under Private GitHub in channel settings to check without an account."
+            )
+        }
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
             !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),

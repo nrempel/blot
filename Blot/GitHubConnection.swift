@@ -55,7 +55,7 @@ struct GitHubGrant: Codable, Equatable {
 
 enum GitHubFailure: Error, Equatable, LocalizedError {
     case notConfigured, declined, codeExpired, registration, expired, disconnected, forbidden,
-        unavailable, invalidResponse
+        unavailable, invalidResponse, storage, unreadable, keychain
     case noAccess(String)
     case rateLimited(Date?)
     case wrongAccount(expected: String, received: String)
@@ -75,6 +75,12 @@ enum GitHubFailure: Error, Equatable, LocalizedError {
             return "GitHub refused this read. An organization policy or SSO may block Blot. Nothing was attached."
         case .unavailable: return "GitHub is unavailable. Try again later or paste changes."
         case .invalidResponse: return "GitHub returned an unexpected response. Nothing was saved."
+        case .storage:
+            return "Couldn’t save GitHub connections on this iPhone. Nothing changed. Free up space and try again."
+        case .unreadable:
+            return "Blot couldn’t read its saved GitHub connections. Nothing was changed. Try again, or remove saved GitHub access in channel settings."
+        case .keychain:
+            return "Couldn’t save renewed GitHub access to Keychain. Reconnect to read private commits."
         case .noAccess(let login):
             return "@" + login
                 + " can’t read this repository. It may not exist, or Blot isn’t allowed there. Check the name or choose repositories on GitHub."
@@ -163,12 +169,29 @@ struct GitHubDeviceFlow {
         while true {
             try await sleep(.seconds(interval))
             guard now() < code.expires else { throw GitHubFailure.codeExpired }
-            let json = try await post(
-                GitHubRegistration.token,
-                [
-                    ("client_id", clientID), ("device_code", code.device.value),
-                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                ])
+            let json: [String: Any]
+            do {
+                json = try await post(
+                    GitHubRegistration.token,
+                    [
+                        ("client_id", clientID), ("device_code", code.device.value),
+                        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                    ])
+            } catch let failure as GitHubFailure {
+                // Approval happens in another app. A dropped or throttled poll
+                // must not discard a code the person is still entering.
+                switch failure {
+                case .unavailable: continue
+                case .rateLimited(let until):
+                    let wait = until.map { Int($0.timeIntervalSince(now()).rounded(.up)) } ?? interval + 5
+                    interval = min(max(interval, wait), 120)
+                    continue
+                default: throw failure
+                }
+            } catch let error as URLError where error.code != .cancelled {
+                try Task.checkCancellation()
+                continue
+            }
             switch json["error"] as? String {
             case nil: return try grant(json)
             case "authorization_pending": continue
@@ -229,34 +252,71 @@ struct GitHubAccount: Codable, Identifiable, Equatable {
     var login: String
     var connected: Date
     var needsReconnect: Bool?
+    /// The local workspace that connected it. Other workspaces never see or use it.
+    var owner: UUID?
+    /// Disconnected, but its Keychain item could not be deleted yet.
+    var removing: Bool?
+}
+
+extension GitHubDeviceFlow.Code {
+    /// The code authorizes a grant. A copy stays on this device and expires with the code.
+    var pasteboard: (text: String, localOnly: Bool, expires: Date) { (user, true, expires) }
 }
 
 protocol GitHubVault: AnyObject {
     func load(_ account: UUID) throws -> GitHubGrant?
     func save(_ grant: GitHubGrant, for account: UUID) throws
     func remove(_ account: UUID) throws
+    /// Every account with a saved grant, including ones no record points to.
+    func stored() throws -> [UUID]
 }
 
 final class MemoryGitHubVault: GitHubVault {
     var grants = [UUID: GitHubGrant]()
     var failRemoval = false
+    var failSave = false
+    func stored() throws -> [UUID] { Array(grants.keys) }
     func load(_ account: UUID) throws -> GitHubGrant? { grants[account] }
-    func save(_ grant: GitHubGrant, for account: UUID) throws { grants[account] = grant }
+    func save(_ grant: GitHubGrant, for account: UUID) throws {
+        if failSave { throw Problem("Couldn’t save GitHub access to Keychain.") }
+        grants[account] = grant
+    }
     func remove(_ account: UUID) throws {
-        grants[account] = nil
         if failRemoval { throw Problem("Couldn’t clear Keychain.") }
+        grants[account] = nil
     }
 }
 
 #if canImport(Security)
     /// One generic password per GitHub connection, separate from ChatGPT registrations.
     final class KeychainGitHubVault: GitHubVault {
+        /// Follows the build's bundle identifier so forks keep their own items.
+        static let service = (Bundle.main.bundleIdentifier ?? "blot") + ".github"
+
         private func query(_ account: UUID) -> [String: Any] {
             [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "com.nrempel.blot.github",
+                kSecAttrService as String: Self.service,
                 kSecAttrAccount as String: account.uuidString,
             ]
+        }
+
+        func stored() throws -> [UUID] {
+            let lookup: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: Self.service,
+                kSecMatchLimit as String: kSecMatchLimitAll,
+                kSecReturnAttributes as String: true,
+            ]
+            var value: CFTypeRef?
+            let status = SecItemCopyMatching(lookup as CFDictionary, &value)
+            if status == errSecItemNotFound { return [] }
+            guard status == errSecSuccess, let items = value as? [[String: Any]] else {
+                throw Problem("Unlock Keychain to use GitHub.")
+            }
+            return items.compactMap {
+                ($0[kSecAttrAccount as String] as? String).flatMap(UUID.init(uuidString:))
+            }
         }
 
         func load(_ account: UUID) throws -> GitHubGrant? {
@@ -297,9 +357,16 @@ final class MemoryGitHubVault: GitHubVault {
 /// closure that adds authorization to fixed read-only API requests.
 @MainActor
 final class GitHubConnections: ObservableObject {
+    /// A channel uses one account, within the workspace that chose it.
+    struct Link: Codable, Equatable {
+        let owner: UUID?
+        let channel: UUID
+        let account: UUID
+    }
+
     struct Stored: Codable {
         var accounts: [GitHubAccount] = []
-        var bindings: [UUID: UUID] = [:]
+        var links: [Link] = []
     }
 
     struct Pending: Equatable {
@@ -317,44 +384,72 @@ final class GitHubConnections: ObservableObject {
         fileprivate let generation: UUID
     }
 
-    @Published private(set) var accounts: [GitHubAccount]
-    @Published private(set) var bindings: [UUID: UUID]
+    typealias Save = (Data, URL) throws -> Void
+
+    /// Accounts of every local workspace. Views and reads use `accounts`.
+    @Published private var everyAccount: [GitHubAccount]
+    @Published private var links: [Link]
+    @Published private(set) var owner: UUID?
     @Published private(set) var pending: Pending?
+    /// The last change could not be written. Shown until a later save succeeds.
+    @Published private(set) var storageProblem: String?
+    /// The saved list exists but could not be read. Nothing is changed or
+    /// cleaned up until it loads or the person removes saved access.
+    @Published private(set) var unreadable = false
     let clientID: String?
     let fictional: Bool
     private let vault: GitHubVault
     private let file: URL?
+    private let save: Save
     private let read: GitHubDeviceFlow.Read
     private let sleep: GitHubDeviceFlow.Sleep
     private let now: () -> Date
+    private var workspace: String?
     private var generations = [UUID: UUID]()
     private var refreshing = [UUID: Task<GitHubGrant, Error>]()
 
     init(
-        clientID: String?, vault: GitHubVault, file: URL?,
+        clientID: String?, vault: GitHubVault, file: URL?, owner: UUID? = nil,
         read: @escaping GitHubDeviceFlow.Read = { try await NoRedirect.session.data(for: $0) },
         sleep: @escaping GitHubDeviceFlow.Sleep = { try await Task.sleep(for: $0) },
-        now: @escaping () -> Date = Date.init, fictional: Bool = false, stored: Stored? = nil
+        now: @escaping () -> Date = Date.init, fictional: Bool = false, stored: Stored? = nil,
+        save: @escaping Save = GitHubConnections.write
     ) {
         self.clientID = clientID
         self.vault = vault
         self.file = file
+        self.owner = owner
+        self.save = save
         self.read = read
         self.sleep = sleep
         self.now = now
         self.fictional = fictional
-        let saved =
-            stored ?? file.flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
-        accounts = saved.accounts
-        bindings = saved.bindings.filter { _, account in saved.accounts.contains { $0.id == account } }
-        for account in accounts { generations[account.id] = UUID() }
+        everyAccount = stored?.accounts ?? []
+        links = stored?.links ?? []
+        if stored == nil { load() }
+        tidy()
+    }
+
+    nonisolated static func write(_ data: Data, to file: URL) throws {
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     var configured: Bool { clientID != nil }
 
+    /// Accounts connected in the current workspace.
+    var accounts: [GitHubAccount] { everyAccount.filter { $0.owner == owner } }
+
+    /// Explicit channel choices in the current workspace.
+    var bindings: [UUID: UUID] {
+        var result = [UUID: UUID]()
+        for link in links where link.owner == owner { result[link.channel] = link.account }
+        return result
+    }
+
     func account(for channel: UUID) -> GitHubAccount? {
-        bindings[channel].flatMap { id in accounts.first { $0.id == id } }
+        bindings[channel].flatMap { id in accounts.first { $0.id == id && $0.removing != true } }
     }
 
     func lease(for channel: UUID) -> Lease? {
@@ -370,17 +465,132 @@ final class GitHubConnections: ObservableObject {
 
     /// Still the channel's account and grant. Rows read before access expired stay usable.
     private func isBound(_ lease: Lease) -> Bool {
-        bindings[lease.channel] == lease.account && generations[lease.account] == lease.generation
+        account(for: lease.channel)?.id == lease.account && generations[lease.account] == lease.generation
     }
 
-    func bind(_ channel: UUID, to account: UUID?) {
+    func bind(_ channel: UUID, to account: UUID?) throws {
+        guard !unreadable else { throw GitHubFailure.unreadable }
         if let account {
-            guard accounts.contains(where: { $0.id == account }) else { return }
-            bindings[channel] = account
-        } else {
-            bindings[channel] = nil
+            guard accounts.contains(where: { $0.id == account && $0.removing != true }) else { return }
         }
-        persist()
+        let owner = owner
+        try commit { next in
+            next.links.removeAll { $0.owner == owner && $0.channel == channel }
+            if let account { next.links.append(Link(owner: owner, channel: channel, account: account)) }
+        }
+    }
+
+    // MARK: Workspaces and storage
+
+    /// Connections belong to one local workspace. Switching stops pending
+    /// approvals and reads, and hides the other workspace's accounts.
+    /// A workspace gets its owner at ChatGPT sign-in. Accounts connected
+    /// before that move with it. They never move to a different workspace.
+    func use(owner next: UUID?, workspace: String) {
+        guard !fictional else { return }
+        defer { self.workspace = workspace }
+        guard next != owner else { return }
+        if workspace == self.workspace, owner == nil, let next, !unreadable {
+            do {
+                try commit { stored in
+                    stored.accounts = stored.accounts.map { account in
+                        var account = account
+                        if account.owner == nil { account.owner = next }
+                        return account
+                    }
+                    stored.links = stored.links.map {
+                        $0.owner == nil ? Link(owner: next, channel: $0.channel, account: $0.account) : $0
+                    }
+                }
+            } catch { return }
+        }
+        pending = nil
+        owner = next
+    }
+
+    /// Anonymous reads are refused for a bound channel, and for every channel
+    /// while the saved bindings can't be read.
+    func blocksAnonymous(_ channel: UUID) -> Bool { unreadable || bindings[channel] != nil }
+
+    /// Forget choices for channels that no longer exist in this workspace.
+    func prune(keeping channels: Set<UUID>) {
+        let owner = owner
+        guard !unreadable, links.contains(where: { $0.owner == owner && !channels.contains($0.channel) })
+        else { return }
+        try? commit { next in next.links.removeAll { $0.owner == owner && !channels.contains($0.channel) } }
+    }
+
+    private func load() {
+        guard let file, !fictional, FileManager.default.fileExists(atPath: file.path) else {
+            unreadable = false
+            return
+        }
+        do {
+            let saved = try JSONDecoder().decode(Stored.self, from: Data(contentsOf: file))
+            everyAccount = saved.accounts
+            links = saved.links.filter { link in
+                saved.accounts.contains { $0.id == link.account && $0.owner == link.owner }
+            }
+            unreadable = false
+        } catch {
+            // Never treat an unreadable list as empty: that would drop accounts
+            // and bindings silently and overwrite them on the next change.
+            unreadable = true
+        }
+    }
+
+    /// Try the saved list again, for example after the device unlocks.
+    func reload() {
+        guard unreadable else { return }
+        load()
+        tidy()
+    }
+
+    /// The explicit way out of an unreadable list: delete every saved grant
+    /// and start empty. Nothing is removed unless this succeeds in Keychain.
+    func reset() throws {
+        pending = nil
+        for task in refreshing.values { task.cancel() }
+        refreshing = [:]
+        generations = [:]
+        for id in try vault.stored() { try vault.remove(id) }
+        try persist(Stored())
+        everyAccount = []
+        links = []
+        unreadable = false
+    }
+
+    /// Finish interrupted disconnects and delete grants no account record
+    /// points to, such as ones left by a reinstall.
+    func tidy() {
+        for account in everyAccount where generations[account.id] == nil && account.removing != true {
+            generations[account.id] = UUID()
+        }
+        guard !unreadable, !fictional else { return }
+        for account in everyAccount where account.removing == true { try? finishRemoval(account.id) }
+        guard let saved = try? vault.stored() else { return }
+        let known = Set(everyAccount.map(\.id))
+        for id in saved where !known.contains(id) { try? vault.remove(id) }
+    }
+
+    private func persist(_ next: Stored) throws {
+        guard let file, !fictional else { return }
+        do {
+            try save(try JSONEncoder().encode(next), file)
+            storageProblem = nil
+        } catch {
+            storageProblem = GitHubFailure.storage.errorDescription
+            throw GitHubFailure.storage
+        }
+    }
+
+    /// Disk first, then memory. A failed save changes nothing.
+    private func commit(_ change: (inout Stored) -> Void) throws {
+        var next = Stored(accounts: everyAccount, links: links)
+        change(&next)
+        try persist(next)
+        everyAccount = next.accounts
+        links = next.links
     }
 
     // MARK: Connecting
@@ -392,8 +602,11 @@ final class GitHubConnections: ObservableObject {
     @discardableResult
     func connect(reconnecting: UUID? = nil, channel: UUID? = nil) async throws -> GitHubAccount {
         guard let clientID else { throw GitHubFailure.notConfigured }
+        guard !unreadable else { throw GitHubFailure.unreadable }
         let expected = reconnecting.flatMap { id in accounts.first { $0.id == id } }
         if reconnecting != nil && expected == nil { throw GitHubFailure.disconnected }
+        let owner = owner
+        let chosen = channel.flatMap { bindings[$0] }
         let attempt = Pending(reconnecting: reconnecting, channel: channel)
         pending = attempt
         defer { if pending?.id == attempt.id { pending = nil } }
@@ -411,27 +624,44 @@ final class GitHubConnections: ObservableObject {
         let grant = try await flow.poll(code)
         guard pending?.id == attempt.id else { throw CancellationError() }
         let (userID, login) = try await identify(grant.access)
-        guard pending?.id == attempt.id else { throw CancellationError() }
+        guard pending?.id == attempt.id, self.owner == owner else { throw CancellationError() }
         if let expected, expected.userID != userID {
             throw GitHubFailure.wrongAccount(expected: expected.login, received: login)
         }
-        var record =
-            expected ?? accounts.first { $0.userID == userID }
-            ?? GitHubAccount(id: UUID(), userID: userID, login: login, connected: now())
+        let existing =
+            reconnecting.map { id in accounts.first { $0.id == id } } ?? accounts.first { $0.userID == userID }
+        if reconnecting != nil && existing == nil { throw GitHubFailure.disconnected }
+        var record = existing ?? GitHubAccount(id: UUID(), userID: userID, login: login, connected: now())
         record.login = login
         record.connected = now()
         record.needsReconnect = nil
+        record.removing = nil
+        record.owner = owner
+        let previous = existing == nil ? nil : try? vault.load(record.id)
         try vault.save(grant, for: record.id)
+        do {
+            try commit { next in
+                if let index = next.accounts.firstIndex(where: { $0.id == record.id }) {
+                    next.accounts[index] = record
+                } else {
+                    next.accounts.append(record)
+                }
+                // Approval never overrides a choice made while the code was pending.
+                if let channel,
+                    next.links.first(where: { $0.owner == owner && $0.channel == channel })?.account == chosen
+                {
+                    next.links.removeAll { $0.owner == owner && $0.channel == channel }
+                    next.links.append(Link(owner: owner, channel: channel, account: record.id))
+                }
+            }
+        } catch {
+            // Never keep a grant without its account record.
+            if let previous { try? vault.save(previous, for: record.id) } else { try? vault.remove(record.id) }
+            throw error
+        }
         generations[record.id] = UUID()
         refreshing[record.id]?.cancel()
         refreshing[record.id] = nil
-        if let index = accounts.firstIndex(where: { $0.id == record.id }) {
-            accounts[index] = record
-        } else {
-            accounts.append(record)
-        }
-        if let channel { bindings[channel] = record.id }
-        persist()
         return record
     }
 
@@ -441,7 +671,7 @@ final class GitHubConnections: ObservableObject {
         let (data, response) = try await read(request)
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw GitHubFailure.invalidResponse }
-        guard http.statusCode == 200 else { throw Self.classify(http, login: "", now: now()) }
+        guard http.statusCode == 200 else { throw Self.classify(http, data: data, login: "", now: now()) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let id = json["id"] as? Int, id > 0, let login = json["login"] as? String,
             login.wholeMatch(of: #/[A-Za-z0-9-]{1,39}/#) != nil
@@ -453,16 +683,28 @@ final class GitHubConnections: ObservableObject {
 
     /// Invalidates in-flight reads and pending approvals, clears local
     /// credentials and bindings. A public client cannot revoke upstream.
+    /// The account stays listed as removing until its Keychain item is gone,
+    /// so a failure is visible and retried.
     func disconnect(_ id: UUID) throws {
+        guard !unreadable else { throw GitHubFailure.unreadable }
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        try commit { next in
+            next.links.removeAll { $0.account == id }
+            if let index = next.accounts.firstIndex(where: { $0.id == id }) {
+                next.accounts[index].removing = true
+            }
+        }
+        if pending?.reconnecting == id { pending = nil }
+        try finishRemoval(id)
+    }
+
+    private func finishRemoval(_ id: UUID) throws {
         generations[id] = nil
         refreshing[id]?.cancel()
         refreshing[id] = nil
-        if pending?.reconnecting == id { pending = nil }
-        // Keep the account listed until its token is gone so a failure can be retried.
         try vault.remove(id)
-        bindings = bindings.filter { $0.value != id }
-        accounts.removeAll { $0.id == id }
-        persist()
+        // If this save fails the record stays marked and the next launch retries.
+        try? commit { next in next.accounts.removeAll { $0.id == id } }
     }
 
     func channels(using id: UUID) -> [UUID] { bindings.filter { $0.value == id }.map(\.key) }
@@ -484,31 +726,63 @@ final class GitHubConnections: ObservableObject {
         request.setValue("Blot-iOS", forHTTPHeaderField: "User-Agent")
     }
 
-    private static func classify(_ http: HTTPURLResponse, login: String, now: Date) -> GitHubFailure {
+    /// The only requests that ever carry a token: the commit list and the
+    /// pull requests of one commit, for one validated repository.
+    static func permits(_ request: URLRequest) -> Bool {
+        guard request.httpMethod ?? "GET" == "GET", request.httpBody == nil, request.httpBodyStream == nil,
+            request.value(forHTTPHeaderField: "Authorization") == nil,
+            let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            parts.scheme == "https", parts.host == "api.github.com", parts.port == nil, parts.user == nil,
+            parts.password == nil, parts.fragment == nil,
+            let match = parts.percentEncodedPath.wholeMatch(
+                of: #/\/repos\/[A-Za-z0-9-]{1,39}\/([A-Za-z0-9_.-]{1,100})\/commits(\/[0-9a-fA-F]{40}\/pulls)?/#),
+            match.1 != ".", match.1 != ".."
+        else { return false }
+        let allowed: Set<String> = match.2 == nil ? ["since", "until", "per_page", "page"] : ["per_page"]
+        let names = (parts.queryItems ?? []).map(\.name)
+        return Set(names).count == names.count && allowed.isSuperset(of: names)
+    }
+
+    private static func message(_ data: Data) -> String {
+        guard data.count <= 65_536, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return "" }
+        return (json["message"] as? String ?? "").lowercased()
+    }
+
+    private static func classify(_ http: HTTPURLResponse, data: Data, login: String, now: Date)
+        -> GitHubFailure
+    {
         switch http.statusCode {
         case 401: return .expired
         case 403, 429:
-            return GitHubAPI.isRateLimit(http) ? .rateLimited(GitHubAPI.limit(http, now: now)) : .forbidden
+            // Secondary limits can arrive without rate-limit headers.
+            return GitHubAPI.isRateLimit(http) || message(data).contains("rate limit")
+                ? .rateLimited(GitHubAPI.limit(http, now: now)) : .forbidden
         case 404: return .noAccess(login)
         default: return .unavailable
         }
     }
 
     private func send(_ original: URLRequest, lease: Lease) async throws -> (Data, URLResponse) {
-        guard original.httpMethod ?? "GET" == "GET", original.httpBody == nil,
-            let url = original.url, url.scheme == "https", url.host == "api.github.com", url.port == nil,
-            url.user == nil, url.path.hasPrefix("/repos/"),
-            original.value(forHTTPHeaderField: "Authorization") == nil
-        else { throw GitHubFailure.invalidResponse }
+        guard Self.permits(original), let url = original.url else { throw GitHubFailure.invalidResponse }
         var retried = false
+        var renewed: GitHubGrant?
         while true {
             guard isCurrent(lease) else { throw GitHubFailure.disconnected }
-            guard var grant = try vault.load(lease.account) else {
+            var grant: GitHubGrant
+            if let renewed {
+                grant = renewed
+            } else if let saved = try vault.load(lease.account) {
+                grant = saved
+            } else {
                 markReconnect(lease)
                 throw GitHubFailure.expired
             }
+            renewed = nil
             if let expires = grant.expires, expires <= now().addingTimeInterval(60) {
-                grant = try await renew(lease, grant)
+                grant = try await renew(lease, failed: grant)
+                // Never sign with a grant whose account was disconnected meanwhile.
+                guard isCurrent(lease) else { throw GitHubFailure.disconnected }
             }
             var request = original
             request.httpMethod = "GET"
@@ -519,35 +793,51 @@ final class GitHubConnections: ObservableObject {
             guard isCurrent(lease) else { throw GitHubFailure.disconnected }
             guard let http = response as? HTTPURLResponse else { throw GitHubFailure.invalidResponse }
             if http.statusCode == 200 { return (data, response) }
+            // An empty repository has no commits. That is an empty result, not an outage.
+            if http.statusCode == 409, url.path.hasSuffix("/commits"), Self.message(data).contains("empty"),
+                let empty = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+            {
+                return (Data("[]".utf8), empty)
+            }
             if http.statusCode == 401, !retried, grant.refresh != nil {
                 retried = true
-                _ = try await renew(lease, grant, force: true)
+                renewed = try await renew(lease, failed: grant)
                 continue
             }
-            let failure = Self.classify(http, login: lease.login, now: now())
+            let failure = Self.classify(http, data: data, login: lease.login, now: now())
             if failure == .expired { markReconnect(lease) }
             throw failure
         }
     }
 
-    /// Refresh tokens rotate. Concurrent reads share one renewal.
-    private func renew(_ lease: Lease, _ grant: GitHubGrant, force: Bool = false) async throws -> GitHubGrant {
-        if let task = refreshing[lease.account] { return try await task.value }
-        guard let clientID, let token = grant.refresh,
-            grant.refreshExpires.map({ $0 > now() }) ?? true
-        else {
-            markReconnect(lease)
-            throw GitHubFailure.expired
-        }
-        let flow = GitHubDeviceFlow(clientID: clientID, read: read, sleep: sleep, now: now)
-        let task = Task { try await flow.refresh(token) }
-        refreshing[lease.account] = task
-        defer { if refreshing[lease.account] == task { refreshing[lease.account] = nil } }
+    /// Refresh tokens rotate and work once. Concurrent reads share one
+    /// renewal, and a read that failed with an older grant takes the saved one.
+    private func renew(_ lease: Lease, failed grant: GitHubGrant) async throws -> GitHubGrant {
         do {
-            let fresh = try await task.value
-            guard isCurrent(lease) else { throw GitHubFailure.disconnected }
-            try vault.save(fresh, for: lease.account)
-            return fresh
+            if let task = refreshing[lease.account] { return try await task.value }
+            if let saved = try vault.load(lease.account), saved.access != grant.access { return saved }
+            guard let clientID, let token = grant.refresh,
+                grant.refreshExpires.map({ $0 > now() }) ?? true
+            else { throw GitHubFailure.expired }
+            let flow = GitHubDeviceFlow(clientID: clientID, read: read, sleep: sleep, now: now)
+            // The shared task saves before anyone resumes, so no reader can
+            // load the rotated-out grant afterwards.
+            let task = Task { [weak self] () throws -> GitHubGrant in
+                let fresh = try await flow.refresh(token)
+                guard let self, self.isCurrent(lease) else { throw GitHubFailure.disconnected }
+                do { try self.vault.save(fresh, for: lease.account) } catch { throw GitHubFailure.keychain }
+                return fresh
+            }
+            refreshing[lease.account] = task
+            defer { if refreshing[lease.account] == task { refreshing[lease.account] = nil } }
+            return try await task.value
+        } catch let error as CancellationError {
+            // Disconnect cancels the shared refresh. Readers report the disconnect.
+            if !isCurrent(lease) { throw GitHubFailure.disconnected }
+            throw error
+        } catch let failure as GitHubFailure where failure == .keychain {
+            markReconnect(lease)
+            throw failure
         } catch let failure as GitHubFailure where failure == .expired || failure == .registration {
             markReconnect(lease)
             throw GitHubFailure.expired
@@ -556,20 +846,11 @@ final class GitHubConnections: ObservableObject {
 
     private func markReconnect(_ lease: Lease) {
         guard generations[lease.account] == lease.generation,
-            let index = accounts.firstIndex(where: { $0.id == lease.account })
+            let index = everyAccount.firstIndex(where: { $0.id == lease.account })
         else { return }
-        accounts[index].needsReconnect = true
-        persist()
-    }
-
-    private func persist() {
-        guard let file, !fictional else { return }
-        do {
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(Stored(accounts: accounts, bindings: bindings))
-                .write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
-        } catch {}
+        // Stop reads now even if the flag can't be saved. The next 401 sets it again.
+        everyAccount[index].needsReconnect = true
+        try? persist(Stored(accounts: everyAccount, links: links))
     }
 }
 

@@ -381,7 +381,7 @@ struct SourceReview: View {
                 defer { if lookup?.id == current.id { lookup = nil } }
                 lookupWarning = nil
                 let lease = github.lease(for: channelID)
-                guard lease != nil || privateAccount == nil else { return }
+                guard lease != nil || !github.blocksAnonymous(channelID) else { return }
                 await current.run(
                     using: lease.map { github.reader($0) } ?? { try await NoRedirect.session.data(for: $0) },
                     current: { commit in
@@ -1075,6 +1075,8 @@ struct SourceReview: View {
             }
             return try await github.read(source, lease: lease)
         }
+        // Never read anonymously while this channel's binding is unknown.
+        guard !github.blocksAnonymous(channelID) else { throw GitHubFailure.unreadable }
         return try await source.read()
     }
 

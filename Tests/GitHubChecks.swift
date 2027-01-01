@@ -129,6 +129,8 @@ import Foundation
         try await reads()
         try await expiry()
         try await disconnects()
+        try await hardening()
+        try await storage()
         print("GitHub connection checks passed")
     }
 
@@ -201,8 +203,8 @@ import Foundation
         let grace = try await github.connect()
         assert(github.accounts.map(\.login) == ["ada", "grace"] && github.pending == nil)
         assert(github.bindings == [studio: ada.id], "Settings connection must not bind a channel")
-        github.bind(travel, to: grace.id)
-        github.bind(other, to: UUID())
+        try github.bind(travel, to: grace.id)
+        try github.bind(other, to: UUID())
         assert(github.account(for: other) == nil && github.lease(for: other) == nil, "No silent fallback")
 
         // Isolated Keychain items and no tokens on disk.
@@ -401,7 +403,7 @@ import Foundation
         let channel = UUID()
         let second = UUID()
         let account = try await github.connect(channel: channel)
-        github.bind(second, to: account.id)
+        try github.bind(second, to: account.id)
         let lease = github.lease(for: channel)!
         let history = try PublicHistory("studio/private", since: Date(timeIntervalSince1970: 0))
 
@@ -470,5 +472,419 @@ import Foundation
         vault.failRemoval = false
         try github.disconnect(kept.account)
         assert(github.accounts.isEmpty && github.bindings.isEmpty)
+    }
+
+    /// Regression checks for the review findings on the private connection.
+    static func hardening() async throws {
+        let tokenA = "ghu_" + String(repeating: "a", count: 36)
+        let tokenB = "ghu_" + String(repeating: "b", count: 36)
+        let code: [String: Any] = [
+            "device_code": String(repeating: "d", count: 40), "user_code": "WDJB-MJHT",
+            "verification_uri": "https://github.com/login/device", "expires_in": 900, "interval": 5,
+        ]
+
+        // 1. A dropped connection, an outage and a throttled poll keep the code alive until approval.
+        do {
+            let stub = GitHubStub()
+            var polls = 0
+            var slept = [Duration]()
+            stub.handle = { request in
+                if request.url == GitHubRegistration.deviceCode { return (200, code, [:]) }
+                if request.url == GitHubRegistration.user { return (200, ["id": 1, "login": "ada"], [:]) }
+                polls += 1
+                switch polls {
+                case 1: throw URLError(.networkConnectionLost)
+                case 2: return (503, [:], [:])
+                case 3: return (429, [:], ["Retry-After": "30"])
+                default: return (200, ["access_token": tokenA, "token_type": "bearer"], [:])
+                }
+            }
+            let github = GitHubConnections(
+                clientID: clientID, vault: MemoryGitHubVault(), file: nil, read: stub.read,
+                sleep: { slept.append($0) })
+            let account = try await github.connect()
+            assert(account.login == "ada" && polls == 4)
+            assert(slept == [.seconds(5), .seconds(5), .seconds(5), .seconds(30)])
+
+            // Cancelling still ends the attempt, and a denial is still final.
+            polls = 0
+            stub.handle = { request in
+                if request.url == GitHubRegistration.deviceCode { return (200, code, [:]) }
+                polls += 1
+                if polls == 1 { throw URLError(.timedOut) }
+                return (200, ["error": "access_denied"], [:])
+            }
+            await expect(.declined) { try await github.connect() }
+            assert(polls == 2 && github.accounts.count == 1)
+        }
+
+        // 2. Store reads are anonymous, so a bound channel refuses them instead of falling back.
+        do {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = Store(localFolder: root)
+            let stub = GitHubStub()
+            server(stub, approve: { (tokenA, nil, nil) }, users: [tokenA: (1, "ada")])
+            let github = GitHubConnections(
+                clientID: clientID, vault: MemoryGitHubVault(), file: nil, read: stub.read, sleep: { _ in })
+            _ = try await github.connect(channel: store.channel.id)
+            store.usesPrivateGitHub = { github.blocksAnonymous($0) }
+            var anonymous = 0
+            let read: PublicHistory.Read = { _ in
+                anonymous += 1
+                throw URLError(.badServerResponse)
+            }
+            do {
+                try store.checkRepository(try PublicHistory("studio/private"), in: store.channel.id, read: read)
+                fatalError("Anonymous read started in a bound channel")
+            } catch let problem as Problem {
+                assert(problem.message.contains("private GitHub account"))
+            }
+            store.checkOnReturn(read: read)
+            try await Task.sleep(for: .milliseconds(20))
+            assert(anonymous == 0 && store.channel.repositoryCheck == nil)
+            assert(!github.blocksAnonymous(UUID()))
+        }
+
+        // 3. Two reads fail with the same old token at different times. Only one refresh
+        // happens, the later read takes the saved grant, and the account stays healthy.
+        do {
+            let stub = GitHubStub()
+            let vault = MemoryGitHubVault()
+            let old = "ghu_" + String(repeating: "o", count: 36)
+            let fresh = "ghu_" + String(repeating: "f", count: 36)
+            server(stub, approve: { (old, "ghr_" + String(repeating: "1", count: 36), nil) }, users: [old: (4, "mei")])
+            let github = GitHubConnections(clientID: clientID, vault: vault, file: nil, read: stub.read, sleep: { _ in })
+            let channel = UUID()
+            let account = try await github.connect(channel: channel)
+            let lease = github.lease(for: channel)!
+            let history = try PublicHistory("studio/private", since: Date(timeIntervalSince1970: 0))
+            var refreshes = 0
+            var stale = 0
+            stub.handle = { request in
+                if request.url == GitHubRegistration.token {
+                    refreshes += 1
+                    guard GitHubStub.form(request)["refresh_token"]?.hasSuffix("1111") == true else {
+                        return (200, ["error": "bad_refresh_token"], [:])
+                    }
+                    return (
+                        200,
+                        ["access_token": fresh, "token_type": "bearer", "refresh_token": "ghr_" + String(repeating: "2", count: 36)],
+                        [:]
+                    )
+                }
+                if request.value(forHTTPHeaderField: "Authorization") == "Bearer " + fresh {
+                    return (200, commits(0..<1), [:])
+                }
+                stale += 1
+                if stale == 2 {
+                    // The slower read learns of the 401 only after the other one has refreshed.
+                    while vault.grants[account.id]?.access.value != fresh { await Task.yield() }
+                }
+                return (401, [:], [:])
+            }
+            async let first = github.read(history, lease: lease)
+            async let second = github.read(history, lease: lease)
+            let rows = try await [first, second].map(\.rows.count)
+            assert(rows == [1, 1] && refreshes == 1 && stale == 2)
+            assert(github.accounts[0].needsReconnect == nil && github.isCurrent(lease))
+
+            // A disconnect during a shared refresh: no read signs a request afterwards.
+            var clock = Date()
+            let timed = GitHubConnections(
+                clientID: clientID, vault: vault, file: nil, read: stub.read, sleep: { _ in }, now: { clock })
+            server(stub, approve: { (old, "ghr_" + String(repeating: "1", count: 36), 3600) }, users: [old: (4, "mei")])
+            let target = try await timed.connect(channel: channel)
+            let expiring = timed.lease(for: channel)!
+            clock.addTimeInterval(7200)
+            var signed = 0
+            stub.handle = { request in
+                if request.url == GitHubRegistration.token {
+                    await Task.yield()
+                    try timed.disconnect(target.id)
+                    return (200, ["access_token": fresh, "token_type": "bearer"], [:])
+                }
+                signed += 1
+                return (200, commits(0..<1), [:])
+            }
+            let pair = (0..<2).map { _ in Task { try await timed.read(history, lease: expiring) } }
+            for read in pair {
+                await expect(.disconnected) { _ = try await read.value }
+            }
+            assert(signed == 0 && vault.grants[target.id] == nil)
+        }
+
+        // 5. Connections belong to the workspace that made them.
+        do {
+            let stub = GitHubStub()
+            let vault = MemoryGitHubVault()
+            let home = UUID()
+            let work = UUID()
+            server(stub, approve: { (tokenA, nil, nil) }, users: [tokenA: (1, "ada")])
+            let github = GitHubConnections(
+                clientID: clientID, vault: vault, file: nil, owner: home, read: stub.read, sleep: { _ in })
+            github.use(owner: home, workspace: "primary")
+            let shared = UUID()
+            let gone = UUID()
+            let ada = try await github.connect(channel: shared)
+            try github.bind(gone, to: ada.id)
+            let lease = github.lease(for: shared)!
+            github.use(owner: work, workspace: "second")
+            assert(github.accounts.isEmpty && github.bindings.isEmpty && github.account(for: shared) == nil)
+            assert(!github.isCurrent(lease) && github.lease(for: shared) == nil && !github.blocksAnonymous(shared))
+            try github.bind(shared, to: ada.id)
+            assert(github.bindings.isEmpty, "Another workspace's account must not be bindable")
+            await expect(.disconnected) { try await github.connect(reconnecting: ada.id) }
+            // The same GitHub user connected in a second workspace is a separate account and grant.
+            let again = try await github.connect(channel: shared)
+            assert(again.id != ada.id && vault.grants.count == 2 && github.accounts.count == 1)
+            github.use(owner: home, workspace: "primary")
+            assert(github.account(for: shared)?.id == ada.id && github.isCurrent(lease))
+            // Deleted channels lose their binding. Other workspaces are untouched.
+            github.prune(keeping: [shared])
+            assert(github.bindings == [shared: ada.id])
+            github.use(owner: work, workspace: "second")
+            assert(github.bindings == [shared: again.id])
+
+            // A workspace gets its owner at ChatGPT sign-in. Accounts connected before that stay with it.
+            let early = GitHubConnections(
+                clientID: clientID, vault: MemoryGitHubVault(), file: nil, read: stub.read, sleep: { _ in })
+            early.use(owner: nil, workspace: "primary")
+            _ = try await early.connect(channel: shared)
+            early.use(owner: home, workspace: "primary")
+            assert(early.account(for: shared)?.owner == home)
+            early.use(owner: nil, workspace: "second")
+            early.use(owner: work, workspace: "second")
+            assert(early.accounts.isEmpty, "Accounts never move to a different workspace")
+        }
+
+        // 6. Only the two fixed read shapes are ever signed.
+        do {
+            func permits(_ address: String, method: String = "GET") -> Bool {
+                var request = URLRequest(url: URL(string: address)!)
+                request.httpMethod = method
+                return GitHubConnections.permits(request)
+            }
+            let sha = String(repeating: "a", count: 40)
+            let base = "https://api.github.com/repos/studio/private"
+            assert(permits(base + "/commits?since=2026-01-01T00:00:00Z&until=2026-01-02T00:00:00Z&per_page=20&page=2"))
+            assert(permits(base + "/commits/\(sha)/pulls?per_page=10"))
+            for refused in [
+                "https://api.github.com/repos/../user", "https://api.github.com/repos/studio/../commits",
+                "https://api.github.com/repos/studio/%2e%2e/commits", base + "/contents/secret.txt",
+                base + "/tarball", base + "/commits/\(sha)", base + "/commits/\(sha)/pulls/../../hooks",
+                base + "/commits?sha=other-branch", base + "/commits?page=1&page=2",
+                base + "/commits/\(sha)/pulls?state=all", "https://api.github.com/user",
+                "https://api.github.com:8443/repos/studio/private/commits",
+                "https://token@api.github.com/repos/studio/private/commits",
+                "http://api.github.com/repos/studio/private/commits",
+                "https://api.github.com.example.org/repos/studio/private/commits", base + "/commits#x",
+            ] {
+                assert(!permits(refused), refused)
+            }
+            assert(!permits(base + "/commits", method: "POST") && !permits(base + "/commits", method: "DELETE"))
+            var signed = URLRequest(url: URL(string: base + "/commits")!)
+            signed.setValue("Bearer other", forHTTPHeaderField: "Authorization")
+            assert(!GitHubConnections.permits(signed))
+        }
+
+        // 7. Approval never overrides a channel choice made while the code was pending.
+        do {
+            let stub = GitHubStub()
+            var next = tokenA
+            server(stub, approve: { (next, nil, nil) }, users: [tokenA: (1, "ada"), tokenB: (2, "grace")])
+            let github = GitHubConnections(
+                clientID: clientID, vault: MemoryGitHubVault(), file: nil, read: stub.read, sleep: { _ in })
+            let channel = UUID()
+            let ada = try await github.connect()
+            next = tokenB
+            let serve = stub.handle
+            var chose = false
+            stub.handle = { request in
+                if request.url == GitHubRegistration.token, !chose {
+                    chose = true
+                    try github.bind(channel, to: ada.id)
+                }
+                return try await serve(request)
+            }
+            let grace = try await github.connect(channel: channel)
+            assert(grace.login == "grace" && github.accounts.count == 2)
+            assert(github.bindings == [channel: ada.id], "A pending approval replaced an explicit choice")
+            // Without a competing choice the inline prompt still binds.
+            let free = UUID()
+            _ = try await github.connect(channel: free)
+            assert(github.bindings[free] == grace.id)
+        }
+
+        // 8. Secondary limits without headers are rate limits, and an empty repository is empty.
+        do {
+            let stub = GitHubStub()
+            server(stub, approve: { (tokenA, nil, nil) }, users: [tokenA: (1, "ada")])
+            let github = GitHubConnections(
+                clientID: clientID, vault: MemoryGitHubVault(), file: nil, read: stub.read, sleep: { _ in })
+            let channel = UUID()
+            _ = try await github.connect(channel: channel)
+            let lease = github.lease(for: channel)!
+            let history = try PublicHistory("studio/private", since: Date(timeIntervalSince1970: 0))
+            stub.handle = { _ in
+                (403, ["message": "You have exceeded a secondary rate limit. Please wait."], [:])
+            }
+            await expect(.rateLimited(nil)) { _ = try await github.read(history, lease: lease) }
+            stub.handle = { _ in (409, ["message": "Git Repository is empty."], [:]) }
+            let empty = try await github.read(history, lease: lease)
+            assert(empty.rows.isEmpty && !empty.incomplete)
+            // Any other conflict is still a failure, never an empty result.
+            stub.handle = { _ in (409, ["message": "Conflict"], [:]) }
+            await expect(.unavailable) { _ = try await github.read(history, lease: lease) }
+        }
+
+        // 9. A copied code stays on this device and expires with the code.
+        let expires = Date(timeIntervalSince1970: 1_800_000_000)
+        let copy = GitHubDeviceFlow.Code(
+            device: GitHubSecret(String(repeating: "d", count: 40)), user: "WDJB-MJHT", expires: expires, interval: 5
+        ).pasteboard
+        assert(copy.text == "WDJB-MJHT" && copy.localOnly && copy.expires == expires)
+        print("GitHub hardening checks passed")
+    }
+
+    /// Saving accounts and bindings: failures are reported and never leave a
+    /// grant without a record, a lost connection or a resurrected binding.
+    static func storage() async throws {
+        let stub = GitHubStub()
+        let vault = MemoryGitHubVault()
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "accounts.json")
+        let token = "ghu_" + String(repeating: "s", count: 36)
+        server(stub, approve: { (token, nil, nil) }, users: [token: (8, "sam")])
+        var failing = true
+        let save: GitHubConnections.Save = { data, file in
+            if failing { throw CocoaError(.fileWriteOutOfSpace) }
+            try GitHubConnections.write(data, to: file)
+        }
+        func open() -> GitHubConnections {
+            GitHubConnections(
+                clientID: clientID, vault: vault, file: file, read: stub.read, sleep: { _ in }, save: save)
+        }
+        let github = open()
+        let channel = UUID()
+        let second = UUID()
+
+        // A connection that can't be saved is not kept in memory or in Keychain.
+        await expect(.storage) { try await github.connect(channel: channel) }
+        assert(github.accounts.isEmpty && github.bindings.isEmpty && vault.grants.isEmpty)
+        assert(github.storageProblem != nil && !FileManager.default.fileExists(atPath: file.path))
+        failing = false
+        let account = try await github.connect(channel: channel)
+        assert(github.storageProblem == nil && open().account(for: channel)?.id == account.id)
+
+        // A binding that can't be saved is not applied, so it can't vanish on relaunch.
+        failing = true
+        do {
+            try github.bind(second, to: account.id)
+            fatalError("Unsaved binding applied")
+        } catch let failure as GitHubFailure {
+            assert(failure == .storage && github.bindings == [channel: account.id])
+        }
+        do {
+            try github.bind(channel, to: nil)
+            fatalError("Unsaved unbinding applied")
+        } catch {
+            assert(github.account(for: channel)?.id == account.id && github.storageProblem != nil)
+        }
+
+        // A reconnect that can't be saved keeps the earlier grant.
+        let renewed = "ghu_" + String(repeating: "t", count: 36)
+        server(stub, approve: { (renewed, nil, nil) }, users: [renewed: (8, "sam")])
+        await expect(.storage) { try await github.connect(reconnecting: account.id) }
+        assert(vault.grants[account.id]?.access.value == token)
+
+        // A disconnect that can't be saved changes nothing: reads keep working and nothing resurrects later.
+        do {
+            try github.disconnect(account.id)
+            fatalError("Unsaved disconnect applied")
+        } catch let failure as GitHubFailure {
+            assert(failure == .storage && github.lease(for: channel) != nil && vault.grants.count == 1)
+        }
+        failing = false
+        try github.disconnect(account.id)
+        assert(github.storageProblem == nil && vault.grants.isEmpty)
+        let after = open()
+        assert(after.accounts.isEmpty && after.bindings.isEmpty, "A disconnected account came back")
+
+        // A Keychain item that can't be deleted is remembered on disk and removed on the next launch.
+        server(stub, approve: { (token, nil, nil) }, users: [token: (8, "sam")])
+        let kept = try await github.connect(channel: channel)
+        vault.failRemoval = true
+        do {
+            try github.disconnect(kept.id)
+            fatalError("Keychain failure hidden")
+        } catch {}
+        assert(github.accounts.map(\.removing) == [true] && github.account(for: channel) == nil)
+        let stalled = open()
+        assert(stalled.accounts.map(\.removing) == [true] && stalled.lease(for: channel) == nil)
+        assert(vault.grants.count == 1)
+        vault.failRemoval = false
+        let cleared = open()
+        assert(cleared.accounts.isEmpty && vault.grants.isEmpty)
+
+        // Grants with no account record, such as after a reinstall, are deleted at launch.
+        let stray = UUID()
+        vault.grants[stray] = GitHubGrant(access: GitHubSecret(token), refresh: nil)
+        _ = open()
+        assert(vault.grants.isEmpty)
+
+        // An unreadable list is never treated as empty: nothing is swept, changed or read anonymously.
+        let live = try await open().connect(channel: channel)
+        let good = try Data(contentsOf: file)
+        try Data("{not json".utf8).write(to: file)
+        let broken = open()
+        assert(broken.unreadable && broken.accounts.isEmpty && vault.grants[live.id] != nil)
+        assert(broken.blocksAnonymous(channel) && broken.blocksAnonymous(UUID()))
+        await expect(.unreadable) { try await broken.connect() }
+        do {
+            try broken.bind(channel, to: live.id)
+            fatalError("Changed an unreadable list")
+        } catch let failure as GitHubFailure {
+            assert(failure == .unreadable)
+        }
+        let untouched = try Data(contentsOf: file)
+        assert(untouched == Data("{not json".utf8), "The unreadable list was overwritten")
+        // It recovers untouched once the file can be read again.
+        try good.write(to: file)
+        broken.reload()
+        assert(!broken.unreadable && broken.account(for: channel)?.id == live.id && broken.lease(for: channel) != nil)
+        // Removing saved access is explicit and clears Keychain before the list.
+        try Data("{not json".utf8).write(to: file)
+        let reset = open()
+        vault.failRemoval = true
+        do {
+            try reset.reset()
+            fatalError("Keychain failure hidden")
+        } catch {}
+        assert(reset.unreadable)
+        vault.failRemoval = false
+        try reset.reset()
+        assert(!reset.unreadable && vault.grants.isEmpty && open().accounts.isEmpty && !open().unreadable)
+
+        // A renewed grant that Keychain refuses asks for a reconnect instead of looping.
+        var clock = Date()
+        let expiring = GitHubConnections(
+            clientID: clientID, vault: vault, file: nil, read: stub.read, sleep: { _ in }, now: { clock })
+        server(stub, approve: { (token, "ghr_" + String(repeating: "1", count: 36), 3600) }, users: [token: (8, "sam")])
+        _ = try await expiring.connect(channel: channel)
+        let lease = expiring.lease(for: channel)!
+        clock.addTimeInterval(7200)
+        stub.handle = { request -> (Int, Any, [String: String]) in
+            if request.url == GitHubRegistration.token {
+                return (200, ["access_token": renewed, "token_type": "bearer"], [:])
+            }
+            return (200, commits(0..<1), [:])
+        }
+        vault.failSave = true
+        let history = try PublicHistory("studio/private", since: Date(timeIntervalSince1970: 0), until: clock)
+        await expect(.keychain) { _ = try await expiring.read(history, lease: lease) }
+        assert(expiring.accounts[0].needsReconnect == true && expiring.lease(for: channel) == nil)
+        print("GitHub storage checks passed")
     }
 }

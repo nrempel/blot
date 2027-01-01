@@ -12,6 +12,20 @@ extension GitHubConnections {
             file: folder.appending(path: "GitHub").appending(path: "accounts.json"))
     }
 
+    /// What decides which accounts and bindings apply: the workspace, its owner and its channels.
+    static func scope(_ store: Store) -> [String] {
+        [String(describing: store.account.slot), store.state.owner?.uuidString ?? ""]
+            + store.state.channels.map(\.id.uuidString)
+    }
+
+    /// Follow the open workspace. Its bound channels never read anonymously.
+    func follow(_ store: Store) {
+        store.usesPrivateGitHub = { [weak self] id in self?.blocksAnonymous(id) ?? true }
+        guard store.historyAvailable else { return }
+        use(owner: store.state.owner, workspace: String(describing: store.account.slot))
+        if !store.state.channels.isEmpty { prune(keeping: Set(store.state.channels.map(\.id))) }
+    }
+
     #if DEBUG
         /// Fictional state for the simulator tour. Never touches the network or Keychain.
         private static func tour() -> GitHubConnections {
@@ -58,7 +72,10 @@ struct GitHubConnect: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityLabel("Code " + code.user.map(String.init).joined(separator: " "))
                         Button(copied ? "Copied" : "Copy code", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = code.user
+                            let copy = code.pasteboard
+                            UIPasteboard.general.setItems(
+                                [["public.utf8-plain-text": copy.text]],
+                                options: [.localOnly: copy.localOnly, .expirationDate: copy.expires])
                             copied = true
                         }
                         Link(destination: GitHubRegistration.verification) {
@@ -182,8 +199,11 @@ struct GitHubAccountsSection: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
     @Binding var connecting: Bool
+    @State private var problem: String?
+    @State private var confirmingReset = false
 
     private func status(_ account: GitHubAccount) -> String {
+        if account.removing == true { return "Not removed yet" }
         if account.needsReconnect == true { return "Reconnect" }
         let count = github.channels(using: account.id).count
         return count == 1 ? "1 channel" : String(count) + " channels"
@@ -192,17 +212,39 @@ struct GitHubAccountsSection: View {
     var body: some View {
         let channel = store.channel
         Section {
-            if github.accounts.isEmpty {
+            if github.unreadable {
+                Text(
+                    "Blot couldn’t read its saved GitHub connections, so private and public GitHub reads are paused in every channel. Nothing was changed or deleted."
+                )
+                Button("Try again", systemImage: "arrow.clockwise") { github.reload() }
+                Button("Remove saved GitHub access", role: .destructive) { confirmingReset = true }
+                    .confirmationDialog(
+                        "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets which channels used them. Evidence already in conversations stays.",
+                        isPresented: $confirmingReset, titleVisibility: .visible
+                    ) {
+                        Button("Remove saved GitHub access", role: .destructive) {
+                            do {
+                                try github.reset()
+                                problem = nil
+                            } catch { problem = error.localizedDescription }
+                        }
+                    }
+            } else if github.accounts.isEmpty {
                 Text("No GitHub accounts connected.").foregroundStyle(.secondary)
             } else {
                 Picker(
                     "Use in this channel",
                     selection: Binding(
                         get: { github.bindings[channel.id] },
-                        set: { github.bind(channel.id, to: $0) })
+                        set: { choice in
+                            do {
+                                try github.bind(channel.id, to: choice)
+                                problem = nil
+                            } catch { problem = error.localizedDescription }
+                        })
                 ) {
                     Text("None").tag(UUID?.none)
-                    ForEach(github.accounts) { account in
+                    ForEach(github.accounts.filter { $0.removing != true }) { account in
                         Text("@" + account.login).tag(Optional(account.id))
                     }
                 }
@@ -215,7 +257,12 @@ struct GitHubAccountsSection: View {
                     }
                 }
             }
+            if let problem = problem ?? github.storageProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .accessibilityIdentifier("github-storage-problem")
+            }
             Button("Connect GitHub", systemImage: "lock.open") { connecting = true }
+                .disabled(github.unreadable)
                 .accessibilityIdentifier("connect-github")
         } header: {
             Text(github.fictional ? "Fictional tour · Private GitHub" : "Connections · Private GitHub")
@@ -250,7 +297,11 @@ private struct GitHubAccountDetail: View {
                     LabeledContent("Account", value: "@" + account.login)
                     LabeledContent("Connected", value: account.connected.formatted(date: .abbreviated, time: .omitted))
                     LabeledContent("Channels", value: String(count))
-                    if account.needsReconnect == true {
+                    if account.removing == true {
+                        Text(
+                            "Blot stopped using this account but couldn’t delete its access from Keychain. Unlock this iPhone and disconnect again."
+                        )
+                    } else if account.needsReconnect == true {
                         Text("GitHub access expired or was revoked. Reconnect to read private commits again.")
                     }
                 } footer: {
