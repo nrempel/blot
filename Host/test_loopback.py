@@ -1,4 +1,9 @@
+import base64
 from contextlib import ExitStack
+from datetime import datetime, timezone
+import struct
+import time
+import zlib
 import http.client
 from pathlib import Path
 import tempfile
@@ -23,7 +28,45 @@ def send(grant, method, *, key=None, url=None, origin=None):
         client.close()
 
 
+def blank_viewport():
+    """A bounded monochrome PNG for the screen receipt decoder."""
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+    header = struct.pack(">IIBBBBB", 1280, 900, 1, 0, 0, 0, 0)
+    pixels = zlib.compress(bytes(161 * 900))
+    png = bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+    return base64.b64encode(png).decode("ascii")
+
+
 class Transport(unittest.TestCase):
+    @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
+    @patch("loopback.submit")
+    @patch("loopback.reconcile")
+    def test_inspection_expiry(self, reconcile, submit):
+        key, page = str(uuid4()), PAGES[0]
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as archive:
+            root = Path(folder)
+            (root / key).mkdir()
+            calls = []
+
+            def receipt(directory, identifier, action):
+                self.assertEqual((directory, identifier, action), (root, key, "status"))
+                calls.append(time.monotonic())
+                if len(calls) == 1:
+                    frame = dict(png=blank_viewport(), offset=0,
+                                 captured=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
+                    screen = dict(excerpt="Example", revision=1, down=True,
+                                  expires=int(time.time()) + 1, viewport=frame)
+                    return dict(id=key, url=page, status="inspecting", screen=screen)
+                return dict(id=key, url=page, status="interrupted")
+
+            reconcile.side_effect = receipt
+            with session(root, key, page) as grant:
+                self.assertEqual(client("inspection-timeout", archive, grant), "inspection ended")
+            self.assertEqual(len(calls), 2)
+            self.assertGreaterEqual(calls[1] - calls[0], 1.9)
+            submit.assert_not_called()
+
     @unittest.skipUnless(CHECK.is_file(), "Build Swift checks with scripts/test.sh first")
     @patch("jobs.docker", return_value="")
     @patch("jobs.fetch")

@@ -350,6 +350,8 @@ Use a private terminal with [QR output](../Host/README.md#scan-an-invitation). D
 
 ## Return to a different channel during a private browser read
 
+In a Debug browser job with **Choose a screen**, keep Blot in front and let the screen expire without handing it back. Confirm that the controls disappear, the channel stops offering screen selection and only the original job is checked. Take the host offline before another expiry. Verify the job remains reserved without a result or an automatic handback. Check that turning off saved access after recovery cancels the pending status check.
+
 During a confirmed browser read, expand **Working**. Check the domain and confirmation time. A scheduled read, unconfirmed start, screen waiting for input or pending stop must stay out of the running count. Leave the host offline. After 90 seconds without a confirmation, check the next sidebar refresh shows recovery in Needs you. A tap on the original read must never start a replacement job.
 
 With the [Debug private browser](../Host/README.md#pair-a-debug-iphone-over-private-https), approve one public read with **Reconnect after closing**. Switch to a second channel, leave a draft and terminate Blot. Reopen before the key expires while the original host listener is running. Expect the second channel and draft to stay selected. Open Channels and look for the globe on the first channel. Review the returned page without attaching it. No model request should occur.

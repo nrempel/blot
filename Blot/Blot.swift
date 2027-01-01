@@ -1715,9 +1715,15 @@ struct PlanNotice: View {
                             timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600)
                         reviewed = job
                     } label: {
-                        Label(title, systemImage: "macbook")
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }
+                        if let screen = store.channel.snapshotProgress?.screen {
+                            let end = Date(timeIntervalSince1970: Double(screen.expires))
+                            TimelineView(.explicit([Date.now, end].sorted())) { context in
+                                Label(browserTitle(at: max(context.date, Date.now)), systemImage: "macbook")
+                            }
+                        } else {
+                            Label(browserTitle(at: .now), systemImage: "macbook")
+                        }
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 } else if !privateConnection, let job = store.channel.snapshotJob,
                     store.channel.snapshotProgress?.preview == nil
                 {
@@ -2003,7 +2009,9 @@ struct PlanNotice: View {
                                 )
                             }
                             if watching == job.id && pending == job
-                                && (reconnecting || store.channel.snapshotProgress?.step != .scheduled)
+                                && (reconnecting
+                                    || (store.channel.snapshotProgress?.step != .scheduled
+                                        && store.channel.snapshotProgress?.screen == nil))
                             {
                                 ProgressView(reconnecting ? "Reconnecting…" : "Checking for updates…")
                             } else {
@@ -2059,7 +2067,7 @@ struct PlanNotice: View {
             .presentationDetents([.medium, .large])
         }
 
-        private var title: String {
+        private func browserTitle(at now: Date) -> String {
             if busy { return "Contacting your computer…" }
             if store.channel.snapshotJob == nil { return "Read a page on your computer" }
             if let job = store.channel.snapshotJob {
@@ -2077,7 +2085,10 @@ struct PlanNotice: View {
                 if store.channel.snapshotProgress?.step == .scheduled, let date = job.scheduledDate {
                     return "Scheduled · " + date.formatted(date: .abbreviated, time: .shortened)
                 }
-                if store.channel.snapshotProgress?.screen != nil { return "Choose a browser screen" }
+                if let screen = store.channel.snapshotProgress?.screen {
+                    return screen.allows(.finish, now: now)
+                        ? "Choose a browser screen" : "Screen expired · Check status"
+                }
                 if watching == job.id && pending == job {
                     return store.channel.snapshotProgress == nil
                         ? "Checking with your computer…" : "Reading on your computer…"

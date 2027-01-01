@@ -925,6 +925,19 @@ import Foundation
     let job = SnapshotJob(
         id: grant.id, address: grant.url, channel: original?.id ?? selected, owner: store.state.owner)
     defer { assert(store.channel.id == selected) }
+    if action == "inspection-timeout" {
+        var inspecting = job
+        inspecting.inspection = true
+        try store.reserveSnapshot(inspecting)
+        guard try await store.followBrowser(grant, job: inspecting) == .interrupted else {
+            throw Problem.invalid
+        }
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.snapshotJob == nil && restored.channel.snapshotFailure?.job == inspecting)
+        assert(restored.channel.passage == nil && restored.channel.turns.isEmpty)
+        print("inspection ended")
+        return
+    }
     if action == "pending-start" {
         guard store.pendingBrowser(grant) == job, let reserved = store.channel.snapshotReservedAt,
             store.channel.snapshotProgress == nil
@@ -994,6 +1007,12 @@ import Foundation
     let screen = BrowserScreen(
         excerpt: "Public page", revision: 0, down: true, expires: expiry, viewport: frame)
     let expired = now.addingTimeInterval(200)
+    var watch = BrowserStatusRetry()
+    assert(watch.inspectionDelay(screen, expires: Double(expiry) + 2, now: now) == nil)
+    assert(watch.inspectionDelay(screen, expires: Double(expiry) + 300, now: expired) == nil)
+    let delay = watch.inspectionDelay(screen, expires: Double(expiry) + 300, now: now)!
+    assert((181...182).contains(delay))
+    assert(watch.inspectionDelay(screen, expires: Double(expiry) + 300, now: now) == nil)
     assert(!screen.allows(.finish, now: expired))
     rejects { _ = try enabled.control(.up, screen: screen, job: inspection) }
     rejects { _ = try enabled.control(.down, screen: screen, job: job) }

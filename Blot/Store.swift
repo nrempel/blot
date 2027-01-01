@@ -3192,6 +3192,19 @@ final class Store: ObservableObject {
     struct BrowserStatusRetry {
         struct HostUnavailable: Error {}
         private var remaining = [1, 3][...]
+        private var waitedForScreen = false
+
+        // The host bounds inspection to four minutes. Allow for whole-second
+        // timestamps and process exit, then ask once about the original job.
+        mutating func inspectionDelay(_ screen: BrowserScreen, expires: Double, now: Date = .now)
+            -> TimeInterval?
+        {
+            let check = Double(screen.expires) + 2
+            let delay = check - now.timeIntervalSince1970
+            guard !waitedForScreen, delay > 0, delay <= 302, check < expires else { return nil }
+            waitedForScreen = true
+            return delay
+        }
 
         mutating func delay(after error: Error, expires: Double, now: Date = .now) -> Int? {
             if let network = error as? URLError {
@@ -3257,8 +3270,18 @@ final class Store: ObservableObject {
                         throw CancellationError()
                     }
                     do {
-                        result = try await localBrowser(grant, job: job, action: .check)
+                        let status = try await localBrowser(grant, job: job, action: .check)
                         reconnecting(false)
+                        if case .inspecting(let screen) = status,
+                            let wait = retry.inspectionDelay(screen, expires: grant.expires)
+                        {
+                            try await Task.sleep(for: .seconds(wait))
+                            guard !away, let origin = state.channels.first(where: { $0.snapshotJob == job }),
+                                origin.snapshotStopPending == nil, origin.snapshotProgress?.screen == screen
+                            else { throw CancellationError() }
+                            continue
+                        }
+                        result = status
                         break
                     } catch {
                         try Task.checkCancellation()
