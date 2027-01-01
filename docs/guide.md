@@ -163,9 +163,9 @@ The first time ChatGPT asks, nothing is opened. The thread shows **Let Blot open
 
 When it’s on, your iPhone fetches the page itself. It only opens addresses you wrote or attached, over HTTPS, on public sites. It sends no cookies or sign-in, doesn’t run scripts and can’t fill in forms. Pages over 2 MB, downloads and anything on your local network are refused. ChatGPT can read up to five pages for each request, and each one is another request on your plan.
 
-Expand the assignment to see a receipt for every page: the address, status and size, or why it couldn’t be opened. The answer ends with **Opened pages** and a link to each page that was read. Page text can be wrong or written to mislead, so check anything important against the page.
+Expand the assignment to see a receipt for every page: the address, status and size, or why it couldn’t be opened. If the page redirected, or wasn’t read, the receipt also lists every site that was contacted. Blot opens the address exactly as you wrote it. The answer ends with **Opened pages** and a link to each page that was read. Page text can be wrong or written to mislead, so check anything important against the page.
 
-To turn this off, open channel settings and switch off **Open public web pages**. The switch appears after you’ve answered the first request.
+To turn this off, open channel settings and switch off **Open public web pages**. A page that is still loading stops there and its text isn’t used. The switch appears after you’ve answered the first request.
 
 ## Find an answer across channels
 

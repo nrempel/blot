@@ -397,6 +397,8 @@ final class Store: ObservableObject {
         channel.webPages = allowed
         save()
         guard !allowed else { return }
+        // A read in progress ends with a receipt for what it contacted.
+        for worker in channel.workers { pageJobs[worker.id]?.cancel() }
         // A running request resends page text it already read with every
         // later round, so it stops here.
         stopReceiving(
@@ -455,6 +457,8 @@ final class Store: ObservableObject {
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     var pages = PageReader.system
+    /// Page reads in progress, by worker, so turning pages off can end them.
+    private var pageJobs = [UUID: Task<PageOutcome, Error>]()
     @Published private(set) var responseWindow: ResponseWindow?
     @Published private(set) var windowAlert: UUID?
     private var endWindow: (@MainActor () -> Void)?
@@ -4096,10 +4100,34 @@ final class Store: ObservableObject {
         return { [weak self] address, date in
             guard let self else { throw CancellationError() }
             try Task.checkCancellation()
-            @MainActor func allowed() -> Bool {
-                self.state.channels.first(where: { $0.id == channel.id })?.webPages == true
+            @MainActor func setting() -> Bool? {
+                self.state.channels.first(where: { $0.id == channel.id })?.webPages
             }
-            guard allowed() else { throw PagePermission(host: PageReader.destination(address)?.host) }
+            // Every call leaves a receipt before its result is used.
+            @MainActor func record(_ outcome: PageOutcome) throws -> PageOutcome {
+                guard
+                    self.state.update(
+                        worker.id, generation: worker.generation,
+                        { current in
+                            current.recordTool(date, page: outcome.receipt)
+                            if let index = current.readings?.indices.last {
+                                current.readings?[index].followUpWithheld = true
+                            }
+                        })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the page receipt. No follow-up request was sent.")
+                }
+                return outcome
+            }
+            guard let answer = setting() else {
+                throw PagePermission(host: PageReader.destination(address)?.host)
+            }
+            guard answer else {
+                // Turned off after this request started. Nothing is contacted.
+                return try record(
+                    PageReader.withheld(PageReceipt(host: PageReader.destination(address)?.host, url: nil)))
+            }
             guard !self.away else {
                 throw Problem(
                     "ChatGPT requested a web page while Blot was in the background. Nothing was opened. Keep Blot open if you retry.",
@@ -4111,24 +4139,25 @@ final class Store: ObservableObject {
             {
                 self.scheduleSave()
             }
-            let outcome = try await self.pages.open(address, mentionedIn: texts, now: date)
+            let reader = self.pages
+            let read = Task {
+                try await reader.open(
+                    address, mentionedIn: texts, now: date, proceed: { @MainActor in setting() == true })
+            }
+            self.pageJobs[worker.id] = read
+            defer { self.pageJobs[worker.id] = nil }
+            var outcome = try await withTaskCancellationHandler {
+                try await read.value
+            } onCancel: {
+                read.cancel()
+            }
             try Task.checkCancellation()
             try check()
-            guard allowed() else { throw PagePermission(host: outcome.receipt.host) }
-            guard
-                self.state.update(
-                    worker.id, generation: worker.generation,
-                    { current in
-                        current.recordTool(date, page: outcome.receipt)
-                        if let index = current.readings?.indices.last {
-                            current.readings?[index].followUpWithheld = true
-                        }
-                    })
-            else { throw CancellationError() }
-            guard self.save() else {
-                throw Problem("Couldn’t save the page receipt. No follow-up request was sent.")
+            // Turned off while the page was read. Its text is not used.
+            if setting() != true, outcome.receipt.failure == nil {
+                outcome = PageReader.withheld(outcome.receipt)
             }
-            return outcome
+            return try record(outcome)
         }
     }
 

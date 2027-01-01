@@ -801,6 +801,13 @@ struct ToolReceipt: View {
                     if let url = page.url {
                         Text(verbatim: url).foregroundStyle(.primary).textSelection(.enabled)
                     }
+                    if let contacted = page.contacted, !contacted.isEmpty {
+                        if page.failure != nil || contacted.count > 1 {
+                            Text(verbatim: "Contacted " + contacted.joined(separator: ", "))
+                        }
+                    } else if page.failure != nil {
+                        Text("No site was contacted")
+                    }
                     Text(
                         verbatim: [
                             page.status.map { "Status \($0)" },
