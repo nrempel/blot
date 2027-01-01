@@ -457,6 +457,8 @@ Interrupt the connection during **Hand back this screen**. Relaunch and check th
 
 ## Temporary browser disconnect
 
+In a private Debug build, fill the eight status slots with unexpired reads. Try a ninth read with **Reconnect after closing** and **Save question with this read**. Verify a storage warning, no host submission, the untouched question and all eight earlier keys after relaunch. Let one job finish, then try again with a valid invitation. Verify the saved question and the new result after reopening.
+
 Start two page reads in separate channels. Interrupt the network briefly during status checks and bring it back while both grants are valid. Check **Reconnecting…** at large sizes and with VoiceOver. Verify the original results reach the right channels without a new invitation. Repeat with a longer outage. After two automatic retries, check the original job manually. Confirm no repeat start, stop or handback. Expired access must require a fresh invitation.
 
 ## Independent scheduled read

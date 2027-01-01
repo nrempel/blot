@@ -531,6 +531,16 @@ extension Inference {
             var onAppReturn: Bool?
             var scheduledReturn: Bool?
 
+            // Saving a new invitation must never revoke another channel’s
+            // promised recovery window. Only the initial start saves a key.
+            func insert(into tickets: inout [Self], now: Date = .now) throws {
+                tickets.removeAll { $0.expires <= now.timeIntervalSince1970 }
+                guard expires > now.timeIntervalSince1970, tickets.count < 8,
+                    !tickets.contains(where: { $0.job == job })
+                else { throw Problem.invalid }
+                tickets.append(self)
+            }
+
             func allowsRecovery(selected: UUID) -> Bool {
                 selected == job.channel || onAppReturn == true
             }
@@ -786,7 +796,7 @@ extension Inference {
             ]
         }
 
-        private func update(_ change: (inout [Ticket]) -> Void) throws {
+        private func update(_ change: (inout [Ticket]) throws -> Void) throws {
             var lookup = query
             lookup[kSecReturnData as String] = true
             var value: CFTypeRef?
@@ -798,7 +808,7 @@ extension Inference {
                 throw Problem.invalid
             }
             tickets.removeAll { $0.expires <= Date().timeIntervalSince1970 }
-            change(&tickets)
+            try change(&tickets)
             if tickets.isEmpty {
                 if status == errSecSuccess, SecItemDelete(query as CFDictionary) != errSecSuccess {
                     throw Problem.invalid
@@ -807,7 +817,7 @@ extension Inference {
             }
             let fields: [String: Any] = [
                 kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                kSecValueData as String: try JSONEncoder().encode(Array(tickets.suffix(8))),
+                kSecValueData as String: try JSONEncoder().encode(tickets),
             ]
             let result =
                 status == errSecItemNotFound
@@ -817,10 +827,7 @@ extension Inference {
         }
 
         func save(_ ticket: LocalBrowserGrant.Ticket) throws {
-            try update {
-                $0.removeAll { $0.job == ticket.job }
-                $0.append(ticket)
-            }
+            try update { try ticket.insert(into: &$0) }
         }
 
         @discardableResult

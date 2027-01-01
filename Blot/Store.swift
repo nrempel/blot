@@ -4232,6 +4232,34 @@ final class Store: ObservableObject {
             }
         }
 
+        /// A request with recovery enabled can start only after both the
+        /// read-only key and its matching local reservation are durable.
+        func reserveWithRecovery(
+            _ grant: LocalBrowserGrant, job: SnapshotJob, question: DraftToSave?,
+            save: (LocalBrowserGrant.Ticket) async throws -> Void,
+            forget: (SnapshotJob) async -> Void
+        ) async throws -> URLRequest {
+            let session = browserSession
+            let ticket = try grant.ticket(for: job, onAppReturn: true)
+            do {
+                try await save(ticket)
+            } catch {
+                throw Problem(
+                    "Couldn’t save reconnect access. Nothing started. Try again or turn off Reconnect after closing."
+                )
+            }
+            do {
+                try Task.checkCancellation()
+                guard !away, session == browserSession else { throw CancellationError() }
+                let request = try grant.request(.start, job: job, recoverAfterClose: true)
+                try reserveSnapshot(job, question: question)
+                return request
+            } catch {
+                await forget(job)
+                throw error
+            }
+        }
+
         /// Capture the destination at review time. Commit the receipt before
         /// opening a connection, even if the caller subsequently disappears.
         func localBrowser(
@@ -4251,7 +4279,18 @@ final class Store: ObservableObject {
             try Task.checkCancellation()
             guard !locked, !tour, !identityMismatch, state.owner == job.owner else { throw Problem.invalid }
             if action == .start {
-                try reserveSnapshot(job, question: question)
+                #if os(iOS)
+                    if recoverAfterClose {
+                        request = try await reserveWithRecovery(
+                            grant, job: job, question: question,
+                            save: { try await BrowserTickets.shared.save($0) },
+                            forget: { _ = await BrowserTickets.shared.forget($0) })
+                    } else {
+                        try reserveSnapshot(job, question: question)
+                    }
+                #else
+                    try reserveSnapshot(job, question: question)
+                #endif
             } else {
                 guard let index = state.channels.firstIndex(where: { $0.id == job.channel }),
                     state.channels[index].snapshotJob == job
@@ -4275,21 +4314,6 @@ final class Store: ObservableObject {
             }
             let handback = state.channels.first(where: { $0.snapshotJob == job })?.snapshotProgress?.handback
             let session = browserSession
-            #if os(iOS)
-                if action == .start, recoverAfterClose, grant.supportsRecovery {
-                    do {
-                        try await BrowserTickets.shared.save(grant.ticket(for: job, onAppReturn: true))
-                    } catch {
-                        // Do not ask the host to keep a read window open without a saved key.
-                        request = try grant.request(action, job: job)
-                        issue = "Keep Blot open or pair again later. This iPhone couldn’t save status access."
-                    }
-                    guard session == browserSession, pendingBrowser(grant) == job, !Task.isCancelled else {
-                        await BrowserTickets.shared.forget(job)
-                        throw CancellationError()
-                    }
-                }
-            #endif
             let (data, response) = try await LocalBrowserGrant.receive(request, limit: Passage.snapshotLimit)
             try Task.checkCancellation()
             guard session == browserSession else { throw CancellationError() }

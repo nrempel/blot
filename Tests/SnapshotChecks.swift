@@ -498,6 +498,55 @@ import Foundation
     let dataForKeychain = try JSONEncoder().encode(selected.ticket(for: articleJob))
     assert(!String(decoding: dataForKeychain, as: UTF8.self).contains(token))
     let ticket = try JSONDecoder().decode(LocalBrowserGrant.Ticket.self, from: dataForKeychain)
+    do {
+        var tickets = [LocalBrowserGrant.Ticket]()
+        for _ in 0..<8 {
+            let encoded = String(decoding: dataForKeychain, as: UTF8.self)
+                .replacingOccurrences(of: articleJob.id.uuidString, with: UUID().uuidString)
+            let entry = try JSONDecoder().decode(LocalBrowserGrant.Ticket.self, from: Data(encoded.utf8))
+            try entry.insert(into: &tickets, now: now)
+        }
+        let jobs = tickets.map(\.job)
+        rejects { try ticket.insert(into: &tickets, now: now) }
+        assert(tickets.map(\.job) == jobs)
+        tickets.removeLast()
+        try ticket.insert(into: &tickets, now: now)
+        tickets.removeFirst()
+        rejects { try ticket.insert(into: &tickets, now: now) }
+        rejects { try ticket.insert(into: &tickets, now: now.addingTimeInterval(501)) }
+        tickets.removeAll()
+        let client = Store(localFolder: root.appendingPathComponent("preflight"))
+        client.state = store.state
+        let question = client.draftToSave(in: job.channel)!
+        var forgotten = [SnapshotJob]()
+        do {
+            _ = try await client.reserveWithRecovery(
+                selected, job: articleJob, question: question,
+                save: { _ in throw Problem.invalid }, forget: { forgotten.append($0) })
+            assertionFailure()
+        } catch is Problem {}
+        assert(
+            client.channel.snapshotJob == nil && client.channel.draft == question.text && forgotten.isEmpty)
+        do {
+            _ = try await client.reserveWithRecovery(
+                selected, job: articleJob, question: question,
+                save: { _ in client.channel.draft = "Changed" }, forget: { forgotten.append($0) })
+            assertionFailure()
+        } catch is Problem {}
+        assert(
+            forgotten == [articleJob] && client.channel.snapshotJob == nil
+                && client.channel.draft == "Changed")
+        client.channel.draft = question.text
+        let request = try await client.reserveWithRecovery(
+            selected, job: articleJob, question: question,
+            save: { try $0.insert(into: &tickets) }, forget: { forgotten.append($0) })
+        assert(request.httpMethod == "PUT" && tickets.map(\.job) == [articleJob])
+        assert(
+            client.channel.snapshotQuestion?.text == question.text && client.channel.snapshotJob == articleJob
+        )
+        assert(forgotten == [articleJob])
+        print("Browser recovery capacity, failed key storage and stale draft cleanup passed")
+    }
     let recovered = try LocalBrowserGrant.restore(ticket, for: articleJob)
     assert(recovered.readOnly && !recovered.canStart && !recovered.supportsRecovery)
     let status = try recovered.request(.check, job: articleJob)
@@ -1145,7 +1194,14 @@ import Foundation
                 ? "Review before sending" : "Review " + job.address
             if let name = ProcessInfo.processInfo.environment["BLOT_TEST_TICKET_FD"] {
                 store.channel.draft = "Which details matter?"
-                try store.reserveSnapshot(job, question: store.draftToSave(in: job.channel))
+                var keys = [LocalBrowserGrant.Ticket]()
+                let reserved = try await store.reserveWithRecovery(
+                    grant, job: job, question: store.draftToSave(in: job.channel),
+                    save: { try $0.insert(into: &keys) },
+                    forget: { job in keys.removeAll { $0.job == job } })
+                guard reserved.url == request.url, reserved.httpMethod == request.httpMethod,
+                    reserved.httpBody == request.httpBody, keys.count == 1, let ticket = keys.first
+                else { throw Problem.invalid }
                 // The parent keeps the read credential in memory across client exits.
                 // Never route it to standard output, logs or the workspace.
                 guard let fd = Int32(name), fd > 2 else { throw Problem.invalid }
@@ -1153,7 +1209,7 @@ import Foundation
                 guard store.createChannel(named: "Elsewhere") else { throw Problem.invalid }
                 store.channel.draft = "Keep writing"
                 guard store.save() else { throw Problem.invalid }
-                try pipe.write(contentsOf: JSONEncoder().encode(grant.ticket(for: job, onAppReturn: true)))
+                try pipe.write(contentsOf: JSONEncoder().encode(ticket))
             } else {
                 try store.reserveSnapshot(job)
             }
