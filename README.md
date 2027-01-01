@@ -90,7 +90,7 @@ Blot doesn’t provision a hosted computer, run scheduled investigations while c
 
 </details>
 
-[Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md)
+[Privacy and recovery](docs/privacy.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Run locally
 
@@ -106,7 +106,7 @@ open Blot.xcodeproj
 2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
 3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
 
-**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations.
+**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations. To check each Milestone 1 step with your own account, in the Simulator and then on a physical iPhone, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md).
 
 For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own reverse DNS identifier. Select the same development team for **Blot** and **BlotShare**. The extension adds `.share` to that identifier. Register [an App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups) named `group.<your bundle identifier>` for both targets and refresh their provisioning profiles. For local development without App Groups, clear **Code Signing Entitlements** on both targets. Sharing then stays unavailable. See [the share check](docs/device-checks.md#share-from-another-app).
 
