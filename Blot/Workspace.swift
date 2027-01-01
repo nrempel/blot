@@ -2653,6 +2653,8 @@ struct SnapshotFailure: Codable, Equatable {
     let reason: Reason
     var confirmed: Date?
     var stopRequested: Bool?
+    // Link only. Deleting the saved question must also remove access here.
+    var questionID: UUID?
 }
 
 extension Channel {

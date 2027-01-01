@@ -1051,7 +1051,8 @@ final class Store: ObservableObject {
                 job: job,
                 reason: outcome == .missed
                     ? .missed : (outcome == .interrupted ? .interrupted : .unavailable), confirmed: Date(),
-                stopRequested: state.channels[index].snapshotStopPending == job.id
+                stopRequested: state.channels[index].snapshotStopPending == job.id,
+                questionID: state.channels[index].snapshotQuestion?.id
             )
             // Only a confirmed terminal failure can free the reservation.
             next.channels[index].snapshotJob = nil
@@ -1063,6 +1064,38 @@ final class Store: ObservableObject {
         next.channels[index].snapshotProgress = SnapshotProgress(step: step, confirmed: Date())
         try saveSnapshot(next)
         return outcome
+    }
+
+    struct BrowserQuestionRecovery: Identifiable, Equatable {
+        let notice: SnapshotFailure
+        let question: SavedDraft
+        let saving: DraftToSave?
+        var id: UUID { notice.job.id }
+    }
+
+    func browserQuestionRecovery(_ notice: SnapshotFailure) -> BrowserQuestionRecovery? {
+        guard canChangeDraft, channel.archived != true, channel.snapshotJob == nil,
+            notice.job.channel == channel.id, notice.job.owner == state.owner,
+            channel.snapshotFailure == notice, let id = notice.questionID,
+            let question = channel.savedDrafts?.first(where: { $0.id == id })
+        else { return nil }
+        let saving = channel.draftToSave(owner: state.owner)
+        guard
+            saving != nil
+                || (channel.emptyComposer && channel.preparedFollowUps == nil
+                    && channel.additionalReferences?.isEmpty != false)
+        else { return nil }
+        return BrowserQuestionRecovery(notice: notice, question: question, saving: saving)
+    }
+
+    func restoreBrowserQuestion(_ review: BrowserQuestionRecovery) throws {
+        var next = state
+        guard browserQuestionRecovery(review.notice) == review,
+            let index = next.channels.firstIndex(where: { $0.id == review.notice.job.channel }),
+            next.channels[index].openSavedDraft(review.question, saving: review.saving, owner: state.owner)
+        else { throw Problem("The browser notice or drafts changed. Review them again.") }
+        next.channels[index].snapshotFailure = nil
+        try saveSnapshot(next)
     }
 
     func dismissBrowserFailure(_ failure: SnapshotFailure) throws {

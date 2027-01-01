@@ -455,6 +455,8 @@ Use the [private inspection setup](../Host/README.md#choose-a-screen) with two a
 
 ## Return to a private browser question (Debug)
 
+Schedule a read with a saved question and let the host miss the deadline. Check status, relaunch and open the item in Catch Up. Cancel **Reopen saved question**. Both the notice and your current text should remain. Choose **Save draft and open**, then relaunch. Confirm the original question is editable, the other draft remains in Saved Drafts, the notice is gone and no host request was made during recovery. Repeat after deleting the question and verify the shortcut disappears.
+
 Follow the [private pairing instructions](../Host/README.md#pair-a-debug-iphone-over-private-https). Start with a plain draft and turn on **Save question with this read** and **Reconnect after closing**. Schedule a supported page, write a second draft, switch channels and reopen after the read. Verify that the selected channel and its composer stay put. In **Needs you**, review the original question and page address. With VoiceOver and large text, distinguish **Attach to saved question** from **Attach**. Choose the former and verify the original draft and reviewed page appear together, the second draft is saved and nothing sends. Repeat after deleting the saved question and check the shortcut disappears.
 
 ## Catch up on a busy public source

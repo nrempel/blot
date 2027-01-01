@@ -2340,7 +2340,38 @@ private struct BrowserNotice: View {
     @EnvironmentObject private var store: Store
     let notice: SnapshotFailure
 
+    @State private var recovery: Store.BrowserQuestionRecovery?
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            message
+            if let review = store.browserQuestionRecovery(notice) {
+                Button("Reopen saved question…", systemImage: "text.bubble") {
+                    recovery = review
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }
+        }
+        .alert(
+            "Reopen saved question?",
+            isPresented: Binding(
+                get: { recovery != nil }, set: { if !$0 { recovery = nil } }
+            ), presenting: recovery
+        ) { review in
+            Button(review.saving == nil ? "Open as draft" : "Save draft and open") {
+                do { try store.restoreBrowserQuestion(review) } catch {
+                    store.issue = error.localizedDescription
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { review in
+            Text(
+                verbatim: review.question.text + "\n\n"
+                    + (review.saving == nil ? "" : "Your current draft will move to Saved Drafts. ")
+                    + "This clears the notice. Nothing will be sent or fetched.")
+        }
+    }
+
+    private var message: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(notice.reason.message).font(.subheadline.weight(.medium))

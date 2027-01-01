@@ -1556,3 +1556,9 @@ Local scripts/test.sh, Swift parsing, lint and project checks passed. Cases cove
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53134819893) passed on b6d9c85. Previously the first conversation could say “All caught up” during a failed check. Catch Up now puts local shortcuts to blocked and interrupted work, overdue follow-ups, partial evidence and ready reviews ahead of selectable answers. It uses the sidebar's validated destinations. No permission to select an answer is inferred from the presence of a shortcut. Only shared answers enable summary preparation.
 
 Local scripts/test.sh passed including checks for a failed and interrupted read, changed targets, a pending browser page, overdue transitions, muted and archived channels and an empty summary selection. Lint, Swift parsing and project checks passed. Check ordering, live navigation, VoiceOver and the three-row expansion in the next combined Apple review. No hosted tour.
+
+## Recover the question after the computer confirms a missed read
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53135325710) passed on aab28e4. A terminal browser failure now retains the ID of the saved question. The original channel can reopen it after review, moving an existing plain draft into Saved Drafts and clearing the notice in one local checkpoint. Removing the saved question also removes access from the notice. Reopening never reconnects, submits a replacement job or sends a message.
+
+Local scripts/test.sh, lint, Swift parsing and project checks passed. Coverage includes relaunch, duplicate wording, a changed account, an attachment and edits after review. The private browser still requires a developer setup. Verify the notice and draft swap with VoiceOver and a real paired phone in the next device review.

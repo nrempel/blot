@@ -318,6 +318,46 @@ import Foundation
     try returnedLater.dismissBrowserFailure(notice)
     assert(!target.available(in: returnedLater.state, now: now))
     assert(Store(localFolder: root.appendingPathComponent("later")).state.attention(at: now).isEmpty)
+    for occupied in [true, false] {
+        let directory = root.appendingPathComponent(occupied ? "swap-missed" : "missed")
+        let client = Store(localFolder: directory)
+        let read = SnapshotJob(
+            id: later.id, address: later.address, channel: client.channel.id,
+            owner: client.state.owner, computer: host, scheduledFor: due)
+        client.channel.draft = "Has the deadline moved?"
+        try client.reserveSnapshot(read, question: client.draftToSave(in: read.channel)!)
+        let original = client.channel.snapshotQuestion!
+        let duplicate = SavedDraft(text: original.text)
+        client.channel.savedDrafts?.insert(duplicate, at: 0)
+        client.channel.draft = occupied ? "Keep my notes" : ""
+        try client.recordSnapshot(read, response: scheduled("missed", due), status: 200)
+        let reopened = Store(localFolder: directory)
+        let failure = reopened.channel.snapshotFailure!
+        let review = reopened.browserQuestionRecovery(failure)!
+        assert(review.question == original && (review.saving != nil) == occupied)
+        reopened.state.owner = UUID()
+        rejects { try reopened.restoreBrowserQuestion(review) }
+        reopened.state.owner = read.owner
+        reopened.channel.draft = "Different"
+        rejects { try reopened.restoreBrowserQuestion(review) }
+        reopened.channel.draft = client.channel.draft
+        reopened.channel.savedDrafts = [duplicate]
+        assert(reopened.browserQuestionRecovery(failure) == nil)
+        rejects { try reopened.restoreBrowserQuestion(review) }
+        reopened.channel.savedDrafts = [duplicate, original]
+        reopened.channel.passage = try Passage(name: "Keep", bytes: Data("private".utf8))
+        assert(reopened.browserQuestionRecovery(failure) == nil)
+        reopened.channel.passage = nil
+        try reopened.restoreBrowserQuestion(review)
+        rejects { try reopened.restoreBrowserQuestion(review) }
+        let final = Store(localFolder: directory)
+        assert(final.channel.snapshotJob == nil && final.channel.snapshotFailure == nil)
+        assert(final.channel.draft == original.text && final.channel.turns.isEmpty)
+        assert(final.channel.savedDrafts?.contains(original) == false)
+        assert(final.channel.savedDrafts?.last == duplicate)
+        if occupied { assert(final.channel.savedDrafts?.first?.text == "Keep my notes") }
+    }
+    print("Missed browser reads recover the exact saved question without dispatch or draft loss")
     for bad in [0, due + 86400] {
         later.scheduledFor = bad
         rejects { _ = try delayed.request(.start, job: later) }
