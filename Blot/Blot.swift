@@ -1203,7 +1203,7 @@ struct Conversation: View {
             }
             if proposal != nil { return ("doc.text.magnifyingglass", "Review public changes") }
             if plan != nil { return ("doc.text.magnifyingglass", "Review draft") }
-            return ("arrow.up", "Send")
+            return ("arrow.up", channel.composerSendLabel)
         }()
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
@@ -1388,17 +1388,21 @@ struct Conversation: View {
                     store.channel.parallelReview = nil
                 }.font(.subheadline).accessibilityHint("Remove the second worker")
             }
-            if let recipient = channel.recipient {
+            if let targetLabel = channel.recipientLabel {
+                let announcement = "Reply to " + targetLabel
                 HStack {
-                    Label("Reply to " + recipient.title, systemImage: "arrowshape.turn.up.left.fill")
+                    Label(announcement, systemImage: "arrowshape.turn.up.left.fill")
                         .font(.subheadline.weight(.medium))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(announcement))
+                        .accessibilityIdentifier("composer-target")
                     Spacer()
                     Button {
                         store.channel.address(nil)
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Clear reply")
+                    }.accessibilityLabel("Clear reply").accessibilityIdentifier("clear-reply")
                 }.padding(.horizontal, 8)
             } else if let snapshot = channel.selection {
                 HStack {

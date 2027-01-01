@@ -34,7 +34,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 ## Keep talking while work is underway
 
-- **Get a second opinion.** Add an independent review to run two requests side by side. Reply to one worker without losing your draft for the channel.
+- **Get a second opinion.** Add an independent review to run two requests side by side. The composer shows which worker will get your reply. Clear that target to return to your Blot draft without losing the reply.
 - **[Keep a specialist](docs/guide.md#keep-a-specialist).** When a follow-up gets the approach just right, save the instructions you want to use again. Give the next task a fresh thread.
 - **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
 - **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a follow-up. For a repeating responsibility, completing it adds the next date. [Set aside a draft](docs/guide.md#keep-several-drafts-in-a-channel) when something else needs attention.
@@ -112,10 +112,6 @@ For a physical iPhone, set the project’s **BLOT_BUNDLE_ID** to your own revers
 
 ## Contribute
 
-Start with the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
+Read the [contributing guide](CONTRIBUTING.md) for setup, the `--tour` demo, `scripts/test.sh`, swift-format and what a pull request needs. It summarizes the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
-Run `scripts/test.sh` with Swift 6, Python 3.10+ and the system `/usr/bin/openssl` on Linux or macOS. Tests use a disposable local signing key to exercise ID-token validation. The iPhone app uses Apple’s Security framework. The default suite runs offline. It needs local socket access for disposable HTTP redirects on `127.0.0.1`. The sign-in tests use fictional authorization codes and never contact OpenAI. Use `--live-identity` to compare Blot’s configuration with OpenAI’s public sign-in and signing-key metadata. It reads two public endpoints without credentials. The signing-key read can retry once. This check cannot confirm account access.
-
-Use `--live` for anonymous public GitHub reads and add `--live-association` to verify a known merged pull request. Use `--live-channel` for a public read across a channel switch and local relaunch, followed by a local review of real commits and a weekly check for later changes from another channel with a controlled wake time. Use `--live-page` to recover a second page of commits after reopening local history without fetching the first page again. Use `--live-resume` to interrupt a public check after one pull request lookup and finish the others after reloading. Use `--live-question` to test a dated question against this public repository, including local review after relaunch. Use `--live-docs` to search OpenAI’s public documentation MCP server, read a page and recheck its first excerpt at a controlled return time without an account. Use `--live-connector` to run one anonymous search through the [general read-only MCP client](docs/providers.md#connector-client-and-directory), which the app does not use yet.
-
-Run affected native tests in Xcode. For visual changes, see the [simulator review guide](docs/tours.md). Include reproduction steps, checks and remaining gaps in pull requests. Report security issues privately through GitHub when available. Keep credentials and real conversations out of issues, screenshots and logs.
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in the [security policy](SECURITY.md). Use the [issue templates](https://github.com/nrempel/blot/issues/new/choose) for bugs and feature ideas. Keep credentials and real conversations out of issues, screenshots and logs.

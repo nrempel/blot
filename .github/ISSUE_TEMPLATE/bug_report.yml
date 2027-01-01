@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Blot doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Use fictional data only: never include tokens, account details or real conversations. Report vulnerabilities privately through the [security policy](https://github.com/nrempel/blot/blob/main/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If you can, reproduce it in the fictional demo (launch with `--tour`).
+      placeholder: |
+        1. Open the Studio channel
+        2. Send a follow-up while the worker runs
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you see it?
+      multiple: true
+      options:
+        - iPhone
+        - iPhone Simulator
+        - Simulator demo (--tour)
+        - scripts/test.sh or CI
+        - Developer tools (Host/)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Blot revision, iOS and Xcode versions
+      placeholder: "main at abc1234 · iOS 26.1 · Xcode 26.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account state
+      options:
+        - Signed out
+        - Signed in with ChatGPT
+        - Not applicable
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or logs
+      description: Remove anything private first. Screenshots from the `--tour` demo are ideal.
