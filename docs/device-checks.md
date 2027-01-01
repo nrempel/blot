@@ -286,6 +286,8 @@ Enable cross-channel return checks and choose **Alert me to changes**. Deny noti
 
 Repeat after relaunch, while a confirmation is presented and after reviewing the result elsewhere. A stale tap must never open a replacement check. Unchanged, partial, already reviewed and nonmatching lists should stay quiet. Mute and unmute the channel and verify alerts stay off.
 
+With a title filter, verify **Save nonmatching checks quietly** starts off. Enable it and check a period containing only unrelated changes. Verify the links in **Saved checks**, no unread badge and no notification. Reopen, confirm the next eligible automatic window starts at the prior end with a one-second overlap, then check a period with a mix of titles. Choose **Select only alert matches**, check VoiceOver announces the selection and restore all titles before cancelling. Verify the manual review still covers the earlier dates and no commits entered a draft. Incomplete results and redacted new titles must remain available for review.
+
 Enable **Also alert for failed or partial checks**. Leave a draft in another channel and return offline when the check is due. Verify a single generic failure banner. Tap it, check the source and dates, then retry with connectivity restored. An old tap must no longer open the retry. Try a partial read with a nonmatching phrase and check that the banner identifies partial results without exposing the source or error. Confirm the review covers the missed dates. Disable problem alerts with system notifications denied. The saved title filter should remain. Confirm alerts stay quiet on the source channel and that muting removes both choices.
 
 ## Verify a background public read

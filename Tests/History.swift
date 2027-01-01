@@ -662,6 +662,14 @@ extension HistoryChecks {
         store.endRepositoryCheck(manual.id, discard: true)
         store.channel.draft = "Unsent"
         store.setWorkspaceReturn(true, permission: permission, in: origin)
+        if !manual.partial && !changes.isEmpty
+            && changes.allSatisfy({
+                !$0.title.contains("[redacted]") && $0.title.count < 160
+                    && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            })
+        {
+            try await liveQuietCheck(store.channel, now: now)
+        }
         store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: origin)
         var notices = [CheckAlert.Notice]()
         store.postPublicChange = { notices.append($0) }
@@ -1535,5 +1543,125 @@ extension HistoryChecks {
         print("Version reminders survive corrections and relaunch without falling back to another result")
         print(
             "Reused a selected version’s instructions without newer corrections, sibling work or attachments")
+    }
+}
+
+extension HistoryChecks {
+    // Use an isolated copy of the real local review. No title filter or
+    // notification behavior should affect the ordinary live check.
+    @MainActor private static func liveQuietCheck(_ baseline: Channel, now: Date) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.state.channels = [baseline]
+        store.state.selected = baseline.id
+        let filter = CheckAlert(UUID().uuidString, fileUnmatched: true)!
+        guard let permission = baseline.onReturn else { throw Problem.invalid }
+        try await store.setCheckAlert(filter, permission: permission, in: baseline.id) { true }
+        guard store.createChannel(named: "Another channel") else { throw Problem.invalid }
+        store.channel.draft = "Unrelated"
+        var notices = [CheckAlert.Notice]()
+        store.postPublicChange = { notices.append($0) }
+        store.checkOnReturn(now: now, includingOtherChannels: true)
+        await store.returnPass?.value
+        let restored = Store(localFolder: root)
+        guard let saved = restored.state.channels.first(where: { $0.id == baseline.id }),
+            saved.repositoryCheck == nil, notices.isEmpty, saved.selection == nil, saved.turns.isEmpty,
+            saved.draft == baseline.draft, restored.channel.draft == "Unrelated",
+            let entry = saved.commitChecks?.first, entry.result == .filtered,
+            let rows = entry.commits, !rows.isEmpty, !rows.contains(where: filter.matches),
+            saved.nextReview(for: permission.repo, now: now)
+                == baseline.nextReview(for: permission.repo, now: now)
+        else { throw Problem("Could not verify quiet filing of live public changes.") }
+        print("Filed", rows.count, "live commits quietly with separate manual review and no attachment")
+    }
+
+    @MainActor static func quietChecks() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = Store(localFolder: root)
+        let origin = store.channel.id
+        let repo = "example/review"
+        let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+        store.channel.repo = repo
+        store.channel.commitChecks = [
+            CommitCheck(
+                id: UUID(), repo: repo, window: history.window,
+                result: .reviewed, date: history.window.end, commits: [])
+        ]
+        store.channel.draft = "Unsent"
+        store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
+        store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: origin)
+        let basic = CheckAlert("Checkout")!
+        let quiet = CheckAlert("Checkout", fileUnmatched: true)!
+        assert(CheckAlert("", fileUnmatched: true) == nil)
+        try await store.setCheckAlert(basic, permission: store.channel.onReturn!, in: origin) { true }
+        let prior = store.channel.nextReview(for: repo, now: now)!
+        let source = try prior.history(repo, now: now)
+        func evaluate(_ title: String, incomplete: Bool = false, rule: CheckAlert) -> CommitCheck.Result? {
+            let row = Evidence(
+                id: String(repeating: "a", count: 40), title: title, url: URL(string: "https://github.com")!)
+            return store.channel.commitCheckResult(
+                source, from: prior,
+                response: .init(rows: [row], incomplete: incomplete), now: now, watching: rule)
+        }
+        assert(evaluate("Unrelated", rule: basic) == nil)
+        assert(evaluate("Unrelated", rule: quiet) == nil)
+        try await store.setCheckAlert(quiet, permission: store.channel.onReturn!, in: origin) { false }
+        for title in ["", "   ", "Update [redacted]", String(repeating: "a", count: 160), "Checkout"] {
+            assert(evaluate(title, rule: quiet) == nil)
+        }
+        assert(evaluate("Unrelated", incomplete: true, rule: quiet) == .incomplete)
+        guard store.createChannel(named: "Elsewhere") else { throw Problem.invalid }
+        let other = store.channel.id
+        store.channel.draft = "Stay here"
+        var notices = [CheckAlert.Notice]()
+        var calls = 0
+        let read: PublicHistory.Read = { request in
+            calls += 1
+            let url = request.url!
+            assert(!url.absoluteString.lowercased().contains("checkout"))
+            let rows = [
+                [
+                    "sha": String(repeating: calls == 1 ? "a" : "b", count: 40),
+                    "commit": ["message": calls == 1 ? "Typography" : "Improve CHECKOUT"],
+                ] as [String: Any]
+            ]
+            return (
+                try JSONSerialization.data(withJSONObject: rows),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        store.postPublicChange = { notices.append($0) }
+        store.checkOnReturn(now: now, includingOtherChannels: true, read: read)
+        await store.returnPass?.value
+        let restored = Store(localFolder: root)
+        let saved = restored.state.channels.first { $0.id == origin }!
+        let entry = saved.commitChecks!.first!
+        assert(saved.repositoryCheck == nil && saved.repositoryAttention(owner: nil) == nil)
+        assert(entry.result == .filtered && entry.commits?.first?.title == "Typography")
+        assert(saved.nextReview(for: repo, now: now) == prior)
+        assert(saved.nextReview(for: repo, now: now, watching: quiet)?.through == now)
+        assert(
+            saved.nextReview(for: repo, now: now, watching: CheckAlert("Other", fileUnmatched: true)) == prior
+        )
+        assert(saved.comparingCommits(entry.commits!, for: repo, now: now).first?.reviewedBefore == nil)
+        assert(calls == 1 && notices.isEmpty && saved.draft == "Unsent" && saved.turns.isEmpty)
+        restored.postPublicChange = { notices.append($0) }
+        for delay in [86399.0, 86400.0] {
+            restored.checkOnReturn(
+                now: now.addingTimeInterval(delay), includingOtherChannels: true, read: read)
+            await restored.returnPass?.value
+            assert(calls == (delay < 86400 ? 1 : 2))
+        }
+        let updated = restored.state.channels.first { $0.id == origin }!
+        assert(notices.count == 1 && updated.repositoryCheck?.window.start == now.addingTimeInterval(-1))
+        assert(updated.repositoryCheck?.rows?.first?.title == "Improve CHECKOUT")
+        assert(updated.selection == nil && updated.turns.isEmpty && updated.draft == "Unsent")
+        assert(restored.channel.id == other && restored.channel.draft == "Stay here")
+        print(
+            "Quiet evidence preserved across relaunch, next daily match surfaced without moving the manual review"
+        )
     }
 }

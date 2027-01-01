@@ -264,10 +264,10 @@ final class Store: ObservableObject {
                 && permission.onAppReturn == true && (alert == nil || channel.muteResults != true)
         }
         guard valid() else { throw Problem("Review this channel’s check settings again.") }
-        let narrowing =
-            permission.alert?.includeProblems == true && alert?.includeProblems != true
-            && alert?.phrase == permission.alert?.phrase
-        if alert != nil && !narrowing {
+        let existingAuthorization =
+            permission.alert != nil && alert?.phrase == permission.alert?.phrase
+            && (permission.alert?.includeProblems == true || alert?.includeProblems != true)
+        if alert != nil && !existingAuthorization {
             guard try await authorize() else {
                 throw Problem("Allow notifications for Blot in Settings to receive change alerts.")
             }
@@ -1930,7 +1930,7 @@ final class Store: ObservableObject {
     {
         guard let permission = origin.onReturn, permission.owner == state.owner,
             permission.repo == origin.repo, permission.next.map({ $0 <= now }) ?? true,
-            let previous = origin.nextReview(for: permission.repo, now: now),
+            let previous = origin.nextReview(for: permission.repo, now: now, watching: permission.alert),
             let source = try? previous.history(permission.repo, now: now),
             source.window.end > previous.through
         else { return nil }
@@ -2028,14 +2028,17 @@ final class Store: ObservableObject {
                         PublicHistory.Result(rows: $0, incomplete: check.incomplete)
                     }
                     if let outcome = channel.commitCheckResult(
-                        source, from: automatic.prior, response: result, now: automatic.date)
+                        source, from: automatic.prior, response: result, now: automatic.date,
+                        watching: automatic.permission.alert)
                     {
                         let entry = CommitCheck(
                             id: id, repo: source.repo, window: source.window,
-                            result: outcome, date: automatic.date)
+                            result: outcome, date: automatic.date,
+                            commits: outcome == .filtered ? check.rows : nil,
+                            filterID: outcome == .filtered ? check.alertID : nil)
                         var saved = state
                         saved.channels[i].commitChecks = [entry] + (channel.commitChecks ?? [])
-                        if outcome == .unchanged {
+                        if outcome == .unchanged || outcome == .filtered {
                             saved.channels[i].repositoryCheck = nil
                             guard checkpointState(saved) else { return false }
                             state = saved

@@ -260,15 +260,21 @@ struct Channel: Codable, Identifiable {
 
     // A later spot check can't establish what happened between two reports.
     // Join complete intervals in time order, even when workers finished out of order.
-    func nextReview(for project: String, now: Date) -> ReviewContinuation? {
+    func nextReview(for project: String, now: Date, watching alert: CheckAlert? = nil) -> ReviewContinuation?
+    {
         var windows = completeReviews(for: project, now: now, comparing: false).compactMap(\.sourceWindow)
         windows += personalReviews(for: project, now: now).map(\.window)
         guard !windows.isEmpty else { return nil }
         for check in commitChecks ?? []
-        where check.result == .unchanged && check.repo.caseInsensitiveCompare(project) == .orderedSame
-            && check.window.end <= now
-        {
-            windows.append(check.window)
+        where check.repo.caseInsensitiveCompare(project) == .orderedSame && check.window.end <= now {
+            // A quiet check advances only this automatic rule. It never
+            // claims the user reviewed those commits or changes manual reads.
+            if check.result == .unchanged
+                || (check.result == .filtered && alert?.fileUnmatched == true
+                    && check.filterID == alert?.id && check.commits?.isEmpty == false)
+            {
+                windows.append(check.window)
+            }
         }
         windows.sort { $0.start < $1.start }
         guard var end = windows.first?.end else { return nil }
@@ -2588,15 +2594,17 @@ struct CheckAlert: Codable, Equatable {
     // Missing on existing rules. Permission for a matching title never
     // implies permission to interrupt for an unsuccessful check.
     let includeProblems: Bool?
+    let fileUnmatched: Bool?
 
-    init?(_ input: String, includeProblems: Bool = false) {
+    init?(_ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= 80, !text.contains(where: { $0.isNewline }),
-            input.isEmpty || !text.isEmpty
+            input.isEmpty || !text.isEmpty, !fileUnmatched || !text.isEmpty
         else { return nil }
         id = UUID()
         phrase = text
         self.includeProblems = includeProblems ? true : nil
+        self.fileUnmatched = fileUnmatched ? true : nil
     }
 
     struct Notice: Equatable {
@@ -2709,6 +2717,7 @@ struct CommitCheck: Codable, Equatable, Identifiable {
     enum Result: String, Codable {
         case reviewed = "Reviewed by you"
         case unchanged = "No new commits"
+        case filtered = "No matching titles"
         case incomplete = "Partial check"
         case failed = "Couldn’t check"
     }
@@ -2719,6 +2728,7 @@ struct CommitCheck: Codable, Equatable, Identifiable {
     let result: Result
     let date: Date
     var commits: [Evidence]?
+    var filterID: UUID?
 }
 
 extension Channel {
@@ -2726,10 +2736,10 @@ extension Channel {
     /// Comparing full IDs includes any known one-second boundary overlap.
     func commitCheckResult(
         _ history: PublicHistory, from previous: ReviewContinuation,
-        response: PublicHistory.Result?, now: Date
+        response: PublicHistory.Result?, now: Date, watching alert: CheckAlert? = nil
     ) -> CommitCheck.Result? {
         let window = history.window
-        guard nextReview(for: history.repo, now: now) == previous,
+        guard nextReview(for: history.repo, now: now, watching: alert) == previous,
             window.start == previous.through.addingTimeInterval(-1),
             window.end > previous.through, window.end <= now,
             previous.nextReviewedStart.map({ window.end <= $0.addingTimeInterval(1) }) ?? true
@@ -2740,8 +2750,22 @@ extension Channel {
                 result = .incomplete
             } else {
                 let compared = comparingCommits(response.rows, for: history.repo, now: now)
-                guard compared.allSatisfy({ $0.reviewedBefore == true }) else { return nil }
-                result = .unchanged
+                let fresh = compared.filter { $0.reviewedBefore != true }
+                if fresh.isEmpty {
+                    result = .unchanged
+                } else {
+                    // GitHub previews redact sensitive-looking titles and cap
+                    // them at 160 characters. Don't infer a negative from either.
+                    guard let alert, alert.fileUnmatched == true, !alert.phrase.isEmpty,
+                        onReturn?.alert == alert, onReturn?.onAppReturn == true, muteResults != true,
+                        fresh.allSatisfy({ row in
+                            row.title.count < 160 && !row.title.contains("[redacted]")
+                                && !row.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                && !alert.matches(row)
+                        })
+                    else { return nil }
+                    result = .filtered
+                }
             }
         } else {
             result = .failed

@@ -604,13 +604,19 @@ struct SourceReview: View {
         if preview.rows.isEmpty {
             Section { Text("GitHub returned no commits for this period on the default branch.") }
         } else {
+            let matches = alertMatches(in: preview)
             if preview.rows.count > 1 {
                 Section {
+                    if !matches.isEmpty && matches.count < preview.rows.count && selection != matches {
+                        Button("Select only alert matches (\(matches.count))", systemImage: "bell") {
+                            selection = matches
+                            choosingTitles = false
+                        }.disabled(lookup != nil)
+                    }
                     TitleSelection(rows: preview.rows, selection: $selection, expanded: $choosingTitles)
                         .id(preview.range).disabled(lookup != nil)
                 }
             }
-            let matches = alertMatches(in: preview)
             Section("Default branch") {
                 ForEach(preview.rows) { row in
                     HStack(alignment: .top, spacing: 12) {

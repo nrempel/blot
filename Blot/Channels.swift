@@ -1775,8 +1775,10 @@ private struct SavedCheckRow: View {
         VStack(alignment: .leading, spacing: 5) {
             Label(
                 entry.result.rawValue,
-                systemImage: entry.result == .unchanged || entry.result == .reviewed
-                    ? "checkmark.circle" : "exclamationmark.circle"
+                systemImage: entry.result == .filtered
+                    ? "tray"
+                    : entry.result == .unchanged || entry.result == .reviewed
+                        ? "checkmark.circle" : "exclamationmark.circle"
             )
             .font(.headline)
             Text(entry.repo)

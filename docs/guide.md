@@ -157,7 +157,11 @@ To let your iPhone check while you’re using other apps, turn on **Check in the
 
 To hear about changes while you’re away, expand **Alert me to changes** under the same settings. Leave the title field empty to hear about any new commit or enter a phrase like “checkout”. Choose the alert button and allow notifications. This setting works with checks on return and with background refresh if enabled. It doesn’t change how often Blot checks.
 
-By default, only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. A tap opens the saved review. **Matches your alert** marks titles that matched your phrase. Review the selection before attaching. Nonmatching changes still wait for review and can hold up the next check.
+By default, only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. A tap opens the saved review. **Matches your alert** marks titles that matched your phrase. Review the selection before attaching. If only some commits match, **Select only alert matches** narrows your selection. You can still change it before attaching anything.
+
+By default, nonmatching changes wait for review and can hold up the next check. Turn on **Save nonmatching checks quietly** to keep watching. When a complete check finds new commits but no new title matches, Blot saves their titles and links under **Saved checks → No matching titles**. Only this automatic rule advances. You can still review the same dates manually. Changing the alert rule can bring those dates back into scope.
+
+Partial checks and new titles that are empty, redacted or at the preview limit still wait for review. Title matching can miss changes described with different words. Blot never attaches a match or sends it to ChatGPT automatically.
 
 To hear when a check needs help, turn on **Also alert for failed or partial checks** after setting up change alerts. This applies to future automatic checks, even when Blot can’t confirm a title match. A tap opens the original dates and any available results. A failed read with no results lets you retry that window. The next automatic check still starts from the last complete review. Disabling the extra alerts keeps your title filter.
 
@@ -167,7 +171,7 @@ To take a break, choose **Pause checks** under **Check when I return**, or type 
 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
 
-If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. The optional title filter only affects notifications. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision
 

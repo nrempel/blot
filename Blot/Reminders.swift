@@ -624,7 +624,10 @@ struct CheckAlertSettings: View {
                     isOn: Binding(
                         get: { alert.includeProblems == true },
                         set: { enabled in
-                            if let rule = CheckAlert(alert.phrase, includeProblems: enabled) {
+                            if let rule = CheckAlert(
+                                alert.phrase, includeProblems: enabled,
+                                fileUnmatched: alert.fileUnmatched == true)
+                            {
                                 change(rule)
                             }
                         }
@@ -632,6 +635,27 @@ struct CheckAlertSettings: View {
                 )
                 .accessibilityHint("Includes checks that couldn’t verify your title filter.")
                 .accessibilityIdentifier("alert-check-problems")
+                if !alert.phrase.isEmpty {
+                    Toggle(
+                        "Save nonmatching checks quietly",
+                        isOn: Binding(
+                            get: { alert.fileUnmatched == true },
+                            set: { enabled in
+                                if let rule = CheckAlert(
+                                    alert.phrase, includeProblems: alert.includeProblems == true,
+                                    fileUnmatched: enabled)
+                                {
+                                    change(rule)
+                                }
+                            }
+                        )
+                    )
+                    .accessibilityIdentifier("file-unmatched-checks")
+                    Text(
+                        "If no new titles match, keep the commits in Saved checks and continue checking. Partial checks and unclear titles still need review."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
                 Button("Turn off change alerts") { change(nil) }
             } else if store.channel.muteResults == true {
                 Label("This channel is muted", systemImage: "bell.slash")
