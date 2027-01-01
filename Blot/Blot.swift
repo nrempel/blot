@@ -446,13 +446,12 @@ struct Conversation: View {
                     NavigationStack {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
+                                let subject =
+                                    passage.cameraImage == nil
+                                    ? "this text"
+                                    : (passage.text.isEmpty ? "this photo" : "this photo and recognized text")
                                 Text(
-                                    passage.cameraImage != nil
-                                        ? "On send, this photo"
-                                            + (passage.text.isEmpty ? "" : " and recognized text")
-                                            + " goes to OpenAI with your message in " + channel.name + "."
-                                        : "On send, this text goes to OpenAI with your message in "
-                                            + channel.name + "."
+                                    "On send, \(subject) goes to OpenAI with your message in \(channel.name)."
                                 )
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 Divider()
