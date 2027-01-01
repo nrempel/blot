@@ -119,6 +119,7 @@ struct Channel: Codable, Identifiable {
         }
     }
     var snapshotJob: SnapshotJob?
+    var snapshotReservedAt: Date?
     var snapshotProgress: SnapshotProgress?
     var snapshotFailure: SnapshotFailure?
     var snapshotStopPending: UUID?
@@ -1582,6 +1583,7 @@ struct AttentionItem: Identifiable {
         case active(WorkerRoute, generation: UUID)
         case catchUp(ResultLink)
         case browser(channel: UUID, job: UUID)
+        case reconnect(channel: UUID, job: UUID, stopping: Bool)
         case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage)
         case followUp(channel: UUID, item: UUID, due: Date)
 
@@ -1589,7 +1591,7 @@ struct AttentionItem: Identifiable {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel
             case .catchUp(let link): return link.channel
-            case .browser(let channel, _): return channel
+            case .browser(let channel, _), .reconnect(let channel, _, _): return channel
             case .followUp(let channel, _, _), .repository(let channel, _, _): return channel
             }
         }
@@ -1597,6 +1599,8 @@ struct AttentionItem: Identifiable {
         func available(in workspace: Workspace, now: Date) -> Bool {
             guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
             switch self {
+            case .reconnect:
+                return channel.browserRecovery(owner: workspace.owner, now: now)?.id == self
             case .browser(_, let id):
                 return channel.browserIssue(owner: workspace.owner)?.job.id == id
                     || channel.pausedBrowser(owner: workspace.owner)?.id == id
@@ -1664,6 +1668,9 @@ extension Workspace {
         var result: [AttentionItem] = []
         var active: [ActiveAssignment] = []
         for channel in channels {
+            if let recovery = channel.browserRecovery(owner: owner, now: now) {
+                result.append(recovery)
+            }
             if let job = channel.pausedBrowser(owner: owner), let progress = channel.snapshotProgress,
                 let screen = progress.screen
             {
@@ -1993,9 +2000,43 @@ struct SnapshotFailure: Codable, Equatable {
     let job: SnapshotJob
     let reason: Reason
     var confirmed: Date?
+    var stopRequested: Bool?
 }
 
 extension Channel {
+    /// Let the foreground polling window finish before asking for help. A
+    /// stale receipt says nothing about execution on the computer.
+    func browserRecovery(owner: UUID?, now: Date) -> AttentionItem? {
+        guard let job = snapshotJob, job.channel == id, job.owner == owner,
+            snapshotProgress?.preview == nil
+        else { return nil }
+        let stopping = snapshotStopPending == job.id
+        let confirmed = snapshotProgress?.confirmed
+        let last = confirmed ?? snapshotReservedAt ?? .distantPast
+        let title: String
+        if stopping {
+            title = "Browser stop unconfirmed"
+        } else {
+            guard snapshotProgress?.screen == nil else { return nil }
+            let scheduled = snapshotProgress?.step == .scheduled ? job.scheduledDate : nil
+            guard now.timeIntervalSince(max(last, scheduled ?? last)) >= 90 else { return nil }
+            if confirmed == nil {
+                title = "Browser start unconfirmed"
+            } else {
+                title = scheduled == nil ? "Check browser status" : "Check scheduled read"
+            }
+        }
+        let host = URL(string: job.address)?.host ?? job.address
+        let detail =
+            confirmed.map {
+                host + " · Last confirmed " + $0.formatted(date: .abbreviated, time: .shortened)
+            } ?? host + " · Check the original job"
+        return AttentionItem(
+            id: .reconnect(channel: id, job: job.id, stopping: stopping),
+            channel: name, archived: archived == true, title: title,
+            detail: detail, kind: .blocked, date: last)
+    }
+
     func pausedBrowser(owner: UUID?) -> SnapshotJob? {
         guard let job = snapshotJob, job.channel == id, job.owner == owner, job.inspection == true,
             snapshotProgress?.screen != nil, snapshotStopPending == nil
@@ -2004,7 +2045,7 @@ extension Channel {
     }
 
     func browserIssue(owner: UUID?) -> SnapshotFailure? {
-        guard let failure = snapshotFailure, failure.reason != .interrupted,
+        guard let failure = snapshotFailure, failure.reason != .interrupted || failure.stopRequested == false,
             failure.job.channel == id, failure.job.owner == owner, snapshotJob == nil
         else { return nil }
         return failure

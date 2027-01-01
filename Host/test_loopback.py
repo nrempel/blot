@@ -104,6 +104,7 @@ class Transport(unittest.TestCase):
                 "untrustedPage": {"title": "Example", "text": "Saved evidence", "truncated": False},
             }
             with session(root, key, PAGES[0]) as fresh:
+                self.assertEqual(client("pending-start", archive, fresh), "start unconfirmed")
                 with self.assertRaises(RuntimeError):
                     client("submit", archive, fresh)
                 with self.assertRaises(RuntimeError):

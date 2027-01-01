@@ -252,6 +252,7 @@ struct Channels: View {
         guard let item else { return store.sidebarPreview(for: channel) }
         if case .repository = item.id { return item.title }
         if case .browser = item.id { return item.title }
+        if case .reconnect = item.id { return item.title }
         switch item.kind {
         case .paused, .blocked, .partial: return item.detail
         case .upcoming, .overdue:

@@ -94,7 +94,14 @@ import Foundation
     assert(
         returnedLater.channel.snapshotJob == later
             && returnedLater.channel.snapshotProgress?.step == .scheduled)
+    let checkAt = later.scheduledDate!.addingTimeInterval(90)
+    assert(returnedLater.state.attention(at: checkAt.addingTimeInterval(-1)).isEmpty)
+    let overdue = returnedLater.state.attention(at: checkAt).first!
+    assert(overdue.title == "Check scheduled read" && overdue.detail.contains("Last confirmed"))
+    assert(overdue.id.available(in: returnedLater.state, now: checkAt))
+    assert(returnedLater.channel.snapshotJob == later && returnedLater.channel.snapshotFailure == nil)
     try returnedLater.recordSnapshot(later, response: scheduled("missed", due), status: 200)
+    assert(!overdue.id.available(in: returnedLater.state, now: checkAt))
     assert(
         returnedLater.channel.snapshotFailure?.reason == .missed && returnedLater.channel.snapshotJob == nil)
     assert(returnedLater.channel.draft == "Keep" && returnedLater.channel.passage == nil)
@@ -186,6 +193,12 @@ import Foundation
     try store.reserveSnapshot(job)
     let reopened = Store(localFolder: root)
     assert(reopened.channel.snapshotJob == job && reopened.channel.passage == nil)
+    let reserved = reopened.channel.snapshotReservedAt!
+    assert(reopened.state.attention(at: reserved.addingTimeInterval(89)).isEmpty)
+    let stale = reserved.addingTimeInterval(90)
+    let pending = reopened.state.attention(at: stale).first!
+    assert(pending.title == "Browser start unconfirmed")
+    assert(pending.id.available(in: reopened.state, now: stale))
     rejects { try reopened.reserveSnapshot(job) }
     for (status, code, outcome) in [
         ("accepted", 202, SnapshotJob.Outcome.accepted), ("running", 200, .running),
@@ -206,6 +219,10 @@ import Foundation
     try reopened.recordSnapshot(job, response: running, status: 200)
     let progress = reopened.channel.snapshotProgress
     assert(progress?.step == .running)
+    assert(reopened.channel.snapshotReservedAt == nil)
+    assert(!pending.id.available(in: reopened.state, now: progress!.confirmed))
+    let disconnected = progress!.confirmed.addingTimeInterval(100)
+    assert(reopened.state.attention(at: disconnected).first?.title == "Check browser status")
     try reopened.recordSnapshot(job, response: accepted, status: 202)
     for (response, code) in [
         (stopped, 404), (stopped, 503), (data, 503), (running, 202),
@@ -227,7 +244,8 @@ import Foundation
         assert(saved.channel.snapshotProgress == nil && saved.channel.draft == "Original")
         assert(saved.channel.snapshotFailure?.job == job)
         assert(saved.channel.snapshotFailure?.reason == (terminal == stopped ? .interrupted : .unavailable))
-        assert(saved.state.attention(at: now).count == (terminal == stopped ? 0 : 1))
+        assert(saved.state.attention(at: now).count == 1)
+        assert(saved.channel.snapshotFailure?.stopRequested == false)
         rejects { try reopened.recordSnapshot(job, response: terminal, status: 200) }
         try reopened.reserveSnapshot(job)
         assert(reopened.channel.snapshotFailure == nil)
@@ -556,10 +574,22 @@ import Foundation
     let job = SnapshotJob(
         id: grant.id, address: grant.url, channel: original?.id ?? selected, owner: store.state.owner)
     defer { assert(store.channel.id == selected) }
+    if action == "pending-start" {
+        guard store.pendingBrowser(grant) == job, let reserved = store.channel.snapshotReservedAt,
+            store.channel.snapshotProgress == nil
+        else { throw Problem.invalid }
+        let target = AttentionItem.Target.reconnect(channel: job.channel, job: job.id, stopping: false)
+        assert(store.state.attention(at: reserved).isEmpty)
+        assert(store.state.attention(at: reserved.addingTimeInterval(90)).map(\.id) == [target])
+        print("start unconfirmed")
+        return
+    }
     if action == "pending-stop" {
         guard store.pendingBrowser(grant) == job, store.channel.snapshotStopPending == job.id else {
             throw Problem.invalid
         }
+        let target = AttentionItem.Target.reconnect(channel: job.channel, job: job.id, stopping: true)
+        assert(store.state.attention(at: .now).map(\.id) == [target])
         print("stop unconfirmed")
         return
     }
@@ -568,6 +598,7 @@ import Foundation
             case .ready(let page) = try await store.followBrowser(grant, job: job)
         else { throw Problem.invalid }
         assert(store.channel.passage == nil && Store(localFolder: folder).channel.snapshotStopPending == nil)
+        assert(Store(localFolder: folder).state.attention(at: .distantFuture).isEmpty)
         print("ready", page.source!.address)
         return
     }
@@ -632,5 +663,23 @@ import Foundation
     store.state.owner = target.owner
     store.channel.snapshotStopPending = target.id
     assert(!item.id.available(in: store.state, now: now))
-    assert(store.state.attention(at: now).isEmpty)
+    assert(store.save())
+    let restored = Store(localFolder: root)
+    let recovery = restored.state.attention(at: now)
+    assert(recovery.count == 1 && recovery[0].title == "Browser stop unconfirmed")
+    assert(recovery[0].id.available(in: restored.state, now: now))
+    restored.state.owner = UUID()
+    assert(!recovery[0].id.available(in: restored.state, now: now))
+    restored.state.owner = target.owner
+    assert(restored.createChannel(named: "Elsewhere"))
+    restored.channel.draft = "Leave this alone"
+    let stopped = try JSONSerialization.data(withJSONObject: [
+        "id": target.id.uuidString, "url": target.address, "status": "interrupted",
+    ])
+    try restored.recordSnapshot(target, response: stopped, status: 200)
+    assert(!recovery[0].id.available(in: restored.state, now: now))
+    assert(restored.state.attention(at: now).isEmpty)
+    assert(restored.state.channels.first?.snapshotFailure?.stopRequested == true)
+    assert(restored.channel.draft == "Leave this alone")
+    print("Unconfirmed browser stops survive relaunch and clear only after a matching receipt")
 }

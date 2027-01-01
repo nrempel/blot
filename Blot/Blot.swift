@@ -597,7 +597,7 @@ struct Conversation: View {
         }
         store.open(target.channelID)
         switch target {
-        case .browser:
+        case .browser, .reconnect:
             focused = false
         case .repository:
             guard !store.identityMismatch else {
@@ -1470,7 +1470,12 @@ struct PlanNotice: View {
                     grant.flatMap(candidate) == nil || grant?.readOnly == true || disconnected != nil
                         || (grant?.expires ?? 0) <= Date().timeIntervalSince1970
                 {
-                    if let job = store.channel.snapshotJob, let date = job.scheduledDate,
+                    if let recovery = store.channel.browserRecovery(owner: store.state.owner, now: .now) {
+                        VStack(spacing: 3) {
+                            Text(recovery.title).font(.subheadline.weight(.medium))
+                            Text(recovery.detail).font(.footnote).foregroundStyle(.secondary)
+                        }.accessibilityElement(children: .combine)
+                    } else if let job = store.channel.snapshotJob, let date = job.scheduledDate,
                         store.channel.snapshotProgress?.step == .scheduled
                     {
                         Label {

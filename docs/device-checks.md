@@ -297,11 +297,17 @@ With the [Debug private browser](../Host/README.md#pair-a-debug-iphone-over-priv
 
 Repeat with reconnection off and confirm there is no automatic retrieval. A saved key from the older, channel-only flow should wait for its original channel. Try an archived channel and an account switch. Neither should trigger a new check of the inaccessible job. A restarted listener requires a fresh code for the same ID. Verify that archived, completed and expired jobs do not get started again.
 
+### An uncertain browser result
+
+Lose the connection after submitting a read. Reopen after 90 seconds and find **Browser start unconfirmed** in **Needs you**. With a previously running job, verify the hostname and last confirmed time. Switch accounts and confirm the entry stays in the original workspace. Reconnect to the same ID and verify that a current status clears the stale prompt without resubmission.
+
+Interrupt the connection after asking Blot to stop. **Browser stop unconfirmed** should survive relaunch even when the last screen was waiting for you. Check status from a new invitation. A completed page still goes to review. A confirmed stop clears the prompt. Separately stop the host outside Blot and confirm the unexpected interruption stays visible until dismissed. Check large text and VoiceOver for each status.
+
 ## One scheduled browser read
 
 With the [private host](../Host/README.md#schedule-one-public-read), pair once without the scheduling flag. Verify there is no time picker. Pair with the flag and schedule one public page for a few minutes ahead. Check VoiceOver, large text and time zone. Close Blot before the read and confirm no page has been fetched yet. Return after the chosen time. Check the timestamp and review the page before attaching. The original draft and other channels should stay untouched.
 
-Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the same job ID after expiry. Stop before the chosen time and verify there is no fetch. On another job suspend the computer until more than a minute past the due time. Confirm the missed read is visible in **Needs you** after checking the job. Tap it to open the original channel, then reopen Needs you. The item should remain until explicitly dismissed. Verify the draft survives, no replacement starts and a stopped job stays out of the list. With result muting enabled, a returned page should have a review button without replacing the channel preview with a page summary.
+Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the same job ID after expiry. Stop before the chosen time and verify there is no fetch. On another job suspend the computer until more than a minute past the due time. Confirm the missed read is visible in **Needs you** after checking the job. Tap it to open the original channel, then reopen Needs you. The item should remain until explicitly dismissed. Verify the draft survives, no replacement starts and a stop confirmed after your request in Blot stays out of the list. With result muting enabled, a returned page should have a review button without replacing the channel preview with a page summary.
 
 ## Compare two page copies
 

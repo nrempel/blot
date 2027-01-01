@@ -1062,3 +1062,13 @@ The local suite passed with controlled inference, including inspected input, sta
 [Portable CI](https://github.com/nrempel/blot/actions/runs/53082800293) passed at 8b1ebaa. The [Xcode build](https://github.com/nrempel/blot/actions/runs/53082799070) timed out type-checking the repeat alert message in Channels. Extracted the copy into a string helper. The expanded local suite also passed with a removed specialist, relaunched workspace and interrupted follow-up. The retry preview and request matched the original input and kept channel context out.
 
 [Portable recovery checks](https://github.com/nrempel/blot/actions/runs/53083060654) passed at f8d2f29. [Xcode](https://github.com/nrempel/blot/actions/runs/53083059385) then reported a type-check timeout in the specialist send confirmation. Moved both specialist alert messages to typed string helpers. The destination label uses the reviewed request snapshot.
+
+## Surface uncertain browser jobs in Needs you
+
+[Native build and macOS tests](https://github.com/nrempel/blot/actions/runs/53083312733) and [portable checks](https://github.com/nrempel/blot/actions/runs/53083313511) passed for 6303c05, including specialist recovery. Xcode logged a nonfatal XCTestSupport copy diagnostic. The UI tests compiled without running.
+
+For the private browser experiment, Needs you now tracks unconfirmed stops immediately. A local 90-second grace period lets normal polling finish before flagging an unconfirmed start or stale status. A confirmed scheduled read waits until at least 90 seconds after its due time. These local checks never dispatch work. A new status invalidates stale navigation. Unexpected interruptions remain visible, while a confirmed user-requested stop clears the entry. Older interrupted receipts keep their existing behavior.
+
+The portable suite, strict formatting, project checks, eight loopback tests and the simulator launcher test passed. Separate Swift processes exercised lost start and stop responses against a local listener with controlled failures. Recovery polled the saved ID once, preserved a page completed before the stop and avoided duplicate submissions.
+
+All 13 private HTTPS tests passed with the live flag on Linux. Isolated Chromium jobs recovered in separate channels, a paused public snapshot survived listener restart while its sibling finished, and a deferred read ran after the Swift client and listener closed. The tests use temporary local TLS and public examples. They do not establish private networking on iPhone, hosted execution or signed-in browsing. Include the [new status labels and recovery paths](device-checks.md#an-uncertain-browser-result) in the next combined native build and device review.

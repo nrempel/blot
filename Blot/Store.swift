@@ -785,6 +785,7 @@ final class Store: ObservableObject {
         next.channels[index].snapshotStopPending = nil
         next.channels[index].snapshotFailure = nil
         next.channels[index].snapshotJob = job
+        next.channels[index].snapshotReservedAt = Date()
         next.channels[index].snapshotProgress = nil
         guard checkpointState(next) else {
             scheduleSave()
@@ -809,6 +810,7 @@ final class Store: ObservableObject {
             return outcome
         }
         var next = state
+        next.channels[index].snapshotReservedAt = nil
         let step: SnapshotProgress.Step
         switch outcome {
         case .accepted:
@@ -838,7 +840,8 @@ final class Store: ObservableObject {
             next.channels[index].snapshotFailure = SnapshotFailure(
                 job: job,
                 reason: outcome == .missed
-                    ? .missed : (outcome == .interrupted ? .interrupted : .unavailable), confirmed: Date()
+                    ? .missed : (outcome == .interrupted ? .interrupted : .unavailable), confirmed: Date(),
+                stopRequested: state.channels[index].snapshotStopPending == job.id
             )
             // Only a confirmed terminal failure can free the reservation.
             next.channels[index].snapshotJob = nil
