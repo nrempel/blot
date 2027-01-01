@@ -4117,7 +4117,7 @@ final class Store: ObservableObject {
                 }
                 let inference = Inference(
                     account: grant, allowSecondTool: allowSecondTool, effort: choice.effort,
-                    beforeOpen: { [weak self] in
+                    beforeOpen: { [weak self] effortUnsupported in
                         guard let self else { throw CancellationError() }
                         try Task.checkCancellation()
                         try grant.check()
@@ -4133,7 +4133,8 @@ final class Store: ObservableObject {
                                     } else {
                                         current.requestWithheld = nil
                                         current.requestModel = choice.model.displayName
-                                        current.requestEffort = choice.effort
+                                        current.requestEffort = effortUnsupported ? nil : choice.effort
+                                        current.effortUnsupported = effortUnsupported ? true : nil
                                         current.autoModelFallback = choice.fellBackToDefault ? true : nil
                                     }
                                 })

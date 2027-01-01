@@ -17,6 +17,8 @@ private enum StreamTest {
     }
     var calls = [String: AsyncStream<String>.Continuation]()
     var bodies = [String: Data]()
+    var denials = [String: String]()
+    var deniedBodies = [String: Data]()
 
     func open(_ request: URLRequest) throws -> InferenceChecks.Feed {
         assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-stream")
@@ -32,6 +34,10 @@ private enum StreamTest {
                     $0["role"] as? String == "developer"
                         && ($0["content"] as? String)?.hasPrefix("Independently") == true
                 } ? "-review" : "")
+        }
+        if let denial = denials.removeValue(forKey: name) {
+            deniedBodies[name] = request.httpBody
+            return InferenceChecks.feed(request, [denial], status: 400)
         }
         precondition(calls[name] == nil)
         let (stream, pipe) = AsyncStream<String>.makeStream()
@@ -127,7 +133,7 @@ extension Inference {
                 open: { try wire.open($0) }, started: started, performTool: performTool,
                 deliver: deliver)
         }
-        try beforeOpen?()
+        try beforeOpen?(false)
         let key =
             input.last!["content"]!
             + (input.contains {
@@ -140,7 +146,7 @@ extension Inference {
                 input: input, preference: preference,
                 performTool: { call, date in
                     let result = try performTool(call, date)
-                    try beforeOpen?()
+                    try beforeOpen?(false)
                     return result
                 }, deliver: deliver,
                 continuation: continuation)
@@ -552,10 +558,48 @@ extension Inference {
         print("Auto defaults, per-channel model choices, legacy migration and unavailable choices passed")
     }
 
+    private static func checkUnsupportedEffortReceipt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let wire = StreamWire()
+        wire.denials["Quick question"] = InferenceChecks.reasoningDenial
+        try await StreamTest.$wire.withValue(wire) {
+            store.channel.draft = "Quick question"
+            store.submit()
+            try await Responses.waitFor { wire.calls["Quick question"] != nil }
+            let rejected =
+                try JSONSerialization.jsonObject(with: wire.deniedBodies["Quick question"]!) as! NSDictionary
+            let retried =
+                try JSONSerialization.jsonObject(with: wire.bodies["Quick question"]!) as! NSDictionary
+            let expected = rejected.mutableCopy() as! NSMutableDictionary
+            assert((expected["reasoning"] as? [String: String])?["effort"] == "low")
+            expected.removeObject(forKey: "reasoning")
+            assert(expected == retried)
+            let stream = wire.calls["Quick question"]!
+            stream.yield(
+                #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Done"}]}]}}"#
+            )
+            try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        }
+        let saved = Store(localFolder: folder).channel.workers.first!
+        assert(saved.answer == "Done" && saved.requestEffort == nil && saved.effortUnsupported == true)
+        assert(
+            ModelReceipt.text(
+                model: saved.requestModel, effort: saved.requestEffort,
+                effortUnsupported: saved.effortUnsupported,
+                fallback: saved.autoModelFallback, answered: true)
+                == "Answered with Current · effort not supported (Auto used the discovered default)")
+        print("Pre-stream reasoning rejection preserves the request and saves its unsupported effort receipt")
+    }
+
     static func run() async throws {
         try await checkAccountPickerGrant()
         try await checkModelRecovery()
         try await checkModelChoice()
+        try await checkUnsupportedEffortReceipt()
         try await checkPlanDelay()
         try await checkRenewalWait()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

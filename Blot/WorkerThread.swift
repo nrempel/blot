@@ -47,6 +47,7 @@ struct WorkerThread: View {
                                         }
                                         if let receipt = ModelReceipt.text(
                                             model: attempt.requestModel, effort: attempt.requestEffort,
+                                            effortUnsupported: attempt.effortUnsupported,
                                             fallback: attempt.autoModelFallback, answered: false)
                                         {
                                             Text(receipt).font(.caption).foregroundStyle(
@@ -194,6 +195,7 @@ struct WorkerThread: View {
             if let receipt = ModelReceipt.text(
                 model: historical ? stamp?.requestModel : worker.requestModel,
                 effort: historical ? stamp?.requestEffort : worker.requestEffort,
+                effortUnsupported: historical ? stamp?.effortUnsupported : worker.effortUnsupported,
                 fallback: historical ? stamp?.autoModelFallback : worker.autoModelFallback,
                 answered: phase == .finished || phase == .partial)
             {
@@ -268,6 +270,7 @@ struct WorkerThread: View {
             if worker.answer.isEmpty,
                 let receipt = ModelReceipt.text(
                     model: worker.requestModel, effort: worker.requestEffort,
+                    effortUnsupported: worker.effortUnsupported,
                     fallback: worker.autoModelFallback, answered: false)
             {
                 Text(receipt).font(.caption)

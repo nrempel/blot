@@ -925,7 +925,7 @@ Local suite and strict lint passed. Tested relaunch, removal, rejected invalid c
 
 Auto is the default for new channels. It uses the account’s discovered models and the local request kind and size to select effort. A manual model choice is saved per channel; existing workspace-wide choices carry over to existing channels. Review activity shows the requested model and effort and says when Auto used the discovered default. The limit banner distinguishes a Blot or plan limit without claiming a quota or reset time. See [the guide](guide.md#send-and-steer) and OpenAI’s [model discovery](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [error recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery).
 
-Portable verification covers routing, request payloads, missing models, local persistence, receipts, and documented limit errors. Live inference and the picker and receipt layout still need an eligible account and native visual review.
+Portable verification covers routing, request payloads, missing models, local persistence, receipts, documented limit errors, and the one-time retry for an explicit pre-stream reasoning rejection. That retry removes only the reasoning field and records “effort not supported.” Live inference and the picker and receipt layout still need an eligible account and native visual review.
 
 ## Isolate Safari dismissal after reaching OpenAI
 

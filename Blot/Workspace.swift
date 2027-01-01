@@ -512,7 +512,8 @@ struct Channel: Codable, Identifiable {
             let stamp = RevisionStamp(
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
                 phase: revised.phase, requestModel: revised.requestModel,
-                requestEffort: revised.requestEffort, autoModelFallback: revised.autoModelFallback,
+                requestEffort: revised.requestEffort, effortUnsupported: revised.effortUnsupported,
+                autoModelFallback: revised.autoModelFallback,
                 reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
                 responseStarted: revised.responseStarted, continued: continuing ? true : nil)
             revised.revisions = (revised.revisions ?? []) + [stamp]
@@ -527,12 +528,14 @@ struct Channel: Codable, Identifiable {
                 note: active ? "Replaced by your correction. " + revised.deliveryNotice : revised.note,
                 answer: "", updated: revised.updated, reading: nil,
                 responseStarted: revised.responseStarted, requestModel: revised.requestModel,
-                requestEffort: revised.requestEffort, autoModelFallback: revised.autoModelFallback)
+                requestEffort: revised.requestEffort, effortUnsupported: revised.effortUnsupported,
+                autoModelFallback: revised.autoModelFallback)
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
         revised.pendingTool = nil
         revised.requestModel = nil
         revised.requestEffort = nil
+        revised.effortUnsupported = nil
         revised.autoModelFallback = nil
         revised.instructions.append(draft)
         revised.generation = UUID()
@@ -568,10 +571,12 @@ struct Channel: Codable, Identifiable {
             reading: worker.readings?.first { $0.instruction == instruction },
             secondReading: worker.readings?.filter { $0.instruction == instruction }.dropFirst().first,
             responseStarted: worker.responseStarted, requestModel: worker.requestModel,
-            requestEffort: worker.requestEffort, autoModelFallback: worker.autoModelFallback)
+            requestEffort: worker.requestEffort, effortUnsupported: worker.effortUnsupported,
+            autoModelFallback: worker.autoModelFallback)
         worker.pendingTool = nil
         worker.requestModel = nil
         worker.requestEffort = nil
+        worker.effortUnsupported = nil
         worker.autoModelFallback = nil
         worker.attempts = (worker.attempts ?? []) + [prior]
         worker.readings?.removeAll { $0.instruction == instruction }
@@ -1150,6 +1155,7 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     var responseStarted: Date?
     var requestModel: String?
     var requestEffort: ReasoningEffort?
+    var effortUnsupported: Bool?
     var autoModelFallback: Bool?
 }
 
@@ -1191,6 +1197,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var responseStarted: Date?
     var requestModel: String?
     var requestEffort: ReasoningEffort?
+    var effortUnsupported: Bool?
     var autoModelFallback: Bool?
     var currentReading: ToolReading? {
         guard let last = readings?.last, last.instruction == instructions.count - 1 else { return nil }

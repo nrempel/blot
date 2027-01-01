@@ -31,6 +31,7 @@ struct InferenceChecks {
 
     @MainActor static func run() async throws {
         checkAutoModel()
+        try await checkEffortRejection()
         let service = Inference(account: GrantFixture(), effort: .low)
         let models = try await service.catalog { request in
             assert(request.url?.absoluteString == "https://api.openai.com/v1/models")
@@ -308,14 +309,56 @@ struct InferenceChecks {
 }
 
 extension InferenceChecks {
+    static let reasoningDenial =
+        #"{"error":{"code":"subscription_sharing_unsupported_capability","param":"reasoning.effort"}}"#
+
+    @MainActor static func checkEffortRejection() async throws {
+        let service = Inference(account: GrantFixture(), effort: .low)
+        let tool =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"clock"}]}}"#
+        for (responses, requests, readings) in [
+            ([(400, reasoningDenial), (400, reasoningDenial)], 2, 0),
+            ([(400, #"{"error":{"param":"tools"}}"#)], 1, 0),
+            ([(200, tool), (400, reasoningDenial)], 2, 1),
+        ] {
+            var opened = 0
+            var performed = 0
+            do {
+                try await service.stream(
+                    model: "Fixture", input: [], preference: "",
+                    open: { request in
+                        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                        let response = responses[opened]
+                        opened += 1
+                        assert((body["reasoning"] != nil) == (opened == 1 || readings == 1))
+                        return feed(request, [response.1], status: response.0)
+                    },
+                    performTool: { _, _ in
+                        performed += 1
+                        return nil
+                    }, deliver: { _ in fatalError("Unexpected text") })
+                fatalError("Accepted a rejected request")
+            } catch let problem as Problem {
+                assert(problem.diagnostic?.status == 400 && opened == requests && performed == readings)
+            }
+        }
+        var requests = 0
+        _ = try await service.lookup(model: "Fixture", question: "Check") { request in
+            requests += 1
+            let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+            assert((body["reasoning"] != nil) == (requests == 1))
+            return requests == 1
+                ? feed(request, [reasoningDenial], status: 400)
+                : feed(request, [webEvent])
+        }
+        assert(requests == 2)
+        print("Reasoning rejection retries at most once and never for another parameter or after a tool")
+    }
+
     static func checkAutoModel() {
         let first = Model(slug: "gpt-x", displayName: "GPT-x", visibility: "list")
         let fast = Model(slug: "gpt-x-mini", displayName: "GPT-x mini", visibility: "list")
-        let luna = Model(slug: "gpt-6-luna", displayName: "GPT-6 Luna", visibility: "list")
         let catalog = [first, fast]
-        assert(
-            AutoModelPolicy.choose(
-                from: [first, luna], selected: nil, characters: 10, isComplex: false)?.model == luna)
         for (characters, complex, model, effort) in [
             (0, false, fast, ReasoningEffort.low),
             (1_999, false, fast, .low),
@@ -561,7 +604,7 @@ extension InferenceChecks {
 // Test executable only. Exercise the production request builder without credentials.
 extension Inference {
     func lookup(model: String, question: String) async throws -> WebAnswer {
-        try await Inference(account: GrantFixture(), beforeOpen: beforeOpen).lookup(
+        try await Inference(account: GrantFixture(), effort: effort, beforeOpen: beforeOpen).lookup(
             model: model, question: question
         ) { request in
             let data = request.httpBody!
