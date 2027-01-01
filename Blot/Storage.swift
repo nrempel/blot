@@ -122,7 +122,7 @@ final class Archive: @unchecked Sendable {
             let pending = unloaded
             let allIDs = pending.values.flatMap { $0 }
             let decodedMap = Dictionary(
-                uniqueKeysWithValues: decodePagesParallel(allIDs).map { ($0.0, $0.1) })
+                decodePagesParallel(allIDs), uniquingKeysWith: { first, _ in first })
             var hydrated: [UUID: [Turn]] = [:]
             var backups: [URL] = []
             var dropped = 0
@@ -205,8 +205,11 @@ final class Archive: @unchecked Sendable {
                 throw CocoaError(.fileReadCorruptFile)
             }
             let allPageIDs = index.pages.flatMap { $0 }
+            guard Set(allPageIDs).count == allPageIDs.count else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
             let decodedMap = Dictionary(
-                uniqueKeysWithValues: decodePagesParallel(allPageIDs).map { ($0.0, $0.1) })
+                decodePagesParallel(allPageIDs), uniquingKeysWith: { first, _ in first })
             for i in state.channels.indices {
                 let channel = state.channels[i].id
                 guard state.channels[i].turns.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
@@ -299,7 +302,7 @@ final class Archive: @unchecked Sendable {
             eagerPageIDs.append(contentsOf: index.pages[i])
         }
         let decodedMap = Dictionary(
-            uniqueKeysWithValues: decodePagesParallel(eagerPageIDs).map { ($0.0, $0.1) })
+            decodePagesParallel(eagerPageIDs), uniquingKeysWith: { first, _ in first })
 
         var loaded: [UUID: Page] = [:]
         var references: [UUID: [UUID]] = [:]
