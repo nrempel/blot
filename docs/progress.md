@@ -845,6 +845,14 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Talk in the current channel
+
+The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
+
+Apple’s [play-and-record documentation](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playandrecord) permits active audio while locked with the `audio` background mode. Blot’s existing unlocked-only Keychain credentials and complete file protection are required to authorize and save a new turn. This first version pauses when backgrounded or locked instead of weakening those protections or claiming locked-screen support.
+
+The portable checks cover sentence streaming, barge-in, pause and resume, and archive round trips. The debug Simulator-only `--tour --voice-tour` test injects synthetic text and does not exercise the microphone, acoustic echo cancellation, speech synthesis or live plan access. Check real turn timing, lock/unlock, calls, AirPods, denied access, offline recovery, VoiceOver and large text on an iPhone. CarPlay is follow-up work.
+
 ## Combined build and signed-out ChatGPT handoff
 
 At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) and the [combined Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53022121569) passed, including Mac checks. Xcode printed an exit-code-zero diagnostic copying XCTestCore.framework, and the build step succeeded. This covers the article picker, return settings and speech player at compile time. Rechecked existing phone-size captures of the thread, home, suggestion, selection, brief, channel landing and sidebar. The earlier thread has little horizontal room. Check long titles next to playback and export, accessibility sizes and the player on the next combined visual pass. No new screenshot tour.
@@ -2137,4 +2145,3 @@ Fixed:
 Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsigned generic iOS Simulator `xcodebuild build-for-testing`, and the new deterministic `BlotUITests/AccessibilityTests.swift` suite (`testAuditMainTourScreens` and `testAuditSignInAndEmptyConversation`) passing with zero hit-region, description, detection, or trait audit failures on the iPhone 17e Simulator (iOS 26.5). Visually verified `--tour` captures at `AX5` + Increase Contrast (light and dark) and default size + Increase Contrast.
 
 Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
-

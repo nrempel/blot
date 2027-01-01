@@ -231,6 +231,7 @@ struct Conversation: View {
     @State private var freshRepo: String?
     @State private var consent = false
     @State private var welcomingPlan = false
+    @State private var voiceChannel: UUID?
     @State private var enableAfterDetails = false
     @State private var resume = false
     @State private var importing = false
@@ -419,6 +420,12 @@ struct Conversation: View {
             .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
             .sheet(item: $photo) { PhotoReview(choice: $0) }
             .sheet(item: $document) { DocumentImport(choice: $0) }
+            .sheet(
+                isPresented: Binding(
+                    get: { voiceChannel != nil }, set: { if !$0 { voiceChannel = nil } })
+            ) {
+                if let voiceChannel { VoiceConversationSheet(channelID: voiceChannel) }
+            }
             .fullScreenCover(isPresented: $capturingPhoto) {
                 CameraCapture { bytes in
                     capturingPhoto = false
@@ -1693,6 +1700,17 @@ struct Conversation: View {
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
                     "draft")
+                if (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic {
+                    Button {
+                        focused = false
+                        voiceChannel = channel.id
+                    } label: {
+                        Image(systemName: "waveform")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("voice-mode")
+                    .accessibilityLabel("Voice conversation")
+                }
                 ComposerKey(
                     available: available, enabled: enabled, icon: key.icon, label: key.label,
                     identifier: answerToStop == nil ? "send" : "composer-stop", focus: $focused
