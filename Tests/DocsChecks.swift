@@ -19,11 +19,32 @@ enum DocsChecks {
                 last.documentation?.number == review.excerpts.count
             else { throw Problem.invalid }
             print("Local filter reached final excerpt of", review.excerpts.count)
+            let selected = try review.attachment([0, review.excerpts.count - 1])
+            try await checkDraft(selected)
+            print("Restored first and last excerpts together, bytes", selected.text.utf8.count)
         }
         guard file.documentation?.link == first.url, !file.text.isEmpty else { throw Problem.invalid }
         print(
             "Live Docs MCP", hits.count, "distinct pages, first page bytes", file.text.utf8.count, "partial",
             file.documentation?.partial == true)
+    }
+
+    @MainActor private static func checkDraft(_ file: Passage) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.channel.draft = "Compare the sections"
+        guard let selection = store.beginFileSelection(),
+            await store.attachFile(selection, read: { file })
+        else { throw Problem.invalid }
+        let restored = Store(localFolder: root)
+        guard restored.channel.draft == "Compare the sections", restored.channel.passage == file,
+            restored.channel.turns.isEmpty
+        else { throw Problem.invalid }
+        var channel = restored.channel
+        guard let worker = channel.submit() else { throw Problem.invalid }
+        let messages = try restored.state.input(for: worker, in: channel)
+        guard messages.last?["content"] == file.modelContent else { throw Problem.invalid }
     }
 
     static func run() async throws {
@@ -40,6 +61,34 @@ enum DocsChecks {
         let none = await parts.filtered("private")
         let all = await parts.filtered("")
         assert(last == [2] && none.isEmpty && all == [0, 1, 2])
+        let pair = try parts.attachment([2, 0])
+        assert(
+            pair.text == "Excerpt 1\n" + parts.excerpts[0].text + "\n\nExcerpt 3\n" + parts.excerpts[2].text)
+        assert(pair.documentation?.scope == "Excerpts 1, 3 of 3")
+        assert(
+            pair.documentation?.link == url
+                && pair.documentation?.fetched == parts.excerpts[0].documentation?.fetched)
+        assert(!pair.modelContent.contains("👩‍🔬") && pair.modelContent.contains("Disclose incomplete coverage"))
+        try await checkDraft(pair)
+        let unchanged = try parts.attachment([2])
+        assert(unchanged == parts.excerpts[2])
+        let whole = try parts.attachment([1, 2, 0])
+        assert(whole.text == long && whole.documentation?.partial == false)
+        let gaps = try Documentation.Review(
+            title: "Guide", url: url,
+            text:
+                String(repeating: "a", count: 8000) + String(repeating: " ", count: 8000) + "tail")
+        let gap = try gaps.attachment([0, 1])
+        assert(gap.documentation?.partial == true)
+        let large = try Documentation.Review(
+            title: "Guide", url: url, text: String(repeating: "🌕", count: 9000))
+        let many = try Documentation.Review(
+            title: "Guide", url: url, text: String(repeating: "z", count: 32001))
+        rejects { _ = try large.attachment([1, 0]) }
+        rejects { _ = try many.attachment([0, 1, 2, 3, 4]) }
+        rejects { _ = try parts.attachment([]) }
+        rejects { _ = try parts.attachment([-1, 2]) }
+        rejects { _ = try parts.attachment([0, 3]) }
         let single = try Documentation.Review(title: "Guide", url: url, text: "All here")
         assert(single.excerpts.count == 1 && single.excerpts[0].documentation?.scope == "Page text")
         rejects { _ = try Documentation.Review(title: "Guide", url: url, text: "   ") }

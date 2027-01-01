@@ -153,7 +153,9 @@ Tap **Open thread** for the original conversation. For a combined update, select
 
 **Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. Review the numbered excerpts above the draft. When replying to a comparison, turn on **Include previous response** if you want Blot to edit or shorten its answer. Separately choose which numbered answers to attach again. Answer 2 keeps its number even when Answer 1 is unavailable. Leave all switches off to reply without attaching any excerpts. For an interrupted original comparison, open **Review retry** and reselect each answer.
 
-**OpenAI Docs.** Write your question, then choose **+ → OpenAI Docs**. Search with public terms only. The search and the page you choose go to OpenAI Docs. Your draft stays in Blot. For a long page, use the arrows or filter the excerpts on your iPhone. The filter checks each excerpt separately, so try a shorter phrase if a match crosses a boundary. Choose **Attach** to keep the displayed text and source with your draft. Only that excerpt goes with your question when you send it.
+**OpenAI Docs.** Write your question, then choose **+ → OpenAI Docs**. Search with public terms only. The search and the page you choose go to OpenAI Docs. Your draft stays in Blot. For a long page, use the arrows or filter the excerpts on your iPhone. The filter checks each excerpt separately, so try a shorter phrase if a match crosses a boundary. Choose **Attach** for just the displayed excerpt.
+
+To compare sections, tap **Keep excerpt** on each one. Filtering or moving through the page keeps your choices. Tap **Review** to see exactly what will go into the draft, in page order. You can remove individual excerpts or go **Back to page** to add more. Choose **Attach** when ready. Blot accepts up to four excerpts from one page within 32 KB. Your question and the selected text stay on this iPhone until you send them.
 
 **Files.** Choose **+ → Attach from Files** to bring a document into the current draft.
 

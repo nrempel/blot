@@ -79,16 +79,18 @@ struct Documentation {
         return pages
     }
 
-    /// The full page lives only in the picker. An attachment keeps one
-    /// reviewed excerpt and can never expand to include its neighbors.
+    /// The full page lives only in the picker. Selections always use original
+    /// page indices, even when a local filter hides the surrounding excerpts.
     struct Review: Sendable {
         let excerpts: [Passage]
+        private let omittedWhitespace: Bool
 
         init(title: String, url: URL, text: String, fetched: Date = .now) throws {
             guard Documentation.link(url.absoluteString) == url, !text.contains("\0") else {
                 throw Problem.invalid
             }
             var pieces = [Passage]()
+            var skipped = false
             var start = text.startIndex
             while start < text.endIndex {
                 try Task.checkCancellation()
@@ -107,6 +109,8 @@ struct Documentation {
                 let piece = String(text[start..<end])
                 if !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     pieces.append(try Passage(name: title, bytes: Data(piece.utf8)))
+                } else {
+                    skipped = true
                 }
                 start = end
             }
@@ -118,6 +122,32 @@ struct Documentation {
                     number: partial ? index + 1 : nil, count: partial ? pieces.count : nil)
             }
             excerpts = pieces
+            omittedWhitespace = skipped
+        }
+
+        func attachment(_ indices: Set<Int>) throws -> Passage {
+            guard let first = indices.min(), indices.allSatisfy(excerpts.indices.contains),
+                let source = excerpts[first].documentation
+            else { throw Problem.invalid }
+            guard indices.count <= 4 else { throw Problem("Choose up to four excerpts from this page.") }
+            if indices.count == 1 { return excerpts[first] }
+
+            let ordered = indices.sorted()
+            let complete = ordered.count == excerpts.count && !omittedWhitespace
+            var body = ""
+            for index in ordered {
+                let heading = complete ? "" : (body.isEmpty ? "" : "\n\n") + "Excerpt \(index + 1)\n"
+                let piece = excerpts[index].text
+                guard heading.utf8.count + piece.utf8.count <= Passage.limit - body.utf8.count else {
+                    throw Problem("The selected text exceeds 32 KB. Choose fewer excerpts.")
+                }
+                body += heading + piece
+            }
+            var file = try Passage(name: excerpts[first].name, bytes: Data(body.utf8))
+            file.documentation = DocumentationSource(
+                address: source.address, fetched: source.fetched, partial: !complete,
+                count: complete ? nil : excerpts.count, numbers: complete ? nil : ordered.map { $0 + 1 })
+            return file
         }
 
         func filtered(_ query: String) async -> [Int] {
@@ -228,8 +258,14 @@ struct DocumentationSource: Codable, Equatable {
     let partial: Bool
     var number: Int?
     var count: Int?
+    var numbers: [Int]?
     var scope: String {
         if !partial { return "Page text" }
+        if let numbers, let count, count > 1, (2...4).contains(numbers.count),
+            numbers.allSatisfy({ (1...count).contains($0) })
+        {
+            return "Excerpts " + numbers.map(String.init).joined(separator: ", ") + " of " + String(count)
+        }
         guard let number, let count, count > 1, (1...count).contains(number) else { return "Partial excerpt" }
         return "Excerpt \(number) of \(count)"
     }

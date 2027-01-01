@@ -1132,15 +1132,79 @@ struct DocumentationPicker: View {
     @State private var matches = [Int]()
     @State private var filtering: UUID?
     @State private var position = 0
-    private var file: Passage? {
+    @State private var kept = Set<Int>()
+    @State private var reviewing = false
+    @State private var selectionIssue: String?
+
+    private var index: Int? {
         guard let review, matches.indices.contains(position),
             review.excerpts.indices.contains(matches[position])
         else { return nil }
-        return review.excerpts[matches[position]]
+        return matches[position]
+    }
+
+    private var file: Passage? {
+        guard let review else { return nil }
+        if reviewing { return try? review.attachment(kept) }
+        guard kept.isEmpty, let index else { return nil }
+        return review.excerpts[index]
+    }
+
+    private func toggle(_ index: Int, in review: Documentation.Review) {
+        selectionIssue = nil
+        if kept.remove(index) != nil {
+            if kept.isEmpty { reviewing = false }
+            return
+        }
+        do {
+            let proposed = kept.union([index])
+            _ = try review.attachment(proposed)
+            kept = proposed
+        } catch {
+            selectionIssue = error.localizedDescription
+        }
+    }
+
+    @ViewBuilder private func excerpts(_ review: Documentation.Review) -> some View {
+        if reviewing {
+            Button("Back to page", systemImage: "chevron.left") { reviewing = false }
+            ForEach(kept.sorted(), id: \.self) { number in
+                Button("Remove excerpt \(number + 1)", systemImage: "minus.circle") {
+                    toggle(number, in: review)
+                }
+            }
+            if let file { AttachmentContent(file: file) }
+        } else {
+            Button(
+                kept.isEmpty ? "Back to results" : "Clear selection and return to results",
+                systemImage: "chevron.left"
+            ) { select(nil) }
+            browse(review)
+            if let index {
+                if review.excerpts.count > 1 {
+                    let included = kept.contains(index)
+                    Button(
+                        included ? "Remove excerpt \(index + 1)" : "Keep excerpt \(index + 1)",
+                        systemImage: included ? "checkmark.circle.fill" : "plus.circle"
+                    ) {
+                        toggle(index, in: review)
+                    }
+                    .accessibilityHint("Choose up to four excerpts to review together.")
+                    .accessibilityIdentifier("docs-keep")
+                    if let selectionIssue {
+                        Text(selectionIssue).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                AttachmentContent(file: review.excerpts[index])
+            }
+        }
     }
 
     private func select(_ review: Documentation.Review?) {
         self.review = review
+        kept = []
+        reviewing = false
+        selectionIssue = nil
         filtering = nil
         term = ""
         matches = review.map { Array($0.excerpts.indices) } ?? []
@@ -1209,9 +1273,7 @@ struct DocumentationPicker: View {
             List {
                 if let review {
                     Section {
-                        Button("Back to results", systemImage: "chevron.left") { select(nil) }
-                        browse(review)
-                        if let file { AttachmentContent(file: file) }
+                        excerpts(review)
                     } footer: {
                         Text(
                             "Attaching saves this text and its source in " + store.channel.name
@@ -1264,10 +1326,18 @@ struct DocumentationPicker: View {
                 }
                 if let issue { Text(issue).foregroundStyle(.secondary) }
             }
-            .navigationTitle("OpenAI Docs").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(reviewing ? "Review excerpts" : "OpenAI Docs").navigationBarTitleDisplayMode(
+                .inline
+            )
+            .onChange(of: index) { _, _ in selectionIssue = nil }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                if let file {
+                if !kept.isEmpty && !reviewing {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Review (\(kept.count))") { reviewing = true }
+                            .accessibilityIdentifier("docs-review")
+                    }
+                } else if let file {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Attach") {
                             guard current, let id = store.beginFileSelection() else { return }

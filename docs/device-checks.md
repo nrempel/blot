@@ -68,6 +68,8 @@ For a timing check, leave Safari open beyond five minutes without returning a ca
 
 In a signed-out channel, enter a draft, open **+ → OpenAI Docs** and check that the search is blank. Search for “streaming responses”. Stop once, retry, then select a result. Check the URL and read time. Verify long pages show an excerpt warning. Go to a later excerpt, filter by a phrase from it, and check the original excerpt number. Type a nonexistent term, verify Attach disappears and clear the field. Check both arrows with VoiceOver and large text. Return to the list, then cancel. The draft should be unchanged. Repeat and attach a later excerpt. Relaunch and verify the original draft, linked source, excerpt number and identical text without neighboring excerpts. Remove it. Check offline errors and make sure an earlier preview cannot replace a current file. No model request should be made.
 
+On a page with at least five excerpts, keep excerpt 3 and then excerpt 1. Filter to a term with no matches. Check **Review (2)** still opens both in page order and VoiceOver reads their original numbers. Remove excerpt 1, go back and add it again. Check that a fifth excerpt or text over 32 KB leaves the previous selection intact. Attach only 1 and 3, reopen Blot and verify that excerpt 2 is absent and the source link and incomplete coverage remain visible. Check that cancelling a new selection leaves the draft intact.
+
 ## Optional cited search check
 
 After testing a normal streamed answer, quit Blot in the private simulator and run `python3 scripts/sign-in.py --verify-web-search`. This enables a menu action for this launch only. It sends nothing automatically.
