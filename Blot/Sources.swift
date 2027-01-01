@@ -607,6 +607,26 @@ struct SourceReview: View {
             let matches = alertMatches(in: preview)
             if preview.rows.count > 1 {
                 Section {
+                    if restoresQuestion, let phrase = destination.question?.changePhrase {
+                        let suggested = Evidence.matchingTitles(phrase, in: preview.rows)
+                        if suggested.isEmpty {
+                            Text(
+                                "No loaded title mentions “" + phrase + "”. Check the list for other wording."
+                            )
+                            .font(.subheadline).foregroundStyle(.secondary).privacySensitive()
+                        } else if suggested.count < preview.rows.count && selection != suggested {
+                            Button {
+                                selection = suggested
+                                choosingTitles = false
+                            } label: {
+                                Text(
+                                    verbatim: "Select only “" + phrase + "” matches ("
+                                        + String(suggested.count) + ")")
+                            }
+                            .disabled(lookup != nil).privacySensitive()
+                            .accessibilityHint("Matches loaded commit and pull request titles only")
+                        }
+                    }
                     if !matches.isEmpty && matches.count < preview.rows.count && selection != matches {
                         Button("Select only alert matches (\(matches.count))", systemImage: "bell") {
                             selection = matches

@@ -156,6 +156,7 @@ struct Conversation: View {
     @State private var planReview: FollowUpReview?
     @State private var timing: CheckTiming?
     @State private var questionReview: PublicQuestion?
+    @State private var addingToCheck: QuestionAddition?
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var weeklyReview: WeeklyRevisit?
@@ -542,6 +543,7 @@ struct Conversation: View {
             returnReview == nil, returnChoice == nil, !channels, attentionTarget == nil,
             pageDestination == nil, !accounts, !details, !brief,
             capture == nil, answerCapture == nil, planReview == nil, timing == nil, questionReview == nil,
+            addingToCheck == nil,
             movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
@@ -1221,6 +1223,14 @@ struct Conversation: View {
                     }.accessibilityLabel("Remove commits")
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if let check = channel.repositoryCheck, !store.identityMismatch {
+                if let addition = store.questionAddition {
+                    Button("Add to saved question…", systemImage: "text.badge.plus") {
+                        focused = false
+                        addingToCheck = addition
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        .accessibilityHint(Text("Review your instructions for " + check.repo))
+                        .accessibilityIdentifier("add-to-check")
+                }
                 HStack(spacing: 10) {
                     if check.active {
                         ProgressView().accessibilityHidden(true)
@@ -1353,6 +1363,22 @@ struct Conversation: View {
                 }
             }
             .padding(5).modifier(WritingSurface())
+            .alert(
+                "Update the saved question?",
+                isPresented: Binding(
+                    get: { addingToCheck != nil }, set: { if !$0 { addingToCheck = nil } }
+                ), presenting: addingToCheck
+            ) { current in
+                Button("Update question") {
+                    do { try store.addToQuestion(current) } catch { store.issue = error.localizedDescription }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { current in
+                Text(
+                    verbatim: current.repo + "\n\n" + current.combined
+                        + "\n\nThis updates the question on this iPhone. The GitHub read and evidence selection stay the same."
+                )
+            }
             .onChange(of: channel.draft) { _, _ in declined[channel.id] = nil }
         }.padding(.horizontal, 16).padding(.vertical, 8)
     }

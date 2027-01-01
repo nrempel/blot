@@ -1745,6 +1745,26 @@ extension HistoryChecks {
         if live { try store.checkChanges(review) } else { try store.checkChanges(review, read: empty) }
         rejects { try store.checkChanges(review, read: empty) }
         let id = store.channel.repositoryCheck!.id
+        store.channel.draft = "Keep this separate"
+        assert(store.questionAddition == nil)
+        store.channel.draft = "Only include checkout changes."
+        let addition = store.questionAddition!
+        store.channel.draft = "Only include pricing changes."
+        rejects { try store.addToQuestion(addition) }
+        store.channel.draft = addition.draft.text
+        let competing = Store(localFolder: root)
+        competing.state = store.state
+        competing.state.owner = UUID()
+        rejects { try competing.addToQuestion(addition) }
+        competing.state = store.state
+        competing.state.channels[0].repositoryCheck = nil
+        rejects { try competing.addToQuestion(addition) }
+        try store.addToQuestion(addition)
+        rejects { try store.addToQuestion(addition) }
+        assert(store.channel.emptyComposer && store.channel.repositoryCheck?.id == id)
+        assert(store.channel.savedDrafts?.first?.changePhrase == "checkout")
+        assert(SavedDraft(text: "Only include two changes and check again").changePhrase == nil)
+        assert(SavedDraft(text: "Only include https://example.com changes").changePhrase == nil)
         assert(store.createChannel(named: "Elsewhere"))
         store.channel.draft = "Keep writing"
         let limit = Date().addingTimeInterval(live ? 120 : 5)
@@ -1766,7 +1786,17 @@ extension HistoryChecks {
         assert(home.turns.isEmpty && home.selection == nil && restored.channel.draft == "Keep writing")
         assert(
             home.savedDrafts?.first?.id == result.questionID
-                && home.savedDrafts?.first?.text == review.question.text)
+                && home.savedDrafts?.first?.text == review.question.text + "\n\n" + addition.draft.text)
+        restored.open(home.id)
+        let selection = try SourceSelection(
+            repo: project, rows: rows, selected: Set(rows.map(\.id)),
+            range: result.range, incomplete: result.incomplete, window: result.window)
+        let original = restored.state
+        try restored.attachSource(
+            selection, to: SourceDestination(home, owner: original.owner), useQuestion: true)
+        assert(restored.channel.draft == addition.combined && restored.channel.selection == selection)
+        assert(restored.channel.turns.isEmpty && restored.channel.savedDrafts == nil)
+        restored.state = original
         if !live {
             assert(calls == 1 && rows.isEmpty)
             restored.state.channels[0].muteResults = true

@@ -1951,6 +1951,32 @@ final class Store: ObservableObject {
         } catch { return nil }
     }
 
+    var questionAddition: QuestionAddition? {
+        guard canChangeDraft, channel.archived != true, let check = channel.repositoryCheck,
+            check.permission == nil, check.active || check.stage == .ready,
+            let id = check.questionID, let saved = channel.savedDrafts?.first(where: { $0.id == id }),
+            saved.followUps == nil, let draft = channel.draftToSave(owner: state.owner),
+            draft.followUps == nil, channel.suggestsRevision
+        else { return nil }
+        return QuestionAddition(check: check.id, repo: check.repo, original: saved, draft: draft)
+    }
+
+    func addToQuestion(_ addition: QuestionAddition) throws {
+        guard questionAddition == addition,
+            let index = state.channels.firstIndex(where: { $0.id == addition.draft.channel }),
+            let position = channel.savedDrafts?.firstIndex(of: addition.original)
+        else { throw Problem("The check or draft changed. Review the question again.") }
+        var next = state
+        next.channels[index].savedDrafts?[position] = SavedDraft(
+            id: addition.original.id, text: addition.combined)
+        next.channels[index].draft = ""
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the question. Both drafts are unchanged.")
+        }
+        state = next
+    }
+
     var publicQuestion: PublicQuestion? {
         guard canChangeDraft, !testingDrafts else { return nil }
         return PublicQuestion(channel, owner: state.owner)

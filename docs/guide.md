@@ -137,11 +137,15 @@ Once a public repository is saved in a channel, try asking “What changed since
 
 Preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. With a plain question in the composer, choose **Save question and check**. Your text moves to Saved drafts. Keep Blot open during the read.
 
+To refine a saved question during the read or once results arrive, type a correction such as “Only include checkout changes.” Tap **Add to saved question…** and review the combined text. **Update question** moves the correction into the saved question. The original check keeps its date range. You can also leave a separate draft untouched.
+
 Return to the original channel and open the result. Complete checks with a saved question also appear in **Channels → Ready for review** for active, unmuted channels, even if there were no commits. Incomplete reads appear in **Needs you**. Choose the titles to include. **Attach to** lets you restore the saved question or keep writing in your current draft. Restoring the question sets newer text aside. If your new draft has attachments, finish it or remove them first. Discarding a check leaves its question in Saved drafts. Nothing sends to OpenAI until you send the message.
 
 Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
 **Check an answer’s references.** After streaming stops, tap a linked commit ID or pull request number to open the reviewed GitHub source. Blot checks named references such as “commit 1234abcd”, “SHA 1234abcd” and “PR #17” against the selection for that task. If a reference is missing or ambiguous, a warning appears below the answer and when reviewing that version before sharing. A link confirms the ID matches. Read the source to check the claim. Blot leaves the original answer unchanged.
+
+If the saved question ends with a separate paragraph like “Only include checkout changes”, Blot offers to select just the matching titles when only some match. Check the selection before attaching. A phrase can miss relevant changes described differently.
 
 To narrow a long review, choose **Select by title** and enter a phrase. Blot searches the commit titles and any pull request titles already loaded on your phone. Choose **Select only matches** to replace the selection. Scan the full list for changes described differently. Attaching a subset marks coverage as partial. The search itself makes no network request.
 

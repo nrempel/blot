@@ -1234,6 +1234,35 @@ struct PublicQuestion {
     }
 }
 
+/// Only the original read may keep this addition. Progress and completion
+/// during review are harmless. Replacing or discarding the job is not.
+struct QuestionAddition: Equatable {
+    let check: UUID
+    let repo: String
+    let original: SavedDraft
+    let draft: DraftToSave
+    var combined: String { original.text + "\n\n" + draft.text }
+}
+
+extension SavedDraft {
+    /// An optional title shortcut, never an automatic evidence selection.
+    var changePhrase: String? {
+        guard let line = text.components(separatedBy: "\n\n").last else { return nil }
+        let prefix = "only include "
+        let suffix = " changes"
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".!")))
+        guard trimmed.lowercased().hasPrefix(prefix), trimmed.lowercased().hasSuffix(suffix) else {
+            return nil
+        }
+        let phrase = trimmed.dropFirst(prefix.count).dropLast(suffix.count).trimmingCharacters(
+            in: .whitespaces)
+        guard (1...60).contains(phrase.count),
+            phrase.allSatisfy({ $0.isLetter || $0.isNumber || " -_".contains($0) })
+        else { return nil }
+        return phrase
+    }
+}
+
 /// The reviewed composer and optional saved question must still match at attachment.
 struct SourceDestination: Equatable {
     let owner: UUID?
