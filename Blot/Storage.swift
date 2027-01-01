@@ -290,6 +290,7 @@ final class Archive: @unchecked Sendable {
         for i in state.channels.indices {
             let ch = state.channels[i]
             if !useLazy || ch.id == state.selected || ch.unread || ch.updates?.isEmpty == false
+                || ch.target != nil || ch.parkedDrafts?.isEmpty == false
                 || ch.repositoryCheck != nil || ch.snapshotJob != nil
                 || index.summaries?[ch.id]?.hasActiveOrAttention == true
             {
