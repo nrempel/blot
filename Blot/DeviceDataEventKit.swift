@@ -93,7 +93,7 @@ struct DeviceDataConsentCard: View {
         .font(.footnote).foregroundStyle(.secondary).padding(.top, 4)
         .accessibilityElement(children: .contain).accessibilityIdentifier("device-data-consent")
         .sheet(isPresented: $choosing) {
-            DeviceDataChooser(kind: query.kind, action: "Allow for this channel") { chosen in
+            DeviceDataChooser(kind: query.kind, action: "Allow") { chosen in
                 store.allowDeviceData(route, worker: worker, containers: chosen, owner: store.state.owner)
             }
         }
@@ -103,6 +103,7 @@ struct DeviceDataConsentCard: View {
 struct DeviceDataChooser: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     let kind: DeviceDataKind
     let action: String
     let done: ([String]) -> Void
@@ -131,7 +132,10 @@ struct DeviceDataChooser: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                            }.accessibilityIdentifier("device-data-" + row.id)
+                            }
+                            // The app's ink tint makes an on switch solid white in dark mode.
+                            .tint(scheme == .dark ? Color(.systemGray) : .primary)
+                            .accessibilityIdentifier("device-data-" + row.id)
                         }
                     } else {
                         ProgressView()

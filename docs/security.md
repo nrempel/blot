@@ -41,7 +41,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Tool calls
 
-- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection.
+- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. The clock returns UTC plus the phone’s local time, UTC offset and IANA time zone, and nothing else about the device. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection.
 - `DeviceCall` accepts exactly one `function_call` in namespace `blot` with a bounded identifier and bounded JSON object arguments. Anything else stops the response with nothing executed. Other tool families in a completion are rejected by `StreamCompletion`.
 - Calculator inputs are bounded decimal strings or references to earlier steps. There is no expression evaluation.
 - Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.

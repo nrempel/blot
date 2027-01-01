@@ -1476,11 +1476,28 @@ struct DeviceCall {
         }
     }
 
-    func result(now: Date, calculation: Calculation? = nil) -> [String: String] {
+    func result(now: Date, calculation: Calculation? = nil, zone: TimeZone = .current) -> [String: String] {
         [
             "type": "function_call_output", "call_id": id,
-            "output": calculation?.equation ?? ISO8601DateFormatter().string(from: now),
+            "output": calculation?.equation ?? Self.clock(now, in: zone),
         ]
+    }
+
+    /// The clock reading sent to the model: UTC, plus this iPhone's offset and zone so "today" is the local day.
+    static func clock(_ now: Date, in zone: TimeZone) -> String {
+        let local = ISO8601DateFormatter()
+        local.timeZone = zone
+        local.formatOptions = [.withInternetDateTime]
+        let seconds = zone.secondsFromGMT(for: now)
+        let minutes = abs(seconds) / 60
+        func pad(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
+        let offset = (seconds < 0 ? "-" : "+") + pad(minutes / 60) + ":" + pad(minutes % 60)
+        let reading = [
+            "utc": ISO8601DateFormatter().string(from: now), "local": local.string(from: now),
+            "utc_offset": offset, "time_zone": zone.identifier,
+        ]
+        let data = try? JSONSerialization.data(withJSONObject: reading, options: [.sortedKeys])
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? ISO8601DateFormatter().string(from: now)
     }
 
     func result(data: DeviceDataReading) -> [String: String] {

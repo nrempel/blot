@@ -250,7 +250,46 @@ enum DeviceDataChecks {
         assert(items[0]["overdue"] as? Bool == true && items[0]["list"] as? String == "Errands")
         assert(Set(items[0].keys) == ["title", "list", "completed", "due", "overdue"])
 
-        // A reminder with a day but no time is not overdue until that day ends.
+        // Near midnight the local day differs from the UTC day: the clock says so,
+        // and a local-day range finds tonight's event that a UTC-day range misses.
+        let west = TimeZone(identifier: "America/Edmonton")!
+        let iso = ISO8601DateFormatter()
+        let night = iso.date(from: "2027-01-02T05:30:00Z")!
+        let clock = object(DeviceCall.clock(night, in: west))
+        assert(clock["utc"] as? String == "2027-01-02T05:30:00Z")
+        assert(clock["local"] as? String == "2027-01-01T22:30:00-07:00")
+        assert(
+            clock["utc_offset"] as? String == "-07:00" && clock["time_zone"] as? String == "America/Edmonton")
+        let half = object(DeviceCall.clock(night, in: TimeZone(identifier: "Asia/Kolkata")!))
+        assert(
+            half["utc_offset"] as? String == "+05:30"
+                && half["local"] as? String == "2027-01-02T11:00:00+05:30")
+        let evening = StaticDeviceData(
+            calendars: [DeviceContainer(id: "home", title: "Home", account: "")],
+            events: [
+                DeviceEvent(
+                    title: "Late ferry", start: iso.date(from: "2027-01-02T06:00:00Z")!,
+                    end: iso.date(from: "2027-01-02T06:30:00Z")!, location: nil, container: "home"),
+                DeviceEvent(
+                    title: "Morning walk", start: iso.date(from: "2027-01-01T16:00:00Z")!,
+                    end: iso.date(from: "2027-01-01T17:00:00Z")!, location: nil, container: "home"),
+            ])
+        func day(_ start: String, _ end: String) async throws -> [String] {
+            let query = DeviceDataQuery(name: "calendar_events", arguments: ["start": start, "end": end])!
+            let read = try await DeviceDataReader.read(
+                query, allowed: ["home"], from: evening, now: night, zone: west)
+            return (object(read.output)["events"] as! [[String: Any]]).map { $0["title"] as! String }
+        }
+        let localDay = try await day("2027-01-01T00:00:00-07:00", "2027-01-02T00:00:00-07:00")
+        assert(localDay == ["Morning walk", "Late ferry"])
+        let utcDay = try await day("2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z")
+        assert(utcDay == ["Late ferry"])
+        let shown = try await DeviceDataReader.read(
+            .events(
+                start: iso.date(from: "2027-01-01T07:00:00Z")!, end: iso.date(from: "2027-01-02T07:00:00Z")!,
+                capped: false, calendars: nil), allowed: ["home"], from: evening, now: night, zone: west)
+        assert(shown.output.contains("2027-01-01T23:00:00-07:00"))
+
         let today = StaticDeviceData(
             lists: [DeviceContainer(id: "errands", title: "Errands", account: "")],
             reminders: [

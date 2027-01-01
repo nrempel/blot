@@ -210,8 +210,13 @@ print("Independent assignment routing passed")
 let clock = [
     "type": "function_call", "namespace": "blot", "name": "utc_now", "arguments": "{}", "call_id": "one",
 ]
-let time = try DeviceCall(output: [clock], round: 0)?.result(now: Date(timeIntervalSince1970: 0))
-assert(time?["call_id"] == "one" && time?["output"] == "1970-01-01T00:00:00Z")
+let time = try DeviceCall(output: [clock], round: 0)?.result(
+    now: Date(timeIntervalSince1970: 0), zone: TimeZone(secondsFromGMT: 0)!)
+assert(time?["call_id"] == "one")
+assert(
+    time?["output"]
+        == #"{"local":"1970-01-01T00:00:00Z","time_zone":"GMT","utc":"1970-01-01T00:00:00Z","utc_offset":"+00:00"}"#
+)
 rejects { _ = try DeviceCall(output: [clock, clock], round: 0) }
 rejects { _ = try DeviceCall(output: [clock], round: 1) }
 for (key, value) in [
