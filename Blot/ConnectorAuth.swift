@@ -711,9 +711,13 @@ actor OAuthConnections {
         let granted = OAuthText.scopes(stated)
         if !Self.audience(of: access, allows: grant) {
             failure = .wrongAudience
-        } else if let stated, let granted,
-            granted.count != stated.split(separator: " ").count
-                || !OAuthScope.excess(granted: granted, requested: grant.scopes).isEmpty
+        } else if reply["scope"] != nil, !(reply["scope"] is NSNull), stated == nil {
+            failure = .excess
+        } else if let stated,
+            granted.map({
+                $0.count != stated.split(separator: " ").count
+                    || !OAuthScope.excess(granted: $0, requested: grant.scopes).isEmpty
+            }) ?? true
         {
             // Wider than the person approved, or not readable as scopes.
             failure = .excess
@@ -727,7 +731,11 @@ actor OAuthConnections {
         grant.access = access
         let life = (reply["expires_in"] as? NSNumber)?.doubleValue
         grant.expires = life.flatMap { (1...31_536_000).contains($0) ? now.addingTimeInterval($0) : nil }
-        if let granted { grant.scopes = granted }
+        // A refresh that comes back narrower doesn’t shrink what the person
+        // approved, so a later one that restores it isn’t taken as wider.
+        if let granted, fields.contains(where: { $0 == ("grant_type", "authorization_code") }) {
+            grant.scopes = granted
+        }
     }
 
     /// An opaque token cannot be inspected. A readable one that names an

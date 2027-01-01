@@ -293,6 +293,12 @@ struct ConnectionSetup: View {
             do {
                 let attempt = try await OAuthConnections.device.begin(plan, accepting: accepted)
                 let callback: URL
+                // The browser makes this request itself, so check where it leads first.
+                let host = attempt.url.host ?? ""
+                let found = await Task.detached { Peer.addresses(of: host) }.value
+                guard !found.isEmpty, !found.contains(where: Peer.isInternal) else {
+                    throw OAuthFailure.unavailable
+                }
                 do {
                     // A private session shares no cookies, so a second account stays separate.
                     callback = try await browser.authenticate(
@@ -413,7 +419,7 @@ struct ConnectionDetail: View {
 
     private func mark(_ name: String) -> Binding<Bool> {
         Binding(
-            get: { grant?.marked[name] != nil },
+            get: { grant?.marked[name].map { $0 == prints[name] } ?? false },
             set: { value in
                 Task {
                     do {

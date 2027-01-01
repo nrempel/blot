@@ -50,6 +50,7 @@ private final class AuthWorld: @unchecked Sendable {
     var delay: UInt64 = 0
     /// The `scope` member of token replies, when the server states one.
     var granted: String?
+    var grantedValue: Any?
     private let lock = NSLock()
 
     private func reply(_ url: URL, _ object: Any?, _ code: Int = 200, _ headers: [String: String] = [:]) -> (
@@ -103,7 +104,7 @@ private final class AuthWorld: @unchecked Sendable {
         }
         valid.insert(access)
         var body: Object = ["access_token": access, "token_type": "Bearer", "expires_in": life]
-        body["scope"] = granted
+        body["scope"] = grantedValue ?? granted
         if rotate {
             let refresh = "refresh-\(issued)"
             refreshTokens.insert(refresh)
@@ -387,6 +388,8 @@ enum OAuthChecks {
         check(
             challenge("Bearer error_description=\"need scope=\"admin write\" \", scope=\"read\"").scopes
                 .isEmpty)
+        check(challenge("Bearer realm = \"x\", scope =\t\"read\"").scopes == ["read"])
+        check(challenge("Bearer scope = read").scopes == ["read"])
         check(challenge("Bearer xscope=\"admin\", SCOPE=\"read\"").scopes == ["read"])
         check(challenge("Basic realm=\"scope=admin\", Bearer scope=read, realm=\"x\"").scopes == ["read"])
         check(challenge("Basic scope=\"admin\"").scopes.isEmpty)
@@ -448,6 +451,28 @@ enum OAuthChecks {
         await fails(.excess) { _ = try await careful.finish(greedy, callback: world.authorize(greedy.url)) }
         check(try await careful.grants().isEmpty && world.revoked.count == 2 && world.valid.isEmpty)
         check(!wideVault.items.keys.contains { $0.hasPrefix("grant") })
+        // A scope that isn’t text can’t be checked, so it is refused too.
+        world.grantedValue = ["read", "admin"]
+        asked = try await careful.begin(wide)
+        let odd = asked
+        await fails(.excess) { _ = try await careful.finish(odd, callback: world.authorize(odd.url)) }
+        world.grantedValue = nil
+        check(try await careful.grants().isEmpty && world.valid.isEmpty)
+        // A refresh that narrows, then restores, stays within what was approved.
+        world.header = "Bearer scope=\"read write\""
+        world.granted = nil
+        let both = try await careful.plan(for: AuthWorld.endpoint)
+        asked = try await careful.begin(both, accepting: true)
+        let full = try await careful.finish(asked, callback: world.authorize(asked.url))
+        world.life = 30
+        world.granted = "read"
+        _ = try await careful.token(full.id, for: AuthWorld.endpoint, now: Date().addingTimeInterval(4000))
+        world.granted = "read write"
+        _ = try await careful.token(full.id, for: AuthWorld.endpoint, now: Date().addingTimeInterval(8000))
+        check(try await careful.account(full.id)?.connected == true)
+        _ = try await careful.disconnect(full.id)
+        world.life = 3600
+        world.header = "Bearer"
         // The same rule holds when a refresh comes back wider.
         world.granted = "read"
         asked = try await careful.begin(wide)

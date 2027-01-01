@@ -325,13 +325,17 @@ struct AuthChallenge: Equatable {
             while at < text.count, word(text[at]) { at += 1 }
             guard at > start else { return nil }
             let name = String(String.UnicodeScalarView(text[start..<at])).lowercased()
+            let ended = at
+            // Optional whitespace is allowed around the equals sign.
+            while at < text.count, text[at] == " " || text[at] == "\t" { at += 1 }
             guard at < text.count, text[at] == "=" else {
                 // A scheme name is followed by a space or ends the header.
-                guard at == text.count || text[at] == " " else { return nil }
+                guard ended == text.count || text[ended] == " " else { return nil }
                 scheme = name
                 continue
             }
             at += 1
+            while at < text.count, text[at] == " " || text[at] == "\t" { at += 1 }
             var value = String.UnicodeScalarView()
             if at < text.count, text[at] == "\"" {
                 at += 1
