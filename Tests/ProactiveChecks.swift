@@ -342,7 +342,7 @@ enum ProactiveChecks {
         var promptCount = 0
         var posted = [ProactiveNotification]()
         var cancelled = [String]()
-        store.postProactive = { posted.append($0) }
+        store.postProactive = { notice, _ in posted.append(notice) }
         store.cancelProactive = { cancelled.append(contentsOf: $0) }
         store.proactiveAuthorization = { true }
 
@@ -399,9 +399,16 @@ enum ProactiveChecks {
             workFinished: true, needsDecision: true, dueReminders: true))
 
         // Disabling all updates after relaunch cancels stale pending OS requests
+        // for the active owner without cancelling another account's pending requests.
         let staleID = "proactive.due.\(UUID().uuidString)"
+        let otherAccountID = "proactive.due.\(UUID().uuidString)"
+        let otherOwner = UUID()
+        let pendingByOwner: [UUID?: Set<String>] = [
+            reloaded.state.owner: [staleID],
+            otherOwner: [otherAccountID],
+        ]
         var relaunchCancelled = [String]()
-        reloaded.pendingProactiveIdentifiers = { [staleID] }
+        reloaded.pendingProactiveIdentifiers = { owner in pendingByOwner[owner] ?? [] }
         reloaded.cancelProactive = { relaunchCancelled.append(contentsOf: $0) }
         try await reloaded.setChannelNotifications(
             ChannelNotifications(), in: channelID
@@ -412,12 +419,13 @@ enum ProactiveChecks {
         assert(promptCount == 2)
         assert(reloaded.channel.notifications == nil)
         assert(relaunchCancelled.contains(staleID))
+        assert(!relaunchCancelled.contains(otherAccountID))
 
         // Saving a follow-up or changing a routine automatically reconciles proactive updates
         var autoScheduled = [ProactiveNotification]()
         var autoCancelled = [String]()
-        reloaded.pendingProactiveIdentifiers = { [] }
-        reloaded.postProactive = { autoScheduled.append($0) }
+        reloaded.pendingProactiveIdentifiers = { _ in [] }
+        reloaded.postProactive = { notice, _ in autoScheduled.append(notice) }
         reloaded.cancelProactive = { autoCancelled.append(contentsOf: $0) }
         reloaded.proactiveNow = { makeDate(2027, 1, 11, 10, 0, timeZone: pacific) }
         try await reloaded.setChannelNotifications(

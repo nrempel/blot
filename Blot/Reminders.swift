@@ -97,10 +97,12 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
-    static func postProactive(_ notice: ProactiveNotification) async throws {
+    static func postProactive(_ notice: ProactiveNotification, owner: UUID? = nil) async throws {
         let content = UNMutableNotificationContent()
         content.body = notice.body
-        content.userInfo = notice.userInfo
+        var info = notice.userInfo
+        if let owner { info["owner"] = owner.uuidString }
+        content.userInfo = info
         let trigger: UNNotificationTrigger?
         if let parts = notice.calendarComponents() {
             let calendarTrigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
@@ -120,9 +122,17 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
-    static func pendingProactiveIdentifiers() async -> Set<String> {
+    static func pendingProactiveIdentifiers(for owner: UUID?) async -> Set<String> {
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
-        return Set(requests.map(\.identifier).filter { $0.hasPrefix("proactive.") })
+        let expectedOwner = owner?.uuidString
+        return Set(
+            requests.compactMap { request -> String? in
+                guard request.identifier.hasPrefix("proactive.") else { return nil }
+                let requestOwner = request.content.userInfo["owner"] as? String
+                guard requestOwner == expectedOwner else { return nil }
+                return request.identifier
+            }
+        )
     }
 }
 

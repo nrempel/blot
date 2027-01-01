@@ -316,9 +316,9 @@ final class Store: ObservableObject {
     }
     private var proactiveScheduler = ProactiveScheduler()
     private var proactiveReconcileTask: Task<Void, Never>?
-    var postProactive: (ProactiveNotification) async throws -> Void = { notice in
+    var postProactive: (ProactiveNotification, UUID?) async throws -> Void = { notice, owner in
         #if os(iOS)
-            try await ReminderDelegate.postProactive(notice)
+            try await ReminderDelegate.postProactive(notice, owner: owner)
         #endif
     }
     var cancelProactive: ([String]) -> Void = { identifiers in
@@ -326,9 +326,9 @@ final class Store: ObservableObject {
             ReminderDelegate.cancelProactive(identifiers)
         #endif
     }
-    var pendingProactiveIdentifiers: () async -> Set<String> = {
+    var pendingProactiveIdentifiers: (UUID?) async -> Set<String> = { owner in
         #if os(iOS)
-            await ReminderDelegate.pendingProactiveIdentifiers()
+            await ReminderDelegate.pendingProactiveIdentifiers(for: owner)
         #else
             []
         #endif
@@ -405,7 +405,8 @@ final class Store: ObservableObject {
         inBackground: Bool? = nil, suppressedTurns: Set<UUID> = []
     ) async {
         guard !tour, !sourceTour, !locked, !identityMismatch else { return }
-        let existingPending = await pendingProactiveIdentifiers()
+        let owner = state.owner
+        let existingPending = await pendingProactiveIdentifiers(owner)
         let plan = proactiveScheduler.evaluate(
             workspace: state, now: proactiveNow(), inBackground: inBackground ?? away,
             suppressedTurns: suppressedTurns,
@@ -415,7 +416,7 @@ final class Store: ObservableObject {
         guard await proactiveAuthorization() else { return }
         for notice in plan.schedule {
             do {
-                try await postProactive(notice)
+                try await postProactive(notice, owner)
             } catch {
                 issue = "Couldn’t schedule a proactive update. Check notification settings."
             }
