@@ -192,10 +192,25 @@ struct ComposerKey: View {
 
 struct WritingSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var displayScale
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
         if opaque {
             content.background(Color(uiColor: .secondarySystemBackground), in: shape)
+                .overlay {
+                    shape.strokeBorder(
+                        Color.primary.opacity(contrast == .increased ? 0.55 : 0.22),
+                        lineWidth: (contrast == .increased ? 2 : 1) / displayScale
+                    ).allowsHitTesting(false)
+                }
+        } else if contrast == .increased {
+            content.glassEffect(.regular, in: shape)
+                .overlay {
+                    shape.strokeBorder(Color.primary.opacity(0.55), lineWidth: 2 / displayScale)
+                        .allowsHitTesting(false)
+                }
         } else {
             content.glassEffect(.regular, in: shape)
         }
@@ -219,8 +234,10 @@ struct ChannelSeal: View {
                 .lineLimit(1).minimumScaleFactor(0.5).frame(width: size * 0.64)
                 .rotationEffect(.degrees(Double(seed.3 % 15) - 7))
                 .blendMode(.destinationOut)
+                .accessibilityHidden(true)
         }
-        .frame(width: size, height: size).compositingGroup().accessibilityHidden(true)
+        .frame(width: size, height: size).compositingGroup()
+        .accessibilityElement(children: .ignore).accessibilityHidden(true)
     }
 
     private struct Impression: Shape {

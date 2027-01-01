@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct Assignment: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.colorSchemeContrast) private var contrast
     var turn: Turn
     let keep: (BriefItem) -> Void
     let followUp: (AnswerCapture) -> Void
@@ -229,11 +230,13 @@ struct Assignment: View {
                         WorkingInk()
                     } else {
                         Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft")
+                            .accessibilityHidden(true)
                     }
                     Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer()
                     Image(systemName: "chevron.down").font(.caption.bold())
                         .rotationEffect(.degrees(expanded ? 180 : 0)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("assignment").accessibilityValue(
                 expanded ? "Expanded" : "Collapsed")
@@ -284,7 +287,8 @@ struct Assignment: View {
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
-                                    .tertiary)
+                                    .tertiary
+                                ).accessibilityHidden(true)
                             }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(
                                 Rectangle())
                         }.buttonStyle(.plain).accessibilityHint("Open worker thread")
@@ -322,6 +326,7 @@ struct Assignment: View {
                 }
                 if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
                     Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
+                        .frame(minHeight: 44)
                         .accessibilityHint("Review which tasks will stop")
                 }
                 if !store.tour {
@@ -353,6 +358,7 @@ struct Assignment: View {
                                 "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
                         }
                     }
+                    .frame(minHeight: 44)
                     .accessibilityIdentifier("move-conversation")
                 }
                 if !running && !blocked || !store.tour {
@@ -360,6 +366,7 @@ struct Assignment: View {
                     HStack {
                         if !running && !blocked {
                             Button("Remind me to revisit", systemImage: "bell", action: remind)
+                                .frame(minHeight: 44)
                                 .accessibilityIdentifier("reminder")
                         }
                         if !store.tour {
@@ -386,7 +393,10 @@ struct Assignment: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, expanded ? 10 : 2)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        .background(
+            Color.primary.opacity(contrast == .increased ? 0.09 : 0.045),
+            in: RoundedRectangle(cornerRadius: 16)
+        )
     }
 
     private func replyButton(_ worker: Worker) -> some View {

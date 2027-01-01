@@ -309,7 +309,8 @@ struct Conversation: View {
                                 ).lineLimit(
                                     1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
-                                    .secondary)
+                                    .secondary
+                                ).accessibilityHidden(true)
                             }
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
@@ -1391,7 +1392,7 @@ struct Conversation: View {
                 } else if store.loading || login.busy {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
-                    Button("Choose another account") { accounts = true }
+                    Button("Choose another account") { accounts = true }.frame(minHeight: 44)
                 } else if store.label == nil {
                     Button {
                         focused = false
@@ -1495,14 +1496,14 @@ struct Conversation: View {
                 HStack {
                     ProgressView("Reading file…")
                     Spacer()
-                    Button("Cancel") { store.cancelFileSelection() }
+                    Button("Cancel") { store.cancelFileSelection() }.frame(minHeight: 44)
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             if let passage = channel.passage {
                 HStack {
                     Button(passage.name, systemImage: passage.symbol) {
                         preview = true
-                    }.lineLimit(1)
+                    }.lineLimit(1).frame(minHeight: 44)
                     Spacer()
                     Button {
                         _ = store.removeAttachment(passage, from: channel.id)
@@ -1544,8 +1545,8 @@ struct Conversation: View {
                                     : String(sources.count) + " earlier answers", systemImage: "text.quote")
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                    }.lineLimit(2).contentShape(Rectangle())
+                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                    }.lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
                 }.font(.subheadline).padding(.horizontal, 8)
                     .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
                         "attached-answers")
@@ -1553,7 +1554,7 @@ struct Conversation: View {
             if channel.parallelReview == true {
                 Button("Answer + independent review · 2 requests", systemImage: "xmark.circle") {
                     store.channel.parallelReview = nil
-                }.font(.subheadline).accessibilityHint("Remove the second worker")
+                }.font(.subheadline).frame(minHeight: 44).accessibilityHint("Remove the second worker")
             }
             if let targetLabel = channel.recipientLabel {
                 let announcement = "Reply to " + targetLabel
@@ -1578,7 +1579,7 @@ struct Conversation: View {
                         systemImage: "doc.text"
                     ) {
                         reviewSource = true
-                    }.lineLimit(2).accessibilityIdentifier("selection")
+                    }.lineLimit(2).frame(minHeight: 44).accessibilityIdentifier("selection")
                     Spacer()
                     Button {
                         declined[channel.id] = snapshot.repo
@@ -1600,7 +1601,8 @@ struct Conversation: View {
                         Button(check.summary, systemImage: "doc.text.magnifyingglass") {
                             focused = false
                             reviewSource = true
-                        }.disabled(channel.parallelReview == true).accessibilityIdentifier("review-check")
+                        }.disabled(channel.parallelReview == true).frame(minHeight: 44)
+                            .accessibilityIdentifier("review-check")
                         Spacer()
                         Button {
                             store.endRepositoryCheck(check.id, discard: true)
@@ -1618,16 +1620,16 @@ struct Conversation: View {
                     {
                         focused = false
                         reviewSource = true
-                    }
+                    }.frame(minHeight: 44)
                     Spacer()
-                    Button("Later") { declined[channel.id] = "multiple" }
+                    Button("Later") { declined[channel.id] = "multiple" }.frame(minHeight: 44)
                 }.font(.subheadline).padding(.horizontal, 8)
             } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
                 HStack {
                     Button("Review changes in " + repo, systemImage: "doc.text.magnifyingglass") {
                         focused = false
                         reviewSource = true
-                    }.accessibilityIdentifier("suggested-source")
+                    }.frame(minHeight: 44).accessibilityIdentifier("suggested-source")
                     Spacer()
                     Button(proposal == nil ? "Later" : "Skip check") { declined[channel.id] = repo }
                         .frame(minHeight: 44)
@@ -1988,12 +1990,12 @@ struct PlanNotice: View {
     }
     @ViewBuilder private var actions: some View {
         if reason == .access || reason == .ineligible {
-            Button("Check access…", action: resume)
+            Button("Check access…", action: resume).frame(minHeight: 44)
         } else {
             Link(destination: PlanPause.usage) {
                 Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
             }.buttonStyle(.borderedProminent)
-            Button("Resume requests…", action: resume)
+            Button("Resume requests…", action: resume).frame(minHeight: 44)
         }
     }
 }
