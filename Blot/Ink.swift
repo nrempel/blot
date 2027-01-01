@@ -166,8 +166,7 @@ struct ComposerKey: View {
     var body: some View {
         if available {
             Button(action: action) {
-                Image(systemName: icon).font(.headline.bold())
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                Image(systemName: icon).font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color(uiColor: .systemBackground))
                     .frame(width: 36, height: 36)
                     .background(

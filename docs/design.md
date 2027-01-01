@@ -374,6 +374,12 @@ A stream that needs a frozen file asks in its PR and keeps the edit to a few lin
 
 *Accept:* every component renders in light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast; no timer runs at rest. *Tests:* a debug gallery behind `--ink-gallery` with UI captures; a portable test that beads are still when the last confirmation is old.
 
+#### Kit
+
+`Blot/Ink/` provides the system type scale, ink colors, optional motion, haptics and regular glass with a solid accessibility fallback. Use `InkStatus.resolve` for status rows, `InkWorkingIndicator` for confirmation freshness, and `BrushLine` for the reading boundary. The seal, count drop, receipt and nap are opt-in moments. Existing screens (including copy feedback) are unchanged.
+
+Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspect the kit without starting a workspace. The gallery also accepts `--gallery-dark`, `--gallery-large-text`, `--gallery-reduce-motion`, `--gallery-reduce-transparency` and `--gallery-increase-contrast` for isolated visual checks.
+
 ### D3. One list: sidebar, return and conversation frame
 
 - Build `Attention` with the two groups and the rules above. Upcoming items leave Needs you.
@@ -484,6 +490,7 @@ Blot stays OpenAI-only. No workstream adds a provider, moves provider logic out 
 
 ## Deciding later
 
+- Living documents — answers promoted with **Keep this updated** — live on the channel page under Results without adding a tab; see [living documents](living-documents.md).
 - Voice, writes and remote workers get no placeholder in the interface. When proven, they join the composer, the evidence card and the routine.
 - Widgets, Live Activities and shortcuts read the same one list. A Live Activity shows the age of its last confirmed status and ends when local work stops.
 - The plan is a design judgment from research and a simulator walk. Before D9 ships, watch five people return to a blocked task and a finished one, and ask: "Is it still working? What does it need? Do you believe the answer?"
