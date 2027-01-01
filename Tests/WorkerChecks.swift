@@ -2068,6 +2068,33 @@ extension WorkerChecks {
         assert(saved.channel.specialists == nil && saved.channel.specialistDrafts?[profile.id] == nil)
         assert(assigned.resolve(in: saved.channel)?.answer == "Explanation")
         assert(saved.channel.draft == "Unsent general draft")
+
+        // Removal must not broaden a resumed thread to ordinary channel context.
+        saved.model = "Fixture"
+        saved.accountStatus = .enabled("Fixture")
+        let thread = assigned.resolve(in: saved.channel)!
+        saved.channel.setReply("Check again", for: thread.id)
+        saved.submitReply(assigned, generation: thread.generation)
+        try await Responses.waitFor { Responses.calls["Check again"] != nil }
+        let interrupted = Responses.calls.removeValue(forKey: "Check again")!
+        interrupted.deliver("Partial answer")
+        interrupted.continuation.resume(throwing: Problem.interrupted)
+        try await Responses.waitFor { saved.channel.runningCount == 0 }
+        let failed = assigned.resolve(in: saved.channel)!
+        saved.reviewRetry(failed, in: assigned.turn)
+        let review = saved.pendingReview!
+        assert(review.snapshot.preference.isEmpty && review.snapshot.sharedBrief.isEmpty)
+        assert(review.conversation == interrupted.input)
+        saved.confirmReview(review.id)
+        saved.confirmReview(review.id)
+        try await Responses.waitFor { Responses.calls["Check again"] != nil }
+        let retry = Responses.calls["Check again"]!
+        assert(retry.preference.isEmpty && retry.input == interrupted.input)
+        assert(retry.input.first?["content"] == profile.context)
+        Responses.finish("Check again", "Confirmed")
+        try await Responses.waitFor { saved.channel.runningCount == 0 }
+        assert(assigned.resolve(in: saved.channel)?.answer == "Confirmed")
+        assert(saved.channel.specialists == nil && saved.channel.draft == "Unsent general draft")
         print(
             "Saved specialists isolate assignments, preserve drafts and retain thread history across edits and removal"
         )
