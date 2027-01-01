@@ -1,5 +1,12 @@
 import Foundation
 
+extension Passage {
+    var comparisonLink: URL? {
+        guard let comparisonAddress, BrowserSource.supports(comparisonAddress) else { return nil }
+        return URL(string: comparisonAddress)
+    }
+}
+
 /// Metadata for outputs retained when a new instruction replaces an answer.
 struct RevisionStamp: Codable, Equatable {
     let offset: Int
@@ -31,13 +38,19 @@ struct SavedAnswer: Identifiable {
 
     /// Only the visible output and explicitly selected citations. Never append the
     /// original instruction, account, file, channel brief or another worker's text.
-    func export(including evidence: [Evidence] = [], coverage: String = "", snapshot: BrowserSource? = nil)
+    func export(
+        including evidence: [Evidence] = [], coverage: String = "", snapshot: BrowserSource? = nil,
+        comparison: URL? = nil
+    )
         -> String
     {
         var lines = [String]()
         if phase != .finished { lines.append(label + "\n") }
         lines.append(text)
         if let snapshot { lines.append("\n" + snapshot.citation) }
+        if let comparison, BrowserSource.supports(comparison.absoluteString) {
+            lines.append("\nPage comparison · Unverified copies\n" + comparison.absoluteString)
+        }
         if !evidence.isEmpty {
             lines.append("\nSources")
             if !coverage.isEmpty { lines.append(coverage) }
@@ -80,7 +93,9 @@ extension Worker {
     func matchingSource(_ query: String) -> String? {
         guard !query.isEmpty else { return nil }
         let page = passage?.source
-        let fields = [sourceSummary, coverage, page?.title, page?.address].compactMap { $0 }
+        let fields = [
+            sourceSummary, coverage, page?.title, page?.address, passage?.comparisonLink?.absoluteString,
+        ].compactMap { $0 }
         if let field = fields.first(where: { $0.localizedStandardContains(query) }) { return field }
         for item in evidence {
             if let field = [item.title, item.url.absoluteString].first(where: {
@@ -164,7 +179,10 @@ extension Channel {
             for worker in turn.workers {
                 if Task.isCancelled { return [] }
                 let page = worker.passage?.source
-                let source = [worker.sourceSummary, page.map { $0.summary + " · " + $0.address }]
+                let comparison = worker.passage?.comparisonLink.map {
+                    "Page comparison · " + $0.absoluteString
+                }
+                let source = [worker.sourceSummary, page.map { $0.summary + " · " + $0.address }, comparison]
                     .compactMap { $0 }.joined(separator: " · ")
                 let versions = worker.savedAnswers
                 let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
@@ -276,6 +294,7 @@ struct ChannelFile: Identifiable {
     let file: Passage
 
     var title: String {
+        if let link = file.comparisonLink { return file.name + " · " + link.absoluteString }
         guard let source = file.source else { return file.name }
         return source.title.isEmpty ? source.address : source.title
     }

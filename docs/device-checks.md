@@ -331,6 +331,8 @@ Keep a finished snapshot for comparison. Relaunch with a draft and import a seco
 
 Repeat with two different snapshots and a plain draft. Choose **Ask about changes**. Inspect the first difference and both reported times. Check that a title-only change omits body text. Toggle all captured text and verify the 32 KB limit. Go back without preparing and check the old draft. Repeat with **Save draft and prepare**, then relaunch. Verify the old draft, unsent question, exact attachment and both originals. Check that no viewport data or job IDs entered the attachment. Discard the incoming page and remove the saved comparison. Verify the draft copy still opens and can be removed. Check VoiceOver and accessibility text sizes on the review and preparation buttons.
 
+After an authorized send, search for the source address in **Work and results** and **Channel files**. Check the comparison disclosure matches the text that was sent. Confirm the export omits the additional source link by default. Include it and verify the export adds the URL and an unverified label without appending any attachment text.
+
 ## Reuse a report outline
 
 Open two different finished versions of a report with Markdown headings. Choose **Keep this outline** on the earlier version. Confirm the editor shows the earlier titles in order, the correct channel, no report paragraphs and **Use in replies** off. Edit a heading and save. Reopen the channel brief, check the wording, enable the entry and inspect **Review before sending**. Verify another channel stays unaffected. Forget the procedure and confirm the original report remains readable.

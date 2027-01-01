@@ -192,6 +192,6 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 Open **Work and results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.
 
-You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. Search highlighting stays in Blot.
+You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.

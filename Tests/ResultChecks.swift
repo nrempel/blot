@@ -154,6 +154,18 @@ func checkSnapshots() async throws {
     let export = answer.export(snapshot: saved.passage?.source)
     assert(
         export.contains("Example report") && export.contains("Truncated") && !export.contains(snapshot.text))
+    let second = try Passage(snapshot: file(body: "New private material"))
+    let pageReview = PageReview(id: channel.id, owner: nil, job: nil, file: second)
+    let pair = try PageQuestion(review: pageReview, saved: snapshot, fullText: true)
+    var history = restored
+    history.turns[0].workers[0].passage = pair.file
+    assert(history.files.first?.matches("python.org") == true)
+    assert(history.work(matching: "python.org").first?.source?.contains("Page comparison") == true)
+    assert(history.work(matching: "New private material").isEmpty)
+    assert(history.work(matching: "private sentence").isEmpty)
+    let withURL = answer.export(comparison: pair.file.comparisonLink)
+    assert(withURL == "Result\n\nPage comparison · Unverified copies\nhttps://www.python.org/")
+    assert(answer.export(comparison: URL(string: "https://www.python.org@other.example/")) == "Result")
     let legacy = try JSONDecoder().decode(
         Passage.self, from: Data(#"{"name":"before.txt","text":"Before"}"#.utf8))
     assert(legacy.source == nil && legacy.text == "Before")

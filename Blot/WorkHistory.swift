@@ -144,9 +144,10 @@ struct AnswerReview: View {
     }
 
     private func review(_ worker: Worker, _ versions: [SavedAnswer], _ answer: SavedAnswer) -> some View {
+        let comparison = worker.passage?.comparisonLink
         let output = answer.export(
             including: sources ? worker.evidence : [], coverage: worker.coverage,
-            snapshot: sources ? worker.passage?.source : nil)
+            snapshot: sources ? worker.passage?.source : nil, comparison: sources ? comparison : nil)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if versions.count > 1 {
@@ -205,11 +206,14 @@ struct AnswerReview: View {
                         }.padding(.vertical, 8)
                     }
                 }
-                if let file = worker.passage, file.source != nil || file.pdfPages != nil {
+                if let file = worker.passage, file.source != nil || file.pdfPages != nil || comparison != nil
+                {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }
                 }
-                if !worker.evidence.isEmpty || worker.passage?.source != nil {
-                    Toggle("Include source links and titles", isOn: $sources)
+                if !worker.evidence.isEmpty || worker.passage?.source != nil || comparison != nil {
+                    Toggle(
+                        comparison != nil && worker.evidence.isEmpty
+                            ? "Include source link" : "Include source links and titles", isOn: $sources)
                 }
                 Divider()
                 Text("Text to save or share").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)

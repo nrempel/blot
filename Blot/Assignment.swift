@@ -511,9 +511,7 @@ struct AttachmentContent: View {
     let file: Passage
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let address = file.comparisonAddress, BrowserSource.supports(address),
-                let link = URL(string: address)
-            {
+            if let link = file.comparisonLink {
                 Link("Open source page", destination: link)
                 Text("Unverified copies. Only the text below is included. Images stay on this device.")
                     .font(.subheadline).foregroundStyle(.secondary)
