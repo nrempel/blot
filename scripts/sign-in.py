@@ -75,7 +75,7 @@ def install(name):
 EVENTS = (
     "browser-closed", "cancelled-draft", "callback", "identity-only", "plan-granted", "models-loaded", "session-renewed",
     "text-delta", "answer-complete", "clock-round-trip",
-    "answer-restored", "revision-restored", "evidence-restored", "revocation-confirmed",
+    "pair-responding", "pair-restored", "answer-restored", "revision-restored", "evidence-restored", "revocation-confirmed",
 )
 
 

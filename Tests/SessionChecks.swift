@@ -927,6 +927,35 @@ extension SessionChecks {
         verify(worker)
         let verified = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         assert(Set(verified) == ["answer-restored", "revision-restored", "evidence-restored"])
+        let overlap = folder.appendingPathComponent("pair-responding")
+        let pair = folder.appendingPathComponent("pair-restored")
+        func observe(_ attempt: Worker) {
+            SessionMilestone.verifyOverlap(
+                started: attempt, in: state.selected, state: state, arguments: arguments, root: root)
+        }
+        var second = Worker(title: "Independent", instructions: ["Compare"], phase: .running)
+        state.channels[0].turns[0].workers[0].phase = .running
+        state.channels[0].turns[0].workers.append(second)
+        observe(worker)
+        assert(!FileManager.default.fileExists(atPath: overlap.path))
+        second.responseStarted = Date()
+        state.channels[0].turns[0].workers[1] = second
+        observe(old)
+        assert(!FileManager.default.fileExists(atPath: overlap.path))
+        observe(worker)
+        assert(FileManager.default.fileExists(atPath: overlap.path))
+        state.channels[0].turns[0].workers[0] = worker
+        try archive.save(state)
+        verify(worker)
+        assert(!FileManager.default.fileExists(atPath: pair.path))
+        second.phase = .finished
+        second.answer = "Independent answer"
+        state.channels[0].turns[0].workers[1] = second
+        verify(worker)
+        assert(!FileManager.default.fileExists(atPath: pair.path))
+        try archive.save(state)
+        verify(second)
+        assert(FileManager.default.fileExists(atPath: pair.path))
         let store = Store(localFolder: root.appendingPathComponent("drafts"))
         let marker = folder.appendingPathComponent("cancelled-draft")
         let emptyCheck = store.cancellationCheck(arguments: arguments, root: root)

@@ -3444,6 +3444,10 @@ final class Store: ObservableObject {
                                     })
                             else { return }
                             if !self.save() { self.scheduleSave() }
+                            #if targetEnvironment(simulator)
+                                SessionMilestone.verifyOverlap(
+                                    started: worker, in: next.id, state: self.state)
+                            #endif
                         },
                         performTool: { call, date in
                             try Task.checkCancellation()

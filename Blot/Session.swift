@@ -611,6 +611,8 @@ struct SignInPresentation {
         case textDelta = "text-delta"
         case answerComplete = "answer-complete"
         case clockRoundTrip = "clock-round-trip"
+        case pairResponding = "pair-responding"
+        case pairRestored = "pair-restored"
         case answerRestored = "answer-restored"
         case revisionRestored = "revision-restored"
         case evidenceRestored = "evidence-restored"
@@ -629,7 +631,30 @@ struct SignInPresentation {
         }
     }
 
+    extension Turn {
+        fileprivate var isObservedPair: Bool {
+            workers.count == 2 && workers[0].id != workers[1].id
+                && workers.allSatisfy { $0.responseStarted != nil && !$0.isWebSearch }
+        }
+    }
+
     extension SessionMilestone {
+        // Observe both start receipts while the original pair is still running.
+        // Two finished replies alone cannot establish that their work overlapped.
+        static func verifyOverlap(
+            started: Worker, in channel: UUID, state: Workspace,
+            arguments: [String] = ProcessInfo.processInfo.arguments,
+            root: URL = FileManager.default.temporaryDirectory
+        ) {
+            guard arguments.contains("--verify-session"),
+                let turn = state.channels.first(where: { $0.id == channel })?.turns.first(where: {
+                    $0.workers.contains { $0.id == started.id && $0.generation == started.generation }
+                }),
+                turn.isObservedPair, turn.workers.allSatisfy({ $0.phase == .running })
+            else { return }
+            pairResponding.record(arguments: arguments, root: root)
+        }
+
         /// Read the committed pages through the same serialized archive as the writer.
         /// Never export a worker identifier, the answer, a source or a comparison digest.
         static func verifyAnswer(
@@ -653,6 +678,11 @@ struct SignInPresentation {
                 }),
                 saved.workers.first(where: { $0.id == started.id }) == finished
             else { return }
+            if turn.isObservedPair, saved == turn,
+                turn.workers.allSatisfy({ $0.phase == .finished && !$0.answer.isEmpty })
+            {
+                pairRestored.record(arguments: arguments, root: root)
+            }
             answerRestored.record(arguments: arguments, root: root)
             if finished.instructions.count > 1 {
                 revisionRestored.record(arguments: arguments, root: root)
