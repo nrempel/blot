@@ -916,9 +916,39 @@ struct PullReview: Codable, Equatable {
     }
 }
 
+/// The reviewed composer and optional saved question must still match at attachment.
+struct SourceDestination: Equatable {
+    let owner: UUID?
+    let channel: UUID
+    let draft: String
+    let followUps: PreparedFollowUps?
+    let file: Passage?
+    let answers: [ResultLink]
+    let existing: SourceSelection?
+    let repo: String?
+    let check: RepositoryCheck?
+    let question: SavedDraft?
+
+    init(_ channel: Channel, owner: UUID?) {
+        self.owner = owner
+        self.channel = channel.id
+        draft = channel.draft
+        followUps = channel.preparedFollowUps
+        file = channel.passage
+        answers = channel.references
+        existing = channel.selection
+        repo = channel.repo
+        check = channel.repositoryCheck
+        question = channel.savedDrafts?.first { $0.id == channel.repositoryCheck?.questionID }
+    }
+
+    var canRestoreQuestion: Bool { file == nil && answers.isEmpty && question != nil }
+}
+
 /// A channel-local, unsent public read. Only a reviewed SourceSelection enters a request.
 struct RepositoryCheck: Codable, Identifiable, Equatable {
     var permission: UUID?
+    var questionID: UUID?
     enum Stage: String, Codable { case reading, linking, ready, paused, failed }
     let id: UUID
     let repo: String

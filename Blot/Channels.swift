@@ -600,7 +600,7 @@ struct Details: View {
             }
             .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .sheet(isPresented: $source) { SourceReview(channel: store.channel) }
+            .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
             .alert("Rename channel", isPresented: $rename) {
                 TextField("Name", text: $newName)
                 Button("Save") {

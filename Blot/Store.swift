@@ -361,12 +361,7 @@ final class Store: ObservableObject {
         case .save(let expected):
             guard updated.makeRoom(saving: expected, owner: owner) else { throw stale }
         case .open(let item, let current):
-            guard updated.savedDrafts?.contains(item) == true,
-                updated.makeRoom(saving: current, owner: owner)
-            else { throw stale }
-            updated.savedDrafts?.removeAll { $0.id == item.id }
-            updated.draft = item.text
-            updated.preparedFollowUps = item.followUps
+            guard updated.openSavedDraft(item, saving: current, owner: owner) else { throw stale }
         case .delete(let item):
             guard updated.savedDrafts?.contains(item) == true else { throw stale }
             updated.savedDrafts?.removeAll { $0.id == item.id }
@@ -1318,10 +1313,10 @@ final class Store: ObservableObject {
     /// The only authority granted here is a public, bounded read. Never attach to a
     /// moving draft, follow provider-supplied links or send evidence on completion.
     func checkRepository(
-        _ source: PublicHistory, in destination: UUID,
+        _ source: PublicHistory, in destination: UUID, saving question: DraftToSave? = nil,
         read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
     ) throws {
-        try startRepositoryCheck(source, in: destination, automatic: nil, read: read)
+        try startRepositoryCheck(source, in: destination, automatic: nil, question: question, read: read)
     }
 
     /// A manual recovery repeats the original commit read only. It cannot
@@ -1339,6 +1334,7 @@ final class Store: ObservableObject {
         _ source: PublicHistory, in destination: UUID,
         automatic: (permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date)?,
         replacing: RepositoryCheck? = nil,
+        question: DraftToSave? = nil,
         read: @escaping PublicHistory.Read
     ) throws {
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away,
@@ -1348,12 +1344,23 @@ final class Store: ObservableObject {
         else { throw Problem("Review this check in its original channel.") }
         var check = RepositoryCheck(id: UUID(), repo: source.repo, window: source.window, range: source.range)
         var next = state
+        check.questionID = replacing?.questionID
+        if let question {
+            guard automatic == nil, replacing == nil, canChangeDraft,
+                next.channels[index].makeRoom(saving: question, owner: state.owner),
+                let saved = next.channels[index].savedDrafts?.first
+            else { throw Problem("The question changed. Review it before starting the check.") }
+            check.questionID = saved.id
+        }
         if let automatic {
             check.permission = automatic.permission.id
             next.channels[index].onReturn?.attempted = automatic.date
         }
         next.channels[index].repositoryCheck = check
-        guard checkpointState(next) else { throw Problem("Couldn’t save the check. Nothing was started.") }
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the check. Nothing was started.")
+        }
         state = next
         let owner = state.owner
         let id = check.id
@@ -1442,6 +1449,40 @@ final class Store: ObservableObject {
             }
             _ = update()
         }
+    }
+
+    /// Attach only after explicit review. Restoring a question and saving the
+    /// current draft are one transaction, even if a disk write fails.
+    func attachSource(_ source: SourceSelection, to reviewed: SourceDestination, useQuestion: Bool) throws {
+        guard !locked, !identityMismatch, !readingFile, fileSelection == nil,
+            pendingReview == nil, draftReview == nil, direction == nil,
+            channel.target == nil, channel.parallelReview != true,
+            reviewed == SourceDestination(channel, owner: state.owner),
+            reviewed.check?.active != true,
+            let index = state.channels.firstIndex(where: { $0.id == reviewed.channel })
+        else { throw Problem("The draft or check changed. Open the latest review in this channel.") }
+        var next = state
+        if useQuestion {
+            guard canChangeDraft, reviewed.canRestoreQuestion, let question = reviewed.question,
+                reviewed.check?.repo == source.repo,
+                next.channels[index].openSavedDraft(
+                    question, saving: channel.draftToSave(owner: state.owner), owner: state.owner)
+            else { throw Problem("Check the saved question and current attachments before continuing.") }
+        }
+        if let old = channel.repo, old != source.repo {
+            guard !channel.workers.contains(where: { $0.repo != nil && $0.phase == .running }) else {
+                throw Problem("Finish or stop the current repository task before switching sources.")
+            }
+            next.channels[index].onReturn = nil
+        }
+        next.channels[index].repositoryCheck = nil
+        next.channels[index].repo = source.repo
+        next.channels[index].selection = source
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the selection. Your drafts and check are unchanged.")
+        }
+        state = next
     }
 
     func endRepositoryCheck(_ id: UUID, discard: Bool = false) {

@@ -331,7 +331,7 @@ struct Conversation: View {
             RevisitSheet(review: proposal) { freshRepo = $0 }
         }
         .sheet(isPresented: $reviewSource, onDismiss: { freshRepo = nil }) {
-            SourceReview(channel: store.channel, continuing: freshRepo)
+            SourceReview(channel: store.channel, owner: store.state.owner, continuing: freshRepo)
         }
         .sheet(isPresented: $accounts) { AccountPicker() }
         .sheet(isPresented: $channels, onDismiss: openAttention) {

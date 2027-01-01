@@ -166,3 +166,6 @@ One item can wait per workspace. Later leaves it there. Discard removes it. Afte
 ## Saved drafts
 
 Setting a draft aside stores its text, save time and any follow-up references in the local channel. Saved drafts stay outside model input and cross-channel results. Opening a draft puts it back into the composer without sending. The same words may already exist in earlier messages or enabled brief entries. Removing a follow-up leaves its copied text in saved drafts and flags the change. Delete individual copies in **Saved drafts** or clear the channel to remove them all.
+
+
+**Save question and check** links the public read to one saved draft by a random local identifier. GitHub receives no draft text or draft identifier. Opening or deleting the saved draft separately breaks that link. A retry of the same dates can reuse the link while that exact draft remains saved. Attaching evidence and restoring a question does not submit it. Switching the public repository disables any return checks for the earlier one.

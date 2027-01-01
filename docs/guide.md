@@ -86,7 +86,11 @@ Tap **Remove** to discard the attachment and keep the message.
 
 **Reuse a file.** Tap the channel title and choose **Channel files**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
 
-**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. Keep Blot open during the check. Return to the original channel to review and select titles to attach. Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
+**Public GitHub.** Paste a public link or choose **+ → Public GitHub**. Review the start date and preview up to 40 default-branch commits. For a fresh date range, **Check in channel** lets you keep chatting while Blot reads commits and checks linked pull requests for the first five if the list is complete. With a plain question in the composer, choose **Save question and check**. Your text moves to Saved drafts. Keep Blot open during the read.
+
+Return to the original channel and open the result. Choose the titles to include. **Attach to** lets you restore the saved question or keep writing in your current draft. Restoring the question sets newer text aside. If your new draft has attachments, finish it or remove them first. Discarding a check leaves its question in Saved drafts. Nothing sends to OpenAI until you send the message.
+
+Use **Check linked pull requests** to add reviewed titles and statuses. Previews work before ChatGPT sign-in.
 
 To narrow a long review, choose **Select by title** and enter a phrase. Blot searches the commit titles and any pull request titles already loaded on your phone. Choose **Select only matches** to replace the selection. Scan the full list for changes described differently. Attaching a subset marks coverage as partial. The search itself makes no network request.
 

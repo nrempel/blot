@@ -419,11 +419,17 @@ extension HistoryChecks {
                     httpVersion: nil, headerFields: nil)!
             )
         }
+        let question = store.draftToSave(in: origin)!
+        store.channel.draft = "Changed"
+        rejects { try store.checkRepository(source, in: origin, saving: question, read: read) }
+        assert(store.channel.repositoryCheck == nil && calls == 0 && store.channel.savedDrafts == nil)
+        store.channel.draft = question.text
         if live {
-            try store.checkRepository(source, in: origin)
+            try store.checkRepository(source, in: origin, saving: question)
         } else {
-            try store.checkRepository(source, in: origin, read: read)
+            try store.checkRepository(source, in: origin, saving: question, read: read)
         }
+        assert(store.channel.emptyComposer && store.channel.savedDrafts?.first?.text == question.text)
         rejects { try store.checkRepository(source, in: origin, read: read) }
         store.channel.draft = "Only checkout changes"
         assert(store.createChannel(named: "Elsewhere"))
@@ -437,10 +443,35 @@ extension HistoryChecks {
         restored.open(origin)
         assert(restored.channel.repositoryCheck == done && restored.channel.selection == nil)
         assert(restored.channel.draft == "Only checkout changes" && restored.channel.turns.isEmpty)
-        let ordinary = restored.channel.submit()!
+        var unrelated = restored.channel
+        let ordinary = unrelated.submit()!
         assert(
-            ordinary.evidence.isEmpty
-                && !restored.channel.context(for: ordinary).description.contains(source.repo))
+            ordinary.evidence.isEmpty && !unrelated.context(for: ordinary).description.contains(source.repo))
+        let review = SourceDestination(restored.channel, owner: restored.state.owner)
+        let selected = try SourceSelection(
+            repo: source.repo, rows: rows, selected: Set(rows.prefix(2).map(\.id)),
+            range: done.range, incomplete: done.incomplete, window: done.window)
+        assert(review.question?.text == question.text && review.question?.id == done.questionID)
+        restored.channel.draft = "Newer"
+        rejects { try restored.attachSource(selected, to: review, useQuestion: true) }
+        restored.channel.draft = review.draft
+        restored.state.owner = UUID()
+        rejects { try restored.attachSource(selected, to: review, useQuestion: true) }
+        restored.state.owner = review.owner
+        restored.channel.passage = try Passage(name: "Private", bytes: Data("Unrelated file".utf8))
+        rejects {
+            try restored.attachSource(
+                selected, to: SourceDestination(restored.channel, owner: review.owner), useQuestion: true)
+        }
+        restored.channel.passage = nil
+        try restored.attachSource(selected, to: review, useQuestion: true)
+        rejects { try restored.attachSource(selected, to: review, useQuestion: true) }
+        let attached = Store(localFolder: root)
+        assert(attached.channel.draft == question.text && attached.channel.selection == selected)
+        assert(attached.channel.savedDrafts?.map(\.text) == ["Only checkout changes"])
+        assert(attached.channel.turns.isEmpty && attached.channel.repositoryCheck == nil)
+        assert(attached.state.channels.last?.draft == "Unrelated")
+        print("Public investigation restored its saved question and protected a newer draft across relaunch")
         let successful = rows.filter { $0.pulls != nil && $0.pulls?.unavailable != true }.count
         if live {
             try await checkLiveReturn(store: restored)
@@ -460,8 +491,9 @@ extension HistoryChecks {
         store.endRepositoryCheck(partial.id, discard: true)
         calls = 0
         failAt = 1
-        try store.checkRepository(source, in: origin, read: read)
+        try store.checkRepository(source, in: origin, saving: store.draftToSave(in: origin), read: read)
         let failed = try await result()
+        store.channel.draft = "Only checkout changes"
         assert(failed.stage == .failed && failed.rows == nil && calls == 1)
         let target = store.state.attention(at: .now).first { $0.id.channelID == origin }!.id
         assert(target.available(in: store.state, now: .now))
@@ -472,6 +504,10 @@ extension HistoryChecks {
         rejects { try store.repeatCommitRead(failed, in: origin, read: read) }
         let retry = try await result()
         assert(retry.stage == .ready && retry.window == failed.window && retry.id != failed.id)
+        assert(retry.questionID != nil && retry.questionID == failed.questionID)
+        let retryDestination = SourceDestination(store.channel, owner: store.state.owner)
+        try store.changeDraft(.delete(retryDestination.question!), in: origin, owner: store.state.owner)
+        rejects { try store.attachSource(selected, to: retryDestination, useQuestion: true) }
         assert(calls == 2 && retry.rows?.count == 7 && retry.rows?.first?.pulls == nil)
         assert(store.channel.draft == "Only checkout changes" && store.channel.selection == nil)
         assert(store.state.attention(at: .now).isEmpty)

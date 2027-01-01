@@ -48,6 +48,8 @@ struct SourceReview: View {
     @State private var selection: Set<String>
     @State private var choosingTitles = false
     @State private var changingWindow = false
+    @State private var destination: SourceDestination
+    @State private var useSaved = true
     @State private var preview: Preview?
     @State private var problem: String?
     @State private var request: PublicHistory?
@@ -77,8 +79,9 @@ struct SourceReview: View {
         let incomplete: Bool
     }
 
-    init(channel: Channel, continuing: String? = nil) {
+    init(channel: Channel, owner: UUID?, continuing: String? = nil) {
         channelID = channel.id
+        _destination = State(initialValue: SourceDestination(channel, owner: owner))
         let pending =
             continuing == nil && channel.selection == nil && channel.repositoryCheck?.active == false
             ? channel.repositoryCheck : nil
@@ -124,6 +127,7 @@ struct SourceReview: View {
                             Button("Stop") { request = nil }
                         }
                     }
+                    attachmentDestination
                     evidence(preview).disabled(request != nil)
                     checkAction
                     if !store.sourceTour && !preview.rows.isEmpty {
@@ -211,21 +215,27 @@ struct SourceReview: View {
                     if !store.tour && !store.sourceTour && continuingFrom == nil && request == nil,
                         store.channel.repositoryCheck == nil, store.channel.selection == nil
                     {
+                        let question = store.draftToSave(in: channelID)
                         Section {
-                            Button("Check in channel", systemImage: "arrow.turn.down.left") {
+                            Button(
+                                question == nil ? "Check in channel" : "Save question and check",
+                                systemImage: "arrow.turn.down.left"
+                            ) {
                                 do {
                                     let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
                                     let links = PublicHistory.suggestedRepos(in: text)
                                     let source = try PublicHistory(
                                         links.count == 1 ? links[0] : text,
                                         since: Calendar.current.startOfDay(for: since))
-                                    try store.checkRepository(source, in: channelID)
+                                    try store.checkRepository(source, in: channelID, saving: question)
                                     dismiss()
                                 } catch { problem = error.localizedDescription }
                             }.disabled(repo.isEmpty).accessibilityIdentifier("check-in-channel")
                         } footer: {
                             Text(
-                                "Keep chatting in Blot during the read. If the commit list is complete, Blot asks GitHub about pull requests for the first five commits. Review the results before sharing them."
+                                (question == nil
+                                    ? "" : "Your question moves to Saved drafts on this iPhone. ")
+                                    + "Keep chatting while Blot checks. For a complete list, Blot also asks GitHub about pull requests for the first five commits. Review before sharing."
                             )
                         }
                     }
@@ -254,17 +264,14 @@ struct SourceReview: View {
                         Button {
                             attach(preview)
                         } label: {
-                            Text(
-                                preview.rows.isEmpty
-                                    ? "Attach empty result" : "Attach selection (\(selection.count))"
-                            )
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
-                            .foregroundStyle(Color(uiColor: .systemBackground))
-                            .background(Color(uiColor: .label), in: Capsule())
+                            Text(attachmentLabel(preview))
+                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                                .background(Color(uiColor: .label), in: Capsule())
                         }.buttonStyle(.plain)
                             .disabled(
                                 request != nil || lookup != nil || store.channel.target != nil
-                                    || store.channel.parallelReview == true
+                                    || store.channel.parallelReview == true || needsFreeComposer
                                     || (!preview.rows.isEmpty && selection.isEmpty)
                             )
                             .accessibilityIdentifier("attach-commits")
@@ -334,6 +341,57 @@ struct SourceReview: View {
                     request = nil
                     dismiss()
                 }
+            }
+        }
+    }
+
+    private var restoresQuestion: Bool {
+        useSaved && destination.question != nil && destination.check?.repo == repo
+    }
+
+    private var needsFreeComposer: Bool {
+        restoresQuestion
+            && (!destination.canRestoreQuestion
+                || (!store.canRevisit && store.draftToSave(in: channelID) == nil))
+    }
+
+    private func attachmentLabel(_ preview: Preview) -> String {
+        if restoresQuestion && !destination.draft.isEmpty && !needsFreeComposer {
+            return "Save draft and attach to question"
+        }
+        if restoresQuestion { return "Attach to saved question" }
+        return preview.rows.isEmpty ? "Attach empty result" : "Attach selection (\(selection.count))"
+    }
+
+    @ViewBuilder private var attachmentDestination: some View {
+        if let question = destination.question, destination.check?.repo == repo {
+            Section {
+                Picker("Attach to", selection: $useSaved) {
+                    Text("Saved question").tag(true)
+                    Text(
+                        destination.draft.isEmpty && destination.canRestoreQuestion
+                            ? "New draft" : "Current draft"
+                    ).tag(false)
+                }.pickerStyle(.menu)
+                let text = restoresQuestion ? question.text : destination.draft
+                if !text.isEmpty { Text(text).privacySensitive() }
+            } footer: {
+                if needsFreeComposer {
+                    Text(
+                        "Finish the current draft or remove its attachments to reopen this question. You can also choose Current draft above."
+                    )
+                } else if restoresQuestion && !destination.draft.isEmpty {
+                    Text("Your current text will move to Saved drafts. Nothing sends automatically.")
+                } else if !restoresQuestion {
+                    Text("The original question stays in Saved drafts.")
+                }
+            }
+        }
+        if let previous = destination.repo, previous != repo {
+            Section {
+                Text(
+                    "Attaching changes the channel’s public source from " + previous + " to " + repo
+                        + ". Return checks for the previous source will turn off.")
             }
         }
     }
@@ -582,15 +640,8 @@ struct SourceReview: View {
             let snapshot = try SourceSelection(
                 repo: repo, rows: preview.rows, selected: selection,
                 range: preview.range, incomplete: preview.incomplete, window: preview.window)
-            if let savedCheck {
-                guard store.channel.repositoryCheck == savedCheck, store.channel.selection == nil
-                else { throw Problem("This check changed. Review the latest result in the channel.") }
-                store.channel.repositoryCheck = nil
-            }
-            if let existing = store.channel.repo, existing != repo { store.detachSource() }
-            store.channel.repo = repo
-            store.channel.selection = snapshot
-            if store.save() { dismiss() }
+            try store.attachSource(snapshot, to: destination, useQuestion: restoresQuestion)
+            dismiss()
         } catch { problem = error.localizedDescription }
     }
 }

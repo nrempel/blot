@@ -211,6 +211,17 @@ extension Channel {
         return DraftToSave(owner: owner, channel: id, text: draft, followUps: preparedFollowUps)
     }
 
+    mutating func openSavedDraft(_ item: SavedDraft, saving: DraftToSave?, owner: UUID?) -> Bool {
+        guard savedDrafts?.contains(item) == true, makeRoom(saving: saving, owner: owner) else {
+            return false
+        }
+        savedDrafts?.removeAll { $0.id == item.id }
+        if savedDrafts?.isEmpty == true { savedDrafts = nil }
+        draft = item.text
+        preparedFollowUps = item.followUps
+        return true
+    }
+
     mutating func makeRoom(saving expected: DraftToSave?, owner: UUID?) -> Bool {
         if let expected {
             guard draftToSave(owner: owner) == expected else { return false }
