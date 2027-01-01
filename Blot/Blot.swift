@@ -160,6 +160,8 @@ struct Conversation: View {
     @State private var reminderItem: UUID?
     @State private var reminderRequest: Turn?
     @State private var weeklyReview: WeeklyRevisit?
+    @State private var formatReview: FormatRequest?
+    @State private var skippedFormat: FormatRequest?
     @State private var revisit: Revisit?
     @State private var historyRequest: Revisit?
     @State private var freshRepo: String?
@@ -424,6 +426,9 @@ struct Conversation: View {
         }
         .sheet(item: $planReview) { FollowUpDraftSheet(review: $0) }
         .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
+        .sheet(item: $formatReview) { request in
+            FormatReviewSheet(request: request) { skippedFormat = request }
+        }
         .sheet(item: $weeklyReview) { proposal in
             ReminderSheet(
                 id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
@@ -547,7 +552,8 @@ struct Conversation: View {
             movingDraft == nil,
             !showingDrafts,
             reviewingShare == nil,
-            reminderRequest == nil, weeklyReview == nil, revisit == nil, historyRequest == nil,
+            reminderRequest == nil, weeklyReview == nil, formatReview == nil, revisit == nil,
+            historyRequest == nil,
             freshRepo == nil, !choosingResult,
             !preview, photo == nil, document == nil, pageReview == nil,
             !reviewSource, !showDocumentation, searchConsent == nil,
@@ -1050,7 +1056,9 @@ struct Conversation: View {
 
     private var composer: some View {
         let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
-        let enabled = proposal == nil ? canSend : !login.busy && !store.loading
+        let request = store.formatRequest()
+        let format = request == skippedFormat ? nil : request
+        let enabled = proposal == nil && format == nil ? canSend : !login.busy && !store.loading
         return VStack(spacing: 10) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
@@ -1163,6 +1171,18 @@ struct Conversation: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Remove attachment")
                 }.font(.subheadline).padding(.horizontal, 8)
+            }
+            if let format {
+                Button {
+                    focused = false
+                    formatReview = format
+                } label: {
+                    Label(
+                        "Find a format from "
+                            + format.day.start.formatted(date: .abbreviated, time: .omitted),
+                        systemImage: "doc.text.magnifyingglass")
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    .accessibilityIdentifier("find-format")
             }
             if !channel.references.isEmpty {
                 Button {
@@ -1297,6 +1317,9 @@ struct Conversation: View {
                         } else {
                             store.submit()
                         }
+                    } else if let format {
+                        focused = false
+                        formatReview = format
                     } else if let proposal = store.weeklyRevisit {
                         focused = false
                         weeklyReview = proposal
@@ -1322,7 +1345,9 @@ struct Conversation: View {
                         store.discover()
                     }
                 } label: {
-                    Image(systemName: proposal == nil ? sendIcon : "doc.text.magnifyingglass").font(
+                    Image(
+                        systemName: proposal == nil && format == nil ? sendIcon : "doc.text.magnifyingglass"
+                    ).font(
                         .headline.bold()
                     )
                     .foregroundStyle(Color(uiColor: .systemBackground))
@@ -1331,7 +1356,8 @@ struct Conversation: View {
                         width: 44, height: 44
                     ).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(
-                    proposal == nil ? sendLabel : "Review public changes"
+                    format != nil
+                        ? "Review format example" : (proposal == nil ? sendLabel : "Review public changes")
                 )
                 .accessibilityIdentifier("send").disabled(!enabled)
                 .alert(
@@ -1381,7 +1407,10 @@ struct Conversation: View {
                         + "\n\nThis updates the question on this iPhone. The GitHub read and evidence selection stay the same."
                 )
             }
-            .onChange(of: channel.draft) { _, _ in declined[channel.id] = nil }
+            .onChange(of: channel.draft) { _, _ in
+                declined[channel.id] = nil
+                skippedFormat = nil
+            }
         }.padding(.horizontal, 16).padding(.vertical, 8)
     }
 }

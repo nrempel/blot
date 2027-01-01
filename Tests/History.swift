@@ -1910,3 +1910,85 @@ extension HistoryChecks {
             "remaining commits. Partial:", done.incomplete)
     }
 }
+
+extension HistoryChecks {
+    @MainActor static func formatRequest() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let clock = ISO8601DateFormatter()
+        let now = clock.date(from: "2026-03-13T18:00:00Z")!
+        let start = clock.date(from: "2026-03-06T08:00:00Z")!
+        let end = clock.date(from: "2026-03-07T08:00:00Z")!
+        func proposal() -> FormatRequest? { store.formatRequest(now: now, calendar: calendar) }
+        for text in [
+            "Use last Friday's formatting", "Do not use last Friday's format", "Use last Monday",
+            "Use last Friday's format?", "Explain last Friday’s format",
+        ] {
+            store.channel.draft = text
+            assert(proposal() == nil)
+        }
+        store.channel.draft = "Use last Sunday's format."
+        assert(proposal()?.day.duration == 23 * 3600)
+        store.channel.draft = "Use last Friday’s format for this week’s update"
+        let request = proposal()!
+        assert(request.day == DateInterval(start: start, end: end))
+        assert(request.matches(in: store.channel).isEmpty)
+        let version = UUID()
+        var revised = Worker(
+            title: "One", instructions: ["Make a brief", "Revise"], phase: .finished, answer: "New answer")
+        revised.updated = now
+        revised.previous = ["Original"]
+        revised.revisions = [RevisionStamp(offset: 0, generation: version, updated: start, phase: .finished)]
+        var other = Worker(title: "Two", instructions: ["Another"], phase: .finished, answer: "Other")
+        other.updated = end.addingTimeInterval(-1)
+        var late = Worker(title: "Late", instructions: ["Later"], phase: .finished, answer: "Saturday")
+        late.updated = end
+        var partial = Worker(
+            title: "Partial", instructions: ["Partial"], phase: .partial, answer: "Unfinished")
+        partial.updated = start
+        let turn = Turn(
+            date: start.addingTimeInterval(-3600), prompt: "Make a brief",
+            workers: [revised, other, late, partial])
+        store.channel.turns = [turn]
+        let matches = request.matches(in: store.channel)
+        assert(matches.map(\.sample.excerpt) == ["Other", "Original"])
+        let chosen = matches[1]
+        assert(chosen.version == 1 && chosen.id == version)
+        func attach() throws { try store.attachFormat(chosen, for: request, now: now, calendar: calendar) }
+        store.channel.archived = true
+        rejects { try attach() }
+        store.channel.archived = nil
+        store.channel.draft += " edited"
+        rejects { try attach() }
+        store.channel.draft = request.draft.text
+        store.state.owner = UUID()
+        rejects { try attach() }
+        store.state.owner = nil
+        rejects {
+            try store.attachFormat(
+                chosen, for: request, now: now.addingTimeInterval(86400), calendar: calendar)
+        }
+        store.channel.turns[0].workers[0].previous[0] = "Replacement"
+        rejects { try attach() }
+        store.channel.turns = [turn]
+        assert(store.createChannel(named: "Elsewhere"))
+        assert(request.matches(in: store.channel).isEmpty)
+        rejects { try attach() }
+        store.open(request.id)
+        try attach()
+        rejects { try attach() }
+        let reopened = Store(localFolder: folder)
+        assert(
+            reopened.channel.references == [chosen.sample.link]
+                && reopened.channel.draft == request.draft.text)
+        assert(
+            reopened.channel.turns == [turn]
+                && reopened.state.reviewed(chosen.sample.link, in: request.id) == chosen.sample)
+        print(
+            "Weekday format resolution respects completion time, DST, version choice, channel isolation and draft recovery"
+        )
+    }
+}

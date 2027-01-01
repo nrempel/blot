@@ -1402,3 +1402,11 @@ Local Swift and 19 host checks, lint, parsing and project checks passed. Tests r
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53119203059) passed on cbd37b0. Revisit a particular version from history or a reminder and opt into **Use this format**. Review up to 6,000 characters before preparing the draft. Only the original channel can resolve this version reference. Automatic history skips the source assignment while the sample is attached. Ordinary answer links still require the current generation. The model receives a formatting instruction, with no guarantee that it will ignore the facts in the example.
 
 The local Swift suite including a serialized request fixture, 19 host checks, lint, parsing and project checks passed. Verified draft recovery, removal, deleted revision rejection, scope, truncation and exclusion of sibling work, newer corrections and prior files. No live inference. Pending combined native checks include the reminder path, Dynamic Type and VoiceOver. No tour.
+
+## Find the report behind “Use last Friday’s format”
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53119843446) passed on 3c5b56b. The separate public identity check matched OpenAI discovery, PKCE, revocation and signing-key metadata without account access.
+
+A plain message starting with “Use last Friday’s format” can now open a local review before sending. The app uses the prior occurrence of the named weekday in the current zone. It offers only finished versions with a recorded completion time from this channel. The review shows the answer, request, time and version. Attachment rechecks the original draft, workspace, date and excerpt. The original message remains editable. No lookup or attachment sends a model request.
+
+Local Swift, 19 host checks, lint, parsing and project checks passed. Tests cover Sunday across a daylight-saving change, the same weekday a week earlier, start and end boundaries, an earlier revision, ambiguous choices, no matches, changes of draft, owner, day or channel, stale text and restoring a selected example. Pending native review includes the empty result, multiple choices, navigation, VoiceOver and large text. No tour.

@@ -424,3 +424,7 @@ Save a question with a check spanning more than 40 public commits. Open the part
 ## Reuse the format of a saved version
 
 Choose an earlier finished version of a revised answer under **Work and results**. Set a weekly reminder. Revise the answer again and open the reminder. Verify the original version and instructions. Check **Use this format** starts off. Turn it on and expand **Text to include** with VoiceOver and accessibility text. Prepare a draft with another plain draft already open. Reopen Blot, check the saved draft and review the example above the composer. Confirm the request preview omits the rest of the original assignment and retains unrelated eligible history. Remove the example and verify normal history returns. Nothing should send during these steps.
+
+## Find an example by weekday
+
+In a channel with several completed answers from the same day last week, type “Use last Friday’s format for this week’s report” with the appropriate weekday. Check the resolved date, channel and zone. Compare two revisions by time and preview their excerpts using VoiceOver and accessibility sizes. Cancel once. Try a day with no matching answer. Choose **Continue without an example** and verify nothing sends. Restore the original phrase, attach a version, reopen Blot and check both the draft and the example. Check removal returns the ordinary composer action.

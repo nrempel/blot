@@ -218,6 +218,8 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 The alert repeats every week even if nothing changed. It takes a tap to review the instructions, choose fresh sources and ask again. This shortcut recognizes complete English weekday phrases in a plain draft after a single finished response from a temporary worker. For other requests use **Remind me to revisit** on the result.
 
+**Find last Friday’s format.** Start a plain draft with “Use last Friday’s format for this week’s update.” Tap the date above the composer or the review button. Blot searches this channel for answers completed that day in your current time zone. Any English weekday works. On Friday, “last Friday” means seven days ago. Choose a version, read the exact text and tap **Attach format example**. Your original message stays editable. **Continue without an example** returns to your draft without attaching or sending anything.
+
 **Reuse a format.** When revisiting a specific version from history or a reminder, turn on **Use this format**. Expand **Text to include** to read the example before preparing your draft. It can contain private details. Ask for fresh content in your instructions and choose any new sources. Tap **Format example** above the composer to review or remove it. The next reminder opens with this choice off again.
 
 **Repeat a follow-up.** In the brief, edit a follow-up and choose **Repeat → Daily**, **Weekly** or **Monthly**. Check the time zone and preview. When you complete it, Blot keeps that entry under **Completed** and adds the first future date. Completing a late item skips dates already past. A monthly follow-up on January 31 falls on the last day of February and returns to March 31. Choose **Never** to end repetition.

@@ -587,3 +587,67 @@ struct AnswerChanges: Equatable {
         changes = result
     }
 }
+
+/// A request for a particular weekday is scoped to one local calendar day
+/// and one plain draft. Never use the request date as an answer timestamp.
+struct FormatRequest: Identifiable, Equatable {
+    let draft: DraftToSave
+    let name: String
+    let day: DateInterval
+    let zone: TimeZone
+    var id: UUID { draft.channel }
+
+    init?(_ channel: Channel, owner: UUID?, now: Date, calendar: Calendar) {
+        guard channel.archived != true, channel.preparedFollowUps == nil,
+            channel.draft.utf8.count <= 4096
+        else { return nil }
+        let start = channel.draft.prefix(80).lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard
+            let match = start.prefixMatch(
+                of:
+                    #/use last (sunday|monday|tuesday|wednesday|thursday|friday|saturday)'s format(?:$|[.,:!] |[.,:!]$|\n| for )/#
+            ),
+            let draft = channel.draftToSave(owner: owner)
+        else { return nil }
+        let names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        guard let weekday = names.firstIndex(of: String(match.1)) else { return nil }
+        let distance = (calendar.component(.weekday, from: now) - 1 - weekday + 7) % 7
+        guard let date = calendar.date(byAdding: .day, value: distance == 0 ? -7 : -distance, to: now),
+            let day = calendar.dateInterval(of: .day, for: date)
+        else { return nil }
+        self.draft = draft
+        self.name = channel.name
+        self.day = day
+        zone = calendar.timeZone
+    }
+
+    struct Match: Identifiable, Equatable {
+        let sample: ResultSummary
+        let version: Int
+        var id: UUID { sample.id }
+    }
+
+    func matches(in channel: Channel) -> [Match] {
+        guard channel.id == id else { return [] }
+        var results = [Match]()
+        for turn in channel.turns {
+            if Task.isCancelled { return [] }
+            for worker in turn.workers {
+                let versions = worker.savedAnswers
+                for (index, answer) in versions.enumerated() {
+                    guard answer.phase == .finished, answer.instruction != nil,
+                        case .generation = answer.id, let date = answer.date,
+                        date >= day.start, date < day.end
+                    else { continue }
+                    let sample = ResultSummary(
+                        origin: channel, turn: turn, worker: worker, local: true, sample: answer)
+                    results.append(Match(sample: sample, version: versions.count - index))
+                }
+            }
+        }
+        let counts = Dictionary(grouping: results, by: \.id)
+        return results.filter { counts[$0.id]?.count == 1 }.sorted { $0.sample.date > $1.sample.date }
+    }
+}

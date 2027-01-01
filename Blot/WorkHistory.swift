@@ -531,3 +531,118 @@ private struct AnswerChangeReview: View {
         }.padding(.vertical, 4)
     }
 }
+
+struct FormatReviewSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let request: FormatRequest
+    let finished: () -> Void
+    @State private var matches: [FormatRequest.Match]?
+    @State private var issue: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(verbatim: request.name).font(.headline)
+                    Text(request.day.start, format: .dateTime.weekday(.wide).month().day().year())
+                    Text(request.zone.identifier).font(.footnote).foregroundStyle(.secondary)
+                }
+                if let matches {
+                    if matches.isEmpty {
+                        ContentUnavailableView(
+                            "No finished answers", systemImage: "doc.text.magnifyingglass",
+                            description: Text(
+                                "Check Work and results for other dates or versions without a completion time."
+                            )
+                        )
+                        .listRowBackground(Color.clear)
+                    } else if matches.count == 1, let match = matches.first {
+                        example(match)
+                    } else {
+                        Section("Which answer?") {
+                            ForEach(matches) { match in
+                                NavigationLink {
+                                    List { example(match) }.navigationTitle("Review example")
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        heading(match)
+                                        Text(verbatim: match.sample.excerpt).lineLimit(2).foregroundStyle(
+                                            .secondary)
+                                    }.padding(.vertical, 4)
+                                }
+                            }
+                        }
+                    }
+                    Button("Continue without an example") {
+                        finished()
+                        dismiss()
+                    }
+                } else {
+                    ProgressView("Checking this channel…")
+                }
+            }
+            .navigationTitle("Use a format")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .task {
+                let channel = store.channel
+                let query = request
+                let search = Task.detached(priority: .userInitiated) { query.matches(in: channel) }
+                let found = await withTaskCancellationHandler {
+                    await search.value
+                } onCancel: {
+                    search.cancel()
+                }
+                if !Task.isCancelled { matches = found }
+            }
+        }
+        .environment(\.timeZone, request.zone)
+        .alert(
+            "Couldn’t attach example",
+            isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })
+        ) {
+            Button("OK") { dismiss() }
+        } message: {
+            Text(issue ?? "")
+        }
+    }
+
+    private func heading(_ match: FormatRequest.Match) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: match.sample.title).font(.headline).lineLimit(3)
+            Text(
+                "Version \(match.version) · \(match.sample.date, format: .dateTime.month().day().hour().minute())"
+            )
+            .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func example(_ match: FormatRequest.Match) -> some View {
+        Section {
+            heading(match)
+            Text(verbatim: match.sample.excerpt).textSelection(.enabled)
+        } header: {
+            Text("Text to include")
+        } footer: {
+            if match.sample.truncated { Text("Only the first 6,000 characters are included.") }
+        }
+        Section {
+            Button("Attach format example", systemImage: "text.quote") {
+                do {
+                    try store.attachFormat(match, for: request)
+                    finished()
+                    dismiss()
+                } catch { issue = error.localizedDescription }
+            }.accessibilityIdentifier("attach-format")
+        } footer: {
+            Text(
+                "When you send, OpenAI receives this text as an example. Check for private details. Blot leaves the rest of this request out of recent context."
+            )
+        }
+    }
+}

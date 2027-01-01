@@ -574,6 +574,22 @@ final class Store: ObservableObject {
         return revisit(id, choice: .init(route: route, version: key))
     }
 
+    func formatRequest(now: Date = .now, calendar: Calendar = .current) -> FormatRequest? {
+        guard canChangeDraft, !testingDrafts else { return nil }
+        return FormatRequest(channel, owner: state.owner, now: now, calendar: calendar)
+    }
+
+    func attachFormat(
+        _ match: FormatRequest.Match, for request: FormatRequest,
+        now: Date = .now, calendar: Calendar = .current
+    ) throws {
+        guard formatRequest(now: now, calendar: calendar) == request,
+            request.matches(in: channel).contains(match),
+            state.reviewed(match.sample.link, in: request.id) == match.sample,
+            selectAnswer(match.sample.link, in: request.id, adding: true)
+        else { throw Problem("The draft, day or answer changed. Review the example again.") }
+    }
+
     var weeklyRevisit: WeeklyRevisit? {
         guard canChangeDraft, !channel.draft.isEmpty, channel.draft.utf8.count <= 120,
             channel.archived != true, channel.target == nil, channel.reference == nil,
