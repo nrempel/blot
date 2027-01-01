@@ -71,6 +71,52 @@ struct PDFSelection {
     }
 #endif
 
+struct PhotoText {
+    static func review(_ lines: [String]) throws -> String {
+        let text = lines.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .joined(separator: "\n")
+        guard !text.isEmpty, !text.contains("\0") else {
+            throw Problem("No readable text found. Try a clearer photo.")
+        }
+        guard text.utf8.count <= Passage.limit else {
+            throw Problem("Too much text. Crop the photo to the part you need.")
+        }
+        return text
+    }
+
+    static func attachment(_ reviewed: String) throws -> Passage {
+        var file = try Passage(name: "Text from photo", bytes: Data(reviewed.utf8))
+        file.photoText = true
+        return file
+    }
+}
+
+#if canImport(Vision)
+    import ImageIO
+    import Vision
+
+    @available(macOS 15.0, *)
+    extension PhotoText {
+        static func recognize(_ bytes: Data) async throws -> String {
+            try Task.checkCancellation()
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 3072,
+            ]
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            else { throw Problem("Couldn’t open this photo. Try a screenshot.") }
+            var request = RecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.automaticallyDetectsLanguage = true
+            let observations = try await request.perform(on: image)
+            try Task.checkCancellation()
+            return try review(observations.compactMap { $0.topCandidates(1).first?.string })
+        }
+    }
+#endif
+
 #if os(iOS)
     import SwiftUI
 
@@ -206,6 +252,128 @@ struct PDFSelection {
                     }
                 }
                 .onDisappear { store.cancelFileSelection(choice.id) }
+            }
+        }
+    }
+#endif
+
+#if os(iOS)
+    import PhotosUI
+    import CoreTransferable
+
+    private struct SelectedPhoto: Transferable {
+        let bytes: Data
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .image) { received in
+                let bytes = try Passage.readBytes(
+                    received.file, limit: 20 * 1024 * 1024, tooLarge: "Choose a photo up to 20 MB.")
+                return SelectedPhoto(bytes: bytes)
+            }
+        }
+    }
+
+    struct PhotoChoice: Identifiable {
+        let id: UUID
+        let channel: UUID
+        let owner: UUID?
+    }
+
+    struct PhotoReview: View {
+        let choice: PhotoChoice
+        @EnvironmentObject private var store: Store
+        @Environment(\.dismiss) private var dismiss
+        @State private var photo: PhotosPickerItem?
+        @State private var text = ""
+        @State private var issue: String?
+        @State private var reading = false
+        @State private var picking = true
+
+        private var current: Bool {
+            choice.channel == store.channel.id && choice.owner == store.state.owner
+                && store.historyAvailable && !store.identityMismatch
+        }
+
+        var body: some View {
+            NavigationStack {
+                Group {
+                    if !current {
+                        ContentUnavailableView(
+                            "Channel changed", systemImage: "text.viewfinder",
+                            description: Text("Choose the photo again in the original channel."))
+                    } else if reading {
+                        ProgressView("Reading text…")
+                    } else if let issue {
+                        ContentUnavailableView {
+                            Label("Couldn’t read photo", systemImage: "text.viewfinder")
+                        } description: {
+                            Text(issue)
+                        } actions: {
+                            Button("Choose another photo") {
+                                photo = nil
+                                picking = true
+                            }
+                        }
+                    } else if photo != nil {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Check names and numbers. Delete anything private.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            TextEditor(text: $text)
+                                .autocorrectionDisabled()
+                                .accessibilityLabel("Recognized text")
+                            Text(
+                                text.utf8.count > Passage.limit
+                                    ? "Shorten the text to 32 KB."
+                                    : "Attach to " + store.channel.name
+                                        + ". When you send, OpenAI receives this text only. The photo stays out of the conversation."
+                            )
+                            .font(.footnote).foregroundStyle(.secondary)
+                        }.padding()
+                    } else {
+                        Button("Choose a photo") { picking = true }
+                    }
+                }
+                .navigationTitle("Text from photo")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", role: .cancel) { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Attach") {
+                            guard current, let file = try? PhotoText.attachment(text) else { return }
+                            Task {
+                                guard current else { return }
+                                if let id = store.beginFileSelection(),
+                                    await store.attachFile(id, read: { file })
+                                {
+                                    dismiss()
+                                } else {
+                                    dismiss()
+                                    store.issue = "The draft changed. Choose the photo again."
+                                }
+                            }
+                        }.disabled(
+                            !current || reading || issue != nil || (try? PhotoText.attachment(text)) == nil)
+                    }
+                }
+                .photosPicker(isPresented: $picking, selection: $photo, matching: .images)
+                .task(id: photo) {
+                    guard let photo, current else { return }
+                    reading = true
+                    issue = nil
+                    text = ""
+                    defer { if !Task.isCancelled { reading = false } }
+                    do {
+                        guard let input = try await photo.loadTransferable(type: SelectedPhoto.self)
+                        else { throw Problem("Choose a photo up to 20 MB.") }
+                        let result = try await PhotoText.recognize(input.bytes)
+                        if current && !Task.isCancelled { text = result }
+                    } catch {
+                        if !Task.isCancelled {
+                            issue = (error as? Problem)?.message ?? "Try a clearer photo up to 20 MB."
+                        }
+                    }
+                }
             }
         }
     }

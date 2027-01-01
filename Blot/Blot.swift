@@ -110,6 +110,7 @@ struct Conversation: View {
     @State private var importing = false
     @State private var selectionID: UUID?
     @State private var document: DocumentChoice?
+    @State private var photo: PhotoChoice?
     @State private var preview = false
     @State private var pageReview: PageReview?
     @State private var pageDestination: PageReview?
@@ -263,6 +264,7 @@ struct Conversation: View {
             DocumentationPicker(channel: channel.id, owner: store.state.owner)
         }
         .sheet(item: $pageReview) { PageReviewSheet(review: $0) }
+        .sheet(item: $photo) { PhotoReview(choice: $0) }
         .sheet(item: $document) { DocumentImport(choice: $0) }
         .sheet(isPresented: $preview) {
             if let passage = channel.passage {
@@ -438,7 +440,7 @@ struct Conversation: View {
             capture == nil, answerCapture == nil, planReview == nil, movingDraft == nil, !showingDrafts,
             reviewingShare == nil,
             reminderRequest == nil, revisit == nil, freshRepo == nil, !choosingResult,
-            !preview, document == nil, pageReview == nil,
+            !preview, photo == nil, document == nil, pageReview == nil,
             !reviewSource, !showDocumentation, searchConsent == nil,
             !importing, !store.readingFile, !login.busy, !consent, !resume, picker == nil,
             store.direction == nil,
@@ -739,6 +741,12 @@ struct Conversation: View {
                     }
                 }
                 if channel.passage == nil && !store.readingFile {
+                    if !store.tour && !store.sourceTour {
+                        Button("Text from photo", systemImage: "text.viewfinder") {
+                            focused = false
+                            photo = PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner)
+                        }
+                    }
                     Button("Attach from Files", systemImage: "paperclip") {
                         focused = false
                         selectionID = store.beginFileSelection()

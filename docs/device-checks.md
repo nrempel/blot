@@ -243,3 +243,7 @@ Set a monthly follow-up on the 31st and a weekly follow-up before a daylight sav
 1. Start with a known public source. Paste two different public GitHub links into a plain draft ending in “since Friday”. Confirm neither repository is selected. Pick one and check the local dates. Cancel and compare “yesterday” with “since yesterday”. Confirm no read before approval.
 2. Choose **Save question and check**, start another question and switch channels. Return after the read. Verify both drafts in **Attach to**, select a subset of commits and attach to the saved question. Confirm the newer text is in Saved drafts. Check that no model call started.
 3. Repeat with a new attachment in the composer. Confirm Blot cannot silently transfer it to the older question. Try deleting the saved question before review and verify it cannot reappear. Repeat with a narrow device, accessibility text sizes and VoiceOver.
+
+## Review text from a photo
+
+In a channel with an unsent draft, choose **+ → Text from photo**. Cancel once. Confirm the draft is unchanged. Retry with a rotated image, an iCloud screenshot and a blank photo. Check loading, retry, a narrow screen with the keyboard open, VoiceOver and accessibility sizes. Edit an amount and delete a private line. Verify Attach keeps the draft, the preview contains only the edited text, and reopening restores it. Remove it without sending. Try switching accounts or opening a notification during review and confirm nothing can land in another channel.

@@ -507,6 +507,11 @@ struct AttachmentContent: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 Divider()
             }
+            if file.photoText == true {
+                Text("Text only. Photo recognition can misread numbers and layout.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Divider()
+            }
             if file.pdfPages != nil {
                 Text("Text only. Check tables and reading order against the original PDF.")
                     .font(.subheadline).foregroundStyle(.secondary)

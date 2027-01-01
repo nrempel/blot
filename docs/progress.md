@@ -862,3 +862,9 @@ The local suite passed including stale or deleted questions, attachment conflict
 [Question handoff CI](https://github.com/nrempel/blot/actions/runs/53066936441) passed. When a new question links several public repositories, the preview offers those choices and leaves the repository blank. The two date pickers distinguish a specific day from a period continuing through today. Fresh preview and channel checks share one calendar-day conversion. The app labels the default window for unrecognized draft dates. Rechecked [GitHub commit parameters](https://docs.github.com/en/rest/commits/commits#list-commits) and bounded the picker’s request to the documented years.
 
 The full portable suite, strict formatting, project checks and Swift parsing passed. Tests include local weekdays, yesterday versus since yesterday, invalid and conflicting dates, a URL path resembling a weekday and 23/25-hour days. [Native checks](device-checks.md#review-a-question-while-another-draft-is-open) remain batched with the question handoff. No new simulator capture.
+
+## Review text from a screenshot or photo
+
+[Investigation CI](https://github.com/nrempel/blot/actions/runs/53067291819) and the [combined iOS compile and macOS tests](https://github.com/nrempel/blot/actions/runs/53067487305) passed through 070d2f0. No screenshot tour.
+
+Added a single [Photos picker](https://developer.apple.com/documentation/photosui/photospickeritem) import, bounded file read and orientation-aware thumbnail for [Vision](https://developer.apple.com/documentation/vision/recognizetextrequest). Review is editable before attachment. Only confirmed text enters the existing channel attachment flow. Context marks the text untrusted and warns that the image is unavailable. Added portable privacy and persistence checks plus a macOS Vision test using generated text. The [picker walkthrough](device-checks.md#review-text-from-a-photo) still needs iOS.
