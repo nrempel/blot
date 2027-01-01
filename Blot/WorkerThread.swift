@@ -1029,6 +1029,7 @@ struct FollowStream: ViewModifier {
         let route: WorkerRoute
         let worker: Worker
         @State private var confirming: ResponseWindow?
+        @State private var requestingAlert = false
 
         var body: some View {
             if let active = store.responseWindow {
@@ -1037,6 +1038,26 @@ struct FollowStream: ViewModifier {
                         store.cancelWindow()
                     }.buttonStyle(.bordered)
                     Text("iOS may pause this response when time runs out.").font(.footnote)
+                    if store.channel.muteResults != true && store.channel.archived != true {
+                        Toggle(
+                            "Alert me if it finishes while I’m away",
+                            isOn: Binding(
+                                get: { store.windowAlert == active.id },
+                                set: { value in
+                                    requestingAlert = true
+                                    Task {
+                                        defer { requestingAlert = false }
+                                        await store.setWindowAlert(value, for: active) {
+                                            try await ReminderDelegate.requestDueAccess()
+                                        }
+                                    }
+                                })
+                        )
+                        .disabled(requestingAlert)
+                        .deferReminderNavigation(while: requestingAlert)
+                        Text("One private alert for a result or a problem. Returning cancels it.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             } else if let window = ResponseWindow(route: route, worker: worker) {
                 Button("Try to finish if I leave", systemImage: "hourglass") {

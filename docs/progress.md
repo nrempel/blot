@@ -1486,3 +1486,9 @@ The private browser experiment now shows a pending start in the channel preview 
 Pending combined device review covers switching channels during a slow submission, waiting past the scheduled time, and checking status at accessibility sizes. No new hosted tour or live private pairing.
 
 The local suite passed for reservation and acceptance across relaunch, muted and archived previews, mismatched owners, draft preservation, the 90-second threshold, clock rollback and handback. All 19 host checks, strict lint, Swift parsing and project checks passed.
+
+## Alert for one saved response while away
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53128469595) passed on 975543b. The private continuation check now offers a separate, default-off notification for the selected response. The user must first opt into [brief iOS execution time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). Only a saved result, partial answer or blocker for that generation can request the generic alert while away. Returning before completion, muting or losing the time grant retires the option. This grants no new tools or requests.
+
+Controlled streams verified saved destinations during notification submission, a paused sibling, a blocked tool call, permission denial, a late grant after stopping, muting, returning and expiration. The local suite, 19 host checks, strict lint, parsing and project checks passed. [Device checks](device-checks.md#optional-alert-while-away) still require a private login, actual iOS time and notification delivery, plus VoiceOver and large text. No new native build or tour.

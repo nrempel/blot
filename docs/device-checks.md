@@ -134,6 +134,12 @@ On a private Mac use `python3 scripts/sign-in.py --verify-continuation`. For a s
 3. Repeat with a response long enough to exceed the system allowance, then separately with a locked phone and with force quit. On relaunch, verify completed text or the last checkpoint and a paused request. Check that no new request starts. Ordinary suspension, denial and cancellation can all occur.
 4. Verify that steering, stopping, changing accounts or deleting the assignment ends the permission. Confirm no device-clock operation or automatic second request starts while away. Test without the flag to verify that all open streams pause.
 
+### Optional alert while away
+
+With extra time active, confirm **Alert me if it finishes while I’m away** starts off. Turn it on and grant notification access. Leave Blot before the response finishes. If iOS allows enough time for a result, expect one generic alert with no channel name or message text. Tap it and verify the saved worker thread opens with the other worker paused. Check that a blocked response requests attention without disclosing its contents.
+
+Repeat with the switch off, with permission denied, after muting the channel and after returning before completion. Check for no banner. Stop the response while the authorization request is outstanding and verify that a late grant cannot enable a later response. Check that expiration ends extra time once and causes no automatic retry. Use VoiceOver and large text to check both controls.
+
 ## Foreground work
 
 - Stream an answer long enough to fill the screen. In both the conversation and worker thread, check that new lines stay visible at the bottom. Scroll back while text arrives. The content you are reading should stay in place. Tap **Jump to latest**, then repeat with VoiceOver on and Reduce Motion enabled. Check keyboard opening and dismissal, very large text, expanding evidence, sending from review with the keyboard closed and switching to a channel with more messages.

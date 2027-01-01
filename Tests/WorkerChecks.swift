@@ -2175,7 +2175,24 @@ extension WorkerChecks {
             return choice
         }
         try await StreamTest.$wire.withValue(wire) {
+            var notices = [ResultAlert.Notice]()
+            store.postResult = { notice in
+                assert(store.responseWindow != nil && store.windowAlert == nil)
+                let saved = Store(localFolder: root)
+                let tap = ReminderTap(identifier: notice.identifier, attempt: notice.attempt.uuidString)!
+                assert(saved.channel.resultThread(for: tap) == store.responseWindow?.route)
+                notices.append(notice)
+            }
             let first = try await start("Continue", parallel: true)
+            assert(store.windowAlert == nil)
+            await store.setWindowAlert(true, for: first) { false }
+            assert(store.windowAlert == nil && store.issue != nil)
+            store.issue = nil
+            await store.setWindowAlert(true, for: first) { true }
+            assert(store.windowAlert == first.id)
+            await store.setWindowAlert(false, for: first) { fatalError() }
+            assert(store.windowAlert == nil)
+            await store.setWindowAlert(true, for: first) { true }
             let lateExpiration = expire
             store.channel.draft = "Keep me"
             store.enterBackground()
@@ -2187,9 +2204,11 @@ extension WorkerChecks {
             assert(store.channel.changes.contains { $0.route == first.route })
             let copy = Store(localFolder: root)
             assert(copy.channel.draft == "Keep me" && copy.channel.workers[0].phase == .finished)
-            assert(copy.responseWindow == nil)
+            assert(copy.responseWindow == nil && copy.windowAlert == nil)
+            assert(notices == [.init(turn: first.route.turn, attempt: first.generation, needsReview: false)])
             store.enterForeground()
             let next = try await start("Expire")
+            await store.setWindowAlert(true, for: next) { true }
             store.enterBackground()
             lateExpiration?()
             assert(store.responseWindow == next)
@@ -2201,13 +2220,16 @@ extension WorkerChecks {
             assert(original.answer == "Beginning" && original.phase == .paused)
             store.enterForeground()
             let returning = try await start("Return")
+            await store.setWindowAlert(true, for: returning) { true }
             store.enterBackground()
             store.enterForeground()
             assert(ended == 3 && store.responseWindow == nil && store.channel.runningCount == 1)
             expire?()
             wire.calls["Return"]!.yield(done)
             try await Responses.waitFor { returning.route.resolve(in: store.channel)?.phase == .finished }
+            assert(store.windowAlert == nil && notices.count == 1)
             let tool = try await start("No tool")
+            await store.setWindowAlert(true, for: tool) { true }
             store.enterBackground()
             let completion = try StreamCompletion(line: clock, received: "Beginning")
             let validCall = try DeviceCall(output: completion.output, round: 0)
@@ -2216,11 +2238,25 @@ extension WorkerChecks {
             try await Responses.waitFor { store.responseWindow == nil }
             let blocked = tool.route.resolve(in: store.channel)!
             assert(blocked.phase == .blocked && blocked.readings == nil && ended == 4)
+            assert(
+                notices.count == 2 && notices.last?.needsReview == true
+                    && notices.last?.attempt == tool.generation)
             store.enterForeground()
             let stopped = try await start("Cancel this after a paragraph")
-            store.stop(stopped.route.resolve(in: store.channel)!)
+            await store.setWindowAlert(true, for: stopped) {
+                store.stop(stopped.route.resolve(in: store.channel)!)
+                return true
+            }
+            assert(store.windowAlert == nil)
             assert(store.responseWindow == nil && ended == 5)
             let revised = try await start("Revise")
+            await store.setWindowAlert(true, for: revised) { true }
+            store.muteResults(true)
+            store.muteResults(false)
+            assert(store.windowAlert == nil && notices.count == 2)
+            print(
+                "Private response alerts require fresh consent and saved results, and respect expiration, return and mute"
+            )
             store.channel.setReply("New scope", for: revised.route.worker)
             store.submitReply(revised.route, generation: revised.generation)
             assert(store.responseWindow == nil && ended == 6)

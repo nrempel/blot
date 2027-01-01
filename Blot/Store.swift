@@ -312,6 +312,7 @@ final class Store: ObservableObject {
     func muteResults(_ muted: Bool) {
         channel.muteResults = muted
         if muted {
+            if responseWindow?.route.channel == channel.id { windowAlert = nil }
             channel.onReturn?.alert = nil
             clearPublicChange(channel.repositoryCheck?.id)
             resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
@@ -343,6 +344,7 @@ final class Store: ObservableObject {
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
     @Published private(set) var responseWindow: ResponseWindow?
+    @Published private(set) var windowAlert: UUID?
     private var endWindow: (@MainActor () -> Void)?
     private var away = false
     var wasInBackground: Bool { away }
@@ -1643,7 +1645,57 @@ final class Store: ObservableObject {
         return true
     }
 
+    func setWindowAlert(
+        _ enabled: Bool, for window: ResponseWindow, authorize: () async throws -> Bool
+    ) async {
+        func eligible() -> Bool {
+            !Task.isCancelled && !away && !locked && !identityMismatch && !suspended
+                && responseWindow == window && window.current(in: state)
+                && state.selected == window.route.channel && channel.muteResults != true
+                && channel.archived != true
+        }
+        guard eligible() else { return }
+        guard enabled else {
+            windowAlert = nil
+            return
+        }
+        do {
+            let allowed = try await authorize()
+            guard eligible() else { return }
+            guard allowed else {
+                issue = "Allow notifications for Blot in Settings to receive this alert."
+                return
+            }
+            windowAlert = window.id
+        } catch {
+            if eligible() { issue = "Couldn’t enable this alert. Check notification settings." }
+        }
+    }
+
+    private func finishWindow(_ window: ResponseWindow, saved: Bool) async {
+        defer {
+            // Returning, expiration or a newer grant may have retired this window during delivery.
+            if responseWindow == window { cancelWindow() }
+        }
+        guard saved, away, windowAlert == window.id, !identityMismatch, !locked, !Task.isCancelled,
+            let origin = state.channels.first(where: { $0.id == window.route.channel }),
+            origin.muteResults != true, origin.archived != true,
+            let result = window.route.resolve(in: origin), result.generation == window.generation,
+            [.finished, .partial, .blocked].contains(result.phase)
+        else { return }
+        windowAlert = nil
+        do {
+            try await postResult(
+                .init(
+                    turn: window.route.turn, attempt: window.generation,
+                    needsReview: result.phase != .finished))
+        } catch {
+            if responseWindow == window { issue = "Couldn’t deliver the alert. Check Channels for updates." }
+        }
+    }
+
     func cancelWindow() {
+        windowAlert = nil
         let end = endWindow
         endWindow = nil
         responseWindow = nil
@@ -3330,7 +3382,7 @@ final class Store: ObservableObject {
                     state.channels[i].unread = state.selected != window.route.channel
                 }
                 let saved = save()
-                if covered { cancelWindow() }
+                if covered, let window { await finishWindow(window, saved: saved) }
                 #if targetEnvironment(simulator)
                     if saved, let archive {
                         SessionMilestone.verifyAnswer(
