@@ -396,6 +396,13 @@ final class Store: ObservableObject {
     func allowWebPages(_ allowed: Bool) {
         channel.webPages = allowed
         save()
+        guard !allowed else { return }
+        // A running request resends page text it already read with every
+        // later round, so it stops here.
+        stopReceiving(
+            channel.workers.filter {
+                $0.phase == .running && $0.readings?.contains { $0.page != nil } == true
+            })
     }
 
     func muteResults(_ muted: Bool) {
@@ -4060,11 +4067,14 @@ final class Store: ObservableObject {
     /// so the first request can ask inline. Permission is read from the
     /// live channel before the fetch and again before the text is used.
     private func pageOpener(
-        for worker: Worker, in channel: Channel, input: [[String: String]], check: @escaping () throws -> Void
+        for worker: Worker, in channel: Channel, check: @escaping () throws -> Void
     ) -> (@MainActor (String, Date) async throws -> PageOutcome)? {
         guard channel.webPages != false else { return nil }
-        // Only addresses the person wrote or attached.
-        let texts = input.filter { $0["role"] == "user" }.compactMap { $0["content"] }
+        // Only addresses the person wrote or attached. Retrieved evidence
+        // such as GitHub titles is written by other people.
+        let texts =
+            channel.context(for: worker, includingEvidence: false).filter { $0["role"] == "user" }
+            .compactMap { $0["content"] } + [worker.passage?.modelContent].compactMap { $0 }
         return { [weak self] address, date in
             guard let self else { throw CancellationError() }
             try Task.checkCancellation()
@@ -4245,7 +4255,7 @@ final class Store: ObservableObject {
                             return calculation
                         },
                         openPage: self.pageOpener(
-                            for: worker, in: next, input: input, check: { try grant.check() }),
+                            for: worker, in: next, check: { try grant.check() }),
                         deliver: { text in
                             change {
                                 $0.note = "Writing"

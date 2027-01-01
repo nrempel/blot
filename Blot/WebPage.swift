@@ -95,10 +95,41 @@ struct PageReader {
     /// The model may only open addresses the person or their attached
     /// context already contains, so it cannot compose one that carries
     /// channel content to another site.
+    /// The whole address must match one the text contains: same host and
+    /// the same path and query, compared after percent decoding.
     static func mentioned(_ url: URL, in texts: [String]) -> Bool {
-        var key = Substring(url.absoluteString.lowercased()).dropFirst("https://".count)
-        while key.hasSuffix("/") { key = key.dropLast() }
-        return !key.isEmpty && texts.contains { $0.lowercased().contains(key) }
+        func key(_ text: Substring) -> String? {
+            var rest = text
+            if let scheme = rest.range(of: "://") {
+                guard rest[..<scheme.lowerBound].lowercased() == "https" else { return nil }
+                rest = rest[scheme.upperBound...]
+            }
+            if let mark = rest.firstIndex(of: "#") { rest = rest[..<mark] }
+            while rest.hasSuffix("/") { rest = rest.dropLast() }
+            guard !rest.isEmpty else { return nil }
+            let split = rest.firstIndex(where: { $0 == "/" || $0 == "?" }) ?? rest.endIndex
+            let path = String(rest[split...])
+            return rest[..<split].lowercased()
+                + (path.removingPercentEncoding ?? path).precomposedStringWithCanonicalMapping
+        }
+        guard let wanted = key(Substring(url.absoluteString)) else { return false }
+        for text in texts {
+            for word in text.split(whereSeparator: { $0.isWhitespace || "<>\"`".contains($0) }) {
+                // A link can sit inside Markdown or end a sentence.
+                var candidate = word
+                if let scheme = candidate.range(of: "https://", options: .caseInsensitive) {
+                    candidate = candidate[scheme.lowerBound...]
+                } else {
+                    candidate = candidate.drop(while: { "([{'".contains($0) })
+                }
+                while !candidate.isEmpty {
+                    if key(candidate) == wanted { return true }
+                    guard let last = candidate.last, ".,;:!?)]}'".contains(last) else { break }
+                    candidate = candidate.dropLast()
+                }
+            }
+        }
+        return false
     }
 
     /// Globally routable unicast only. Embedded IPv4 addresses are checked
@@ -299,6 +330,8 @@ enum PageText {
         return result + rest
     }
 
+    private static let optionalEnd: Set<String> = ["li", "dt", "dd", "tr", "td", "th", "option"]
+
     private static func hides(_ attributes: [String: String]) -> Bool {
         if attributes["hidden"] != nil { return true }
         if attributes["aria-hidden"]?.trimmingCharacters(in: .whitespaces).lowercased() == "true" {
@@ -306,7 +339,8 @@ enum PageText {
         }
         guard let style = attributes["style"]?.lowercased().filter({ !$0.isWhitespace }) else { return false }
         return style.contains(
-            #/display:none|visibility:(?:hidden|collapse)|(?:opacity|font-size|height|width):0(?![.\d])/#)
+            #/(?:^|;)(?:display:none|visibility:(?:hidden|collapse)|(?:opacity|font-size|(?:max-)?(?:height|width)):0(?![.\d]))/#
+        )
     }
 
     /// Drops scripts, styles, embedded content and elements hidden by their
@@ -316,7 +350,8 @@ enum PageText {
         let count = bytes.count
         var out = [UInt8]()
         out.reserveCapacity(count / 2)
-        var skipping: (name: String, depth: Int)?
+        // Open elements inside a dropped one, outermost first.
+        var skipping = [String]()
         var index = 0
         func letter(_ byte: UInt8) -> Bool { (65...90).contains(byte) || (97...122).contains(byte) }
         func space(_ byte: UInt8) -> Bool { byte == 32 || (9...13).contains(byte) }
@@ -337,7 +372,7 @@ enum PageText {
         while index < count {
             let byte = bytes[index]
             guard byte == 60 else {
-                if skipping == nil { out.append(byte) }
+                if skipping.isEmpty { out.append(byte) }
                 index += 1
                 continue
             }
@@ -350,7 +385,7 @@ enum PageText {
             if closing { cursor += 1 }
             guard cursor < count, letter(bytes[cursor]) || (!closing && [33, 63].contains(bytes[cursor]))
             else {
-                if skipping == nil { out.append(byte) }
+                if skipping.isEmpty { out.append(byte) }
                 index += 1
                 continue
             }
@@ -405,17 +440,29 @@ enum PageText {
                 index = find([62], from: end).map { $0 + 1 } ?? count
                 continue
             }
-            if let current = skipping {
-                guard name == current.name else { continue }
-                let depth = current.depth + (closing ? -1 : 1)
-                skipping = depth == 0 ? nil : (name, depth)
-                if depth == 0 { out.append(10) }
-                continue
+            // Only foreign elements close themselves. HTML ignores the slash.
+            let empty = void.contains(name) || (selfClosing && (name == "svg" || name == "math"))
+            if !skipping.isEmpty {
+                if closing {
+                    if let open = skipping.lastIndex(of: name) {
+                        skipping.removeSubrange(open...)
+                    } else if optionalEnd.contains(skipping[0]) {
+                        // The parent closed an element whose end tag was omitted.
+                        skipping = []
+                    }
+                    if skipping.isEmpty { out.append(10) }
+                    continue
+                }
+                // A sibling ends an element whose end tag was omitted.
+                if optionalEnd.contains(name), skipping.last == name { skipping.removeLast() }
+                guard skipping.isEmpty else {
+                    if !empty { skipping.append(name) }
+                    continue
+                }
+                out.append(10)
             }
             if !closing, dropped.contains(name) || hides(attributes) {
-                // Only foreign elements close themselves. HTML ignores the slash.
-                let empty = void.contains(name) || (selfClosing && (name == "svg" || name == "math"))
-                if !empty { skipping = (name, 1) }
+                if !empty { skipping = [name] }
                 continue
             }
             if blocks.contains(name) {

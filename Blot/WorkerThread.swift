@@ -316,9 +316,13 @@ struct WorkerThread: View {
                         .buttonStyle(.borderedProminent).tint(.primary)
                         .accessibilityIdentifier("allow-web-pages")
                         .accessibilityHint("Turns on page reading here, then shows the retry for review.")
-                        Button("Not now") { store.allowWebPages(false) }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("decline-web-pages")
+                        Button("Not now") {
+                            store.allowWebPages(false)
+                            store.reviewRetry(worker, in: route.turn)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("decline-web-pages")
+                        .accessibilityHint("Keeps page reading off here, then shows the retry for review.")
                     }
                 }
             }

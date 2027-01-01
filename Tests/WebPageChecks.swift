@@ -149,6 +149,28 @@ struct WebPageChecks {
         assert(net.fetched.isEmpty)
         let named = try await net.reader.open(
             "https://example.com/report", mentionedIn: ["Read Example.com/report and summarize"])
+        let page = URL(string: "https://example.com/report")!
+        for text in [
+            "See https://example.com/report.", "[report](https://example.com/report)",
+            "(example.com/report/)",
+            "<https://example.com/report#top>",
+        ] { assert(PageReader.mentioned(page, in: [text]), text) }
+        for text in [
+            "myexample.com/report", "https://example.com/report/private", "https://example.com/Report",
+            "https://example.com/report?draft=1", "http://example.com/report", "example.com",
+        ] { assert(!PageReader.mentioned(page, in: [text]), text) }
+        let accented = PageReader.destination("https://example.com/caf%C3%A9?q=th%C3%A9")!.url
+        assert(PageReader.mentioned(accented, in: ["Read https://example.com/café?q=thé please"]))
+        assert(PageReader.mentioned(accented, in: ["https://example.com/cafe\u{301}?q=the\u{301}"]))
+        assert(
+            PageText.readable(html: "<ul><li hidden>secret<li>shown</ul><p>after</p>")
+                == PageText.readable(html: "<ul><li>shown</ul><p>after</p>"))
+        assert(
+            PageText.readable(html: "<ul><li hidden>a<ul><li>b</li></ul><li>shown</ul><p>after</p>")
+                == PageText.readable(html: "<ul><li>shown</ul><p>after</p>"))
+        assert(PageText.readable(html: "<ul><li>shown</ul><p>after</p>").hasSuffix("after"))
+        assert(PageText.readable(html: "<div style='min-width: 0'>kept</div>") == "kept")
+        assert(PageText.readable(html: "<div style='max-height:0'>gone</div><p>kept</p>") == "kept")
         assert(named.receipt.failure == nil && net.fetched == ["https://example.com/report"])
     }
 

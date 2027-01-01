@@ -153,7 +153,7 @@ If the connection drops, open the thread. **Device result kept on this iPhone** 
 
 Paste a page address in your message, for example “Summarize https://example.com/fares and tell me the off-peak price.” Blot doesn’t open pages until you allow it in that channel.
 
-The first time ChatGPT asks, nothing is opened. The thread shows **Let Blot open public web pages in** your channel’s name. Choose **Allow in this channel**, then review and send the retry. Choose **Not now** and ChatGPT answers without the page. You won’t be asked during setup, and allowing one channel doesn’t allow another.
+The first time ChatGPT asks, nothing is opened. The thread shows **Let Blot open public web pages in** your channel’s name. Choose **Allow in this channel**, then review and send the retry. Choose **Not now**, then review and send the retry, and ChatGPT answers without the page. You won’t be asked during setup, and allowing one channel doesn’t allow another.
 
 When it’s on, your iPhone fetches the page itself. It only opens addresses you wrote or attached, over HTTPS, on public sites. It sends no cookies or sign-in, doesn’t run scripts and can’t fill in forms. Pages over 2 MB, downloads and anything on your local network are refused. ChatGPT can read up to five pages for each request, and each one is another request on your plan.
 
