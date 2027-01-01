@@ -132,6 +132,7 @@ import Foundation
         try await hardening()
         try await storage()
         try await followUps()
+        try await laterFindings()
         print("GitHub connection checks passed")
     }
 
@@ -1111,5 +1112,150 @@ import Foundation
             assert(calls == 2)
         }
         print("GitHub follow-up checks passed")
+    }
+
+    /// Regression checks for the third review round.
+    static func laterFindings() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // 1. "check now" in a bound channel is explained locally. It is never left for chat.
+        do {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = Store(localFolder: root)
+            let repo = "example/project"
+            let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+            guard store.createChannel(named: "Studio") else { throw Problem.invalid }
+            let channel = store.channel.id
+            store.channel.repo = repo
+            store.channel.turns = [
+                Turn(
+                    prompt: "Review",
+                    workers: [
+                        Worker(
+                            title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                            answer: "Complete", coverage: history.range, limitedCoverage: false,
+                            sourceWindow: history.window)
+                    ])
+            ]
+            store.setCheckOnReturn(true, repo: repo, in: channel, now: now)
+            var bound = false
+            store.usesPrivateGitHub = { $0 == channel && bound }
+            var calls = 0
+            let read: PublicHistory.Read = { _ in
+                calls += 1
+                throw URLError(.notConnectedToInternet)
+            }
+            let turns = store.channel.turns.count
+            for command in ["check now", "Run it now.", "check this repository now"] {
+                store.channel.draft = command
+                guard let proposal = store.channel.timingProposal(now: now) else {
+                    fatalError("Command not recognized: \(command)")
+                }
+                bound = false
+                assert(store.timingOffer(proposal) == .review(proposal))
+                bound = true
+                guard case .unavailable(let same, let reason)? = store.timingOffer(proposal) else {
+                    fatalError("A check that can't run was dropped or offered: \(command)")
+                }
+                assert(same == proposal && reason == store.anonymousCheckRefusal(in: channel))
+                // Even if confirmed, the store refuses with the same words and reads nothing.
+                do {
+                    try store.applyTiming(proposal, now: now, read: read)
+                    fatalError("Anonymous check started in a bound channel")
+                } catch let problem as Problem {
+                    assert(problem.message == reason)
+                }
+                assert(calls == 0 && store.channel.draft == command && store.channel.turns.count == turns)
+                assert(store.channel.repositoryCheck == nil)
+            }
+            // Schedule commands don't read GitHub and stay available in a bound channel.
+            store.channel.draft = "pause until tomorrow"
+            let pause = store.channel.timingProposal(now: now)!
+            assert(store.timingOffer(pause) == .review(pause) && store.timingOffer(nil) == nil)
+        }
+
+        // 2. Records saved without a workspace key and before sign-in are never hidden with a
+        // grant left behind: claimed where a channel proves it, deleted or removable otherwise.
+        do {
+            let vault = MemoryGitHubVault()
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appending(path: "accounts.json")
+            let home = UUID()
+            let studio = UUID()
+            let elsewhere = UUID()
+            func legacy(_ user: Int, _ login: String) -> GitHubAccount {
+                let account = GitHubAccount(id: UUID(), userID: user, login: login, connected: now)
+                vault.grants[account.id] = GitHubGrant(
+                    access: GitHubSecret("ghu_" + String(repeating: "l", count: 36)), refresh: nil)
+                return account
+            }
+            let used = legacy(1, "ada")
+            let unused = legacy(2, "grace")
+            let other = legacy(3, "lin")
+            let old = GitHubConnections.Stored(
+                accounts: [used, unused, other],
+                links: [.init(channel: studio, account: used.id), .init(channel: elsewhere, account: other.id)])
+            try GitHubConnections.write(try JSONEncoder().encode(old), to: file)
+            var failing = true
+            let save: GitHubConnections.Save = { data, file in
+                if failing { throw CocoaError(.fileWriteOutOfSpace) }
+                try GitHubConnections.write(data, to: file)
+            }
+            func open(_ owner: UUID?, _ workspace: String) -> GitHubConnections {
+                let github = GitHubConnections(clientID: clientID, vault: vault, file: file, save: save)
+                github.use(owner: owner, workspace: workspace)
+                return github
+            }
+            // Nothing is swept at launch, and nothing is usable before ownership is known.
+            let github = open(home, "primary")
+            assert(vault.grants.count == 3 && github.accounts.isEmpty && github.unassigned.count == 3)
+            assert(github.lease(for: studio) == nil && github.lease(for: elsewhere) == nil)
+            // A failed save changes nothing and is reported. The records stay listed for removal.
+            github.adopt(channels: [studio])
+            assert(github.storageProblem != nil && github.unassigned.count == 3 && vault.grants.count == 3)
+            failing = false
+            github.adopt(channels: [studio])
+            // The channel here chose @ada, so it is claimed for this workspace and its owner.
+            let claimed = github.account(for: studio)
+            assert(claimed?.id == used.id && claimed?.owner == home && claimed?.workspace == "primary")
+            assert(github.lease(for: studio) != nil && github.blocksAnonymous(studio))
+            // @grace was never chosen by any channel: its grant is deleted, not hidden.
+            assert(vault.grants[unused.id] == nil && !github.accounts.contains { $0.id == unused.id })
+            // @lin is used only by a channel that isn't here. It waits, unused but visible.
+            assert(github.unassigned.map(\.id) == [other.id] && vault.grants[other.id] != nil)
+            assert(github.account(for: elsewhere) == nil && github.accounts.map(\.id) == [used.id])
+            try github.bind(elsewhere, to: other.id)
+            assert(github.bindings == [studio: used.id], "An unassigned account must not be bindable")
+            // Its own workspace claims it on first load, before or after sign-in.
+            let second = open(nil, "second")
+            assert(second.accounts.isEmpty && second.unassigned.map(\.id) == [other.id])
+            second.adopt(channels: [elsewhere])
+            assert(second.account(for: elsewhere)?.id == other.id && second.unassigned.isEmpty)
+            second.use(owner: UUID(), workspace: "second")
+            assert(second.account(for: elsewhere)?.owner != nil && second.lease(for: elsewhere) != nil)
+            assert(open(home, "primary").accounts.map(\.id) == [used.id] && open(home, "primary").unassigned.isEmpty)
+
+            // With no workspace left to claim it, the person removes it and the grant goes too.
+            let stray = legacy(4, "kai")
+            let lost = GitHubConnections.Stored(accounts: [stray], links: [.init(channel: UUID(), account: stray.id)])
+            try GitHubConnections.write(try JSONEncoder().encode(lost), to: file)
+            let last = open(home, "primary")
+            last.adopt(channels: [studio])
+            assert(last.accounts.isEmpty && last.unassigned.map(\.id) == [stray.id])
+            vault.failRemoval = true
+            do {
+                try last.discard(unassigned: stray.id)
+                fatalError("Keychain failure hidden")
+            } catch {}
+            assert(vault.grants[stray.id] != nil)
+            vault.failRemoval = false
+            // The unfinished removal is retried at the next launch.
+            let next = open(home, "primary")
+            assert(vault.grants[stray.id] == nil && next.unassigned.isEmpty && next.accounts.isEmpty)
+            try next.discard(unassigned: used.id)
+        }
+        print("GitHub later finding checks passed")
     }
 }

@@ -23,7 +23,10 @@ extension GitHubConnections {
         store.usesPrivateGitHub = { [weak self] id in self?.blocksAnonymous(id) ?? true }
         guard store.historyAvailable else { return }
         use(owner: store.state.owner, workspace: store.account.slot.key)
-        if !store.state.channels.isEmpty { prune(keeping: Set(store.state.channels.map(\.id))) }
+        guard !store.state.channels.isEmpty else { return }
+        let channels = Set(store.state.channels.map(\.id))
+        adopt(channels: channels)
+        prune(keeping: channels)
     }
 
     #if DEBUG
@@ -255,6 +258,22 @@ struct GitHubAccountsSection: View {
                     } label: {
                         LabeledContent("@" + account.login, value: status(account))
                     }
+                }
+            }
+            ForEach(github.unassigned) { account in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("@" + account.login + " isn’t assigned to a workspace")
+                    Text(
+                        "It was saved by an earlier build before this workspace signed in, and no channel here uses it. Blot won’t read with it. Remove it, then connect again if you need it."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    Button("Remove @" + account.login, role: .destructive) {
+                        do {
+                            try github.discard(unassigned: account.id)
+                            problem = nil
+                        } catch { problem = error.localizedDescription }
+                    }
+                    .buttonStyle(.borderless)
                 }
             }
             if let problem = problem ?? github.storageProblem {

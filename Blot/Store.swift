@@ -358,11 +358,20 @@ final class Store: ObservableObject {
             : nil
     }
 
+    /// What the composer does with a recognized check command. It is always
+    /// handled locally: a command that can't run here is explained, never sent as chat.
+    enum TimingOffer: Equatable {
+        case review(CheckTiming)
+        case unavailable(CheckTiming, reason: String)
+    }
+
     /// A one-time check typed in the composer is anonymous too.
-    func offered(_ proposal: CheckTiming?) -> CheckTiming? {
+    func timingOffer(_ proposal: CheckTiming?) -> TimingOffer? {
         guard let proposal else { return nil }
-        if case .once = proposal.action, usesPrivateGitHub(proposal.channel) { return nil }
-        return proposal
+        if case .once = proposal.action, let reason = anonymousCheckRefusal(in: proposal.channel) {
+            return .unavailable(proposal, reason: reason)
+        }
+        return .review(proposal)
     }
 
     var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in

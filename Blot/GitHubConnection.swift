@@ -522,6 +522,48 @@ final class GitHubConnections: ObservableObject {
     /// while the saved bindings can't be read.
     func blocksAnonymous(_ channel: UUID) -> Bool { unreadable || bindings[channel] != nil }
 
+    /// Saved before accounts recorded their workspace, and not signed in then,
+    /// so nothing says whose they are. Never used. Listed so they can be removed.
+    var unassigned: [GitHubAccount] {
+        guard workspace != nil else { return [] }
+        return everyAccount.filter { $0.owner == nil && $0.workspace == nil && $0.removing != true }
+    }
+
+    /// Settle records without a workspace once this workspace's channels are
+    /// known. A channel here that chose the account proves it belongs here, so
+    /// it is claimed with the same path as a sign-in. An account no channel
+    /// ever chose cannot belong anywhere: its grant is deleted. One chosen only
+    /// by channels elsewhere waits for its own workspace, unused.
+    func adopt(channels: Set<UUID>) {
+        guard let workspace, !unreadable, !fictional else { return }
+        let waiting = unassigned
+        guard !waiting.isEmpty else { return }
+        let here = Set(
+            waiting.map(\.id).filter { id in
+                links.contains { $0.account == id && channels.contains($0.channel) }
+            })
+        if !here.isEmpty {
+            try? commit { stored in
+                stored.accounts = stored.accounts.map { account in
+                    var account = account
+                    if here.contains(account.id) { account.workspace = workspace }
+                    return account
+                }
+            }
+            claim()
+        }
+        for account in waiting where !links.contains(where: { $0.account == account.id }) {
+            try? remove(account.id)
+        }
+    }
+
+    /// Delete the grant of an account that belongs to no workspace.
+    func discard(unassigned id: UUID) throws {
+        guard !unreadable else { throw GitHubFailure.unreadable }
+        guard unassigned.contains(where: { $0.id == id }) else { return }
+        try remove(id)
+    }
+
     /// Forget choices for channels that no longer exist in this workspace.
     func prune(keeping channels: Set<UUID>) {
         let visible = Set(accounts.map(\.id))
@@ -702,6 +744,10 @@ final class GitHubConnections: ObservableObject {
     func disconnect(_ id: UUID) throws {
         guard !unreadable else { throw GitHubFailure.unreadable }
         guard accounts.contains(where: { $0.id == id }) else { return }
+        try remove(id)
+    }
+
+    private func remove(_ id: UUID) throws {
         try commit { next in
             next.links.removeAll { $0.account == id }
             if let index = next.accounts.firstIndex(where: { $0.id == id }) {

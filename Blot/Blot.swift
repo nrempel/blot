@@ -216,6 +216,7 @@ struct Conversation: View {
     @State private var answerCapture: AnswerCapture?
     @State private var planReview: FollowUpReview?
     @State private var timing: CheckTiming?
+    @State private var checkRefusal: String?
     @State private var questionReview: PublicQuestion?
     @State private var addingToCheck: SavedQuestionChoice?
     @State private var separateQuestions = [QuestionAddition]()
@@ -1308,7 +1309,7 @@ struct Conversation: View {
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
         let reminder = store.recurringRevisit
-        let schedule = store.offered(channel.timingProposal())
+        let schedule = store.timingOffer(channel.timingProposal())
         let stop = channel.requestsStop
         let plan = channel.followUpReview
         let available =
@@ -1655,9 +1656,13 @@ struct Conversation: View {
                     } else if let proposal = reminder {
                         focused = false
                         recurringReview = proposal
-                    } else if let proposal = schedule {
+                    } else if let offer = schedule {
                         focused = false
-                        timing = proposal
+                        switch offer {
+                        case .review(let proposal): timing = proposal
+                        // Explain it here. The draft is never sent to ChatGPT as a question.
+                        case .unavailable(_, let reason): checkRefusal = reason
+                        }
                     } else if let proposal {
                         focused = false
                         questionReview = proposal
@@ -1687,6 +1692,17 @@ struct Conversation: View {
                     Button("Cancel", role: .cancel) {}
                 } message: { review in
                     Text(verbatim: review.explanation)
+                }
+                .alert(
+                    "This check can’t run here",
+                    isPresented: Binding(
+                        get: { checkRefusal != nil }, set: { if !$0 { checkRefusal = nil } }
+                    ), presenting: checkRefusal
+                ) { _ in
+                    Button("Change source or dates") { reviewSource = true }
+                    Button("Dismiss check", role: .cancel) {}
+                } message: { reason in
+                    Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
                 }
                 .alert(
                     timing?.prompt ?? "Automatic checks",
