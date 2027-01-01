@@ -14,6 +14,7 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
 try ShareChecks.run()
 try await checkDocuments()
 try await DocsChecks.run()
+try await ConnectorChecks.run()
 try checkTextComparison()
 
 func rejects(_ action: () throws -> Void) {
@@ -357,6 +358,7 @@ try await HistoryChecks.checkProblemAlerts()
 try await InferenceChecks.run()
 try await InferenceChecks.checkWeb()
 try await InferenceChecks.checkBrokenResponses()
+try await SecurityChecks.run()
 var preferred = home
 preferred.setPreference("Lead with a summary", from: home.turns[0].id)
 assert(preferred.preferenceSource == home.turns[0].id && travel.preference.isEmpty)
@@ -680,6 +682,7 @@ try checkMembership()
 do {
     if CommandLine.arguments.contains("--live-identity") { try await PublicIdentityCheck.run() }
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
+    if CommandLine.arguments.contains("--live-connector") { try await ConnectorChecks.live() }
     if CommandLine.arguments.contains("--live") { try await HistoryChecks.run(live: true) }
     if CommandLine.arguments.contains("--live-channel") { try await HistoryChecks.channelRead(live: true) }
     if CommandLine.arguments.contains("--live-resume") { try await HistoryChecks.resumePulls(live: true) }
