@@ -1,0 +1,206 @@
+import XCTest
+
+final class FakeResponsesUITests: XCTestCase {
+    @MainActor private func launch(_ scenario: String) throws -> XCUIApplication {
+        continueAfterFailure = false
+        let baseURL = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["BLOT_FAKE_RESPONSES_URL"],
+            "No fake Responses server configured. Run scripts/e2e.sh from the repository.")
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "--fake-responses", baseURL + "/s/" + scenario,
+        ]
+        app.launch()
+        assertBadge(in: app.staticTexts)
+        XCTAssertTrue(app.buttons["send"].waitForExistence(timeout: 12), "Test model did not load")
+        return app
+    }
+
+    @MainActor private func assertBadge(in texts: XCUIElementQuery) {
+        let badge = texts["test-server-badge"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 12))
+        XCTAssertEqual(badge.label, "Test server")
+    }
+
+    @MainActor private func draft(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+    }
+
+    @MainActor private func type(_ text: String, in field: XCUIElement) {
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText(text)
+    }
+
+    @MainActor private func tap(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 {
+            if element.exists, element.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Could not reach \(element)")
+        element.tap()
+    }
+
+    @MainActor private func send(_ text: String, in app: XCUIApplication) {
+        type(text, in: draft(app))
+        let send = app.buttons["send"]
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
+    }
+
+    @MainActor private func labelled(
+        _ text: String, in elements: XCUIElementQuery, contains: Bool = true
+    ) -> XCUIElement {
+        elements.matching(NSPredicate(format: contains ? "label CONTAINS %@" : "label == %@", text))
+            .firstMatch
+    }
+
+    @MainActor private func capture(_ scenario: String, in app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "E2E-" + scenario
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor private func startPair(_ app: XCUIApplication) {
+        app.buttons["Connections and context"].tap()
+        let independent = app.buttons["Add independent review"]
+        XCTAssertTrue(independent.waitForExistence(timeout: 8))
+        independent.tap()
+        XCTAssertTrue(app.buttons["Answer + independent review · 2 requests"].waitForExistence(timeout: 8))
+        send("Compare the launch plan", in: app)
+    }
+
+    @MainActor private func assertOverlappingWorkers(_ app: XCUIApplication) {
+        XCTAssertTrue(labelled("Main worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
+        XCTAssertTrue(labelled("Review worker started.", in: app.buttons).waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["assignment"].label.contains("2 tasks working"))
+    }
+
+    @MainActor func testStreamedAnswer() throws {
+        let app = try launch("streamed-answer")
+        send("Show a streamed answer", in: app)
+        let partial = labelled("A streamed", in: app.staticTexts)
+        let complete = app.staticTexts["A streamed answer from the test server."]
+        XCTAssertTrue(partial.waitForExistence(timeout: 8))
+        XCTAssertFalse(complete.exists, "Expected to see the answer before it completed")
+        XCTAssertTrue(complete.waitForExistence(timeout: 12))
+        capture("streamed-answer", in: app)
+        app.buttons["details"].tap()
+        assertBadge(in: app.collectionViews.staticTexts)
+        capture("streamed-answer-settings", in: app)
+    }
+
+    @MainActor func testClockToolRoundTrip() throws {
+        let app = try launch("clock-tool")
+        send("Check the clock", in: app)
+        XCTAssertTrue(
+            app.staticTexts["The device clock returned a UTC reading."].waitForExistence(timeout: 12))
+        let assignment = app.buttons["assignment"]
+        XCTAssertTrue(assignment.waitForExistence(timeout: 8))
+        tap(assignment, in: app)
+        XCTAssertTrue(app.staticTexts["Read device clock"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Follow-up response received"].exists)
+        capture("clock-tool", in: app)
+    }
+
+    @MainActor func testTwoConcurrentWorkers() throws {
+        let app = try launch("two-workers")
+        startPair(app)
+        assertOverlappingWorkers(app)
+        capture("two-workers", in: app)
+        XCTAssertTrue(
+            app.staticTexts["Main worker started. Main worker finished."].waitForExistence(timeout: 20))
+        XCTAssertTrue(labelled("Review worker finished.", in: app.buttons).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["assignment"].label.contains("2 answers"))
+    }
+
+    @MainActor func testSteersOnlyOneWorker() throws {
+        let app = try launch("steer-worker")
+        startPair(app)
+        assertOverlappingWorkers(app)
+        tap(app.buttons["assignment"], in: app)
+        tap(app.buttons["reply-Main answer"], in: app)
+        let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 8))
+        XCTAssertEqual(target.label, "Reply to Main answer")
+        capture("steer-worker-target", in: app)
+        send("Focus on timing", in: app)
+        XCTAssertTrue(target.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Main worker revised the timing check."].waitForExistence(timeout: 12))
+        XCTAssertTrue(
+            labelled("Independent review finished.", in: app.staticTexts).waitForExistence(timeout: 35))
+        XCTAssertTrue(app.buttons["assignment"].label.contains("2 answers"))
+        XCTAssertFalse(labelled("Original main answer.", in: app.staticTexts).exists)
+        capture("steer-worker", in: app)
+    }
+
+    @MainActor func testCancelPreservesDraftOnRelaunch() throws {
+        let app = try launch("cancel-draft")
+        send("Start a slow response", in: app)
+        XCTAssertTrue(labelled("Slow worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
+        let assignment = app.buttons["assignment"]
+        type("Keep this unsent draft", in: draft(app))
+        tap(assignment, in: app)
+        tap(app.buttons["Stop Start a slow response"], in: app)
+        XCTAssertEqual(draft(app).value as? String, "Keep this unsent draft")
+        XCTAssertTrue(
+            labelled("Stopped receiving on this iPhone.", in: app.staticTexts).waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        assertBadge(in: app.staticTexts)
+        let restored = draft(app)
+        XCTAssertTrue(restored.waitForExistence(timeout: 8))
+        XCTAssertEqual(restored.value as? String, "Keep this unsent draft")
+        XCTAssertFalse(labelled("This worker was not stopped.", in: app.staticTexts).exists)
+        capture("cancel-draft", in: app)
+    }
+
+    @MainActor func testUsageLimitPausesAndResumesWithoutReplay() throws {
+        let app = try launch("usage-limit")
+        send("Check plan allowance", in: app)
+        let limit = app.staticTexts["Test server usage limit reached"]
+        XCTAssertTrue(limit.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["send"].exists)
+        capture("usage-limit", in: app)
+        app.buttons["Resume requests…"].tap()
+        let resume = app.alerts.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 8))
+        resume.tap()
+        XCTAssertTrue(limit.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Plan allowance recovered."].exists)
+        send("Check plan allowance again", in: app)
+        XCTAssertTrue(app.staticTexts["Plan allowance recovered."].waitForExistence(timeout: 12))
+        capture("usage-limit-recovered", in: app)
+    }
+
+    @MainActor func testRevocationSignsOutTestConnection() throws {
+        let app = try launch("revocation")
+        send("Check revoked access", in: app)
+        XCTAssertTrue(app.buttons["Reconnect test server"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Test server access was revoked."].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["send"].exists)
+        capture("revocation", in: app)
+        app.buttons["details"].tap()
+        assertBadge(in: app.collectionViews.staticTexts)
+        XCTAssertTrue(app.staticTexts["Signed out"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor func testReviewsInterruptedStreamBeforeRetry() throws {
+        let app = try launch("review-retry")
+        send("Check retry behavior", in: app)
+        XCTAssertTrue(app.staticTexts["Partial answer before disconnect."].waitForExistence(timeout: 12))
+        let retry = app.buttons["Review retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        tap(retry, in: app)
+        XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Read partial answer"].exists)
+        let confirm = app.buttons["Retry this task"]
+        XCTAssertTrue(confirm.exists)
+        capture("review-retry", in: app)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["The reviewed retry completed."].waitForExistence(timeout: 12))
+    }
+}

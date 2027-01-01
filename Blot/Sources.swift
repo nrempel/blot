@@ -230,7 +230,7 @@ struct SourceReview: View {
                     Section {
                         if request != nil {
                             HStack {
-                                ProgressView()
+                                ProgressView().accessibilityHidden(true)
                                 Text("Reading public commits…")
                             }
                             Button("Stop") { request = nil }

@@ -1,5 +1,9 @@
 # What leaves the phone
 
+## Voice conversations
+
+Blot asks for microphone access when you tap **Start voice**. Apple’s on-device recognition and speech playback process audio on the iPhone. Blot does not save or send microphone recordings, and there is no cloud recognition fallback. iOS may download language assets to enable on-device recognition. Blot sends recognized words as ordinary text turns, with the same authorized channel context as typed chat, under your ChatGPT plan. The full text transcript stays in the channel’s local history. Voice mode pauses when Blot leaves the foreground. You can turn off microphone access in iOS Settings.
+
 ## Shortcuts and iPhone Search
 
 Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
@@ -45,6 +49,8 @@ If a first sign-in code expires, the connection drops or the sign-in service is 
 Use **ChatGPT accounts** in the conversation menu to add a registration or return to a saved one. Account numbers distinguish registrations even when email addresses match. Blot repeats authorization for the selected workspace before switching. A retained identity hint may go only to the OpenAI authorization endpoint. Blot keeps each account’s history and model catalog separate and stops foreground tasks when you switch. The last active local slot is saved in app preferences. The sign-out button beside another saved account can end that session without switching to it. Signing out leaves local history visible on this iPhone, so use the device lock and clear sensitive history before sharing the device.
 
 An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
+
+**Camera** asks for iOS Camera access when you choose to take a photo. Blot downscales the captured JPEG to at most 1568 pixels on its longest side (capped at 1 MB) and strips EXIF, GPS location, XMP, IPTC and comment metadata before saving it to the draft. Apple Vision optionally recognizes text on the device. Blot attaches the prepared photo and any recognized text to your draft for review and never sends automatically. When you send, OpenAI receives the downscaled photo inline as an `input_image` (supported for ChatGPT plan requests when the selected model accepts images per [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)) along with any recognized text as untrusted evidence. Revoke Camera access in iOS Settings under Privacy & Security → Camera.
 
 **Text from photo** uses the system picker for a single image without requesting library access. Photos may download the selected item from iCloud. Apple Vision recognizes text on the device. Blot saves only the text you attach. Sending includes that reviewed text as untrusted evidence. Blot excludes the image, its metadata and the original recognition result from conversation storage and model requests.
 
@@ -105,6 +111,18 @@ For a fresh preview of the same public project, **Since last complete review** u
 When you continue a review, Blot compares full commit IDs on the phone against complete reviews for this repository in the current channel. It skips conversations excluded from context. **Reviewed before** is saved with each matching commit you attach. Sending includes that label with the selected short ID. The comparison adds no earlier titles or answers. The label records what was known at preview time.
 
 Disconnect cancels active source workers and removes the repository binding. Prior evidence and answers remain and can be used in follow-ups. Clear the channel to remove that history. Blot cannot delete external commits, provider records or shared exports.
+
+## Remote servers you add
+
+Under **Connections · Remote servers** in channel details you can add a remote MCP server by its HTTPS address. Nothing is connected until you do. Blot runs no server of its own for this.
+
+When you enter an address, Blot asks that server, without credentials, how it signs people in, and reads the sign-in service’s public description. Both see your IP address. Before a browser opens, a card shows the server address, the sign-in host, your name for the account, the exact permissions requested and what goes to OpenAI. Blot asks only for permissions it can tell are read-only, or for none by name. If the server only offers or asks for access that can make changes, the card says so, shows what Blot will use beside what the sign-in would permit, and you must switch it on before the browser opens. Blot discards a sign-in that comes back with more than it asked for. It refuses addresses on your phone or local network. If the sign-in service needs it, approving also registers Blot there as a public app named Blot with no secret.
+
+You sign in on the service’s own page in a private system browser sheet that shares no cookies with Safari. Blot never sees your password. The resulting tokens stay in this iPhone’s Keychain, one item per server and account, and are not included in backups restored to another device or in workspace exports. Blot sends the access token only to the server address you approved and the refresh token only to that sign-in service. Tokens are never sent to OpenAI, written to logs or shown.
+
+Blot then asks the server for its list of tools and shows the names. Only tools the server marks read-only, or ones you turn on yourself, can be used. Blot does not use these tools in conversations yet, so nothing from the server is sent to OpenAI. If the service stops accepting the sign-in, Blot deletes the tokens and asks you to sign in again.
+
+**Disconnect** deletes the tokens from this iPhone first, then asks the sign-in service to revoke them when it offers that. The screen tells you when it doesn’t or didn’t confirm, so you can remove Blot in your account settings there. Blot cannot delete records the server or sign-in service kept.
 
 ## Brief copies and files
 

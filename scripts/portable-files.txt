@@ -1,6 +1,7 @@
 Blot/Brief.swift
 Blot/ComposerTarget.swift
 Blot/Connector.swift
+Blot/ConnectorAuth.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
 Blot/GitHubConnection.swift
@@ -14,4 +15,6 @@ Blot/Session.swift
 Blot/ShareInbox.swift
 Blot/Storage.swift
 Blot/Store.swift
+Blot/VoiceConversation.swift
 Blot/Workspace.swift
+Blot/WriteApproval.swift
