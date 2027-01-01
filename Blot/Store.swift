@@ -2889,7 +2889,10 @@ final class Store: ObservableObject {
                                     }
                                 })
                         } catch {
-                            if try current().instructions != live.instructions { continue }
+                            if case .pause = (error as? Problem)?.recovery { throw error }
+                            if try current().instructions != live.instructions, state.requestPause == nil {
+                                continue
+                            }
                             throw error
                         }
                         if try current().instructions != live.instructions { continue }

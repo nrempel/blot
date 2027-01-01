@@ -161,6 +161,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await recoverPulls()
             try await recoverModel()
             try await recoverSourceDuringPlanPause()
+            try await pauseAfterCorrection()
             try await stopDuringSynthesis()
             try await stopAfterCorrection()
             try await emptyAndUnavailable()
@@ -455,6 +456,38 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             assert(calls.count == 1 && calls[0].page == "2" && requests == 1)
             assert(recovered.evidence.count == 21 && recovered.investigation?.failedPart == .modelSynthesis)
             assert(store.investigationRecovery(recovered) == nil)
+        }
+    }
+
+    private static func pauseAfterCorrection() async throws {
+        try await fixture { store, question, folder in
+            let github = InvestigationGitHub(1)
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let (progress, ready) = AsyncStream<Void>.makeStream()
+            let (response, release) = AsyncStream<Void>.makeStream()
+            var requests = 0
+            let task = try store.investigate(question, source: source) { _, _, _, _, _ in
+                requests += 1
+                if requests == 1 {
+                    ready.finish()
+                    for await _ in response {}
+                }
+                throw Problem.limit
+            }
+            for await _ in progress {}
+            let route = route(store.channel)
+            let running = route.resolve(in: store.channel)!
+            let correction = "Only include confirmation changes."
+            store.channel.setReply(correction, for: route.worker)
+            store.submitReply(route, generation: running.generation)
+            release.finish()
+            await task.value
+            assert(requests == 1 && !store.canRequest)
+            let restored = Store(localFolder: folder)
+            let stopped = route.resolve(in: restored.channel)!
+            assert(restored.state.planPause == .limit)
+            assert(stopped.phase == .partial && stopped.note == Problem.limit.message)
+            assert(stopped.instructions.last == correction && stopped.answer.isEmpty)
         }
     }
 
