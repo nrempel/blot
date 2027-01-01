@@ -227,6 +227,23 @@ import Foundation
         await settle(a, b)
         assert(b.state.channels[onB(quiet.id)].turns.isEmpty && b.state.channels[onB(annex.id)].turns.isEmpty)
 
+        // A move waits on a device that holds an unsent reply to that conversation.
+        let held = a.ask("Book the van", in: a.state.channels.firstIndex { $0.id == quiet.id }!)
+        await settle(a, b)
+        b.state.channels[onB(quiet.id)].setReply("Make it Friday", for: held.id)
+        var depot = Channel(name: "Depot")
+        let source = a.state.channels.firstIndex { $0.id == quiet.id }!
+        depot.turns = [a.state.channels[source].turns.removeFirst()]
+        a.state.channels.append(depot)
+        await settle(a, b)
+        assert(b.state.channels[onB(quiet.id)].reply(to: held.id) == "Make it Friday")
+        assert(b.state.channels[onB(depot.id)].turns.isEmpty)
+        b.state.channels[onB(quiet.id)].setReply("", for: held.id)
+        await settle(a, b)
+        assert(b.state.channels[onB(quiet.id)].turns.isEmpty)
+        assert(b.state.channels[onB(depot.id)].turns.map(\.workers[0].id) == [held.id])
+        assert(a.state.channels.first { $0.id == depot.id }!.turns.map(\.workers[0].id) == [held.id])
+
         // Turning sync back on does not let old history outrank edits made elsewhere meanwhile.
         try await b.session.disable(eraseStored: false)
         let ai = a.state.channels.firstIndex { $0.id == home }!
