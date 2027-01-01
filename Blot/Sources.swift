@@ -742,7 +742,8 @@ struct SourceReview: View {
     }
 
     @ViewBuilder private func resumePage(_ saved: RepositoryCheck, preview: Preview) -> some View {
-        if saved.canResumeCommits, !store.sourceTour, !store.tour, store.channel.archived != true,
+        if saved.canResumeCommits, privateAccount == nil, !store.sourceTour, !store.tour,
+            store.channel.archived != true,
             saved == destination.check, saved.reviewRows == preview.rows, saved.repo == repo,
             saved.window == preview.window, selection == Set(preview.rows.map(\.id)),
             lookup == nil, !choosingTitles
