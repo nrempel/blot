@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "match": "Start a slow response",
+      "steps": [
+        {
+          "chunks": [
+            "Slow worker started. ",
+            "This worker was not stopped."
+          ],
+          "stall_ms": 30000
+        }
+      ]
+    }
+  ]
+}

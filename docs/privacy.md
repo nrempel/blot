@@ -1,5 +1,9 @@
 # What leaves the phone
 
+## Voice conversations
+
+Blot asks for microphone access when you tap **Start voice**. Apple’s on-device recognition and speech playback process audio on the iPhone. Blot does not save or send microphone recordings, and there is no cloud recognition fallback. iOS may download language assets to enable on-device recognition. Blot sends recognized words as ordinary text turns, with the same authorized channel context as typed chat, under your ChatGPT plan. The full text transcript stays in the channel’s local history. Voice mode pauses when Blot leaves the foreground. You can turn off microphone access in iOS Settings.
+
 ## Shortcuts and iPhone Search
 
 Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
@@ -45,6 +49,8 @@ If a first sign-in code expires, the connection drops or the sign-in service is 
 Use **ChatGPT accounts** in the conversation menu to add a registration or return to a saved one. Account numbers distinguish registrations even when email addresses match. Blot repeats authorization for the selected workspace before switching. A retained identity hint may go only to the OpenAI authorization endpoint. Blot keeps each account’s history and model catalog separate and stops foreground tasks when you switch. The last active local slot is saved in app preferences. The sign-out button beside another saved account can end that session without switching to it. Signing out leaves local history visible on this iPhone, so use the device lock and clear sensitive history before sharing the device.
 
 An optional independent review sends two requests with distinct instructions and the same supplied material. Each worker receives only its own targeted corrections. Public GitHub reads and independent review are separate modes.
+
+**Camera** asks for iOS Camera access when you choose to take a photo. Blot downscales the captured JPEG to at most 1568 pixels on its longest side (capped at 1 MB) and strips EXIF, GPS location, XMP, IPTC and comment metadata before saving it to the draft. Apple Vision optionally recognizes text on the device. Blot attaches the prepared photo and any recognized text to your draft for review and never sends automatically. When you send, OpenAI receives the downscaled photo inline as an `input_image` (supported for ChatGPT plan requests when the selected model accepts images per [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)) along with any recognized text as untrusted evidence. Revoke Camera access in iOS Settings under Privacy & Security → Camera.
 
 **Text from photo** uses the system picker for a single image without requesting library access. Photos may download the selected item from iCloud. Apple Vision recognizes text on the device. Blot saves only the text you attach. Sending includes that reviewed text as untrusted evidence. Blot excludes the image, its metadata and the original recognition result from conversation storage and model requests.
 

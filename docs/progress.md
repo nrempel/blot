@@ -83,6 +83,10 @@ Since the hosted build, local checks cover the request loop, opt-in cross-channe
 
 The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
 
+## First-run research
+
+Documentation only. [The first-run proposal](research/first-run.md) compares how nine apps open, sign in, ask for permissions and reach a first task, then maps a flow to D3, D6 and D8. The four approved changes are in [the design plan](design.md#first-launch); none is built. Sources were read on 2027-01-01; no competing app was installed. Sign-in time and Safari session reuse on a real iPhone, and cited web search outside the private Simulator check, remain unverified.
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
@@ -857,6 +861,14 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Talk in the current channel
+
+The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
+
+Apple’s [play-and-record documentation](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playandrecord) permits active audio while locked with the `audio` background mode. Blot’s existing unlocked-only Keychain credentials and complete file protection are required to authorize and save a new turn. This first version pauses when backgrounded or locked instead of weakening those protections or claiming locked-screen support.
+
+The portable checks cover sentence streaming, barge-in, pause and resume, and archive round trips. The debug Simulator-only `--tour --voice-tour` test injects synthetic text and does not exercise the microphone, acoustic echo cancellation, speech synthesis or live plan access. Check real turn timing, lock/unlock, calls, AirPods, denied access, offline recovery, VoiceOver and large text on an iPhone. CarPlay is follow-up work.
+
 ## Combined build and signed-out ChatGPT handoff
 
 At db8756d [Linux CI](https://github.com/nrempel/blot/actions/runs/53022122797) and the [combined Xcode 26.6 build](https://github.com/nrempel/blot/actions/runs/53022121569) passed, including Mac checks. Xcode printed an exit-code-zero diagnostic copying XCTestCore.framework, and the build step succeeded. This covers the article picker, return settings and speech player at compile time. Rechecked existing phone-size captures of the thread, home, suggestion, selection, brief, channel landing and sidebar. The earlier thread has little horizontal room. Check long titles next to playback and export, accessibility sizes and the player on the next combined visual pass. No new screenshot tour.
@@ -932,6 +944,10 @@ The full portable suite, strict formatting, project checks and Swift parsing pas
 Added a single [Photos picker](https://developer.apple.com/documentation/photosui/photospickeritem) import, bounded file read and orientation-aware thumbnail for [Vision](https://developer.apple.com/documentation/vision/recognizetextrequest). Review is editable before attachment. Only confirmed text enters the existing channel attachment flow. Context marks the text untrusted and warns that the image is unavailable. Added portable privacy and persistence checks plus a macOS Vision test using generated text. The [picker walkthrough](device-checks.md#review-text-from-a-photo) still needs iOS.
 
 At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nrempel/blot/actions/runs/53068127605) and [Xcode 26.6 with macOS checks](https://github.com/nrempel/blot/actions/runs/53068126992) passed. Confirmed the Vision recognition assertion ran on macOS. The app and UI tests compiled without launching a simulator. No photo library, user data or model call was involved.
+
+## Point the camera and ask
+
+Verified against [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) that image inputs are supported for ChatGPT plan requests on `/v1/responses` when the selected model accepts them (inline `input_image` data URLs; the Files upload API is unsupported). Added **Camera** to the composer’s attach menu using the system camera (`UIImagePickerController`) with graceful permission-denial handling, no new screens, and no auto-send. Captured JPEGs are downscaled to at most 1568 px and 1 MB, stripped of APP1..APP15 (EXIF/GPS/XMP/IPTC) and COM metadata, optionally scanned for text on device with Vision, and attached as a `Passage` for review before sending. Updated `INFOPLIST_KEY_NSCameraUsageDescription` across Debug and Release to cover both camera capture and browser pairing honestly. Portable tests cover JPEG metadata stripping, dimension/byte limits, passage persistence, and `input_image` request serialization; macOS CI adds an `ImageIO` GPS/EXIF downscale check. Physical iPhone camera capture and live model image acceptance remain unverified.
 
 ## Keep a follow-up directly from the composer
 
@@ -2122,6 +2138,12 @@ Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and 
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
 
+## Exercise inference flows without an account
+
+The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.
+
+Eight UI tests passed on the local iPhone 17 Simulator (iOS 27.0), covering streamed replies, a clock tool round trip, concurrent workers, steering, draft preservation after stopping and relaunching, plan-limit recovery, revocation and reviewed retry. Inspected all eleven exported screenshots. Real-account authorization and live plan behavior on a physical iPhone remain unverified.
+
 ## Prepare for TestFlight and App Store review
 
 Completed the privacy manifest with empty tracking domains and the three data types OpenAI receives. Set the export-compliance key. Rewrote the calendar permission text to say what is shown and copied. Added a [release checklist](release.md) with privacy answers, review notes, manual TestFlight steps and a screenshot checklist. Nothing was signed, uploaded or submitted, and Xcode Cloud stays disabled.
@@ -2131,3 +2153,17 @@ Local scripts/test.sh passed. The unsigned Debug simulator and Release device bu
 On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
+
+## Accessibility pass on main screens
+
+Audited the conversation, channel brief, sidebar/channels, Needs you, settings/details, Work and results, and sign-in screens in the iPhone 17e Simulator (iOS 26.5) with `XCUIApplication.performAccessibilityAudit` and visual inspection under Increase Contrast and largest accessibility Dynamic Type (`AX5`). Kept PR #4’s four large-text layouts untouched.
+
+Fixed:
+- Expanded `Prepare`, `Set alert`, `Complete`, `Review in Calendar`, `Original request`, `Later`, and `Delete request` tap targets to at least 44pt inside their button labels, eliminating the hit-region audit failures in the channel brief.
+- Excluded the decorative `ChannelSeal` monogram text and decorative chevrons/checkmarks/status icons from the accessibility tree so VoiceOver does not read stray glyphs, and added `.isSelected` to the active account row.
+- Removed fixed line limits on opening follow-up and channel-role text at accessibility Dynamic Type sizes.
+- Added `@Environment(\.colorSchemeContrast)` support for `WritingSurface`, disabled `ComposerKey`, prompt bubbles, task cards, and `BrowserImage` borders, and raised worker-row chevron contrast from `.tertiary` to `.secondary`.
+
+Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsigned generic iOS Simulator `xcodebuild build-for-testing`, and the new deterministic `BlotUITests/AccessibilityTests.swift` suite (`testAuditMainTourScreens` and `testAuditSignInAndEmptyConversation`) passing with zero hit-region, description, detection, or trait audit failures on the iPhone 17e Simulator (iOS 26.5). Visually verified `--tour` captures at `AX5` + Increase Contrast (light and dark) and default size + Increase Contrast.
+
+Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
