@@ -745,7 +745,7 @@ struct DraftReviewSheet: View {
 
 struct TaskChoice: Identifiable {
     enum Action {
-        case newQuestion, reviewNewAnswers
+        case newQuestion, reviewNewAnswers, browserControls
         case task(RunningTask)
         case moveDraft(RunningTask)
         case combine(ThreadDraftPair)
@@ -754,6 +754,7 @@ struct TaskChoice: Identifiable {
     let direction: UUID?
     let options: [RunningTask]
     let message: String
+    var reads: ReadStops? = nil
 }
 
 struct RunningTaskPicker: View {
@@ -763,6 +764,73 @@ struct RunningTaskPicker: View {
     let select: (TaskChoice.Action) -> Void
     private var stopping: Bool { choice.direction == nil }
     @State private var combination: ThreadDraftPair?
+
+    private var browserControlsAvailable: Bool {
+        #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") { return true }
+        #endif
+        #if DEBUG || targetEnvironment(simulator)
+            return ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
+        #else
+            return false
+        #endif
+    }
+
+    @ViewBuilder private func readChoices(_ reads: ReadStops) -> some View {
+        let current = store.readStops
+        if let check = reads.check {
+            let available = reads.matches(current) && current?.check == check
+            Section {
+                Button(role: .destructive) {
+                    store.confirmReadStop(reads)
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: check.repo).fontWeight(.medium).foregroundStyle(.primary)
+                        Text(verbatim: check.range).font(.subheadline).foregroundStyle(.secondary)
+                        Label(available ? "Stop check" : "Check ended or changed", systemImage: "stop.circle")
+                    }.padding(.vertical, 4)
+                }.disabled(!available).accessibilityIdentifier("stop-public-check")
+            } header: {
+                Text("GitHub")
+            } footer: {
+                Text(
+                    "Keeps saved questions and any commits already received. Future checks stay as scheduled."
+                )
+            }
+        }
+        if let browser = reads.browser {
+            let available = reads.matches(current) && current?.browser == browser
+            Section {
+                Text(verbatim: browser.address).privacySensitive()
+                if let due = browser.scheduledDate {
+                    Text(due, format: .dateTime.month().day().hour().minute().timeZone())
+                }
+                if available {
+                    if browserControlsAvailable {
+                        Button("Open browser controls", systemImage: "macbook") {
+                            select(.browserControls)
+                        }
+                    }
+                    DisclosureGroup("Stop from your computer") {
+                        Text("Use this job ID on the paired computer.")
+                        Text(verbatim: browser.id.uuidString.lowercased()).font(.caption.monospaced())
+                            .privacySensitive().textSelection(.enabled)
+                    }
+                } else {
+                    Text("Browser job ended or changed")
+                }
+            } header: {
+                Text("Browser on your computer")
+            } footer: {
+                if available && browserControlsAvailable {
+                    Text(
+                        "Opening controls won’t stop the browser. Check access there before requesting a stop."
+                    )
+                }
+            }
+        }
+    }
 
     var body: some View {
         let live = store.channel.runningTasks
@@ -789,75 +857,85 @@ struct RunningTaskPicker: View {
                         }
                     }
                 }
-                Section {
-                    ForEach(choice.options) { task in
-                        let current = live.contains(task)
-                        let finished = !stopping && task.finishedRoute(in: store.channel) != nil
-                        let reply = store.channel.reply(to: task.worker)
-                        let occupied = !stopping && !reply.isEmpty
-                        Button {
-                            if occupied {
-                                combination = ThreadDraftPair(
-                                    task: task, reply: reply, message: choice.message)
-                            } else {
-                                select(finished ? .moveDraft(task) : .task(task))
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(task.label).font(.subheadline.weight(.semibold)).foregroundStyle(
-                                    .secondary)
-                                Text(verbatim: task.prompt).font(.body.weight(.medium))
-                                if let correction = task.correction {
-                                    Label(correction, systemImage: "arrow.turn.down.right")
-                                        .font(.subheadline)
-                                }
-                                if let source = task.source {
-                                    Label(source, systemImage: "paperclip").font(.footnote)
-                                }
-                                if occupied && (current || finished) && store.channel.preparedFollowUps == nil
-                                {
-                                    Label("Review both drafts", systemImage: "doc.on.doc")
-                                        .font(.subheadline.weight(.medium))
-                                } else if finished && !occupied {
-                                    Label(
-                                        "Finished · Move draft to thread",
-                                        systemImage: "arrow.turn.down.right"
-                                    )
-                                    .font(.subheadline.weight(.medium))
-                                } else if !current || occupied {
-                                    Text(occupied ? "Draft waiting in this thread" : "Task ended or changed")
-                                        .font(.footnote.weight(.medium))
+                if stopping, let reads = choice.reads {
+                    readChoices(reads)
+                }
+                if !choice.options.isEmpty {
+                    Section {
+                        ForEach(choice.options) { task in
+                            let current = live.contains(task)
+                            let finished = !stopping && task.finishedRoute(in: store.channel) != nil
+                            let reply = store.channel.reply(to: task.worker)
+                            let occupied = !stopping && !reply.isEmpty
+                            Button {
+                                if occupied {
+                                    combination = ThreadDraftPair(
+                                        task: task, reply: reply, message: choice.message)
                                 } else {
-                                    Label(
-                                        stopping
-                                            ? "Stop"
-                                            : (task.source == nil && !task.hasAnswers
-                                                ? "Revise" : "Review and revise"),
-                                        systemImage: stopping ? "stop.circle" : "arrowshape.turn.up.left"
-                                    )
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(stopping ? Color.red : Color.accentColor)
+                                    select(finished ? .moveDraft(task) : .task(task))
                                 }
-                            }
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 6).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(
-                            (!current && !finished) || (occupied && store.channel.preparedFollowUps != nil)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(task.label).font(.subheadline.weight(.semibold)).foregroundStyle(
+                                        .secondary)
+                                    Text(verbatim: task.prompt).font(.body.weight(.medium))
+                                    if let correction = task.correction {
+                                        Label(correction, systemImage: "arrow.turn.down.right")
+                                            .font(.subheadline)
+                                    }
+                                    if let source = task.source {
+                                        Label(source, systemImage: "paperclip").font(.footnote)
+                                    }
+                                    if occupied && (current || finished)
+                                        && store.channel.preparedFollowUps == nil
+                                    {
+                                        Label("Review both drafts", systemImage: "doc.on.doc")
+                                            .font(.subheadline.weight(.medium))
+                                    } else if finished && !occupied {
+                                        Label(
+                                            "Finished · Move draft to thread",
+                                            systemImage: "arrow.turn.down.right"
+                                        )
+                                        .font(.subheadline.weight(.medium))
+                                    } else if !current || occupied {
+                                        Text(
+                                            occupied
+                                                ? "Draft waiting in this thread" : "Task ended or changed"
+                                        )
+                                        .font(.footnote.weight(.medium))
+                                    } else {
+                                        Label(
+                                            stopping
+                                                ? "Stop"
+                                                : (task.source == nil && !task.hasAnswers
+                                                    ? "Revise" : "Review and revise"),
+                                            systemImage: stopping ? "stop.circle" : "arrowshape.turn.up.left"
+                                        )
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(stopping ? Color.red : Color.accentColor)
+                                    }
+                                }
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(
+                                (!current && !finished)
+                                    || (occupied && store.channel.preparedFollowUps != nil)
+                            )
+                            .accessibilityHint(
+                                occupied
+                                    ? "Preview both drafts without sending."
+                                    : finished ? "Opens the finished answer with your draft unsent." : "")
+                        }
+                    } header: {
+                        Text(stopping ? "Stop one task" : "Reply to a task")
+                    } footer: {
+                        Text(
+                            stopping
+                                ? "Stops receiving that answer on this iPhone. Usage may still count."
+                                : "Revising starts a new answer. Both requests may count toward usage. Moving a draft opens the finished answer without sending."
                         )
-                        .accessibilityHint(
-                            occupied
-                                ? "Preview both drafts without sending."
-                                : finished ? "Opens the finished answer with your draft unsent." : "")
                     }
-                } header: {
-                    Text(stopping ? "Stop one task" : "Reply to a task")
-                } footer: {
-                    Text(
-                        stopping
-                            ? "Stops receiving that answer on this iPhone. Usage may still count."
-                            : "Revising starts a new answer. Both requests may count toward usage. Moving a draft opens the finished answer without sending."
-                    )
                 }
             }
             .navigationDestination(item: $combination) { pair in

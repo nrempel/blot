@@ -2490,6 +2490,43 @@ final class Store: ObservableObject {
         state = candidate
     }
 
+    var readStops: ReadStops? {
+        guard !locked, !identityMismatch, channel.target == nil, channel.requestsStop else { return nil }
+        var check: ReadStops.Check?
+        if let active = channel.repositoryCheck, active.active {
+            check = .init(id: active.id, repo: active.repo, range: active.range)
+        }
+        let browser = channel.snapshotJob.flatMap { job -> SnapshotJob? in
+            guard job.channel == channel.id, job.owner == state.owner,
+                channel.snapshotProgress?.preview == nil
+            else { return nil }
+            return job
+        }
+        guard check != nil || browser != nil else { return nil }
+        return ReadStops(
+            channel: channel.id, owner: state.owner, command: channel.draft,
+            check: check, browser: browser)
+    }
+
+    func confirmReadStop(_ review: ReadStops) {
+        guard let check = review.check, review.matches(readStops), readStops?.check == check else {
+            issue = "That check ended or changed. Nothing was stopped."
+            return
+        }
+        channel.draft = ""
+        endRepositoryCheck(check.id)
+    }
+
+    func browserForStop(_ review: ReadStops) -> SnapshotJob? {
+        guard let job = review.browser, review.matches(readStops), readStops?.browser == job else {
+            issue = "That browser job ended or changed. Nothing was stopped."
+            return nil
+        }
+        channel.draft = ""
+        save()
+        return job
+    }
+
     func confirmStop(_ option: RunningTask) {
         guard channel.id == option.channel, channel.requestsStop,
             channel.target == nil || channel.target == option.worker,
@@ -2829,6 +2866,10 @@ final class Store: ObservableObject {
             return
         }
         if channel.requestsStop {
+            guard readStops == nil else {
+                issue = "Choose which task to stop."
+                return
+            }
             let options = channel.stopOptions
             if options.count == 1 && !channel.asksWhichTaskToStop {
                 confirmStop(options[0])

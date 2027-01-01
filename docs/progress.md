@@ -1442,3 +1442,9 @@ The [unsigned iOS build and Mac tests](https://github.com/nrempel/blot/actions/r
 A correction such as “Only include checkout changes” now opens a local review from the send control when an eligible GitHub or paired browser question exists. Each option shows the combined text and source. Updating one question preserves the read and the other drafts. **Keep separate** returns to the composer and the next send can still choose a running worker.
 
 Local Swift and 19 host tests passed, including simultaneous questions, stale account and stop checks, relaunch and separate request isolation. The live public check restored the revised question with 40 commits and marked coverage partial. Lint, parsing and project checks passed. No live model or account access. Pending combined native checks include the review sheet, large text, VoiceOver labels, cancellation and a completion during review. No tour.
+
+## Stop a read without stopping a parallel answer
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53123700315) passed on 859ba3a. Channel stop commands now offer active GitHub checks and pending browser jobs alongside chat workers. The chooser checks the account, channel, command and read identity again. GitHub stops retain commits already received and leave future checks enabled. A browser choice opens existing controls or pairing in the developer flow. A job ID remains available for computer-side recovery. Opening controls issues no remote stop.
+
+Local Swift checks cancelled a suspended pull request lookup, recovered the commit and saved question after relaunch, and completed the concurrent chat without a browser stop. Edited commands and switched owners were rejected. The 19 host tests, lint, parsing and project checks passed. Pending native checks include dismissal into browser controls, expired credentials, large text and VoiceOver. No screenshot tour or signed-in model request.

@@ -236,6 +236,10 @@ With recent messages enabled, open the task picker while two plain questions are
 
 With an unsent reply already in the thread, choose **Review both drafts**. Confirm VoiceOver reads the task number, prompt and both messages in order. Go back and cancel, then verify each draft remains in place. Repeat and choose **Combine in thread**. Check the thread opens with the full reply followed by a blank line and the channel text. Neither worker should restart. Verify the cleared channel composer and unsent combined reply after relaunch. Let the worker finish during review and confirm you can still combine without restarting it.
 
+Run a chat worker and a public GitHub check in the same channel. Type “stop that” and verify the chooser lists the repository and dates separately from the chat prompt. Check VoiceOver and large text. Stop the public check during pull request lookup. Verify the chat continues, the saved question remains and commits are available after relaunch. Repeat with a completed or replaced check while the chooser stays open. Its row should disable without redirecting the stop to the worker.
+
+With a pending paired browser read, use **Open browser controls**. Verify the same job opens and no stop request is sent. Dismiss the controls and confirm the stop command has cleared. Repeat with a read-only ticket, an expired grant and a scheduled job. Check for reconnection or local instructions. Request a stop only with an active grant and verify a lost response leaves the stop unconfirmed.
+
 Finish a task in the stop picker and confirm its row becomes unavailable. Type “stop the review” with one worker left and cancel the choice. Confirm the worker continues.
 
 With a private test workspace, terminate Blot as soon as the task chooser appears. Relaunch and verify the correction is still addressed to Blot. Repeat after selecting a task with an attachment, while the reply review is open. The correction should return addressed to that task. Verify no review choices or automatic send survive. In a separate run, type a reply in the thread while a different draft is in the channel. Terminate on the review screen and check both drafts.

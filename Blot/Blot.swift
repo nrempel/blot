@@ -181,6 +181,8 @@ struct Conversation: View {
     @State private var reviewSource = false
     @State private var searchConsent: SearchConsent?
     @State private var picker: TaskChoice?
+    @State private var selectedBrowser: ReadStops?
+    @State private var browserControls: SnapshotJob?
     @State private var selectedDirection: (UUID, TaskChoice.Action)?
     @State private var choosingResult = false
     @State private var declined: [UUID: String] = [:]
@@ -315,6 +317,8 @@ struct Conversation: View {
             RunningTaskPicker(choice: choice) { action in
                 if let id = choice.direction {
                     selectedDirection = (id, action)
+                } else if case .browserControls = action {
+                    selectedBrowser = choice.reads
                 } else if case .task(let task) = action {
                     store.confirmStop(task)
                 }
@@ -614,12 +618,18 @@ struct Conversation: View {
 
     // Wait until the picker is gone before presenting a source review.
     private func finishChoice() {
+        if let selectedBrowser {
+            self.selectedBrowser = nil
+            browserControls = store.browserForStop(selectedBrowser)
+            return
+        }
         guard let (id, action) = selectedDirection else {
             store.cancelDirection()
             return
         }
         selectedDirection = nil
         switch action {
+        case .browserControls: return
         case .newQuestion: store.directDraft(id, to: nil)
         case .reviewNewAnswers: store.reviewNewAnswers(id)
         case .task(let task):
@@ -1111,11 +1121,12 @@ struct Conversation: View {
                             item.id == channel.id || item.snapshotJob != nil
                         }
                     ) { item in
-                        LocalBrowserControl(privateConnection: true, destination: item.id)
+                        LocalBrowserControl(
+                            privateConnection: true, destination: item.id, controls: $browserControls)
                     }
                 } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
                     #if targetEnvironment(simulator)
-                        LocalBrowserControl(privateConnection: false)
+                        LocalBrowserControl(privateConnection: false, controls: $browserControls)
                     #endif
                 }
             #endif
@@ -1315,9 +1326,13 @@ struct Conversation: View {
                 Button {
                     if channel.requestsStop {
                         let options = channel.stopOptions
-                        if options.count > 1 || (!options.isEmpty && channel.asksWhichTaskToStop) {
+                        let reads = store.readStops
+                        if reads != nil || options.count > 1
+                            || (!options.isEmpty && channel.asksWhichTaskToStop)
+                        {
                             focused = false
-                            picker = TaskChoice(direction: nil, options: options, message: channel.draft)
+                            picker = TaskChoice(
+                                direction: nil, options: options, message: channel.draft, reads: reads)
                         } else {
                             store.submit()
                         }
@@ -1728,6 +1743,7 @@ struct PlanNotice: View {
         @Environment(\.scenePhase) private var phase
         let privateConnection: Bool
         var destination: UUID? = nil
+        @Binding var controls: SnapshotJob?
         private var visible: Bool { destination == nil || destination == store.channel.id }
         @State private var pairing = false
         @State private var pairedChannel: UUID?
@@ -1817,6 +1833,23 @@ struct PlanNotice: View {
                 {
                     Text("Reconnect the browser on your computer · " + job.id.uuidString.lowercased())
                         .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            .onChange(of: controls) { _, job in
+                guard let job, visible, job.channel == store.channel.id else { return }
+                controls = nil
+                guard store.channel.snapshotJob == job, job.owner == store.state.owner,
+                    store.channel.snapshotProgress?.preview == nil, !busy, !store.identityMismatch
+                else {
+                    store.issue = "Check the latest browser status. Nothing was stopped."
+                    return
+                }
+                if let grant, candidate(grant) == job {
+                    reviewed = job
+                } else if privateConnection {
+                    pairing = true
+                } else {
+                    store.issue = "Use the job ID on your computer to stop this browser."
                 }
             }
             .sheet(isPresented: $pairing) {

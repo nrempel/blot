@@ -923,6 +923,26 @@ struct ThreadDraftPair: Hashable {
     }
 }
 
+/// Freeze only the destination of the command. New evidence can arrive
+/// while the chooser is open without changing the identity of a read.
+struct ReadStops: Equatable {
+    struct Check: Equatable {
+        let id: UUID
+        let repo: String
+        let range: String
+    }
+    let channel: UUID
+    let owner: UUID?
+    let command: String
+    let check: Check?
+    let browser: SnapshotJob?
+
+    func matches(_ current: Self?) -> Bool {
+        guard let current else { return false }
+        return channel == current.channel && owner == current.owner && command == current.command
+    }
+}
+
 struct RunningTask: Identifiable, Hashable {
     var id: UUID { generation }
     let channel: UUID

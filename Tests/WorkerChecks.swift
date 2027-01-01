@@ -2980,3 +2980,74 @@ extension WorkerChecks {
         print("Concurrent read corrections require a destination and separate sends exclude both questions")
     }
 }
+
+extension WorkerChecks {
+    @MainActor
+    static func checkReadStops() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        store.channel.draft = "Parallel question"
+        store.submit()
+        try await Responses.waitFor { Responses.calls.count == 1 }
+        let browser = SnapshotJob(
+            id: UUID(), address: BrowserSource.pages[0],
+            channel: store.channel.id, owner: store.state.owner)
+        try store.reserveSnapshot(browser)
+        let history = try PublicHistory("example/project")
+        store.channel.draft = "Original question"
+        var cancelled = false
+        try store.checkRepository(
+            history, in: store.channel.id, saving: store.draftToSave(in: store.channel.id)
+        ) { request in
+            if request.url!.path.hasSuffix("/pulls") {
+                defer { cancelled = Task.isCancelled }
+                try await Task.sleep(for: .seconds(10))
+            }
+            let commits =
+                [["sha": String(repeating: "a", count: 40), "commit": ["message": "Saved title"]]]
+                as [[String: Any]]
+            return (
+                try JSONSerialization.data(withJSONObject: commits),
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        store.channel.draft = "Stop that"
+        let review = store.readStops!
+        assert(review.check?.repo == history.repo && review.browser == browser)
+        store.submit()
+        assert(
+            store.issue != nil && store.channel.runningCount == 1
+                && store.channel.repositoryCheck?.active == true)
+        store.issue = nil
+        store.channel.draft = "Stop the review"
+        store.confirmReadStop(review)
+        assert(store.issue != nil && store.browserForStop(review) == nil)
+        store.channel.draft = review.command
+        let owner = store.state.owner
+        store.state.owner = UUID()
+        store.confirmReadStop(review)
+        assert(store.browserForStop(review) == nil && store.channel.draft == review.command)
+        store.state.owner = owner
+        try await Responses.waitFor { store.channel.repositoryCheck?.stage == .linking }
+        store.confirmReadStop(review)
+        try await Responses.waitFor { cancelled }
+        assert(store.channel.draft.isEmpty && store.channel.runningCount == 1)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.repositoryCheck?.stage == .paused)
+        assert(restored.channel.repositoryCheck?.rows?.first?.title == "Saved title")
+        assert(restored.channel.savedDrafts?.first?.text == "Original question")
+        assert(restored.channel.snapshotJob == browser && restored.channel.snapshotStopPending == nil)
+        store.channel.draft = review.command
+        store.confirmReadStop(review)
+        assert(store.channel.draft == review.command && store.readStops?.check == nil)
+        assert(store.browserForStop(review) == browser && store.channel.draft.isEmpty)
+        assert(store.channel.snapshotStopPending == nil && store.channel.runningCount == 1)
+        Responses.finish("Parallel question", "Completed normally")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.workers.first?.answer == "Completed normally")
+        print("Stop choice cancels only the selected public lookup and preserves chat, browser and evidence")
+    }
+}
