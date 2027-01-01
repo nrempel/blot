@@ -83,7 +83,7 @@ Pair in the intended channel. Open the job, turn on **Read later**, choose a tim
 
 Access to the host still expires after ten minutes. If the read is later, leave the scheduling terminal open. Once it says **Access closed**, run `python3 Host/private_phone.py --resume JOB_ID` in a second terminal to check or stop that job. Pair with the new code in the original channel. For local cancellation use `python3 Host/jobs.py stop JOB_ID`. Control-C in the original terminal cancels jobs still waiting. A job that already started may continue. Check its ID to confirm.
 
-If the host misses the time by more than one minute, the next check records a missed read. Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.
+If the host misses the time by more than one minute, the next check records a missed read. Once Blot retrieves a missed or unavailable result, open **Channels → Needs you** to find the original page. Opening the channel leaves the notice in place until you dismiss it or approve a new job. A stopped job stays out of Needs you. Reopening a listener never starts a replacement or reactivates a schedule after the original process dies. A pending receipt is the last confirmed reservation. A lost response during dispatch can leave the result unknown. Inspect the same job before authorizing any new work.
 
 ### Review two pages in separate channels
 

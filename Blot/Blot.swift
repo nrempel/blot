@@ -534,6 +534,8 @@ struct Conversation: View {
         }
         store.open(target.channelID)
         switch target {
+        case .browser:
+            focused = false
         case .repository:
             guard !store.identityMismatch else {
                 store.issue = "Check the account for this channel before reviewing its source."
@@ -895,6 +897,11 @@ struct Conversation: View {
                     #endif
                 }
             #endif
+            if let notice = channel.snapshotFailure, notice.job.channel == channel.id,
+                notice.job.owner == store.state.owner, !store.identityMismatch
+            {
+                BrowserNotice(notice: notice)
+            }
             if channel.needsFollowUpReview && !channel.requestsStop {
                 Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                     focused = false
@@ -1337,17 +1344,6 @@ struct PlanNotice: View {
 
         var body: some View {
             VStack(spacing: 0) {
-                if visible, let notice = store.channel.snapshotFailure, notice.job.owner == store.state.owner,
-                    !store.identityMismatch
-                {
-                    HStack {
-                        Text(notice.reason.message).font(.subheadline)
-                        Button("Dismiss") {
-                            store.channel.snapshotFailure = nil
-                            store.save()
-                        }.frame(minHeight: 44)
-                    }
-                }
                 if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
                     grant.flatMap(candidate) == nil || grant?.readOnly == true || disconnected != nil
@@ -1684,3 +1680,30 @@ struct PlanNotice: View {
         }
     }
 #endif
+
+private struct BrowserNotice: View {
+    @EnvironmentObject private var store: Store
+    let notice: SnapshotFailure
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(notice.reason.message).font(.subheadline.weight(.medium))
+                Text(verbatim: notice.job.address)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .accessibilityLabel(notice.job.address)
+            }.accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button {
+                do { try store.dismissBrowserFailure(notice) } catch {
+                    store.issue = error.localizedDescription
+                }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Dismiss browser notice")
+        }
+    }
+}

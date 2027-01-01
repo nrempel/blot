@@ -97,6 +97,20 @@ import Foundation
     assert(
         returnedLater.channel.snapshotFailure?.reason == .missed && returnedLater.channel.snapshotJob == nil)
     assert(returnedLater.channel.draft == "Keep" && returnedLater.channel.passage == nil)
+    let notice = returnedLater.channel.snapshotFailure!
+    let target = returnedLater.state.attention(at: now).first!.id
+    assert(target == .browser(channel: later.channel, job: later.id))
+    assert(target.available(in: returnedLater.state, now: now))
+    returnedLater.state.owner = UUID()
+    assert(!target.available(in: returnedLater.state, now: now))
+    rejects { try returnedLater.dismissBrowserFailure(notice) }
+    returnedLater.state.owner = later.owner
+    assert(returnedLater.createChannel(named: "Other"))
+    rejects { try returnedLater.dismissBrowserFailure(notice) }
+    returnedLater.open(later.channel)
+    try returnedLater.dismissBrowserFailure(notice)
+    assert(!target.available(in: returnedLater.state, now: now))
+    assert(Store(localFolder: root.appendingPathComponent("later")).state.attention(at: now).isEmpty)
     for bad in [0, due + 86400] {
         later.scheduledFor = bad
         rejects { _ = try delayed.request(.start, job: later) }
@@ -212,6 +226,7 @@ import Foundation
         assert(saved.channel.snapshotProgress == nil && saved.channel.draft == "Original")
         assert(saved.channel.snapshotFailure?.job == job)
         assert(saved.channel.snapshotFailure?.reason == (terminal == stopped ? .interrupted : .unavailable))
+        assert(saved.state.attention(at: now).count == (terminal == stopped ? 0 : 1))
         rejects { try reopened.recordSnapshot(job, response: terminal, status: 200) }
         try reopened.reserveSnapshot(job)
         assert(reopened.channel.snapshotFailure == nil)
@@ -280,7 +295,10 @@ import Foundation
     assert(excerpt.before.count <= 38 && excerpt.after.hasSuffix("late"))
     saved.channel.importedPage = changed
     let newReview = saved.pageReview!
-    assert(saved.channel.preview == "Page text differs")
+    assert(saved.sidebarPreview(for: saved.channel) == "Page text differs")
+    saved.channel.muteResults = true
+    assert(saved.sidebarPreview(for: saved.channel) == "Draft · Keep")
+    saved.channel.muteResults = nil
     rejects { try saved.finishSnapshot(newReview, choice: .keep(replacing: nil)) }
     var independent = saved.channel
     let question = independent.submit()!

@@ -992,3 +992,11 @@ Local Swift suite, strict lint, parsing and project checks passed. Tests covered
 An operator can [cancel an unused browser job ID](../Host/README.md#cancel-a-missing-submission) after checking the original computer. The command checks host storage and Docker by both label and name, then competes with any delayed submission for the exclusive job directory. Only a successful reservation records a stopped receipt. A new invitation returns the receipt without another browser start.
 
 Eleven offline host tests and eight local Swift transport tests passed. Tests cover a competing reservation, unavailable daemon, renamed container, late submission and Swift relaunch with the original draft. A disposable ID on rootless Docker accepted cancellation and refused both immediate and scheduled submission afterward. This does not recover lost host storage.
+
+## Surface a missed read in the right channel
+
+[Xcode 26.6 at 26bbffd](https://github.com/nrempel/blot/actions/runs/53076875927) compiled the app and UI tests after extracting settings and browser sections. The Mac suite including PDFKit passed. This covers moving conversations, scheduling reads and comparing pages. [Linux CI for missing-job recovery](https://github.com/nrempel/blot/actions/runs/53077057794) also passed. No simulator launch or screenshot tour.
+
+The existing Channels capture showed separate space for an actionable preview and a status mark. Reused that row and the Needs you list for confirmed missed and unavailable reads. The saved job, channel and owner must still match. Stopped jobs stay out. Muted channels retain a manual page button without a page summary in the preview. The new notice is separate from the earlier native build. Check wrapping, VoiceOver, dismissal and navigation during the [next device pass](device-checks.md#one-scheduled-browser-read).
+
+Local Swift tests, eleven offline host checks, formatting, parsing and project checks passed. The new cases cover wrong owner, wrong channel, stopped versus unavailable, stale navigation after dismissal, relaunch and muted previews.

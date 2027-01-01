@@ -232,8 +232,9 @@ struct Channels: View {
     }
 
     private func preview(_ channel: Channel, _ item: AttentionItem?) -> String {
-        guard let item else { return channel.preview }
+        guard let item else { return store.sidebarPreview(for: channel) }
         if case .repository = item.id { return item.title }
+        if case .browser = item.id { return item.title }
         switch item.kind {
         case .paused, .blocked, .partial: return item.detail
         case .upcoming, .overdue:

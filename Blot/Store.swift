@@ -722,7 +722,8 @@ final class Store: ObservableObject {
             next.channels[index].snapshotStopPending = nil
             next.channels[index].snapshotFailure = SnapshotFailure(
                 job: job,
-                reason: outcome == .missed ? .missed : (outcome == .interrupted ? .interrupted : .unavailable)
+                reason: outcome == .missed
+                    ? .missed : (outcome == .interrupted ? .interrupted : .unavailable), confirmed: Date()
             )
             // Only a confirmed terminal failure can free the reservation.
             next.channels[index].snapshotJob = nil
@@ -733,6 +734,24 @@ final class Store: ObservableObject {
         next.channels[index].snapshotProgress = SnapshotProgress(step: step, confirmed: Date())
         try saveSnapshot(next)
         return outcome
+    }
+
+    func dismissBrowserFailure(_ failure: SnapshotFailure) throws {
+        guard !locked, !identityMismatch, failure.job.owner == state.owner,
+            channel.id == failure.job.channel, channel.snapshotFailure == failure,
+            let index = state.channels.firstIndex(where: { $0.id == failure.job.channel })
+        else { throw Problem("Open the latest result in its original channel.") }
+        var next = state
+        next.channels[index].snapshotFailure = nil
+        try saveSnapshot(next)
+    }
+
+    func sidebarPreview(for channel: Channel) -> String {
+        guard channel.muteResults != true, channel.repositoryCheck == nil, channel.blocked == nil,
+            let page = pageReview(in: channel)?.file, let source = page.source
+        else { return channel.preview }
+        return PageComparison(saved: channel.comparisonPage, incoming: page)?.summary
+            ?? "Review page · " + (source.title.isEmpty ? source.address : source.title)
     }
 
     private func saveSnapshot(_ next: Workspace) throws {

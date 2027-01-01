@@ -355,10 +355,6 @@ struct Channel: Codable, Identifiable {
     var preview: String {
         if let blocked { return blocked.note }
         if let repositoryCheck { return repositoryCheck.summary }
-        if let page = snapshotProgress?.preview ?? importedPage, let source = page.source {
-            return PageComparison(saved: comparisonPage, incoming: page)?.summary
-                ?? "Review page · " + (source.title.isEmpty ? source.address : source.title)
-        }
         if unread, let result = changes.first, !result.summary.isEmpty { return result.summary }
         if !draft.isEmpty { return "Draft · " + draft }
         if let passage { return "Draft · " + passage.name }
@@ -1498,6 +1494,7 @@ struct AttentionItem: Identifiable {
         case task(WorkerRoute, generation: UUID)
         case active(WorkerRoute, generation: UUID)
         case catchUp(ResultLink)
+        case browser(channel: UUID, job: UUID)
         case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage)
         case followUp(channel: UUID, item: UUID, due: Date)
 
@@ -1505,6 +1502,7 @@ struct AttentionItem: Identifiable {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel
             case .catchUp(let link): return link.channel
+            case .browser(let channel, _): return channel
             case .followUp(let channel, _, _), .repository(let channel, _, _): return channel
             }
         }
@@ -1512,6 +1510,8 @@ struct AttentionItem: Identifiable {
         func available(in workspace: Workspace, now: Date) -> Bool {
             guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
             switch self {
+            case .browser(_, let id):
+                return channel.browserIssue(owner: workspace.owner)?.job.id == id
             case .repository(_, let id, let stage):
                 guard let check = channel.repositoryCheck, check.id == id, check.stage == stage,
                     channel.selection == nil
@@ -1576,6 +1576,14 @@ extension Workspace {
         var result: [AttentionItem] = []
         var active: [ActiveAssignment] = []
         for channel in channels {
+            if let failure = channel.browserIssue(owner: owner) {
+                result.append(
+                    AttentionItem(
+                        id: .browser(channel: channel.id, job: failure.job.id),
+                        channel: channel.name, archived: channel.archived == true,
+                        title: failure.reason.message, detail: failure.job.address,
+                        kind: .blocked, date: failure.confirmed ?? failure.job.scheduledDate ?? .distantPast))
+            }
             if let check = channel.repositoryCheck, let kind = check.attentionKind, channel.selection == nil {
                 result.append(
                     AttentionItem(
@@ -1870,12 +1878,22 @@ struct SnapshotFailure: Codable, Equatable {
             switch self {
             case .missed: "The computer missed the scheduled read. No page was fetched."
             case .interrupted: "The browser stopped before finishing."
-            case .unavailable: "Your Mac couldn’t read the page."
+            case .unavailable: "Your computer couldn’t read the page."
             }
         }
     }
     let job: SnapshotJob
     let reason: Reason
+    var confirmed: Date?
+}
+
+extension Channel {
+    func browserIssue(owner: UUID?) -> SnapshotFailure? {
+        guard let failure = snapshotFailure, failure.reason != .interrupted,
+            failure.job.channel == id, failure.job.owner == owner, snapshotJob == nil
+        else { return nil }
+        return failure
+    }
 }
 
 /// Only validated fields survive a reconnect. A ready result remains local

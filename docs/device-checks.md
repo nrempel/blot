@@ -279,7 +279,7 @@ Repeat with reconnection off and confirm there is no automatic retrieval. A save
 
 With the [private host](../Host/README.md#schedule-one-public-read), pair once without the scheduling flag. Verify there is no time picker. Pair with the flag and schedule one public page for a few minutes ahead. Check VoiceOver, large text and time zone. Close Blot before the read and confirm no page has been fetched yet. Return after the chosen time. Check the timestamp and review the page before attaching. The original draft and other channels should stay untouched.
 
-Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the same job ID after expiry. Stop before the chosen time and verify there is no fetch. On another job suspend the computer until more than a minute past the due time. Confirm the missed read is visible and no replacement starts.
+Repeat with a time beyond the ten-minute credential lifetime. Reconnect with the same job ID after expiry. Stop before the chosen time and verify there is no fetch. On another job suspend the computer until more than a minute past the due time. Confirm the missed read is visible in **Needs you** after checking the job. Tap it to open the original channel, then reopen Needs you. The item should remain until explicitly dismissed. Verify the draft survives, no replacement starts and a stopped job stays out of the list. With result muting enabled, a returned page should have a review button without replacing the channel preview with a page summary.
 
 ## Compare two page copies
 
