@@ -6,11 +6,13 @@ import UserNotifications
 /// separate from the ChatGPT sign-in item.
 struct ComputerKeychain: ComputerKeys {
     let slot: AccountSlot
+    /// The Debug test server gets its own item, so a real key never reaches it.
+    var testServer = false
 
     private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.nrempel.blot.agents-api",
+            kSecAttrService as String: "com.nrempel.blot.agents-api" + (testServer ? ".test-server" : ""),
             kSecAttrAccount as String: slot.key,
             kSecAttrSynchronizable as String: false,
         ]
@@ -147,7 +149,8 @@ extension Store {
             }
         #endif
         computerServices = ComputerCenter.Services(
-            keys: ComputerKeychain(slot: account.slot), transport: ComputerTransport(), files: computerFolder,
+            keys: ComputerKeychain(slot: account.slot, testServer: configuration.testServer),
+            transport: ComputerTransport(), files: computerFolder,
             configuration: configuration,
             permit: {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
