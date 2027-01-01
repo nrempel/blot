@@ -929,6 +929,10 @@ Added a single [Photos picker](https://developer.apple.com/documentation/photosu
 
 At 679c340 the local suite, strict formatting, [Linux CI](https://github.com/nrempel/blot/actions/runs/53068127605) and [Xcode 26.6 with macOS checks](https://github.com/nrempel/blot/actions/runs/53068126992) passed. Confirmed the Vision recognition assertion ran on macOS. The app and UI tests compiled without launching a simulator. No photo library, user data or model call was involved.
 
+## Point the camera and ask
+
+Verified against [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) that image inputs are supported for ChatGPT plan requests on `/v1/responses` when the selected model accepts them (inline `input_image` data URLs; the Files upload API is unsupported). Added **Camera** to the composer’s attach menu using the system camera (`UIImagePickerController`) with graceful permission-denial handling, no new screens, and no auto-send. Captured JPEGs are downscaled to at most 1568 px and 1 MB, stripped of APP1..APP15 (EXIF/GPS/XMP/IPTC) and COM metadata, optionally scanned for text on device with Vision, and attached as a `Passage` for review before sending. Updated `INFOPLIST_KEY_NSCameraUsageDescription` across Debug and Release to cover both camera capture and browser pairing honestly. Portable tests cover JPEG metadata stripping, dimension/byte limits, passage persistence, and `input_image` request serialization; macOS CI adds an `ImageIO` GPS/EXIF downscale check. Physical iPhone camera capture and live model image acceptance remain unverified.
+
 ## Keep a follow-up directly from the composer
 
 Choose **Make follow-up** for a plain draft in any language. Review the text, due date and optional one-time alert together. Save persists the entry and consumes the reviewed draft before requesting permission. Denial leaves the entry available. Blot rechecks ownership, deadline and the saved entry around notification scheduling, clearing superseded requests.
@@ -2127,3 +2131,18 @@ Local scripts/test.sh passed. The unsigned Debug simulator and Release device bu
 On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
+
+## Accessibility pass on main screens
+
+Audited the conversation, channel brief, sidebar/channels, Needs you, settings/details, Work and results, and sign-in screens in the iPhone 17e Simulator (iOS 26.5) with `XCUIApplication.performAccessibilityAudit` and visual inspection under Increase Contrast and largest accessibility Dynamic Type (`AX5`). Kept PR #4’s four large-text layouts untouched.
+
+Fixed:
+- Expanded `Prepare`, `Set alert`, `Complete`, `Review in Calendar`, `Original request`, `Later`, and `Delete request` tap targets to at least 44pt inside their button labels, eliminating the hit-region audit failures in the channel brief.
+- Excluded the decorative `ChannelSeal` monogram text and decorative chevrons/checkmarks/status icons from the accessibility tree so VoiceOver does not read stray glyphs, and added `.isSelected` to the active account row.
+- Removed fixed line limits on opening follow-up and channel-role text at accessibility Dynamic Type sizes.
+- Added `@Environment(\.colorSchemeContrast)` support for `WritingSurface`, disabled `ComposerKey`, prompt bubbles, task cards, and `BrowserImage` borders, and raised worker-row chevron contrast from `.tertiary` to `.secondary`.
+
+Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsigned generic iOS Simulator `xcodebuild build-for-testing`, and the new deterministic `BlotUITests/AccessibilityTests.swift` suite (`testAuditMainTourScreens` and `testAuditSignInAndEmptyConversation`) passing with zero hit-region, description, detection, or trait audit failures on the iPhone 17e Simulator (iOS 26.5). Visually verified `--tour` captures at `AX5` + Increase Contrast (light and dark) and default size + Increase Contrast.
+
+Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
+

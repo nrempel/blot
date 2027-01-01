@@ -219,7 +219,8 @@ struct Channels: View {
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
-                                    .secondary)
+                                    .secondary
+                                ).accessibilityHidden(true)
                             }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .accessibilityLabel(
@@ -419,7 +420,7 @@ struct Channels: View {
                                 if channel.unread {
                                     Circle().frame(width: 9, height: 9).accessibilityLabel("Unread")
                                 } else if lead == nil, channel.id == store.state.selected {
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: "checkmark").accessibilityHidden(true)
                                 }
                             }.padding(.vertical, 6).multilineTextAlignment(.leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityIdentifier("channel-" + channel.name)
@@ -1302,6 +1303,7 @@ struct AccountPicker: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(current)
+                .accessibilityAddTraits(current ? .isSelected : [])
             if current {
                 Image(systemName: "checkmark").accessibilityLabel("Current account")
             }

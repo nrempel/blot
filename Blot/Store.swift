@@ -4324,7 +4324,8 @@ final class Store: ObservableObject {
                     try Task.checkCancellation()
                     try await inference.stream(
                         model: selectedModel, input: input,
-                        preference: scope.preference, connectors: connectors,
+                        preference: scope.preference,
+                        image: requestWorker.passage?.cameraImage, connectors: connectors,
                         started: {
                             // Save the start receipt before consuming more events. Text
                             // deltas still use the normal coalesced background writer.
