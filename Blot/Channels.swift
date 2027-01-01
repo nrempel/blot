@@ -1380,9 +1380,9 @@ struct ReturnSummary: View {
             .background(.regularMaterial)
         } else if let followUp, let due = followUp.due {
             Button {
-                showBrief(followUp.id)
+                if window.count > 1 { review() } else { showBrief(followUp.id) }
             } label: {
-                row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: false)
+                row(icon: "clock", title: dueTitle(due), detail: followUp.text, menu: window.count > 1)
                     .padding(.horizontal, 20).padding(.vertical, 6).background(.regularMaterial)
             }.buttonStyle(.plain).accessibilityIdentifier("due")
         }
@@ -1436,6 +1436,18 @@ struct ReturnReviewSheet: View {
                 reminders(review.window.overdue, title: "Overdue")
                 groups(review.paused)
                 reminders(review.window.next, title: "Next 24 hours")
+                if review.window.count > 1, !store.tour, !store.sourceTour, !store.identityMismatch,
+                    store.channel.id == review.channel, store.state.owner == review.owner,
+                    store.channel.muteResults != true, store.channel.archived != true
+                {
+                    Section {
+                        NavigationLink {
+                            PlanDay(local: review.channel, finish: { dismiss() })
+                        } label: {
+                            Label("Plan these follow-ups", systemImage: "sun.max")
+                        }.accessibilityIdentifier("plan-channel-follow-ups")
+                    }
+                }
                 groups(review.results)
                 if !store.tour, !store.sourceTour, !store.identityMismatch,
                     store.state.localCatchUp(review).count > 1
@@ -1459,13 +1471,15 @@ struct ReturnReviewSheet: View {
                         .accessibilityIdentifier("catch-up-in-channel")
                     }
                 }
-                Section {
-                    Button("Mark these updates as read", systemImage: "checkmark") { choose(.read) }
-                } footer: {
-                    Text("Decisions and follow-ups stay in Needs you. New updates stay unread.")
+                if !review.changes.isEmpty {
+                    Section {
+                        Button("Mark these updates as read", systemImage: "checkmark") { choose(.read) }
+                    } footer: {
+                        Text("Decisions and follow-ups stay in Needs you. New updates stay unread.")
+                    }
                 }
             }
-            .navigationTitle("Since you left")
+            .navigationTitle(review.changes.isEmpty ? "Follow-ups" : "Since you left")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -1780,12 +1794,16 @@ struct HomeReview: View {
     }
 
     @ViewBuilder private var planning: some View {
-        let count = DayPlan.available(in: store.state, at: .now).count
+        let count = DayPlan.available(in: store.state, at: .now, only: request.channelOnly ? request.id : nil)
+            .count
         if count == 0 {
             empty(
                 "No follow-ups due",
-                detail:
-                    "Blot checks overdue items and the next 24 hours in active, unmuted channels.",
+                detail: request.channelOnly
+                    ? (store.channel.muteResults == true
+                        ? "Updates are muted in this channel."
+                        : "Nothing is overdue or due in the next 24 hours in " + store.channel.name + ".")
+                    : "Blot checks overdue items and the next 24 hours in active, unmuted channels.",
                 canAdd: store.channel.muteResults != true)
         } else {
             PlanDay(
@@ -2101,6 +2119,8 @@ private struct ScheduleReviewSheet: View {
 
 private struct PlanDay: View {
     var request: HomeRequest? = nil
+    var local: UUID? = nil
+    private var scope: UUID? { request?.channelOnly == true ? request?.id : local }
     var addFollowUp: (() -> Void)? = nil
     @EnvironmentObject private var store: Store
     @State private var chosen = [DayPlan.Entry]()
@@ -2116,14 +2136,14 @@ private struct PlanDay: View {
 
     var body: some View {
         TimelineView(.everyMinute) { clock in
-            let available = DayPlan.available(in: store.state, at: clock.date)
+            let available = DayPlan.available(in: store.state, at: clock.date, only: scope)
             let conflict = DayPlan.nextConflict(in: available, at: clock.date)
             let pinned = Set(conflict?.entries.map(\.id) ?? [])
             let remaining = available.filter { !pinned.contains($0.id) }
             let stale = !chosen.allSatisfy(available.contains)
             let simultaneous = DayPlan.simultaneous(available)
             let overlaps = DayPlan.overlaps(available)
-            let moves = DayPlan.moves(among: available, owner: store.state.owner, at: clock.date)
+            let moves = DayPlan.moves(among: available, owner: store.state.owner, at: clock.date, only: scope)
             List {
                 if let review {
                     Section("Question in " + review.name) {
@@ -2146,7 +2166,10 @@ private struct PlanDay: View {
                         HStack(spacing: 14) {
                             Ink(finished: !chosen.isEmpty)
                             Text(
-                                "Choose up to eight follow-ups. Calendar items start with Time only."
+                                scope == nil
+                                    ? "Choose up to eight follow-ups. Calendar items start with Time only."
+                                    : "Only follow-ups in " + store.channel.name
+                                        + ". Other channels aren’t checked for conflicts. Calendar items start with Time only."
                             )
                             .font(.subheadline)
                         }
@@ -2196,14 +2219,16 @@ private struct PlanDay: View {
                             Button("Add follow-up", systemImage: "plus", action: addFollowUp)
                         }
                         Text(
-                            "Muted and archived channels stay out. Selecting a title lets you copy it even when Use in replies is off."
+                            scope == nil
+                                ? "Muted and archived channels stay out. Selecting a title lets you copy it even when Use in replies is off."
+                                : "Choose up to eight. You can copy a selected title even when Use in replies is off."
                         )
                         .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                if let home = store.state.channels.first {
+                if let home = store.state.channels.first(where: { scope == nil || $0.id == scope }) {
                     let saving = request == nil ? store.draftToSave(in: home.id) : nil
                     if request == nil && !home.emptyComposer && saving == nil {
                         Text("Finish the draft in " + home.name + " first.")
@@ -2216,7 +2241,7 @@ private struct PlanDay: View {
                                     finish()
                                 } else {
                                     review = try DayPlan(
-                                        chosen, in: store.state, now: .now, timeOnly: timeOnly)
+                                        chosen, in: store.state, now: .now, timeOnly: timeOnly, only: scope)
                                 }
                             } catch { problem = error.localizedDescription }
                         } label: {
@@ -2239,7 +2264,7 @@ private struct PlanDay: View {
         .disabled(scheduling)
         .interactiveDismissDisabled(scheduling)
         .navigationBarBackButtonHidden(scheduling)
-        .navigationTitle("Plan my day").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(scope == nil ? "Plan my day" : "Plan here").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $schedule) { proposal in
             ScheduleReviewSheet(review: proposal) { ids in
                 chosen.removeAll { ids.contains($0.id) }
@@ -2330,7 +2355,9 @@ private struct PlanDay: View {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .font(.title2).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: entry.name).font(.subheadline.weight(.semibold))
+                                    if scope == nil {
+                                        Text(verbatim: entry.name).font(.subheadline.weight(.semibold))
+                                    }
                                     Text(verbatim: entry.item.text)
                                     EventTiming(start: entry.date, end: entry.item.calendarEnd)
                                         .font(.subheadline).foregroundStyle(.secondary)

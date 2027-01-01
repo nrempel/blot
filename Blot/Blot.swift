@@ -802,8 +802,8 @@ struct Conversation: View {
                     roleSummary(remit)
                 }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 24) { openingActions(item) }
-                    VStack(alignment: .leading) { openingActions(item) }
+                    HStack(spacing: 24) { openingActions(item, window: window, now: now) }
+                    VStack(alignment: .leading) { openingActions(item, window: window, now: now) }
                 }
             } else {
                 Text("What’s on your *mind?*").font(.system(.largeTitle, design: .serif, weight: .semibold))
@@ -847,8 +847,16 @@ struct Conversation: View {
         }
     }
 
-    @ViewBuilder private func openingActions(_ item: BriefItem) -> some View {
-        if channel.emptyComposer && !store.readingFile {
+    @ViewBuilder private func openingActions(_ item: BriefItem, window: FollowUpWindow, now: Date)
+        -> some View
+    {
+        if window.count > 1 {
+            Button("Review all", systemImage: "list.bullet") {
+                returnReview = store.startReturnReview(now: now)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large).tint(.primary)
+            .accessibilityLabel("Review all due follow-ups")
+        } else if channel.emptyComposer && !store.readingFile {
             Button("Prepare", systemImage: "text.badge.plus") {
                 if store.prepare(item) { focused = true }
             }.buttonStyle(.borderedProminent).controlSize(.large).tint(.primary).accessibilityHint(

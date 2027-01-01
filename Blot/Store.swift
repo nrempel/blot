@@ -2654,8 +2654,10 @@ final class Store: ObservableObject {
         guard !locked, !tour, !sourceTour, !identityMismatch, !moves.isEmpty,
             Set(moves.map { $0.entry.id }).count == moves.count
         else { throw stale }
-        let available = DayPlan.available(in: state, at: now)
-        let suggestions = DayPlan.moves(among: available, owner: state.owner, at: now)
+        let scope = moves.first?.channelOnly
+        guard scope == nil || scope == state.selected else { throw stale }
+        let available = DayPlan.available(in: state, at: now, only: scope)
+        let suggestions = DayPlan.moves(among: available, owner: state.owner, at: now, only: scope)
         return try moves.map { move in
             guard suggestions.contains(move),
                 let index = state.channels.firstIndex(where: { $0.id == move.entry.channel }),
@@ -2760,20 +2762,34 @@ final class Store: ObservableObject {
         _ review: DayPlan, saving: DraftToSave? = nil,
         replacing request: HomeRequest? = nil, now: Date = .now
     ) throws {
-        guard !locked, !tour, !sourceTour, !identityMismatch, !readingFile, fileSelection == nil,
-            pendingReview == nil, draftReview == nil, direction == nil, state.owner == review.owner,
-            let home = state.channels.first, home.id == review.destination, home.name == review.name,
-            home.archived != true
+        guard canChangeDraft, !away, state.owner == review.owner,
+            let index = state.channels.firstIndex(where: { $0.id == review.destination }),
+            state.channels[index].name == review.name, state.channels[index].archived != true
         else { throw Problem("Check the destination and finish any existing draft first.") }
-        let available = DayPlan.available(in: state, at: now)
+        let available = DayPlan.available(in: state, at: now, only: review.channelOnly)
         guard review.entries.allSatisfy(available.contains) else {
             throw Problem("A follow-up changed. Review the selection again.")
         }
         var next = state
-        try prepareHome(&next, for: .day, replacing: request, saving: saving)
-        next.open(home.id)
-        next.channels[0].draft = review.prompt
-        next.channels[0].passage = review.file
+        if let scope = review.channelOnly {
+            guard scope == state.selected, scope == review.destination else {
+                throw Problem("Return to the original channel to prepare the plan.")
+            }
+            if let request {
+                guard request.kind == .day, request.channelOnly, homeRequest == request, saving == nil
+                else { throw Problem("The original message changed. Review it again.") }
+                next.channels[index].draft = ""
+            }
+            guard next.channels[index].makeRoom(saving: saving, owner: state.owner) else {
+                throw Problem("Review the current draft before preparing a plan.")
+            }
+        } else {
+            guard index == 0, request?.channelOnly != true else { throw Problem.invalid }
+            try prepareHome(&next, for: .day, replacing: request, saving: saving)
+        }
+        next.open(review.destination)
+        next.channels[index].draft = review.prompt
+        next.channels[index].passage = review.file
         guard checkpointState(next) else {
             scheduleSave()
             throw Problem("Couldn’t save the day plan. Check available storage.")

@@ -460,7 +460,9 @@ func checkAttention() throws {
     store.open(other.id)
     assert(store.homeRequest?.channelOnly == true)
     store.channel.draft = "Plan my day"
-    assert(store.homeRequest == nil)
+    let privateRequest = store.homeRequest!
+    assert(privateRequest.channelOnly && privateRequest.kind == .day)
+    rejects { try store.prepareDay(plan, replacing: privateRequest, now: now) }
     store.channel.draft = other.draft
     rejects { try store.prepareDay(plan, replacing: day, now: now) }
     store.open(home)
@@ -626,5 +628,75 @@ func checkAttention() throws {
     }
     print(
         "Cross-channel move alerts verified permission, elapsed time, stale scheduling, recovery and no replay"
+    )
+}
+
+@MainActor func checkChannelPlan() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func after(_ minutes: Int) -> Date { now.addingTimeInterval(Double(minutes * 60)) }
+    let app = Store(localFolder: folder)
+    let first = app.channel.id
+    app.channel.draft = "Plan my day here"
+    assert(app.homeRequest?.channelOnly == true)
+    let unrelated = BriefItem(
+        kind: .commitment, text: "Outside", due: after(15), calendarCopy: true,
+        calendarEnd: after(75))
+    app.channel.savedItems = [unrelated]
+    let firstDraft = "Unrelated private draft"
+    app.channel.draft = firstDraft
+    guard app.createChannel(named: "Project") else { throw Problem.invalid }
+    let id = app.channel.id
+    let meeting = BriefItem(
+        kind: .commitment, text: "Private meeting", due: after(30), calendarCopy: true,
+        calendarEnd: after(50))
+    let task = BriefItem(kind: .commitment, text: "Check details", due: after(35))
+    let late = BriefItem(kind: .commitment, text: "Collect notes", due: after(-10))
+    app.channel.savedItems = [meeting, task, late]
+    app.channel.draft = "What’s due here?"
+    let request = app.homeRequest!
+    assert(request.kind == .day && request.channelOnly)
+    let all = DayPlan.available(in: app.state, at: now)
+    let local = DayPlan.available(in: app.state, at: now, only: id)
+    assert(local.count == 3 && all.count == 4)
+    assert(DayPlan.nextConflict(in: local, at: now)?.date == task.due)
+    let moves = DayPlan.moves(among: all, owner: app.state.owner, at: now, only: id)
+    assert(moves.map(\.date) == [after(15), after(60)])
+    let global = DayPlan.moves(among: all, owner: app.state.owner, at: now)
+    assert(global.first?.date != moves.first?.date)
+    rejects { _ = try app.moveFollowUps([moves[0], global[1]], now: now) }
+    rejects { _ = try DayPlan(all, in: app.state, now: now, only: id) }
+    let plan = try DayPlan(local, in: app.state, now: now, timeOnly: [meeting.id], only: id)
+    assert(plan.destination == id && plan.file.timeOnlyPlan == true && plan.file.text.contains(task.text))
+    assert(!plan.file.text.contains(meeting.text) && !plan.file.text.contains(unrelated.text))
+    app.open(first)
+    rejects { try app.prepareDay(plan, replacing: request, now: now) }
+    rejects { try app.moveFollowUp(moves[0], now: now) }
+    app.open(id)
+    app.channel.muteResults = true
+    rejects { try app.prepareDay(plan, replacing: request, now: now) }
+    app.channel.muteResults = nil
+    app.channel.draft = "A newer draft"
+    rejects { try app.prepareDay(plan, replacing: request, now: now) }
+    let saving = app.draftToSave(in: id)!
+    try app.moveFollowUps(moves, now: now)
+    rejects { try app.prepareDay(plan, saving: saving, now: now) }
+    let updated = DayPlan.available(in: app.state, at: now, only: id)
+    let current = try DayPlan(updated, in: app.state, now: now, timeOnly: [meeting.id], only: id)
+    try app.prepareDay(current, saving: saving, now: now)
+    let restored = Store(localFolder: folder)
+    assert(
+        restored.channel.id == id && restored.channel.draft == current.prompt
+            && restored.channel.passage == current.file)
+    assert(restored.channel.savedDrafts?.first?.text == saving.text && restored.channel.turns.isEmpty)
+    assert(restored.state.channels[0].draft == firstDraft && restored.state.channels[0].brief == [unrelated])
+    restored.channel.passage = nil
+    restored.channel.draft = "Plan my day"
+    let command = restored.homeRequest!
+    try restored.prepareDay(current, replacing: command, now: now)
+    assert(restored.channel.draft == current.prompt && restored.channel.savedDrafts?.count == 1)
+    print(
+        "Channel planning isolates conflicts, moves, private calendar times, destination and saved drafts across relaunch"
     )
 }

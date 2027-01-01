@@ -776,7 +776,7 @@ struct HomeRequest: Equatable, Identifiable {
     var id: UUID { draft.channel }
     var icon: String { kind == .day ? "sun.max" : "text.quote" }
     var label: String {
-        if channelOnly { return "Review updates in this channel" }
+        if channelOnly { return kind == .day ? "Plan this channel’s day" : "Review updates in this channel" }
         return kind == .day ? "Review my day" : "Review recent answers"
     }
 
@@ -790,9 +790,11 @@ struct HomeRequest: Equatable, Identifiable {
         let first = channel.id == workspace.channels.first?.id
         switch command {
         case "plan my day", "help me plan my day":
-            guard first else { return nil }
             kind = .day
-            channelOnly = false
+            channelOnly = !first
+        case "plan my day here", "what’s due here", "what's due here":
+            kind = .day
+            channelOnly = true
         case "catch me up", "what did i miss":
             kind = .catchUp
             channelOnly = !first
@@ -829,6 +831,7 @@ struct DayPlan: Identifiable {
         let entry: Entry
         let date: Date
         let overdue: Bool
+        let channelOnly: UUID?
     }
 
     struct Conflict: Equatable {
@@ -869,13 +872,16 @@ struct DayPlan: Identifiable {
     /// Assign distinct deadlines in due order, without assuming a task duration.
     /// The sorted list includes fixed events and unselected deadlines. Reserve
     /// their original times too, since the person can accept any subset.
-    static func moves(among available: [Entry], owner: UUID?, at now: Date) -> [Move] {
+    static func moves(among available: [Entry], owner: UUID?, at now: Date, only channel: UUID? = nil)
+        -> [Move]
+    {
+        let available = available.filter { channel == nil || $0.channel == channel }
         let pending = available.filter { $0.date >= now || ($0.item.calendarEnd ?? .distantPast) > now }
         let conflicts = simultaneous(pending).union(overlaps(pending))
         let flexible = available.filter { $0.movable && ($0.date < now || conflicts.contains($0.id)) }
         let dates = deadlines(after: flexible.map(\.date), avoiding: pending, now: now)
         return zip(flexible, dates).map { entry, date in
-            Move(owner: owner, entry: entry, date: date, overdue: entry.date < now)
+            Move(owner: owner, entry: entry, date: date, overdue: entry.date < now, channelOnly: channel)
         }
     }
 
@@ -950,6 +956,7 @@ struct DayPlan: Identifiable {
         "Plan my next 24 hours from these follow-ups. What needs attention first? Flag timing conflicts, what can wait and one next step for each. Don’t take any actions."
     let id = UUID()
     let owner: UUID?
+    let channelOnly: UUID?
     let destination: UUID
     let name: String
     let entries: [Entry]
@@ -968,10 +975,11 @@ struct DayPlan: Identifiable {
     }
     let file: Passage
 
-    static func available(in workspace: Workspace, at now: Date) -> [Entry] {
+    static func available(in workspace: Workspace, at now: Date, only scope: UUID? = nil) -> [Entry] {
         let horizon = FollowUpWindow.horizon(from: now)
         var entries = [Entry]()
         for channel in workspace.channels where channel.archived != true && channel.muteResults != true {
+            guard scope == nil || scope == channel.id else { continue }
             for item in channel.brief where !item.done && item.kind == .commitment {
                 guard let date = item.due, date <= horizon else { continue }
                 entries.append(Entry(channel: channel.id, name: channel.name, item: item, date: date))
@@ -984,16 +992,19 @@ struct DayPlan: Identifiable {
 
     init(
         _ choices: [Entry], in workspace: Workspace, now: Date, zone: TimeZone = .current,
-        timeOnly: Set<UUID> = []
+        timeOnly: Set<UUID> = [], only scope: UUID? = nil
     ) throws {
-        guard let home = workspace.channels.first, (1...Self.limit).contains(choices.count),
+        guard scope == nil || scope == workspace.selected,
+            let home = workspace.channels.first(where: { scope == nil || $0.id == scope }),
+            (1...Self.limit).contains(choices.count),
             Set(choices.map(\.id)).count == choices.count
         else { throw Problem("Choose one to eight different follow-ups.") }
-        let current = Self.available(in: workspace, at: now).filter(choices.contains)
+        let current = Self.available(in: workspace, at: now, only: scope).filter(choices.contains)
         guard current.count == choices.count, timeOnly.isSubset(of: Set(current.map(\.id))) else {
             throw Problem("The follow-ups changed. Check your selection again.")
         }
         owner = workspace.owner
+        channelOnly = scope
         destination = home.id
         name = home.name
         entries = current
