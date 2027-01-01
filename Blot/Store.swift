@@ -41,9 +41,7 @@ struct ReplyReview: Identifiable {
     }
 
     private var priorAnswer: String? {
-        guard let position = (planned.answerPositions ?? planned.legacyPositions).last,
-            planned.instructions.indices.contains(position), let text = planned.previous.last,
-            !text.isEmpty
+        guard let text = planned.priorContextAnswer?.text, !text.isEmpty
         else { return nil }
         return text
     }
@@ -139,9 +137,12 @@ struct ReplyReview: Identifiable {
             copy.planned.previous = []
             copy.planned.answerPositions = []
         } else if choices.useAnswerEnding, hasLongAnswer, let end = answerExcerpt(ending: true),
-            let last = copy.planned.previous.indices.last
+            let prior = planned.priorContextAnswer
         {
-            copy.planned.previous[last] = end
+            // This transient request contains only the already bounded excerpt.
+            copy.planned.previous = [end]
+            copy.planned.answerPositions = [prior.position]
+            copy.planned.revisions = nil
         }
         return copy
     }
@@ -2999,7 +3000,7 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
-        let prior = current.answer.isEmpty ? current.previous.last : current.answer
+        let prior = current.answer.isEmpty ? current.priorContextAnswer?.text : current.answer
         if current.passage != nil || current.repo != nil || current.reference != nil
             || current.webGeneration != nil || prior?.dropFirst(6000).isEmpty == false
         {
@@ -3089,13 +3090,16 @@ final class Store: ObservableObject {
             guard let retry = next.retry(current, in: review.route.turn) else { return }
             dispatch([retry], in: next, review: review)
         } else {
-            dispatchRevision(current.id, review: review)
+            dispatchRevision(
+                current.id, review: review, reviewedBytes: pendingReview.capturedAnswer.utf8.count)
         }
     }
 
-    private func dispatchRevision(_ id: UUID, review: ReplyReview? = nil, directionScope: Channel? = nil) {
+    private func dispatchRevision(
+        _ id: UUID, review: ReplyReview? = nil, reviewedBytes: Int? = nil, directionScope: Channel? = nil
+    ) {
         var next = channel
-        guard let revised = next.revise(id) else { return }
+        guard let revised = next.revise(id, reviewedBytes: reviewedBytes) else { return }
         if let directionScope {
             do {
                 try state.checkContext(for: revised, from: directionScope.requestScope(for: revised))

@@ -1754,3 +1754,9 @@ All 20 offline host job tests passed. The localhost HTTPS suite passed in two co
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53158881394) passed on 24aee6a. The status icon beside a channel now opens the item described in its preview through the existing Needs you route. A separate unread dot can appear alongside it. The channel name still opens the conversation. A saved page keeps its own action when a different item leads.
 
 Local scripts/test.sh, strict lint, Swift parsing and project checks passed. Portable tests cover preview text, action names, saved pages and stale destinations. Extended the grouped return simulator test to reopen a pending thread after reading it. The next combined walkthrough should verify interaction, large text and VoiceOver. No screenshot run for this change.
+
+## Keep late output out of a correction retry
+
+[Portable checks](https://github.com/nrempel/blot/actions/runs/53159294860) and the [unsigned iOS build](https://github.com/nrempel/blot/actions/runs/53159292771) passed on 270acfa. Previously, retrying a correction rebuilt its answer excerpt from the complete local version, including text that arrived after the review. New revisions record the reviewed UTF-8 length if more words arrived. Retry previews, beginning and ending excerpts and subsequent corrections without an intervening answer use that boundary. The thread retains the complete version and identifies the late text. Legacy revisions have no way to reconstruct a missing boundary.
+
+Local scripts/test.sh, strict lint, parsing and project checks passed. Controlled requests covered the outgoing retry, explicit refresh, sibling isolation, restoration, a combining accent arriving after review, no visible answer and invalid lengths. Check the new disclosure and retry footer during the next combined native review. No live account or hosted simulator was used.

@@ -1335,7 +1335,7 @@ extension WorkerChecks {
         assert(preview.id == limited.id && preview.snapshot.sharedBrief.count == 1)
         assert(
             preview.conversation.compactMap { $0["content"] } == [
-                "Inspect", "Opening lines and late output", "Narrow scope",
+                "Inspect", "Opening lines", "Narrow scope",
             ])
         store.confirmReview(limited.id, choices: choices)
         try await Responses.waitFor { Responses.calls.count == 1 }
@@ -1346,7 +1346,7 @@ extension WorkerChecks {
             request.preference.isEmpty && payload.contains("New background") && payload.contains("File text"))
         assert(
             !payload.contains("Approved background") && !payload.contains("Changed without")
-                && !payload.contains("Reviewed"))
+                && !payload.contains("Reviewed") && !payload.contains("late output"))
         assert(store.channel.preference == "New preference" && store.channel.sharedBrief.count == 2)
         assert(
             store.channel.usesRecentMessages
@@ -2231,6 +2231,9 @@ extension WorkerChecks {
             route.resolve(in: restored.channel)?.previous.last == "Opening and new details and unreviewed end"
         )
         assert(restored.channel.turns.first?.workers.first?.answer == "Private sibling")
+        let saved = route.resolve(in: restored.channel)!
+        assert(saved.priorContextAnswer?.text == "Opening and new details")
+        assert(saved.stamp(beforeRevisionAt: 0)?.reviewedBytes == "Opening and new details".utf8.count)
         print("Explicit answer refresh, frozen context, version checks and completed original restored")
     }
 }
@@ -3055,6 +3058,8 @@ extension WorkerChecks {
             assert(wire.calls.isEmpty && store.channel.reply(to: task.id) == message)
             store.channel.turns[0].workers[0].answer = answer
             store.submitReply(route, generation: task.generation)
+            // The late accent extends the final grapheme of the reviewed answer.
+            store.channel.turns[0].workers[0].answer += "\u{301} late words"
             store.confirmReview(store.pendingReview!.id, choices: choices)
             try await Responses.waitFor { wire.calls[message] != nil }
             let request = try JSONSerialization.jsonObject(with: wire.bodies[message]!) as! [String: Any]
@@ -3068,16 +3073,34 @@ extension WorkerChecks {
         reopened.accountStatus = .enabled("Fixture")
         reopened.model = "Current"
         let interrupted = route.resolve(in: reopened.channel)!
-        assert(interrupted.previous == [answer] && reopened.channel.draft == "Unrelated draft")
+        assert(interrupted.previous == [answer + "\u{301} late words"])
+        assert(interrupted.priorContextAnswer?.text == answer && reopened.channel.draft == "Unrelated draft")
         reopened.reviewRetry(interrupted, in: turn.id)
         let retry = reopened.pendingReview!
         assert(retry.hasLongAnswer && retry.conversation[1]["content"] == String(answer.prefix(6000)))
         assert(
             retry.scoped(.init(useAnswerEnding: true)).conversation[1]["content"]?.hasSuffix("closing marker")
                 == true)
+        var next = reopened.channel
+        next.turns[0].workers[0].answer = "Arrived after opening review"
+        next.setReply("Try again", for: task.id)
+        let empty = next.revise(task.id, reviewedBytes: 0)!
+        assert(empty.priorContextAnswer?.position == 0 && empty.priorContextAnswer?.text == answer)
+        assert(empty.previous.last == "Arrived after opening review")
+        next.setReply("Keep going", for: task.id)
+        let follow = next.revise(task.id)!
+        assert(follow.priorContextAnswer?.text == answer)
+        assert(!next.context(for: follow).description.contains("Arrived after"))
+        next.turns[0].workers[0].answer = "Fresh response"
+        next.setReply("Use that", for: task.id)
+        assert(next.revise(task.id)?.priorContextAnswer?.text == "Fresh response")
+        var invalid = interrupted
+        invalid.revisions?[0].reviewedBytes = -1
+        assert(invalid.priorContextAnswer == nil)
+        invalid.revisions?[0].reviewedBytes = interrupted.previous[0].utf8.count + 1
+        assert(invalid.priorContextAnswer == nil)
         print(
-            "Reviewed answer ending, stale replacement, request serialization, retry and restored full transcript passed"
-        )
+            "Reviewed Unicode boundary, empty corrections, serialized retry and full local transcript passed")
     }
 }
 

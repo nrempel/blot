@@ -89,6 +89,19 @@ struct WorkerThread: View {
                                     stamp?.phase == .running
                                     ? "Interrupted by your correction" : "Earlier answer"
                                 answer(previous, title: title, worker: worker, model: stamp?.requestModel)
+                                if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
+                                    DisclosureGroup("Text that arrived after review") {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            Text("This part stayed out of your reply and its retries.")
+                                                .foregroundStyle(.secondary)
+                                            Text(
+                                                verbatim: String(
+                                                    decoding: previous.utf8.dropFirst(limit), as: UTF8.self)
+                                            )
+                                            .textSelection(.enabled)
+                                        }.padding(.top, 6)
+                                    }.font(.subheadline)
+                                }
                             }
                         }
                         if !worker.answer.isEmpty {
@@ -412,9 +425,11 @@ struct ReplyReviewSheet: View {
         } header: {
             Text("Conversation context")
         } footer: {
-            Text(
-                "This list reflects your choices. New text is never added automatically."
-            )
+            if review.planned.revisions?.last?.reviewedBytes != nil {
+                Text("Text that arrived after your last review stays in the thread, outside this request.")
+            } else {
+                Text("This list reflects your choices. New text is never added automatically.")
+            }
         }
     }
 

@@ -490,7 +490,7 @@ struct Channel: Codable, Identifiable {
 
     // A thread may be open while the parent composer holds an unrelated file,
     // source selection or reply. Never borrow or clear that context.
-    mutating func revise(_ target: UUID) -> Worker? {
+    mutating func revise(_ target: UUID, reviewedBytes: Int? = nil) -> Worker? {
         let draft = reply(to: target)
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard let i = turns.firstIndex(where: { $0.workers.contains { $0.id == target } }),
@@ -503,7 +503,8 @@ struct Channel: Codable, Identifiable {
         if !revised.answer.isEmpty {
             let stamp = RevisionStamp(
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
-                phase: revised.phase, requestModel: revised.requestModel)
+                phase: revised.phase, requestModel: revised.requestModel,
+                reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil })
             revised.revisions = (revised.revisions ?? []) + [stamp]
         } else if revised.requestModel != nil || revised.responseStarted != nil {
             // There are no words to archive, but the replaced request may
@@ -656,11 +657,11 @@ struct Channel: Codable, Identifiable {
         if let role = worker.role { input.append(["role": "developer", "content": role]) }
         // Keep the most recent available answer beside the instruction it answered.
         // Never attribute an interrupted revision's output to a later correction.
-        let position = (worker.answerPositions ?? worker.legacyPositions).last
+        let prior = worker.priorContextAnswer
         for (index, instruction) in worker.instructions.enumerated() {
             input.append(["role": "user", "content": instruction])
-            if index == position, let previous = worker.previous.last {
-                input.append(["role": "assistant", "content": String(previous.prefix(6000))])
+            if let prior, index == prior.position {
+                input.append(["role": "assistant", "content": String(prior.text.prefix(6000))])
             }
         }
         guard includingEvidence else { return input }
@@ -1925,6 +1926,27 @@ struct AccountSlot: Hashable {
 }
 
 extension Worker {
+    /// Retries and corrections without new output inherit the last reviewed
+    /// answer, even when more words arrived before the user confirmed.
+    var priorContextAnswer: (position: Int, text: String)? {
+        let positions = answerPositions ?? legacyPositions
+        guard positions.count == previous.count else { return nil }
+        for offset in previous.indices.reversed() {
+            let position = positions[offset]
+            guard instructions.indices.contains(position) else { return nil }
+            let text = previous[offset]
+            guard let limit = revisions?.last(where: { $0.offset == offset })?.reviewedBytes else {
+                return (position, text)
+            }
+            if limit == 0 { continue }
+            guard limit > 0, limit <= text.utf8.count,
+                let reviewed = String(bytes: text.utf8.prefix(limit), encoding: .utf8)
+            else { return nil }
+            return (position, reviewed)
+        }
+        return nil
+    }
+
     func stamp(beforeRevisionAt index: Int) -> RevisionStamp? {
         guard let offset = (answerPositions ?? legacyPositions).firstIndex(of: index) else { return nil }
         return revisions?.first { $0.offset == offset }

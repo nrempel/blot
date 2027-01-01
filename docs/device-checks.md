@@ -230,7 +230,7 @@ Repeat with permission denied, by returning to the original channel before compl
 
 ## Review while work continues
 
-Start a long answer with a text attachment while another question is still running. Reply to the attached task and expand **Messages in this request**. Check the visible messages, enabled brief entries, writing preference, saved file and selected model. Let both answers progress. Verify the preview remains fixed, cancel and check the draft. Open the sheet again to see the updated text. Confirm once and check that later text is retained in the previous version in Work and results. Repeat with a paused comparison and confirm each selected answer remains a separate opt-in.
+Start a long answer with a text attachment while another question is still running. Reply to the attached task and expand **Messages in this request**. Check the visible messages, enabled brief entries, writing preference, saved file and selected model. Let both answers progress. Verify the preview remains fixed, cancel and check the draft. Open the sheet again to see the updated text. Confirm once and check that later text is retained in the previous version in Work and results. Interrupt the correction and relaunch. Expand **Text that arrived after review** in the original thread. Check that this extra text stays out of **Messages in this request** during retry, including when you choose **End**. Cancel without sending. Repeat with a paused comparison and confirm each selected answer remains a separate opt-in.
 
 ## Find a passage in an earlier answer
 
