@@ -1014,3 +1014,9 @@ Swift suite, strict lint, parsing and project checks passed. Tests cover older v
 A Debug private invitation can explicitly allow screen selection on a single immediate public read. The phone must opt in too. Networkless Chromium waits up to four minutes. Scroll commands are bound to one revision of one job. Handing back resumes text extraction with the selected image. The screen and short reading aid stay out of model inputs. The paired host still needs manual setup. This provides no signed-in interaction, hosted computer or AI browser control.
 
 Verified the Swift client across process exits with local HTTPS, real public Wikipedia and IANA reads and two rootless Chromium containers. A sibling finished while the first was paused. The same container and screen survived listener restart. The host rejected a read key, sibling key and stale handback. The selected image survived completion and a separate Swift invocation attached the page. Inspected the public captures and adjusted the starting position to skip site navigation. Portable checks, strict formatting, offline host controls and local transport suites passed. Physical pairing and the native controls still need the [device check](device-checks.md#choose-a-screen-while-a-second-job-runs).
+
+## Find a paused browser from another channel
+
+A confirmed pause appears in **Needs you** with the public URL. Once the pause time passes, the item asks to check status until the host confirms an outcome. The route only opens its original channel. It grants no control and disappears for a different owner or a pending stop.
+
+[Portable CI for the browser controls](https://github.com/nrempel/blot/actions/runs/53079066213) passed. Local scripts/test.sh and strict formatting passed with new checks for attention routing, expiry, wrong account, stop, read-only recovery, absent consent and attempts to combine inspection with scheduled work.

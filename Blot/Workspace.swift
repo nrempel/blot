@@ -1514,6 +1514,7 @@ struct AttentionItem: Identifiable {
             switch self {
             case .browser(_, let id):
                 return channel.browserIssue(owner: workspace.owner)?.job.id == id
+                    || channel.pausedBrowser(owner: workspace.owner)?.id == id
             case .repository(_, let id, let stage):
                 guard let check = channel.repositoryCheck, check.id == id, check.stage == stage,
                     channel.selection == nil
@@ -1578,6 +1579,17 @@ extension Workspace {
         var result: [AttentionItem] = []
         var active: [ActiveAssignment] = []
         for channel in channels {
+            if let job = channel.pausedBrowser(owner: owner), let progress = channel.snapshotProgress,
+                let screen = progress.screen
+            {
+                result.append(
+                    AttentionItem(
+                        id: .browser(channel: channel.id, job: job.id),
+                        channel: channel.name, archived: channel.archived == true,
+                        title: screen.allows(.finish, now: now)
+                            ? "Choose a browser screen" : "Check browser status",
+                        detail: job.address, kind: .blocked, date: progress.confirmed))
+            }
             if let failure = channel.browserIssue(owner: owner) {
                 result.append(
                     AttentionItem(
@@ -1890,6 +1902,13 @@ struct SnapshotFailure: Codable, Equatable {
 }
 
 extension Channel {
+    func pausedBrowser(owner: UUID?) -> SnapshotJob? {
+        guard let job = snapshotJob, job.channel == id, job.owner == owner, job.inspection == true,
+            snapshotProgress?.screen != nil, snapshotStopPending == nil
+        else { return nil }
+        return job
+    }
+
     func browserIssue(owner: UUID?) -> SnapshotFailure? {
         guard let failure = snapshotFailure, failure.reason != .interrupted,
             failure.job.channel == id, failure.job.owner == owner, snapshotJob == nil

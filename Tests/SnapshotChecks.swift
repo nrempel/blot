@@ -66,6 +66,7 @@ import Foundation
     rejects { _ = try choice.request(.start, job: articleJob) }
     let start = try selected.request(.start, job: articleJob)
     assert(start.httpBody == Data(article.utf8))
+    try checkBrowserControl(selected, job: articleJob, now: now)
     var later = articleJob
     let due = Int(now.timeIntervalSince1970) + 3600
     later.scheduledFor = due
@@ -587,4 +588,49 @@ import Foundation
         print("ready", file.source!.address)
     default: throw Problem.invalid
     }
+}
+
+@MainActor private func checkBrowserControl(_ grant: LocalBrowserGrant, job: SnapshotJob, now: Date) throws {
+    var inspection = job
+    inspection.inspection = true
+    rejects { _ = try grant.request(.start, job: inspection) }
+    var enabled = grant
+    enabled.allowInspection = true
+    let start = try enabled.request(.start, job: inspection)
+    assert(start.url!.path.hasSuffix("/inspect"))
+    var scheduled = inspection
+    scheduled.scheduledFor = Int(now.timeIntervalSince1970) + 100
+    enabled.allowLater = true
+    rejects { _ = try enabled.request(.start, job: scheduled) }
+    let expiry = Int(now.timeIntervalSince1970) + 180
+    let frame = BrowserViewport(png: Data(), captured: now, offset: 0)
+    let screen = BrowserScreen(
+        excerpt: "Public page", revision: 0, down: true, expires: expiry, viewport: frame)
+    let expired = now.addingTimeInterval(200)
+    assert(!screen.allows(.finish, now: expired))
+    rejects { _ = try enabled.control(.up, screen: screen, job: inspection) }
+    rejects { _ = try enabled.control(.down, screen: screen, job: job) }
+    rejects { _ = try grant.control(.down, screen: screen, job: inspection) }
+    let saved = try LocalBrowserGrant.restore(enabled.ticket(for: inspection), for: inspection)
+    rejects { _ = try saved.control(.finish, screen: screen, job: inspection) }
+    let patch = try enabled.control(.down, screen: screen, job: inspection)
+    assert(patch.httpBody == Data("0:down".utf8))
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    store.state.owner = job.owner
+    let target = SnapshotJob(
+        id: job.id, address: job.address, channel: store.channel.id, owner: job.owner, computer: job.computer,
+        inspection: true)
+    try store.reserveSnapshot(target)
+    store.channel.snapshotProgress = SnapshotProgress(step: .inspecting(screen), confirmed: now)
+    let item = store.state.attention(at: now).first!
+    assert(item.title == "Choose a browser screen" && item.id.available(in: store.state, now: now))
+    assert(store.state.attention(at: expired).first?.title == "Check browser status")
+    store.state.owner = UUID()
+    assert(!item.id.available(in: store.state, now: now))
+    store.state.owner = target.owner
+    store.channel.snapshotStopPending = target.id
+    assert(!item.id.available(in: store.state, now: now))
+    assert(store.state.attention(at: now).isEmpty)
 }
