@@ -79,6 +79,10 @@ Hosted macOS runs should remain exceptional. Prefer scripts/test.sh (one debug c
 
 Since the hosted build, local checks cover the request loop, opt-in cross-channel selection, source-linked preferences, concurrent store cancellation, and stale Stop commands. Preference text is sent as user context. A stale Stop no longer cancels the replacement task. No further runner was dispatched for these changes. Recheck them on the next substantial native milestone. First unresolved release gate remains the real-device test in [device checks](device-checks.md).
 
+## D2 ink gallery
+
+The Debug-only gallery samples the additive ink kit without changing existing screens; its data is fictional. See [D2](design.md#d2-ink-and-glass-the-visual-system).
+
 ## Account workspace separation
 
 The account picker uses a distinct Keychain item and local archive per registration. New registrations reuse the installation host. Returning authorization validates the issuer, client and subject. A local random marker binds the registration to its history, so missing or mismatched credentials cannot silently unlock inference with a different identity. The original archive and primary Keychain key stay in place. A switch interrupts work only after the new account has been validated.
