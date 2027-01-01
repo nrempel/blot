@@ -1742,7 +1742,10 @@ final class Store: ObservableObject {
         if let stop { repositoryJobs.removeValue(forKey: stop)?.cancel() }
     }
 
-    func applyTiming(_ proposal: CheckTiming, now: Date = .now, calendar: Calendar = .current) throws {
+    func applyTiming(
+        _ proposal: CheckTiming, now: Date = .now, calendar: Calendar = .current,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws {
         let permission = proposal.permission
         guard !locked, !tour, !sourceTour, !testingDrafts, !identityMismatch, !away,
             channel.id == proposal.channel, channel.onReturn == permission, channel.archived != true,
@@ -1752,6 +1755,13 @@ final class Store: ObservableObject {
         else { throw Problem("The check changed. Review its timing again.") }
         var next = state
         switch proposal.action {
+        case .once(let previous):
+            guard canChangeDraft, let command = proposal.draft else { throw Problem.invalid }
+            let source = try previous.history(permission.repo, now: now)
+            try startRepositoryCheck(
+                source, in: proposal.channel, automatic: nil,
+                command: command, read: read)
+            return
         case .pause(let date):
             guard date > now else { throw Problem("Choose a future date.") }
             next.channels[index].onReturn?.pausedUntil = date
@@ -1941,6 +1951,7 @@ final class Store: ObservableObject {
             permission: ReturnCheck, prior: Channel.ReviewContinuation, date: Date, background: Bool
         )?,
         replacing: RepositoryCheck? = nil,
+        command: String? = nil,
         question: DraftToSave? = nil,
         read: @escaping PublicHistory.Read
     ) throws {
@@ -1956,6 +1967,10 @@ final class Store: ObservableObject {
         var check = RepositoryCheck(id: UUID(), repo: source.repo, window: source.window, range: source.range)
         var next = state
         check.questionID = replacing?.questionID
+        if let command {
+            guard next.channels[index].draft == command else { throw Problem.invalid }
+            next.channels[index].draft = ""
+        }
         if let question {
             guard automatic == nil, replacing == nil, canChangeDraft,
                 next.channels[index].makeRoom(saving: question, owner: state.owner),
@@ -2041,7 +2056,7 @@ final class Store: ObservableObject {
                 check.rows = result.rows
                 check.incomplete = result.incomplete
                 // A partial commit read can be caused by rate limiting. Stop there.
-                if automatic != nil || replacing != nil {
+                if automatic != nil || replacing != nil || command != nil {
                     guard let origin = state.channels.first(where: { $0.id == destination }) else { return }
                     check.rows = origin.comparingCommits(
                         result.rows, for: source.repo, now: automatic?.date ?? .now)

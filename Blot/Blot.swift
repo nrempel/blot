@@ -91,6 +91,7 @@ struct BlotApp: App {
     static func apply(_ proposal: CheckTiming, to store: Store) {
         do {
             try store.applyTiming(proposal)
+            if case .once = proposal.action { return }
             schedule(store)
         } catch { store.issue = error.localizedDescription }
     }
@@ -881,7 +882,10 @@ struct Conversation: View {
     private var sendLabel: String {
         if channel.requestsStop { return "Stop task" }
         if store.weeklyRevisit != nil { return "Review weekly reminder" }
-        if channel.timingProposal() != nil { return "Review automatic checks" }
+        if let proposal = channel.timingProposal() {
+            if case .once = proposal.action { return "Review one-time public check" }
+            return "Review automatic checks"
+        }
         return channel.needsFollowUpReview ? "Review draft" : (ready ? "Send" : store.accountStatus.action)
     }
 
@@ -1288,6 +1292,7 @@ struct Conversation: View {
 extension CheckTiming {
     fileprivate var label: String {
         switch action {
+        case .once: "Check now"
         case .pause: "Pause checks"
         case .resume: "Resume checks"
         case .stop: "Stop checks"
@@ -1296,6 +1301,7 @@ extension CheckTiming {
 
     fileprivate var prompt: String {
         switch action {
+        case .once: "Check public commits once?"
         case .pause(let date): "Pause until " + date.formatted(date: .long, time: .omitted) + "?"
         case .resume: "Resume automatic checks?"
         case .stop: "Stop automatic checks?"
@@ -1305,6 +1311,12 @@ extension CheckTiming {
     fileprivate var explanation: String {
         let detail: String
         switch action {
+        case .once(let previous):
+            let start = previous.through.formatted(date: .abbreviated, time: .shortened)
+            let end = previous.nextReviewedStart?.formatted(date: .abbreviated, time: .shortened) ?? "now"
+            detail =
+                "GitHub receives the repository name and dates. Read up to 40 public commits from "
+                + start + " to " + end + ". Your schedule and any pause stay the same."
         case .pause(let date):
             detail =
                 "Automatic reads pause until "

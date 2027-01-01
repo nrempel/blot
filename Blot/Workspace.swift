@@ -2558,6 +2558,7 @@ extension Workspace {
 
 struct CheckTiming: Equatable {
     enum Action: Equatable {
+        case once(Channel.ReviewContinuation)
         case pause(Date)
         case resume, stop
     }
@@ -2578,6 +2579,13 @@ extension Channel {
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
         let action: CheckTiming.Action
         switch phrase {
+        case "run it now", "check now", "check this repository now":
+            guard repositoryCheck == nil, additionalReferences?.isEmpty != false,
+                let previous = nextReview(for: permission.repo, now: now),
+                let source = try? previous.history(permission.repo, now: now),
+                source.window.end > previous.through
+            else { return nil }
+            action = .once(previous)
         case "stop these reports", "stop automatic checks", "stop checking this repository": action = .stop
         case "resume checks", "resume automatic checks":
             guard let until = permission.pausedUntil, until > now else { return nil }

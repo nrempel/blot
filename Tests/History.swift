@@ -645,6 +645,22 @@ extension HistoryChecks {
         print("Local review saved", rows.count, "live commits without a model response")
         store.setCheckOnReturn(true, repo: repo, in: origin, now: now)
         guard let permission = store.channel.onReturn else { throw Problem.invalid }
+        store.channel.draft = "Run it now"
+        guard let once = store.channel.timingProposal(now: now) else { throw Problem.invalid }
+        try store.applyTiming(once, now: now)
+        let limit = Date().addingTimeInterval(120)
+        while store.channel.repositoryCheck?.active == true {
+            guard Date() < limit else { throw Problem.invalid }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let manual = store.channel.repositoryCheck, manual.stage == .ready,
+            let changes = manual.rows, changes.allSatisfy({ $0.pulls == nil }),
+            store.channel.draft.isEmpty, store.channel.onReturn == permission,
+            store.channel.turns.isEmpty, store.channel.selection == nil
+        else { throw Problem(store.channel.repositoryCheck?.message ?? "No one-time check result") }
+        print("Live one-time check read", changes.count, "commits without changing automatic checks")
+        store.endRepositoryCheck(manual.id, discard: true)
+        store.channel.draft = "Unsent"
         store.setWorkspaceReturn(true, permission: permission, in: origin)
         store.setBackgroundCheck(true, permission: store.channel.onReturn!, in: origin)
         var notices = [CheckAlert.Notice]()
@@ -1109,6 +1125,48 @@ extension HistoryChecks {
         let restored = Store(localFolder: root)
         assert(restored.channel.draft.isEmpty && restored.nextPublicRefresh(at: saturday) == monday)
         assert(restored.channel.onReturn?.attempted == nil)
+        let paused = restored.channel.onReturn!
+        restored.channel.draft = "Run it now."
+        let once = restored.channel.timingProposal(now: saturday, calendar: calendar)!
+        guard case .once(let previous) = once.action else { throw Problem.invalid }
+        assert(previous.through == history.window.end)
+        restored.channel.draft = "Run it now and post it"
+        assert(restored.channel.timingProposal(now: saturday, calendar: calendar) == nil)
+        rejects { try restored.applyTiming(once, now: saturday, calendar: calendar) }
+        restored.channel.draft = once.draft!
+        let original = restored.channel.turns
+        restored.channel.turns = []
+        rejects { try restored.applyTiming(once, now: saturday, calendar: calendar) }
+        restored.channel.turns = original
+        var requests = 0
+        try restored.applyTiming(once, now: saturday, calendar: calendar) { request in
+            requests += 1
+            let url = request.url!
+            assert(url.path == "/repos/example/project/commits")
+            let row: [String: Any] = [
+                "sha": String(repeating: "b", count: 40), "commit": ["message": "A change"],
+            ]
+            return (
+                try JSONSerialization.data(withJSONObject: [row]),
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        assert(restored.channel.draft.isEmpty && restored.channel.onReturn == paused)
+        rejects { try restored.applyTiming(once, now: saturday, calendar: calendar) }
+        while restored.channel.repositoryCheck?.active == true { await Task.yield() }
+        let checked = Store(localFolder: root)
+        guard let result = checked.channel.repositoryCheck, result.stage == .ready else {
+            throw Problem.invalid
+        }
+        assert(requests == 1 && result.rows?.count == 1 && result.rows?.first?.pulls == nil)
+        assert(
+            result.window.start == history.window.end.addingTimeInterval(-1) && result.window.end == saturday)
+        assert(
+            checked.channel.draft.isEmpty && checked.channel.onReturn == paused
+                && checked.channel.selection == nil)
+        assert(checked.channel.turns == original && checked.channel.commitChecks == nil)
+        restored.endRepositoryCheck(result.id, discard: true)
+        print("Run it now checks only public commits once, preserving the pause and review boundary")
         let early: PublicHistory.Read = { _ in fatalError("Read before the agreed day") }
         restored.checkOnReturn(now: saturday, read: early)
         await restored.refreshPublicHistory(
