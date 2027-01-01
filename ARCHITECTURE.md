@@ -71,7 +71,15 @@ Give each task one execution owner. Cloud sync is neither a distributed lock nor
 
 Keep the assistant responsive while workers run. Persist checkpoints, cap retries and delegation depth, and provide cancellation. A suspended iPhone cannot reliably serve tool calls or run a scheduler. Pause device-only steps until available. Treat push notifications as hints and reconcile from durable state on return.
 
-For later managed workers or a paired Mac, verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention. Confirm real work completes with the client terminated before claiming it. The [delegation decision document](docs/delegation.md) compares execution locations and proposes the first slice. None of it is enabled. A notification relay, if needed, should route verified, deduplicated events using opaque identifiers. Keep private content out of push payloads.
+For later managed workers or a paired Mac, verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention. Confirm real work completes with the client terminated before claiming it. The [delegation decision document](docs/delegation.md) compares execution locations and proposes the first slice. Delegation is not enabled in the app. Push notifications are deferred.
+
+### Bounded jobs on your Mac
+
+The [host runner](Host/README.md#run-a-bounded-job-on-your-mac) can advance a locally reviewed job without a connected phone while the Mac and runner are available. It reserves a job ID against one specification, saves atomic checkpoints and exposes a resumable event log with cursors. Public HTML is fetched from the existing allowlist and rendered in networkless, read-only Chromium containers. Evidence is untrusted and cannot change the reviewed step list. After restart, the runner checks the original container rather than launching a replacement.
+
+The only write adapter saves a job-local note. It pauses with the exact action, destination and payload; the paired phone approves that preview with a single-use token. The runner rechecks approval and expiry and records intent before writing. An unconfirmed write requires review and is never repeated. Pairing reuses the one-time invitation over private HTTPS, binds to loopback by default and does not expose a public listener.
+
+ChatGPT plan credentials stay on the iPhone. A model step leaves a pending request for the paired phone and pauses honestly when it cannot answer. There is no host inference or developer-funded fallback. This is a host-side foundation only; the app does not submit jobs, answer model requests or approve writes through it yet.
 
 ## Evidence for contributors
 

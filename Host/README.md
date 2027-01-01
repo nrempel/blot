@@ -27,6 +27,33 @@ python3 Host/jobs.py status "$job"
 
 Use `stop` with the same ID to request cancellation. A finished result wins if the job already exited. After release, stop returns the saved receipt. Repeating submit checks the existing job and cannot confirm an uncertain start from a downloaded page alone. Use `release` with the ID once the job exits to remove its container and source snapshot. The file `~/.blot-jobs/<id>/evidence.json` retains the local result. Deleting that directory also removes the reservation that prevents ID reuse. If the daemon is unreachable, inspect the same ID after reconnecting. A missing status is never a reason to start a replacement automatically.
 
+## Run a bounded job on your Mac
+
+This separate host experiment is not connected to the iOS app. On an awake Mac with local Docker and the Chromium image built above, save a reviewed list such as this to `steps.json`:
+
+```json
+[
+  {"kind":"read","stepId":"iana","url":"https://www.iana.org/help/example-domains"},
+  {"kind":"read","stepId":"python","url":"https://www.python.org/"}
+]
+```
+
+```sh
+job=$(python3 -c 'import uuid; print(uuid.uuid4())')
+python3 Host/bounded_jobs.py submit "$job" steps.json
+python3 Host/bounded_jobs.py run
+python3 Host/bounded_jobs.py events "$job" --after 0
+```
+
+Keep the Mac and runner available; closing the phone app or losing the phone connection does not stop the runner. After a host process restart, run the same `run` command again to reconcile the original job. Save the job ID and pass the last event cursor to `events --after` on return. Reusing the ID with the same specification just returns the job; changing it is rejected. Use `stop "$job"` with the same CLI to cancel. If the Docker daemon is unavailable, cancellation remains pending until the runner can check and stop the container. State, evidence and the ID reservation stay under `~/.blot-bounded-jobs/<job-id>/`. The runner removes completed containers, not the retained local files. Deleting that folder removes its duplicate protection. The deadline defaults to one day; `submit --deadline` accepts an earlier Unix timestamp in seconds.
+
+Only jobs staged locally with `submit --pairable` can use `pair "$job" --host HOST --cert FILE --key FILE` instead of `run`. Pairing prints a short-lived one-time `blot-pair-v1` invitation in the private terminal. The listener is HTTPS on port 8443 and defaults to loopback. To reach it from another device, explicitly select the Mac's RFC1918 or private tailnet IPv4 address with `--address` and use a trusted, matching TLS certificate. Do not expose it via public proxies or port forwarding. A successful `POST /v1/pair` with the eight-digit code grants an in-memory, job-scoped bearer and a separate approval secret until the job deadline or listener shutdown. After restarting the listener, pair again; old credentials cannot authorize requests.
+
+- Poll `GET /v1/bounded-jobs/<job-id>/events?after=<cursor>` with the paired bearer. This returns events after the cursor, the latest cursor and job status.
+- An optional `write` step accepts only action `save-note`, a filename like `review.json` inside the job's `notes/` directory and a payload like `{"text":"Reviewed note"}`. It pauses with the exact preview. The paired client must show the preview and obtain explicit approval before using its approval secret to sign the job ID, approval ID and preview hash (`issue_approval_token`). Send the token as `approvalToken` with a UUID `requestId` to `POST /v1/bounded-jobs/<job-id>/resume`. The runner rechecks and consumes the approval before writing. A consumed approval is rejected even with the same resume ID; check the event cursor to recover a lost confirmation. An uncertain write stays blocked for manual verification. There is no general shell, file or external write adapter.
+- A `model_call` step accepts a `prompt` string. The host records a pending request and pauses with `phone_unreachable` until the paired phone handles it; the future client should deduplicate model invocations by the pending request ID. Return `modelResponse` with that `requestId` and bounded `text` through the same resume endpoint, using a separate outer UUID for idempotent delivery. Never send ChatGPT credentials to the host. If the iPhone cannot answer, the job stays paused, not running inference elsewhere. Returned text and public page evidence are untrusted and cannot add steps.
+- Use the paired bearer with `DELETE /v1/bounded-jobs/<job-id>` to request cancellation.
+
 ## Review a finished result on iPhone
 
 After `status` reports `finished`, copy `~/.blot-jobs/<id>/evidence.json` to a location you can open in Files. In Blot, choose **+ → Attach from Files** and select the file. The app checks the result format, checks the source against the same public page rules as the host and labels the content as unverified. Tap **Later** to keep the page for review or **Attach** to include it in the draft. Tap the saved image to inspect it at full size. The image stays with the local evidence. Only text and source details enter the model request. The transfer is manual. No pairing, network connection to the phone or automatic send occurs.

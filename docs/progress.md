@@ -2008,6 +2008,12 @@ Documentation only. No app code, capability or provider was added or enabled.
 - `Tests/Delegation.py` checks the link, required sections, official sources and that no app source names a hosted provider. `scripts/test.sh` passed on Linux.
 - Still unverified: every provider capability and cost in practice, a phone-suitable provider authorization flow, lightweight VM isolation on a Mac, function-tool browser control on the plan route, transferring a ChatGPT credential to a person-controlled runtime, and OpenAI's position on remote runtimes. No account, key or paid service was used. No macOS build or simulator run was needed because no app file changed.
 
+## Milestone 3 bounded jobs on a user-owned Mac
+
+Added a [host-only runner](../Host/README.md#run-a-bounded-job-on-your-mac) for locally reviewed public reads, an approval-gated job-local note and model requests answered by the paired phone. Durable job IDs, cursor-based events and Docker reconciliation let the runner resume after a host restart without reissuing an uncertain write. Without the phone, inference pauses; ChatGPT plan credentials never leave the iPhone. No push, managed sandbox, developer-funded fallback or iOS wiring.
+
+Offline checks cover container reconciliation, cancellation, retry, approval replay, the unreachable-phone pause and the one-time invitation over loopback HTTPS. A real Docker run on a Mac and an app-to-host workflow remain unverified.
+
 ## Hands-on sign-in runbook and grouped device walkthrough
 
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.

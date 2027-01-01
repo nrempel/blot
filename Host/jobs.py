@@ -291,7 +291,7 @@ def scheduled(root, identifier, action="status", approved=None):
         return record
 
 
-def launch(folder, url, *, inspection=False):
+def launch(folder, url, *, inspection=False, before_container=None, create_only=False):
     document = folder / "document.html"
     try:
         document.write_bytes(fetch(url))
@@ -303,8 +303,11 @@ def launch(folder, url, *, inspection=False):
         "url": url, "id": folder.name, "fetched": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
         **({"inspection": True} if inspection else {}),
     })
+    if before_container is not None:
+        before_container()
     container = docker(
-        "run", "--detach", "--pull=never", "--name", "blot-" + folder.name,
+        *(("create",) if create_only else ("run", "--detach")),
+        "--pull=never", "--name", "blot-" + folder.name,
         "--label", LABEL + "=" + folder.name, "--network=none", "--read-only",
         "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", "10001:10001",
         "--memory=768m", "--cpus=1", "--pids-limit=180", "--shm-size=128m",
@@ -313,6 +316,8 @@ def launch(folder, url, *, inspection=False):
         "--mount", f"type=bind,source={document.resolve()},target=/document.html,readonly",
         *((INSPECTION_IMAGE, "inspect") if inspection else (IMAGE,)),
     )
+    if create_only:
+        return container
     if (folder / "claimed.json").exists() and isinstance(container, str):
         persist(folder / "browser.json", container)
     return folder.name

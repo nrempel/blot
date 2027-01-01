@@ -183,6 +183,27 @@ def serving(listener):
         thread.join()
 
 
+class PairingCodes:
+    def __init__(self, codes, expires):
+        self.codes = tuple(code.encode() for code in codes)
+        self.expires = expires
+        self.attempts = 5
+        self.claimed = set()
+        self.lock = Lock()
+
+    def claim(self, provided):
+        with self.lock:
+            if self.attempts <= 0 or time.time() >= self.expires:
+                return None
+            match = next((i for i, code in enumerate(self.codes)
+                          if secrets.compare_digest(provided, code)), None)
+            if match is None or match in self.claimed:
+                self.attempts -= 1
+                return None
+            self.claimed.add(match)
+            return match
+
+
 class ScheduledReturns:
     """Only a job accepted with both permissions extends its GET window."""
 
@@ -249,30 +270,20 @@ def sessions(root, jobs, *, private=None, on_schedule=None, allow_inspection=Fal
                 grants[-1]["independent"] = True
             if returns is not None:
                 grants[-1]["allowReturn"] = True
-    attempts = 5
-    claimed = set()
-
-    pairing = Lock()
+    pairing = PairingCodes(codes, expires)
     operations = {key: Lock() for key in selections}
     Listener, Request = transport(private)
 
     class Handler(Request):
         def do_POST(self):
-            nonlocal attempts
             if (not private or not self.direct() or self.path != "/v1/pair"
                     or self.headers.get_all("Content-Length") != ["8"]
                     or time.time() >= expires):
                 return self.reply(403)
             provided = self.rfile.read(8)
-            with pairing:
-                if self.server.closing or attempts <= 0 or time.time() >= expires:
-                    return self.reply(403)
-                match = next((i for i, code in enumerate(codes)
-                              if secrets.compare_digest(provided, code.encode())), None)
-                if match is None or match in claimed:
-                    attempts -= 1
-                    return self.reply(403)
-                claimed.add(match)
+            match = None if self.server.closing else pairing.claim(provided)
+            if match is None:
+                return self.reply(403)
             self.reply(200, grants[match])
 
         def request_job(self):

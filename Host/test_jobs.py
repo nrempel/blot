@@ -8,6 +8,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import jobs
+from test_bounded_jobs import BoundedJobs
 
 
 class Jobs(unittest.TestCase):
