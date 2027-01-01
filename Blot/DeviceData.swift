@@ -355,7 +355,11 @@ enum DeviceDataReader {
                 ]
                 if let due = item.due {
                     row["due"] = stamp(due, dayOnly: !item.dueHasTime, zone: zone)
-                    row["overdue"] = !item.completed && due < now
+                    // A reminder without a time stays due until the end of its day.
+                    var days = Calendar(identifier: .gregorian)
+                    days.timeZone = zone
+                    let deadline = item.dueHasTime ? due : days.date(byAdding: .day, value: 1, to: due) ?? due
+                    row["overdue"] = !item.completed && deadline <= now
                 }
                 return row
             }

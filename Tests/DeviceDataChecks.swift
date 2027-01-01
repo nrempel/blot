@@ -249,6 +249,20 @@ enum DeviceDataChecks {
         assert(items.count == 1 && items[0]["title"] as? String == "Pay invoice")
         assert(items[0]["overdue"] as? Bool == true && items[0]["list"] as? String == "Errands")
         assert(Set(items[0].keys) == ["title", "list", "completed", "due", "overdue"])
+
+        // A reminder with a day but no time is not overdue until that day ends.
+        let today = StaticDeviceData(
+            lists: [DeviceContainer(id: "errands", title: "Errands", account: "")],
+            reminders: [
+                DeviceReminder(title: "Post the letter", due: start, dueHasTime: false, container: "errands")
+            ])
+        let undated = DeviceDataQuery.reminders(list: nil, dueBefore: nil, includeCompleted: false)
+        for (offset, expected) in [(3600.0, false), (86400.0, true)] {
+            let read = try await DeviceDataReader.read(
+                undated, allowed: ["errands"], from: today, now: start + offset, zone: zone)
+            let row = object(read.output)["reminders"] as! [[String: Any]]
+            assert(row[0]["overdue"] as? Bool == expected)
+        }
         assert(!late.output.contains("Hidden plan") && !late.output.contains("Secret"))
         let all = DeviceDataQuery.reminders(list: "ERRANDS", dueBefore: nil, includeCompleted: true)
         let every = try await DeviceDataReader.read(
