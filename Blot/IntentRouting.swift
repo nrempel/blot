@@ -28,6 +28,10 @@ enum IntentRoute: Equatable, Sendable {
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
     case newTask
+
+    /// A new task takes over the screen: an open voice conversation ends and the composer gets focus.
+    /// The other routes leave voice paused in its own channel.
+    var startsComposing: Bool { self == .newTask }
 }
 
 enum IntentRouting {

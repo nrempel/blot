@@ -57,7 +57,7 @@
             if route == .whatNeedsMe {
                 openNeedsYou = true
             } else {
-                composing = route == .newTask
+                composing = route.startsComposing
                 openedChannel = true
             }
             return .opened

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = IntentCoordinator.shared.hub
+    @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
@@ -55,6 +56,7 @@ struct BlotApp: App {
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
+                                if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }
                                 presented = true
                             }
@@ -70,6 +72,7 @@ struct BlotApp: App {
                 }
             }
             .modifier(IntentScene(store: store))
+            .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
             await PublicRefresh.run(workspace)
@@ -630,7 +633,7 @@ struct Conversation: View {
             .sheet(item: $recurringReview) { proposal in
                 ReminderSheet(
                     id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
-                    previewOnly: false, proposal: proposal)
+                    previewOnly: store.tour, proposal: proposal)
             }
             .sheet(item: $reminderRequest) { request in
                 ReminderSheet(
@@ -668,6 +671,7 @@ struct Conversation: View {
                 path = []
                 if intents.composing {
                     intents.composing = false
+                    voiceChannel = nil
                     focused = true
                 }
             }
@@ -1461,7 +1465,7 @@ struct Conversation: View {
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
-        let reminder = store.recurringRevisit
+        let reminder = store.recurringRevisit ?? store.tourRoutine
         let schedule = channel.timingProposal()
         let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
