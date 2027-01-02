@@ -96,13 +96,15 @@ struct DocumentRoutine: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: visible ? store.channel.id : nil) { check() }
+            .task(id: visible ? store.channel.id : nil) {
+                if visible { check() }
+            }
             .onChange(of: phase) { _, _ in check() }
             .onChange(of: store.canRequest) { _, _ in check() }
     }
 
     private func check() {
-        guard visible, phase == .active, store.canRequest, !store.tour else {
+        guard phase == .active, store.canRequest, !store.tour else {
             store.settleDocuments()
             return
         }
