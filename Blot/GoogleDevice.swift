@@ -187,7 +187,7 @@ struct GoogleConsent: View {
                     Text("Blot can read")
                 } footer: {
                     Text(
-                        "Read-only. Blot can’t create, change, answer or delete events, and reads titles, times, place and organizer only."
+                        "Read-only. Blot can’t create, change, answer or delete events, and reads titles, times, place, organizer and each event’s Google Calendar link only."
                     )
                 }
                 Section {
