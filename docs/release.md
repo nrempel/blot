@@ -32,7 +32,11 @@ The Share extension uses no required-reason API, so it has no manifest of its ow
 | Notifications | All | iOS supplies the prompt. No usage text exists for it. |
 | Photos | None needed | The system picker shares only the chosen photo. |
 | Adding a calendar event | None needed | Apple's event editor handles it. |
-| Microphone, speech recognition, location, contacts | Not used | Read aloud plays audio and never records. |
+| Microphone | All | Asked after turning on dictation or tapping **Start voice**, whichever comes first. Explains that recognition happens on this iPhone and no audio is saved. |
+| Speech recognition | None needed | Dictation and voice conversations use Apple's on-device transcribers, which work without it. Don't add `SFSpeechRecognizer` without revisiting this. |
+| Location, contacts | Not used | Read aloud plays audio and never records. |
+
+The microphone text is in `Blot/Info.plist`, which both build configurations use. Audio never leaves the iPhone, so the manifest lists no audio data. Recognized text that is sent is already covered by **Other User Content**.
 
 If you add a permission, update this table, the build settings for both configurations and [privacy](privacy.md).
 
