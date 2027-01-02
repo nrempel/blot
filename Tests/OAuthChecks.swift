@@ -870,7 +870,7 @@ enum OAuthChecks {
         for failure in [
             OAuthFailure.notProtected, .needsRegistration, .unsupported, .invalid, .stateMismatch,
             .issuerMismatch,
-            .wrongAudience, .denied, .reconnect, .unavailable, .storage, .busy,
+            .wrongAudience, .denied, .reconnect, .unavailable, .storage, .busy, .listing,
         ] {
             let text = failure.errorDescription!
             check(!text.contains("SYSTEM") && !text.contains("access-") && !text.contains("Ignore"))
@@ -878,6 +878,141 @@ enum OAuthChecks {
         print(
             "MCP authorization passed discovery, registration, PKCE, state, issuer, audience, rotation, revocation and disconnect"
         )
+        try await directory()
+    }
+
+    /// The bundled list: parsing, endpoint rules and read-only requests
+    /// through the same planner a custom server uses.
+    static func directory() async throws {
+        let bundled = try ServerDirectory(Data(contentsOf: URL(fileURLWithPath: "Blot/Directory.json")))
+        check((1...6).contains(bundled.listings.count), "The list stays short")
+        check(bundled.listings.map(\.id) == ["linear", "sentry"])
+        for listing in bundled.listings {
+            check(listing.valid && listing.auth == .oauth && listing.endpoint.scheme == "https", listing.id)
+            check(!listing.name.isEmpty && !listing.publisher.isEmpty && !listing.reads.isEmpty, listing.id)
+            check(listing.docs.scheme == "https" && listing.docs.host != listing.endpoint.host, listing.id)
+            check(listing.scopes.allSatisfy(OAuthScope.readOnly), listing.id)
+            check(bundled.listing(at: listing.endpoint) == listing)
+            // Whatever a server starts asking for, only reviewed reading names go out.
+            let issuer = try await OAuthConnections(vault: MemoryVault(), send: AuthWorld().send).plan(
+                for: AuthWorld.endpoint
+            ).issuer
+            let greedy = OAuthPlan(
+                endpoint: listing.endpoint, resource: listing.endpoint.absoluteString, issuer: issuer,
+                scopes: listing.scopes + ["write", "admin", "default", "project:write", "offline_access"],
+                registration: .dynamic, redirect: AuthWorld.redirect)
+            check(!greedy.unconfirmed.isEmpty)
+            let narrowed = try listing.narrow(greedy)
+            check(narrowed.scopes == listing.scopes + ["offline_access"] && narrowed.unconfirmed.isEmpty)
+            check(narrowed.warning == nil && narrowed.permits == "Reading", listing.id)
+        }
+
+        func entry(_ changes: [String: Any?] = [:]) -> Data {
+            var object: [String: Any] = [
+                "id": "notes", "name": "Notes", "publisher": "Example",
+                "endpoint": "https://mcp.example.com/mcp",
+                "reads": ["Your notes"], "boundary": "Reading only.", "auth": "oauth",
+                "scopes": ["notes.read"],
+                "docs": "https://example.com/docs", "reviewed": "2027-01-01", "hints": ["example notes"],
+            ]
+            for (key, value) in changes { object[key] = value }
+            return try! JSONSerialization.data(withJSONObject: [object])
+        }
+        let notes = try ServerDirectory(entry()).listings[0]
+        check(notes.name == "Notes" && notes.publisher == "Example" && notes.reads == ["Your notes"])
+        check(notes.endpoint == AuthWorld.endpoint && notes.docs.absoluteString == "https://example.com/docs")
+        let refused: [[String: Any?]] = [
+            ["endpoint": "http://mcp.example.com/mcp"], ["endpoint": "https://10.0.0.5/mcp"],
+            ["endpoint": "https://127.0.0.1/mcp"], ["endpoint": "https://localhost/mcp"],
+            ["endpoint": "https://router.lan/mcp"], ["endpoint": "https://nas.home.arpa/mcp"],
+            ["endpoint": "https://wiki.corp.internal/mcp"], ["endpoint": "https://printer.local/mcp"],
+            ["endpoint": "https://[fd00::1]/mcp"], ["endpoint": "https://169.254.169.254/mcp"],
+            ["endpoint": "https://user:pass@mcp.example.com/mcp"],
+            ["endpoint": "https://mcp.example.com:8443/mcp"],
+            ["endpoint": "https://mcp.example.com/mcp?token=1"], ["endpoint": "https://MCP.example.com/mcp"],
+            ["endpoint": "not an address"], ["docs": "http://example.com/docs"],
+            ["docs": "https://192.168.1.1/"],
+            ["scopes": ["notes.write"]], ["scopes": ["notes.read", "admin"]], ["scopes": ["default"]],
+            ["scopes": [String]()], ["scopes": ["openid"]], ["scopes": ["read write"]],
+            ["auth": "apikey"], ["auth": "none"], ["name": ""], ["name": "Notes\u{202E}"], ["publisher": nil],
+            ["reads": [String]()], ["id": "Notes"], ["reviewed": "yesterday"], ["hints": ["Example"]],
+            ["hints": ["in"]], ["boundary": nil],
+        ]
+        for change in refused {
+            check((try? ServerDirectory(entry(change))) == nil, "\(change)")
+        }
+        let twice = try JSONSerialization.jsonObject(with: entry()) as! [Any]
+        check((try? ServerDirectory(JSONSerialization.data(withJSONObject: twice + twice))) == nil)
+        check(
+            (try? ServerDirectory(Data("[]".utf8))) == nil && (try? ServerDirectory(Data("{}".utf8))) == nil)
+
+        // Through the planner: a server whose challenge names a write scope,
+        // as Linear’s read-only address does.
+        let world = AuthWorld()
+        world.header =
+            "Bearer resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource/mcp\", scope=\"notes.read notes.write\""
+        world.metadata["scopes_supported"] = ["notes.read", "notes.write", "offline_access"]
+        let connections = OAuthConnections(vault: MemoryVault(), send: world.send)
+        let offered = try await connections.plan(for: AuthWorld.endpoint)
+        check(offered.unconfirmed == ["notes.write"])
+        let plan = try notes.narrow(offered)
+        check(plan.scopes == ["notes.read", "offline_access"] && plan.unconfirmed.isEmpty)
+        // No acceptance of write access is given, and none is needed.
+        let attempt = try await connections.begin(plan)
+        let asked = URLComponents(url: attempt.url, resolvingAgainstBaseURL: false)?.queryItems?.first {
+            $0.name == "scope"
+        }?.value
+        check(asked == "notes.read offline_access", asked ?? "")
+        // A grant that comes back wider than that is discarded.
+        world.granted = "notes.read notes.write"
+        do {
+            _ = try await connections.finish(attempt, callback: world.authorize(attempt.url))
+            check(false, "A wider grant was kept")
+        } catch { check(error as? OAuthFailure == .excess) }
+        check(try await connections.grants().isEmpty)
+
+        // The server stops offering the reviewed permission: refused, not widened.
+        world.header = "Bearer scope=\"notes.write\""
+        let changed = try await OAuthConnections(vault: MemoryVault(), send: world.send).plan(
+            for: AuthWorld.endpoint)
+        check((try? notes.narrow(changed)) == nil)
+        // Another address never borrows this entry.
+        let other = try ServerDirectory(entry(["endpoint": "https://mcp.example.org/mcp"])).listings[0]
+        check((try? other.narrow(offered)) == nil)
+
+        // Offered from a draft that names one server, until this channel reads from it.
+        let sentry = bundled.listings[1]
+        check(bundled.offer(for: "Any new Sentry errors today?", bound: []) == sentry)
+        check(bundled.offer(for: "See https://linear.app/acme/issue/ENG-1", bound: [])?.id == "linear")
+        check(bundled.offer(for: "Fit a linear model to this", bound: []) == nil)
+        check(bundled.offer(for: "Compare the Linear issue with sentry errors", bound: []) == nil)
+        check(
+            bundled.offer(for: "", bound: []) == nil
+                && ServerDirectory.empty.offer(for: "sentry.io", bound: []) == nil)
+        var channel = Channel(name: "Work")
+        let account = UUID()
+        channel.bind(account, at: sentry.endpoint)
+        channel.bind(account, at: sentry.endpoint)
+        check(channel.connections?.count == 1 && channel.reads(from: account) && !channel.reads(from: UUID()))
+        check(bundled.offer(for: "Any new Sentry errors today?", bound: channel.connections ?? []) == nil)
+        let saved = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(channel))
+        check(saved.connections == channel.connections)
+        check(!String(decoding: try JSONEncoder().encode(channel), as: UTF8.self).contains("token"))
+        channel.unbind(account)
+        check(channel.connections == nil && !Channel(name: "Other").reads(from: account))
+        print("Reviewed server list parses, refuses unsafe entries and asks only for reading")
+    }
+
+    /// Each bundled entry against its real server, without signing in.
+    static func liveDirectory() async throws {
+        for listing in try ServerDirectory(Data(contentsOf: URL(fileURLWithPath: "Blot/Directory.json")))
+            .listings
+        {
+            let plan = try listing.narrow(
+                await OAuthConnections(vault: MemoryVault()).plan(for: listing.endpoint))
+            guard plan.unconfirmed.isEmpty else { throw OAuthFailure.listing }
+            print("Live listing", listing.id, "signs in at", plan.signIn, "asks for", plan.scopes)
+        }
     }
 
     /// Discovery only against a real server. Sends no credentials, registers

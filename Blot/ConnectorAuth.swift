@@ -12,7 +12,7 @@ import Foundation
 /// Everything a resource or authorization server returns is untrusted.
 enum OAuthFailure: LocalizedError, Equatable {
     case notProtected, needsRegistration, unsupported, invalid, stateMismatch, issuerMismatch
-    case wrongAudience, denied, reconnect, unavailable, storage, busy, excess, moved, unconfirmed
+    case wrongAudience, denied, reconnect, unavailable, storage, busy, excess, moved, unconfirmed, listing
 
     var errorDescription: String? {
         switch self {
@@ -35,6 +35,8 @@ enum OAuthFailure: LocalizedError, Equatable {
             return "The server granted more access than Blot asked for. Blot discarded it and saved nothing."
         case .moved: return "This server now signs in somewhere else. Disconnect and add it again."
         case .unconfirmed: return "Confirm the access that can make changes before signing in."
+        case .listing:
+            return "This server’s sign-in no longer matches what was reviewed. Blot didn’t open sign-in."
         }
     }
 }

@@ -247,6 +247,7 @@ struct Conversation: View {
     @State private var docsDestination: DocsWatch?
     @State private var showDocumentation = false
     @State private var reviewSource = false
+    @State private var connecting = false
     @State private var sourceAlert: ReminderTap?
     @State private var searchConsent: SearchConsent?
     @State private var picker: TaskChoice?
@@ -551,6 +552,16 @@ struct Conversation: View {
         importSheets
             .sheet(item: $revisit, onDismiss: finishRevisit) { proposal in
                 RevisitSheet(review: proposal) { freshRepo = $0 }
+            }
+            .sheet(isPresented: $connecting) {
+                NavigationStack {
+                    ConnectionList(channel: store.channel.id)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { connecting = false }
+                            }
+                        }
+                }.environmentObject(store)
             }
             .sheet(isPresented: $reviewSource, onDismiss: finishSourceReview) {
                 if let sourceAlert,
@@ -1794,6 +1805,27 @@ struct Conversation: View {
                     Spacer()
                     Button(proposal == nil ? "Later" : "Skip check") { declined[channel.id] = repo }
                         .frame(minHeight: 44)
+                }.font(.subheadline).padding(.horizontal, 8)
+            } else if !store.tour, !store.sourceTour, store.accountStatus.identity != nil,
+                let listing = ServerDirectory.bundled.offer(
+                    for: channel.draft, bound: channel.connections ?? []),
+                declined[channel.id] != listing.id
+            {
+                // Only when the draft names a reviewed server, and only after sign-in.
+                HStack {
+                    Button {
+                        focused = false
+                        connecting = true
+                    } label: {
+                        Label("Connect " + listing.name, systemImage: "link")
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("suggested-connection")
+                    Spacer()
+                    Button {
+                        declined[channel.id] = listing.id
+                    } label: {
+                        Text("Later").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }.font(.subheadline).padding(.horizontal, 8)
             }
             if routeCorrection {

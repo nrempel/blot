@@ -182,6 +182,8 @@ struct Channel: Codable, Identifiable {
     var muteResults: Bool?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
+    /// Remote server accounts this channel may read from. See Directory.swift.
+    var connections: [ChannelConnection]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []

@@ -1068,13 +1068,13 @@ struct Details: View {
             }
             if !store.tour && !store.sourceTour {
                 Section {
-                    NavigationLink("Your servers") { ConnectionList() }.accessibilityIdentifier(
-                        "your-servers")
+                    NavigationLink("Remote servers") { ConnectionList(channel: store.channel.id) }
+                        .accessibilityIdentifier("your-servers")
                 } header: {
                     Text("Connections · Remote servers")
                 } footer: {
                     Text(
-                        "Sign in to a remote MCP server from this iPhone. Read-only, and off until you add one."
+                        "Sign in to a reviewed server from this iPhone and choose the channels that may read from it. Read-only, and off until you add one."
                     )
                 }
             }

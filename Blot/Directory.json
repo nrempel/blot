@@ -1,0 +1,28 @@
+[
+  {
+    "id": "linear",
+    "name": "Linear",
+    "publisher": "Linear",
+    "endpoint": "https://mcp.linear.app/mcp/readonly",
+    "reads": ["Issues, projects and comments in the Linear workspace you choose"],
+    "boundary": "Linear offers only reading tools at this address.",
+    "auth": "oauth",
+    "scopes": ["read"],
+    "docs": "https://linear.app/docs/mcp",
+    "reviewed": "2027-01-01",
+    "hints": ["linear.app", "linear issue", "linear issues", "linear ticket", "linear project", "in linear", "from linear"]
+  },
+  {
+    "id": "sentry",
+    "name": "Sentry",
+    "publisher": "Sentry",
+    "endpoint": "https://mcp.sentry.dev/mcp",
+    "reads": ["Issues, errors and projects in your Sentry organizations"],
+    "boundary": "Sentry also offers tools that make changes here. Blot asks only for reading permissions and hides those tools.",
+    "auth": "oauth",
+    "scopes": ["org:read", "dashboard:read", "saved_query:read"],
+    "docs": "https://docs.sentry.io/ai/mcp/",
+    "reviewed": "2027-01-01",
+    "hints": ["sentry.io", "sentry issue", "sentry issues", "sentry error", "sentry errors", "in sentry", "from sentry"]
+  }
+]

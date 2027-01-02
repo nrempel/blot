@@ -124,7 +124,9 @@ func checkMembership() throws {
         }
         assert(explicitMembership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex"])
         assert(
-            resolved.resources == ["Blot/Assets.xcassets", "Blot/PrivacyInfo.xcprivacy"],
+            resolved.resources == [
+                "Blot/Assets.xcassets", "Blot/Directory.json", "Blot/PrivacyInfo.xcprivacy",
+            ],
             "Unexpected Blot resources: \(resolved.resources)")
         for item in references(config, "buildConfigurations") {
             let settings = item["buildSettings"] as! Record

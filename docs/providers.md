@@ -132,9 +132,26 @@ This adapter handles the server’s single JSON or event-stream reply per call. 
 
 Unverified: any real authenticated server, a real OAuth grant, token refresh, revocation and two real accounts. The stub server in `Tests/ConnectorChecks.swift` covers denied access, expired and refused tokens, two accounts, hostile tool listings and output, rate limits, pagination, session expiry and disconnect during a read.
 
+## Reviewed server list
+
+`Blot/Directory.json` is a static list bundled with the app and parsed by `Blot/Directory.swift`. It is never fetched. Each entry has a name, publisher, endpoint, what it reads, how reading is kept to reading, the sign-in type, the only scopes Blot may request, a documentation link, the review date and the draft phrases that suggest it. The list loads whole or not at all: an entry with a non-HTTPS, private or otherwise unsafe endpoint, an unknown sign-in type, or a scope whose name doesn’t read as read-only makes the list empty.
+
+| Entry | Endpoint | Scopes Blot requests | Checked on 2027-01-01 |
+| --- | --- | --- | --- |
+| Linear | `https://mcp.linear.app/mcp/readonly` | `read` | [Linear’s docs](https://linear.app/docs/mcp) say this address “only ever exposes read tools”. Its protected-resource metadata lists only `read`, though its 401 challenge names `read write`. |
+| Sentry | `https://mcp.sentry.dev/mcp` | `org:read`, `dashboard:read`, `saved_query:read` | [Sentry’s docs](https://docs.sentry.io/ai/mcp/) give this address. It also has tools that change things. Blot relies on the read scopes and on hiding tools not marked read-only. |
+
+Connect opens the same consent card as a custom server and runs the same planner, then `ServerListing.narrow` cuts the request to the entry’s scopes plus sign-in plumbing such as `offline_access`. There is no switch to accept write access for a reviewed entry. If the server stops offering the reviewed scopes, Blot refuses rather than asking for more, and a token reply wider than the request is discarded as before. The same narrowing applies when someone types a reviewed address under Advanced, and on sign-in again.
+
+A finished sign-in is bound to the channel it was started from. `Channel.connections` holds only the account identifier and endpoint. Other channels don’t see the account until **Use in this channel** is turned on for them, and no other account stands in for a missing one. Disconnect removes the binding from every channel.
+
+When a signed-in person’s draft names exactly one reviewed server that this channel doesn’t read from, a **Connect** row appears above the composer and opens the same screen. The match is a local phrase check. Nothing is shown during first launch, the tour or while signed out.
+
+Unverified: a real sign-in, token exchange, refresh, revocation and tool listing for Linear or Sentry; whether either server issues a token for the narrowed scopes; every screen on a simulator or iPhone. `.build/check --live-directory` ran unauthenticated discovery for both on Linux on 2027-01-01 and produced the scopes above. Bindings are recorded but nothing reads from these servers in conversations yet. Microsoft Learn, Cloudflare Docs, Notion, Vercel, PostHog and GitHub from [the research](research/mcp-directory.md) are left out: the planner doesn’t run anonymous or device-flow sign-in, and it found no read-only scope to request for Notion, Vercel or PostHog.
+
 ## Remote MCP servers with sign-in
 
-**Channel details → Connections · Remote servers → Your servers** lets a person add a remote MCP server by HTTPS address and sign in from the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
+**Channel details → Connections · Remote servers** lists signed-in accounts, a short reviewed list with Connect, and **Advanced**, where a person adds a remote MCP server by HTTPS address. Sign-in happens on the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
 
 | Step | What Blot does |
 | --- | --- |
