@@ -43,6 +43,13 @@ struct QuietHours: Codable, Equatable, Sendable {
         if start <= end { return current >= start && current < end }
         return current >= start || current < end
     }
+
+    func reminderDelivery(after due: Date, calendar: Calendar = .current) -> Date? {
+        guard isQuiet(at: due, calendar: calendar) else { return due }
+        return calendar.nextDate(
+            after: due, matching: DateComponents(hour: endHour, minute: endMinute, second: 0),
+            matchingPolicy: .nextTime)
+    }
 }
 
 enum ProactiveAlertKind: String, Codable, Equatable, Sendable {

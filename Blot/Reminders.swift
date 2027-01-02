@@ -57,30 +57,26 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 
     static func addDueAlert(_ id: UUID, schedule: ReminderSchedule) async throws {
         let trigger = UNCalendarNotificationTrigger(dateMatching: schedule.components, repeats: false)
-        guard try await addReminder(id, trigger: trigger) else {
-            throw Problem("This time is inside quiet hours. The follow-up is still saved in Blot.")
-        }
+        try await addReminder(id, trigger: trigger)
     }
 
     fileprivate static func addReminder(
         _ id: UUID, trigger: UNCalendarNotificationTrigger, version: String? = nil
-    ) async throws -> Bool {
+    ) async throws {
         guard let next = trigger.nextTriggerDate() else {
             throw Problem("Choose a future minute in the brief.")
         }
-        guard let notification = ProactiveNotification.reminder(id: id, quietHours: quietHours, at: next)
-        else { return false }
+        let hours = quietHours
+        guard let delivery = hours.reminderDelivery(after: next),
+            let notification = ProactiveNotification.reminder(id: id, quietHours: hours, at: delivery)
+        else { throw Problem("Blot couldn’t move this alert outside quiet hours.") }
         let center = UNUserNotificationCenter.current()
         try await center.add(
             UNNotificationRequest(
                 identifier: notification.identifier, content: content(notification, version: version),
-                trigger: trigger))
+                trigger: delivery == next ? trigger : reminderTrigger(for: delivery, matching: trigger)))
         center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
-        if quietHours.isQuiet(at: next) {
-            center.removePendingNotificationRequests(withIdentifiers: [notification.identifier])
-            return false
-        }
-        return true
+        if hours != quietHours { await enforceQuietHours() }
     }
 
     static func clearCheck(_ id: UUID) {
@@ -394,11 +390,7 @@ struct ReminderSheet: View {
         do {
             if try await ReminderDelegate.requestDueAccess() {
                 guard !Task.isCancelled, available, key == SavedReminder.key(for: store) else { return }
-                let scheduled = try await ReminderDelegate.addReminder(
-                    id, trigger: pending, version: value.version)
-                if !scheduled {
-                    feedback = "Saved in Blot. This time is inside quiet hours."
-                }
+                try await ReminderDelegate.addReminder(id, trigger: pending, version: value.version)
             } else {
                 feedback = "Saved in Blot. Notifications are off."
             }
@@ -961,7 +953,10 @@ struct WeeklyStartReview: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let proposal: WeeklyStart
-    let skip: () -> Void
+
+    init(proposal: WeeklyStart, skip _: () -> Void) {
+        self.proposal = proposal
+    }
 
     private var inline: RoutineProposal {
         if let sample = proposal.sample, let result = store.proposal(for: sample.id) {

@@ -437,6 +437,18 @@ enum RoutineChecks {
             assert(hours.isQuiet(at: date, calendar: clock) == quiet)
             assert((plan(.resultReady, hours: hours, date: date) == nil) == quiet)
         }
+        for (hours, due, expected) in [
+            (overnight, at(22), at(7, day: 5)),
+            (overnight, at(0, day: 5), at(7, day: 5)),
+            (sameDay, at(13, 15), at(15, 30)),
+            (sameDay, at(15, 30), at(15, 30)),
+            (QuietHours(), at(22), at(22)),
+        ] {
+            assert(hours.reminderDelivery(after: due, calendar: clock) == expected)
+            assert(
+                ProactiveNotification.reminder(id: turn.id, quietHours: hours, at: expected, calendar: clock)
+                    != nil)
+        }
     }
 
     private static func result(in store: Store, now: Date) throws -> Turn {
@@ -574,11 +586,20 @@ enum RoutineChecks {
         let current = store.channel.onReturn!
         assert(current.background == nil && current.onAppReturn == nil)
         assert(current.alert?.notifyChanges == true && current.alert?.includeProblems == true)
-        assert(store.channel.publicNotice(owner: nil) == nil, "A notice cannot reuse an old rule")
-        store.channel.repositoryCheck?.alertID = current.alert?.id
+        assert(current.alert?.id == initial.alert?.id)
         store.channel.repositoryCheck?.stage = .ready
         assert(store.channel.publicNotice(owner: nil)?.outcome == .changes)
         assert(Store(localFolder: root).channel.onReturn?.alert == current.alert)
+
+        store.setWorkspaceReturn(true, permission: current, in: id)
+        let legacy = CheckAlert("Changed", includeProblems: true, fileUnmatched: true)!
+        try await store.setCheckAlert(legacy, permission: store.channel.onReturn!, in: id) { true }
+        store.setChannelAlerts(.whenSomethingChanges, for: id)
+        let explicit = store.channel.onReturn!
+        assert(explicit.alert?.id == legacy.id && explicit.alert?.phrase == "Changed")
+        assert(explicit.alert?.fileUnmatched == true)
+        store.setWorkspaceReturn(false, permission: explicit, in: id)
+        assert(store.channel.onReturn?.onAppReturn == nil && store.channel.onReturn?.alert == explicit.alert)
 
         let turn = Turn(
             prompt: "Question", workers: [Worker(title: "Working", instructions: [], phase: .running)])
@@ -586,8 +607,16 @@ enum RoutineChecks {
         let alert = ResultAlert(channel: store.channel, turn: turn)!
         await store.enableResultAlert(alert) { true }
         assert(store.resultAlerts[turn.id] == alert)
+        store.setChannelAlerts(.whenItNeedsMe, for: id)
+        assert(store.resultAlerts[turn.id] == alert)
+        assert(store.channel.onReturn?.alert?.id == legacy.id)
+        assert(store.channel.onReturn?.alert?.notifyChanges == false)
         store.setChannelAlerts(.inBlotOnly, for: id)
-        assert(store.resultAlerts[turn.id] == nil && store.channel.onReturn?.alert == nil)
+        assert(store.resultAlerts[turn.id] == nil)
+        assert(
+            store.channel.onReturn?.alert?.id == legacy.id
+                && store.channel.onReturn?.alert?.fileUnmatched == true)
+        assert(store.channel.onReturn?.alert?.includeProblems == nil)
         assert(store.channel.publicNotice(owner: nil) == nil && store.channelAlerts(for: id) == .inBlotOnly)
         store.channel.repositoryCheck = nil
 

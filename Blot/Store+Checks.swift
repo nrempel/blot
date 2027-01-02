@@ -267,7 +267,6 @@ extension Store {
             }
         } else {
             next.channels[index].onReturn?.background = nil
-            next.channels[index].onReturn?.alert = nil
         }
         var stop: UUID?
         if !enabled, let check = channel.repositoryCheck, check.active, check.permission == permission.id {
@@ -1112,8 +1111,8 @@ extension Store {
         var local = routineState(in: channelID)
         local.alerts = alerts
         guard saveRoutineState(local, in: channelID) else { return }
-        for alert in resultAlerts.values where alert.channel == channelID {
-            if alerts == .inBlotOnly || (alerts == .whenItNeedsMe && alert.timing == .completion) {
+        if alerts == .inBlotOnly {
+            for alert in resultAlerts.values where alert.channel == channelID {
                 cancelResultAlert(alert.id)
             }
         }

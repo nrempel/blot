@@ -484,9 +484,9 @@ struct CheckAlert: Codable, Equatable {
     let phrase: String
     // Missing on existing rules. Permission for a matching title never
     // implies permission to interrupt for an unsuccessful check.
-    let includeProblems: Bool?
+    private(set) var includeProblems: Bool?
     let fileUnmatched: Bool?
-    let notifyChanges: Bool?
+    private(set) var notifyChanges: Bool?
 
     init?(
         _ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false,
@@ -504,12 +504,14 @@ struct CheckAlert: Codable, Equatable {
     }
 
     static func forChannel(_ alerts: ChannelAlerts, preserving old: CheckAlert? = nil) -> CheckAlert? {
-        guard alerts != .inBlotOnly else { return nil }
         let changes = alerts.allows(kind: .changeDetected)
-        if old?.notifyChanges == changes, old?.includeProblems == true { return old }
-        return CheckAlert(
-            old?.phrase ?? "", includeProblems: true, fileUnmatched: old?.fileUnmatched == true,
-            notifyChanges: changes)
+        let problems = alerts.allows(kind: .checkFailed)
+        guard var rule = old else {
+            return problems ? CheckAlert("", includeProblems: true, notifyChanges: changes) : nil
+        }
+        rule.includeProblems = problems ? true : nil
+        rule.notifyChanges = changes
+        return rule
     }
 
     struct Notice: Equatable {

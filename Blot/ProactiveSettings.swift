@@ -43,10 +43,7 @@ struct ChannelAlertsSection: View {
             }
         } footer: {
             if hours.enabled {
-                Text(
-                    "Quiet hours silence new alerts. If a reminder’s next alert falls inside, "
-                        + "Blot removes that iPhone alert. To set it again, resave the reminder."
-                )
+                Text("Quiet hours silence new alerts. Reminders due during quiet hours move to the end.")
             }
         }
         .disabled(store.identityMismatch || store.locked)
@@ -122,16 +119,29 @@ extension ReminderDelegate {
     @MainActor static func enforceQuietHours() async {
         let center = UNUserNotificationCenter.current()
         let requests = await center.pendingNotificationRequests()
-        let hours = quietHours
-        guard hours.enabled else { return }
-        let silenced = requests.compactMap { request -> String? in
-            guard let id = reminderID(request.identifier),
+        for request in requests {
+            guard reminderID(request.identifier) != nil,
                 let trigger = request.trigger as? UNCalendarNotificationTrigger,
                 let date = trigger.nextTriggerDate(),
-                ProactiveNotification.reminder(id: id, quietHours: hours, at: date) == nil
-            else { return nil }
-            return request.identifier
+                let delivery = quietHours.reminderDelivery(after: date), delivery != date
+            else { continue }
+            do {
+                try await center.add(
+                    UNNotificationRequest(
+                        identifier: request.identifier, content: request.content,
+                        trigger: reminderTrigger(for: delivery, matching: trigger)))
+            } catch {
+                center.removePendingNotificationRequests(withIdentifiers: [request.identifier])
+            }
         }
-        center.removePendingNotificationRequests(withIdentifiers: silenced)
+    }
+
+    static func reminderTrigger(for date: Date, matching original: UNCalendarNotificationTrigger)
+        -> UNCalendarNotificationTrigger
+    {
+        let frequency = ReminderSchedule.Frequency(
+            repeats: original.repeats, components: original.dateComponents)
+        let schedule = ReminderSchedule(date: date, frequency: frequency, zone: .current)
+        return UNCalendarNotificationTrigger(dateMatching: schedule.components, repeats: original.repeats)
     }
 }
