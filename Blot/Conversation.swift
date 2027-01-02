@@ -1145,12 +1145,12 @@ struct Conversation: View {
                 if let destination {
                     resolveScroll(to: destination)
                     self.destination = nil
+                } else if let id = channel.anchor {
+                    scrollToTranscript(id)
                 } else if let target = channel.target,
                     let turn = turns.first(where: { $0.workers.contains { $0.id == target } })
                 {
                     scrollToTranscript(turn.id, anchor: .bottom)
-                } else if let id = channel.anchor {
-                    scrollToTranscript(id)
                 } else {
                     position.scrollTo(edge: .bottom)
                 }
