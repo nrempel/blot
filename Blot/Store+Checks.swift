@@ -201,12 +201,18 @@ extension Store {
     }
 
     func startWeekly(_ proposal: WeeklyStart, now: Date = .now, calendar: Calendar = .current) throws {
+        try startWeekly(proposal, schedule: proposal.weekly, now: now, calendar: calendar)
+    }
+
+    private func startWeekly(_ proposal: WeeklyStart, schedule: WeeklyCheck, now: Date, calendar: Calendar)
+        throws
+    {
         guard weeklyStart(now: now, calendar: calendar) == proposal,
             let index = state.channels.firstIndex(where: { $0.id == proposal.id })
         else { throw Problem("The source, draft or time changed. Review the schedule again.") }
         var next = state
         next.channels[index].onReturn = ReturnCheck(
-            repo: proposal.repo, owner: state.owner, weekly: proposal.weekly,
+            repo: proposal.repo, owner: state.owner, weekly: schedule,
             sample: ReturnCheck.Sample(proposal.sample))
         next.channels[index].draft = ""
         guard checkpointState(next) else {
@@ -450,6 +456,16 @@ extension Store {
         }
         state = next
         if case .stop = action, let expected { docsChecks.removeValue(forKey: expected.id)?.cancel() }
+        if case .accept = action, let expected,
+            let receipt = routineState(in: id).receipts[expected.id]?.first(where: {
+                $0.date == expected.attempted
+            })
+        {
+            recordRoutineReceipt(
+                .init(
+                    id: receipt.id, date: receipt.date, outcome: .reviewed, summary: "Docs change reviewed",
+                    detail: "You accepted the updated excerpt."), routineID: expected.id, in: id)
+        }
     }
 
     @discardableResult func checkDocsOnReturn(
@@ -520,6 +536,12 @@ extension Store {
         }
         state = next
         let attempt = watch
+        let receiptID = UUID()
+        recordRoutineReceipt(
+            .init(
+                id: receiptID, date: now, outcome: .failed, summary: "Couldn't check",
+                detail: "The docs check did not complete."),
+            routineID: watch.id, in: watch.channel)
         let task = Task { [weak self] in
             defer { if !Task.isCancelled { self?.docsChecks[attempt.id] = nil } }
             guard !Task.isCancelled,
@@ -538,6 +560,18 @@ extension Store {
                 return
             }
             self.state = committed
+            let outcome: RoutineReceipt.Outcome
+            let summary: String
+            switch result {
+            case .saved: return
+            case .matched: (outcome, summary) = (.unchanged, "No changes")
+            case .changed: (outcome, summary) = (.succeeded, "Docs text changed")
+            case .missing: (outcome, summary) = (.failed, "Docs excerpt unavailable")
+            case .failed: (outcome, summary) = (.failed, "Couldn't check")
+            }
+            self.recordRoutineReceipt(
+                .init(id: receiptID, date: now, outcome: outcome, summary: summary),
+                routineID: watch.id, in: watch.channel)
         }
         docsChecks[attempt.id] = task
         return task
@@ -729,7 +763,7 @@ extension Store {
         resumeLinks: Bool = false, resumePage: Bool = false,
         reviewedPrefix: CommitCheck? = nil,
         command: String? = nil,
-        question: DraftToSave? = nil, comparePrior: Bool = false,
+        question: DraftToSave? = nil, comparePrior: Bool = false, routineTrial: Bool = false,
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
@@ -797,6 +831,7 @@ extension Store {
         clearPublicChange(replacing?.id)
         let owner = state.owner
         let id = check.id
+        let started = automatic?.date ?? .now
         repositoryJobs[id] = Task {
             defer { repositoryJobs[id] = nil }
             let checked = publicGitHubTransport(using: read)
@@ -828,6 +863,8 @@ extension Store {
                             saved.channels[i].repositoryCheck = nil
                             guard checkpointState(saved) else { return false }
                             state = saved
+                            recordRoutineReceipt(
+                                entry.receipt, routineID: automatic.permission.id, in: destination)
                             return true
                         }
                         state.channels[i].commitChecks = saved.channels[i].commitChecks
@@ -842,6 +879,22 @@ extension Store {
                     scheduleSave()
                     return false
                 }
+                if check.stage == .ready || check.stage == .failed {
+                    let outcome: RoutineReceipt.Outcome
+                    let summary: String
+                    if check.stage == .failed {
+                        (outcome, summary) = (.failed, "Couldn't check")
+                    } else if check.partial {
+                        (outcome, summary) = (.incomplete, "Partly checked")
+                    } else if check.rows?.allSatisfy({ $0.reviewedBefore == true }) == true {
+                        (outcome, summary) = (.unchanged, "No changes")
+                    } else {
+                        (outcome, summary) = (.succeeded, "Check ready to review")
+                    }
+                    recordRoutineReceipt(
+                        .init(id: id, date: started, outcome: outcome, summary: summary),
+                        routineID: automatic?.permission.id, in: destination)
+                }
                 return true
             }
             defer {
@@ -852,6 +905,13 @@ extension Store {
                     state.channels[i].repositoryCheck?.stage = .paused
                     save()
                 }
+                if check.active, owner == state.owner, !locked, !identityMismatch {
+                    recordRoutineReceipt(
+                        .init(
+                            id: id, date: started, outcome: .incomplete, summary: "Check interrupted",
+                            detail: "The check stopped before it finished."),
+                        routineID: automatic?.permission.id, in: destination)
+                }
             }
             do {
                 guard !Task.isCancelled, !identityMismatch, !away || background, state.owner == owner,
@@ -859,7 +919,8 @@ extension Store {
                         $0.id == destination && $0.repositoryCheck?.id == id && $0.archived != true
                     })
                 else { return }
-                let checkLinks = resumeLinks || (automatic == nil && replacing == nil && command == nil)
+                let checkLinks =
+                    resumeLinks || (!routineTrial && automatic == nil && replacing == nil && command == nil)
                 var limit: PublicHistory.RateLimit?
                 if !resumeLinks {
                     let result = try await source.readPages(after: check.rows ?? [], using: checked) { rows in
@@ -918,7 +979,8 @@ extension Store {
                 let origin = state.channels.first(where: { $0.id == destination }),
                 let notice = origin.publicNotice(owner: state.owner), notice.check == id,
                 notice.rule == rule.id,
-                state.selected != destination || away || (background && Self.systemBackground)
+                state.selected != destination || away || (background && Self.systemBackground),
+                allowsPublicNotice(notice, in: destination)
             else { return }
             // The person may have muted the channel or opened the review while
             // notification settings were being read. Never retry a delivery.
@@ -927,6 +989,7 @@ extension Store {
                 !Task.isCancelled && !identityMismatch && state.owner == owner
                     && state.channels.first(where: { $0.id == destination })?.publicNotice(owner: owner)
                         == notice
+                    && allowsPublicNotice(notice, in: destination)
             }
             guard pending(), state.selected != destination || away || (background && Self.systemBackground)
             else { return }
@@ -967,5 +1030,296 @@ extension Store {
             channel.repositoryCheck?.stage = .paused
         }
         save()
+    }
+}
+
+private struct RoutineLocalState: Codable {
+    var alerts: ChannelAlerts?
+    var reminders: [Routine] = []
+    var receipts: [UUID: [RoutineReceipt]] = [:]
+}
+
+extension Store {
+    private static let quietHoursKey = "Blot.Routines.QuietHours"
+
+    var quietHours: QuietHours {
+        get {
+            UserDefaults.standard.data(forKey: Self.quietHoursKey)
+                .flatMap { try? JSONDecoder().decode(QuietHours.self, from: $0) } ?? QuietHours()
+        }
+        set {
+            guard !usesFictionalIntentWorkspace,
+                let data = try? JSONEncoder().encode(newValue)
+            else { return }
+            UserDefaults.standard.set(data, forKey: Self.quietHoursKey)
+        }
+    }
+
+    private func routineKey(_ id: UUID) -> String {
+        "Blot.Routines.\(account.slot.key).\(state.owner?.uuidString ?? "local").\(id)"
+    }
+
+    private func routineState(in id: UUID) -> RoutineLocalState {
+        UserDefaults.standard.data(forKey: routineKey(id))
+            .flatMap { try? JSONDecoder().decode(RoutineLocalState.self, from: $0) } ?? RoutineLocalState()
+    }
+
+    @discardableResult private func saveRoutineState(_ local: RoutineLocalState, in id: UUID) -> Bool {
+        guard !locked, !identityMismatch, !usesFictionalIntentWorkspace,
+            state.channels.contains(where: { $0.id == id }), let data = try? JSONEncoder().encode(local)
+        else { return false }
+        UserDefaults.standard.set(data, forKey: routineKey(id))
+        return true
+    }
+
+    func channelAlerts(for channelID: UUID) -> ChannelAlerts {
+        guard !locked, !identityMismatch, let origin = state.channels.first(where: { $0.id == channelID }),
+            origin.archived != true, origin.muteResults != true
+        else { return .inBlotOnly }
+        if let saved = routineState(in: channelID).alerts { return saved }
+        guard let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo else {
+            return .inBlotOnly
+        }
+        return Routine.migrating(returnCheck: rule, channelID: channelID, muted: false).alerts
+    }
+
+    func setChannelAlerts(_ alerts: ChannelAlerts, for channelID: UUID) {
+        var local = routineState(in: channelID)
+        local.alerts = alerts
+        if saveRoutineState(local, in: channelID),
+            let notice = state.channels.first(where: { $0.id == channelID })?
+                .publicNotice(owner: state.owner), !allowsPublicNotice(notice, in: channelID)
+        {
+            clearPublicChange(notice.check)
+        }
+    }
+
+    private func allowsPublicNotice(_ notice: CheckAlert.Notice, in id: UUID) -> Bool {
+        guard !quietHours.isQuiet(at: .now) else { return false }
+        // The original title filter and failure opt-in still gate legacy notices.
+        let kind: ProactiveAlertKind = notice.outcome == .changes ? .changeDetected : .checkFailed
+        return channelAlerts(for: id).allows(kind: kind)
+    }
+
+    func routines(in channelID: UUID) -> [Routine] {
+        routines(in: channelID, pendingReminders: [])
+    }
+
+    func routines(in channelID: UUID, pendingReminders: [PendingReminder]) -> [Routine] {
+        guard !locked, !identityMismatch, let origin = state.channels.first(where: { $0.id == channelID })
+        else { return [] }
+        let local = routineState(in: channelID)
+        let muted = origin.muteResults == true || origin.archived == true
+        var routines: [Routine] = []
+        if let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo {
+            var routine = Routine.migrating(returnCheck: rule, channelID: channelID, muted: muted)
+            let logged = local.receipts[rule.id] ?? []
+            let latest = (origin.commitChecks ?? []).filter { $0.repo == rule.repo }
+                .reduce(into: [UUID: RoutineReceipt]()) { receipts, entry in
+                    if receipts[entry.id] == nil { receipts[entry.id] = entry.receipt }
+                }
+            routine.receipts = logged.filter { latest[$0.id]?.outcome != .reviewed }
+            let ids = Set(routine.receipts.map(\.id))
+            routine.receipts += latest.values.filter { !ids.contains($0.id) }
+            routines.append(routine)
+        }
+        if let watch = origin.docsWatch, watch.owner == state.owner, watch.channel == channelID {
+            var routine = Routine.migrating(docsWatch: watch, channelID: channelID, muted: muted)
+            routine.receipts = (local.receipts[watch.id] ?? routine.receipts).filter {
+                docsChecks[watch.id] == nil || $0.date != watch.attempted
+            }
+            routines.append(routine)
+        }
+        routines += local.reminders.filter { reminder in
+            guard case .reminder(_, let turnID?) = reminder.runner else { return false }
+            return origin.turns.contains(where: { $0.id == turnID })
+        }
+        let existing = Set(routines.map(\.id))
+        for row in origin.reminders(pendingReminders, now: .now) where !existing.contains(row.id) {
+            routines.append(
+                .migrating(
+                    reminder: row.schedule, channelID: channelID, title: "Reminder", draft: row.prompt,
+                    turnID: row.due == nil ? row.id : nil, id: row.id))
+        }
+        return routines.map { entry in
+            var routine = entry
+            routine.paused = routine.paused || origin.archived == true
+            if routine.receipts.isEmpty, routine.runner != .docsWatch {
+                routine.receipts = local.receipts[routine.id] ?? []
+            }
+            routine.receipts.sort { $0.date > $1.date }
+            return routine
+        }
+    }
+
+    func recordRoutineReceipt(_ receipt: RoutineReceipt, routineID: UUID?, in channelID: UUID) {
+        var local = routineState(in: channelID)
+        let key = routineID ?? channelID
+        local.receipts[key, default: []].removeAll { $0.id == receipt.id }
+        local.receipts[key, default: []].append(receipt)
+        saveRoutineState(local, in: channelID)
+    }
+
+    func resolveDeepLink(_ identifier: String, channelID: UUID? = nil, kind: ProactiveAlertKind? = nil)
+        -> ProactiveRoute
+    {
+        guard !locked, !identityMismatch else { return .unavailable }
+        let parts = identifier.split(separator: ".", maxSplits: 1)
+        guard let last = parts.last, let id = UUID(uuidString: String(last)) else { return .unavailable }
+        let prefix = parts.count == 2 ? String(parts[0]) : "reminder"
+        for origin in state.channels where channelID == nil || origin.id == channelID {
+            let channel = origin.id
+            switch prefix {
+            case "channel" where id == channel:
+                return .open(.channel(channel))
+            case "assignment", "result", "decision":
+                let decision = prefix == "decision" || kind == .needsYou
+                if let write = origin.writes?.last(where: { $0.id == id || (decision && $0.origin == id) }) {
+                    let outcome: (String, String)?
+                    switch write.phase {
+                    case .approved: outcome = ("Approved", "You approved this action. It has not been sent.")
+                    case .declined: outcome = ("Declined", "You declined this action. Nothing was sent.")
+                    case .completed: outcome = ("Completed", "The service confirmed this action.")
+                    case .notSent: outcome = ("Not sent", "The service did not complete this action.")
+                    case .withdrawn: outcome = ("Withdrawn", "This request no longer needs a decision.")
+                    case .unconfirmed: outcome = ("Unconfirmed", "The service has not confirmed the outcome.")
+                    case .pending, .sending: outcome = nil
+                    }
+                    if let (title, detail) = outcome { return .resolved(title: title, detail: detail) }
+                }
+                if let turn = origin.turns.first(where: { $0.id == id }) {
+                    if decision, turn.needsDecision == nil {
+                        return .resolved(
+                            title: "Decision resolved", detail: "This assignment no longer needs a decision.")
+                    }
+                    return .open(.assignment(channelID: channel, turnID: id))
+                }
+            case "reminder", "followUp":
+                if let item = origin.brief.first(where: { $0.reminderID == id || $0.id == id }),
+                    item.kind == .commitment
+                {
+                    if item.done {
+                        return .resolved(title: "Completed", detail: "That follow-up is already complete.")
+                    }
+                    return .open(.followUp(channelID: channel, itemID: item.id))
+                }
+                if origin.turns.contains(where: { $0.id == id }) {
+                    return .open(.assignment(channelID: channel, turnID: id))
+                }
+            case "routine", "check", "receipt":
+                if let entry = origin.commitChecks?.first(where: { $0.id == id && $0.result == .reviewed }) {
+                    return .resolved(title: entry.receipt.label, detail: "You reviewed these changes.")
+                }
+                if let check = origin.repositoryCheck, check.id == id, check.stage != .failed {
+                    return .open(.check(channelID: channel, checkID: id))
+                }
+                if prefix == "routine", let check = origin.repositoryCheck, check.permission == id,
+                    check.stage == .ready
+                {
+                    return .open(.check(channelID: channel, checkID: check.id))
+                }
+                if prefix == "routine", origin.docsWatch?.id == id, origin.docsWatch?.pending != nil {
+                    return .open(.routine(channelID: channel, routineID: id))
+                }
+                let current = routines(in: channel).first(where: { $0.id == id })
+                let stored = routineState(in: channel).receipts
+                if let receipt = origin.commitChecks?.first(where: { $0.id == id })?.receipt
+                    ?? stored.values.lazy.compactMap({ $0.first(where: { $0.id == id }) }).first
+                    ?? (kind == nil && prefix == "routine" ? nil : current?.receipts.first)
+                {
+                    return .resolved(title: receipt.label, detail: receipt.detail ?? receipt.summary)
+                }
+                if origin.repositoryCheck?.id == id, origin.repositoryCheck?.stage == .failed {
+                    return .resolved(title: "Couldn't check", detail: "The check did not complete.")
+                }
+                if current != nil { return .open(.routine(channelID: channel, routineID: id)) }
+            default: break
+            }
+        }
+        return .unavailable
+    }
+
+    func proposal(for turnID: UUID, now: Date = .now, calendar: Calendar = .current) -> RoutineProposal? {
+        guard !usesFictionalIntentWorkspace, !away, !locked, !identityMismatch,
+            let candidate = recurringRevisit, candidate.id == turnID
+        else { return nil }
+        let onlyOnChange = RoutineSummary.onlyOnChange(candidate.draft)
+        if let weekly = weeklyStart(now: now, calendar: calendar), weekly.sample == candidate.sample {
+            let routine = Routine(
+                id: turnID, channelID: channel.id, title: "Weekly public GitHub check",
+                trigger: .schedule(.init(weekly.weekly)),
+                runner: .publicGitHub(repo: weekly.repo, owner: state.owner),
+                pinnedSample: ReturnCheck.Sample(candidate.sample))
+            return RoutineProposal(routine: routine, instruction: candidate.draft, onlyOnChange: onlyOnChange)
+        }
+        let zone = candidate.timeZone ?? calendar.timeZone
+        guard let date = candidate.suggestion(after: now, zone: zone) else { return nil }
+        let routine = Routine(
+            id: turnID, channelID: channel.id, title: "Result reminder",
+            trigger: .manualReminder(.init(date: date, frequency: candidate.frequency, zone: zone)),
+            runner: .reminder(draft: "", turnID: turnID), pinnedSample: ReturnCheck.Sample(candidate.sample))
+        return RoutineProposal(routine: routine, instruction: candidate.draft, onlyOnChange: onlyOnChange)
+    }
+
+    private func validatedProposal(_ proposed: RoutineProposal, now: Date, calendar: Calendar) -> Bool {
+        guard let current = proposal(for: proposed.id, now: now, calendar: calendar) else { return false }
+        var original = proposed
+        original.routine.trigger = current.routine.trigger
+        guard original == current else { return false }
+        switch (current.routine.trigger, proposed.routine.trigger) {
+        case (.schedule, .schedule): return true
+        case (.manualReminder(let original), .manualReminder(let updated)):
+            return original.frequency == updated.frequency && updated.date > now
+        default: return false
+        }
+    }
+
+    func startProposal(_ proposed: RoutineProposal, now: Date = .now, calendar: Calendar = .current) throws {
+        guard validatedProposal(proposed, now: now, calendar: calendar) else {
+            throw Problem("The result or schedule changed. Review the proposal again.")
+        }
+        switch proposed.routine.trigger {
+        case .schedule(let timing):
+            guard let weekly = weeklyStart(now: now, calendar: calendar),
+                let schedule = timing.weekly(after: now)
+            else { throw Problem("Choose a valid time for this check.") }
+            try startWeekly(weekly, schedule: schedule, now: now, calendar: calendar)
+        case .manualReminder:
+            let id = proposed.routine.channelID
+            guard let index = state.channels.firstIndex(where: { $0.id == id }) else { throw Problem.invalid }
+            var local = routineState(in: id)
+            local.reminders.removeAll { $0.id == proposed.id }
+            local.reminders.append(proposed.routine)
+            guard saveRoutineState(local, in: id) else { throw Problem("Couldn't save the reminder.") }
+            var next = state
+            next.channels[index].draft = ""
+            if checkpointState(next) {
+                state = next
+            } else {
+                issue = "The reminder is saved in Blot. Your message couldn't be cleared."
+            }
+        default: throw Problem.invalid
+        }
+    }
+
+    @discardableResult func tryProposalOnce(
+        _ proposed: RoutineProposal, now: Date = .now, calendar: Calendar = .current,
+        read: @escaping PublicHistory.Read = { try await NoRedirect.session.data(for: $0) }
+    ) throws -> ProactiveRoute {
+        guard validatedProposal(proposed, now: now, calendar: calendar) else {
+            throw Problem("The result changed. Review the proposal again.")
+        }
+        switch proposed.routine.runner {
+        case .publicGitHub:
+            guard let weekly = weeklyStart(now: now, calendar: calendar) else { throw Problem.invalid }
+            let source = try weekly.prior.history(weekly.repo, now: now)
+            try startRepositoryCheck(
+                source, in: channel.id, automatic: nil, comparePrior: true, routineTrial: true, read: read)
+            guard let check = channel.repositoryCheck else { throw Problem.invalid }
+            return .open(.check(channelID: channel.id, checkID: check.id))
+        case .reminder:
+            return .open(.assignment(channelID: channel.id, turnID: proposed.id))
+        default: throw Problem.invalid
+        }
     }
 }

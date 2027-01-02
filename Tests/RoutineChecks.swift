@@ -1,8 +1,12 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 @MainActor
 enum RoutineChecks {
-    static func run() throws {
+    static func run() async throws {
         // Table-driven formatting preferences that must NOT be flagged as actions.
         let allowed = [
             "Only show changes customers can see. Put the screenshots first.",
@@ -247,5 +251,358 @@ enum RoutineChecks {
         let labels = expectedRawValues.map(\.0.record)
         assert(Set(labels).count == labels.count)
         print("Routine proposals stay reminders and quiet check records stay distinguishable")
+        try migrations()
+        notifications()
+        try proposalsAndLinks()
+        try await receiptSurvivesDenial()
+        print(
+            "D7 RoutineChecks passed: migration, private alerts, quiet hours, receipts, resolved links and proposals"
+        )
+    }
+
+    nonisolated private static var clock: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    nonisolated private static func at(_ hour: Int, _ minute: Int = 0, day: Int = 4) -> Date {
+        clock.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute))!
+    }
+
+    private static func migrations() throws {
+        let id = UUID()
+        let owner = UUID()
+        for change in [false, true] {
+            for failure in [false, true] {
+                let allowed: ChannelAlerts =
+                    change ? .whenSomethingChanges : (failure ? .whenItNeedsMe : .inBlotOnly)
+                assert(
+                    ChannelAlerts.migrate(muted: false, changeAlert: change, failureAlert: failure) == allowed
+                )
+                assert(
+                    ChannelAlerts.migrate(muted: true, changeAlert: change, failureAlert: failure)
+                        == .inBlotOnly)
+            }
+        }
+        var grant = ReturnCheck(repo: "example/project", owner: owner)
+        grant.alert = CheckAlert("Private filter", includeProblems: true)
+        let returning = Routine.migrating(returnCheck: grant, channelID: id, muted: false)
+        assert(returning.id == grant.id && returning.channelID == id && returning.returnPermission == grant)
+        assert(returning.runner == .publicGitHub(repo: grant.repo, owner: owner))
+        assert(returning.trigger == .onReturn && !returning.onAppReturn && !returning.backgroundRefresh)
+        assert(returning.alerts == .inBlotOnly && returning.honestCaption == "Checks when you return")
+        grant.onAppReturn = true
+        let optedIn = Routine.migrating(returnCheck: grant, channelID: id, muted: false)
+        assert(optedIn.onAppReturn && !optedIn.backgroundRefresh && optedIn.alerts == .whenSomethingChanges)
+        assert(optedIn.returnPermission == grant)
+        assert(Routine.migrating(returnCheck: grant, channelID: id, muted: true).alerts == .inBlotOnly)
+        grant.background = true
+        let background = Routine.migrating(returnCheck: grant, channelID: id, muted: true)
+        assert(background.trigger == .backgroundRefresh && background.backgroundRefresh)
+        assert(background.honestCaption == "Checks when you return, and sometimes before")
+        grant.background = nil
+        grant.onAppReturn = nil
+        grant.weekly = WeeklyCheck(weekday: 6, hour: 9, minute: 0, zone: clock.timeZone, after: at(12))!
+        let weekly = Routine.migrating(returnCheck: grant, channelID: id, muted: false)
+        assert(weekly.trigger == .schedule(.init(grant.weekly!)))
+        assert(!weekly.onAppReturn && !weekly.backgroundRefresh && weekly.alerts == .inBlotOnly)
+
+        let page = try Documentation.Review(
+            title: "Guide", url: URL(string: "https://developers.openai.com/api/docs/guides/text")!,
+            text: "A saved excerpt for comparison.")
+        var watch = DocsWatch(page.excerpts[0], channel: id, owner: owner, now: at(12))!
+        for (outcome, receipt): (DocsWatch.Outcome, RoutineReceipt.Outcome?) in [
+            (.saved, nil), (.matched, .unchanged), (.failed, .failed), (.missing, .failed),
+            (.changed(page.excerpts[0]), .succeeded),
+        ] {
+            watch.outcome = outcome
+            for enabled in [false, true] {
+                watch.onAppReturn = enabled ? true : nil
+                let docs = Routine.migrating(docsWatch: watch, channelID: id, muted: enabled)
+                assert(docs.id == watch.id && docs.runner == .docsWatch && docs.trigger == .onReturn)
+                assert(docs.onAppReturn == enabled && !docs.backgroundRefresh && docs.alerts == .inBlotOnly)
+                assert(docs.receipts.first?.outcome == receipt)
+                assert(docs.receipts.first?.date == (receipt == nil ? nil : watch.attempted))
+                assert(docs.honestCaption == "Checks when you return")
+            }
+        }
+
+        let turn = UUID()
+        let reminders = ReminderSchedule.Frequency.allCases.map { frequency in
+            Routine.migrating(
+                reminder: .init(date: at(9, day: 8), frequency: frequency, zone: clock.timeZone),
+                channelID: id, title: "Private title", draft: "Private prompt", turnID: turn)
+        }
+        for (routine, frequency) in zip(reminders, ReminderSchedule.Frequency.allCases) {
+            assert(routine.id == turn && routine.receipts.isEmpty && routine.alerts == .inBlotOnly)
+            assert(
+                routine.trigger
+                    == .manualReminder(.init(date: at(9, day: 8), frequency: frequency, zone: clock.timeZone))
+            )
+            assert(routine.runner == .reminder(draft: "Private prompt", turnID: turn))
+            assert(!routine.onAppReturn && !routine.backgroundRefresh)
+            assert(routine.honestCaption == "Opens Blot. Doesn't run by itself.")
+        }
+        let future: [Routine] = [
+            .init(
+                channelID: id, title: "Shortcut", trigger: .shortcut(identifier: "check"),
+                runner: .shortcut(identifier: "check")),
+            .init(
+                channelID: id, title: "Scheduled", trigger: .remoteSchedule(jobID: "job-1"),
+                runner: .openAIAgent(jobID: "job-1")),
+            .init(
+                channelID: id, title: "Unconfirmed", trigger: .remoteSchedule(jobID: nil),
+                runner: .openAIAgent(jobID: nil)),
+        ]
+        assert(
+            future.map(\.honestCaption) == [
+                "Runs when you start the shortcut.", "Scheduled work isn't confirmed.",
+                "Scheduled work isn't confirmed.",
+            ])
+        let local = Routine(
+            channelID: id, title: "Agent", trigger: .onReturn, runner: .openAIAgent(jobID: nil))
+        assert(local.honestCaption == "Runs while Blot is open")
+        let originals = future + reminders + [returning, weekly, local]
+        let encoded = try JSONEncoder().encode(originals)
+        let decoded = try JSONDecoder().decode([Routine].self, from: encoded)
+        assert(decoded == originals)
+    }
+
+    private static func notifications() {
+        let workers = [
+            Worker(
+                title: "Private channel", instructions: ["Private prompt"], phase: .finished,
+                answer: "Private answer"),
+            Worker(
+                title: "Other worker", instructions: ["Private prompt"], phase: .finished,
+                answer: "Another answer"),
+        ]
+        let turn = Turn(prompt: "Private prompt", workers: workers)
+        let overnight = QuietHours(enabled: true)
+        let sameDay = QuietHours(enabled: true, startHour: 13, startMinute: 15, endHour: 15, endMinute: 30)
+        func plan(
+            _ kind: ProactiveAlertKind, _ policy: ChannelAlerts = .whenSomethingChanges,
+            hours: QuietHours = QuietHours(), date: Date = at(12), cause: String? = nil,
+            seen: Set<String> = []
+        ) -> ProactiveNotification? {
+            ProactiveNotification.plan(
+                kind: kind, channelAlerts: policy, quietHours: hours, at: date, assignmentID: turn.id,
+                causeKey: cause, alreadyAlertedCauses: seen, calendar: clock)
+        }
+        let examples: [(ProactiveAlertKind, String, String, ProactiveNotification.InterruptionLevel)] = [
+            (.needsYou, "assignment", "A channel needs you.", .active),
+            (.resultReady, "assignment", "A result is ready in Blot.", .passive),
+            (.changeDetected, "routine", "Something changed in Blot.", .passive),
+            (.checkFailed, "routine", "A channel needs you.", .active),
+        ]
+        assert(
+            Set([plan(.needsYou)!.identifier, plan(.resultReady)!.identifier]) == ["assignment.\(turn.id)"])
+        for (kind, prefix, body, level) in examples {
+            let notice = plan(kind, cause: "Private cause")!
+            assert(
+                notice
+                    == .init(
+                        identifier: "\(prefix).\(turn.id)", title: "Blot", body: body,
+                        interruptionLevel: level))
+            assert(workers.allSatisfy { !notice.identifier.contains($0.id.uuidString) })
+            assert(plan(kind, .inBlotOnly, cause: "Private cause") == nil)
+            assert(
+                (plan(kind, .whenItNeedsMe, cause: "Private cause") != nil)
+                    == (kind == .needsYou || kind == .checkFailed))
+        }
+        let reminder = ProactiveNotification.reminder(
+            id: turn.id, quietHours: overnight, at: at(12), calendar: clock)
+        assert(
+            reminder
+                == .init(
+                    identifier: "reminder.\(turn.id)", title: "Blot", body: "A reminder is ready in Blot.",
+                    interruptionLevel: .active))
+        assert(
+            ProactiveNotification.reminder(id: turn.id, quietHours: overnight, at: at(22), calendar: clock)
+                == nil)
+        assert(plan(.reminderDue) == nil)
+        assert(plan(.checkFailed, cause: "offline") != nil)
+        assert(plan(.checkFailed, cause: "offline", seen: ["offline"]) == nil)
+        assert(plan(.checkFailed, cause: "expired", seen: ["offline"]) != nil)
+        assert(plan(.checkFailed) == nil)
+        for (hours, date, quiet) in [
+            (sameDay, at(13, 14), false), (sameDay, at(13, 15), true),
+            (sameDay, at(15, 29), true), (sameDay, at(15, 30), false),
+            (overnight, at(21, 59), false), (overnight, at(22), true),
+            (overnight, at(0, day: 5), true), (overnight, at(6, 59, day: 5), true),
+            (overnight, at(7, day: 5), false), (QuietHours(), at(22), false),
+        ] {
+            assert(hours.isQuiet(at: date, calendar: clock) == quiet)
+            assert((plan(.resultReady, hours: hours, date: date) == nil) == quiet)
+        }
+    }
+
+    private static func result(in store: Store, now: Date) throws -> Turn {
+        let repo = "example/project"
+        let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
+        let turn = Turn(
+            prompt: "Private prompt",
+            workers: [
+                Worker(
+                    title: "Read", instructions: ["Review"], repo: repo, phase: .finished,
+                    answer: "Private answer", coverage: history.range, limitedCoverage: false,
+                    sourceWindow: history.window)
+            ])
+        store.channel.repo = repo
+        store.channel.turns = [turn]
+        return turn
+    }
+
+    private static func proposalsAndLinks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let id = store.channel.id
+        let now = at(12)
+        assert(store.routines(in: id).isEmpty && store.routines(in: UUID()).isEmpty)
+        let turn = try result(in: store, now: now)
+        let request = "Do this every Friday, only bother me if something changed"
+        store.channel.draft = request
+        let proposal = store.proposal(for: turn.id, now: now, calendar: clock)!
+        assert(store.proposal(for: UUID(), now: now, calendar: clock) == nil)
+        assert(proposal.instruction == request && proposal.onlyOnChange)
+        assert(proposal.actions.map(\.rawValue) == ["Start", "Change time", "Try once"])
+        assert(proposal.routine.honestCaption == "Checks when you return")
+        assert(proposal.routine.alerts == .inBlotOnly && !proposal.routine.backgroundRefresh)
+        guard case .schedule(let schedule) = proposal.routine.trigger else {
+            throw Problem("Expected a weekly public GitHub check")
+        }
+        assert(
+            schedule.weekday == 6 && schedule.hour == 9 && schedule.minute == 0
+                && schedule.first == at(9, day: 8))
+        assert(proposal.changingTime(to: now, now: now, calendar: clock) == nil)
+        let changed = proposal.changingTime(to: at(14, 15, day: 8), now: now, calendar: clock)!
+        assert(
+            changed.routine.trigger
+                == .schedule(
+                    .init(
+                        WeeklyCheck(weekday: 6, hour: 14, minute: 15, zone: clock.timeZone, after: now)!)))
+        try store.startProposal(changed, now: now, calendar: clock)
+        let restored = Store(localFolder: root)
+        assert(restored.channel.onReturn?.weekly?.first == at(14, 15, day: 8))
+        assert(restored.channel.onReturn?.background == nil && restored.channel.onReturn?.alert == nil)
+        assert(restored.channel.draft.isEmpty && restored.channelAlerts(for: id) == .inBlotOnly)
+        do {
+            try store.startProposal(proposal, now: now, calendar: clock)
+            assertionFailure("A stale proposal must not start again")
+        } catch { assert(error is Problem) }
+
+        let item = BriefItem(kind: .commitment, text: "Follow up", due: now)
+        assert(store.reviseBrief(in: id, replacing: nil, with: item, now: now))
+        assert(
+            store.resolveDeepLink("reminder.\(item.reminderID)")
+                == .open(
+                    .followUp(channelID: id, itemID: item.id)))
+        var completed = item
+        completed.done = true
+        assert(store.reviseBrief(in: id, replacing: item, with: completed, now: now))
+        assert(
+            store.resolveDeepLink("reminder.\(item.reminderID)")
+                == .resolved(
+                    title: "Completed", detail: "That follow-up is already complete."))
+        let assignment = "assignment.\(turn.id)"
+        assert(
+            store.resolveDeepLink(assignment, kind: .needsYou)
+                == .resolved(
+                    title: "Decision resolved", detail: "This assignment no longer needs a decision."))
+        assert(
+            store.resolveDeepLink(assignment, kind: .resultReady)
+                == .open(
+                    .assignment(channelID: id, turnID: turn.id)))
+        assert(store.resolveDeepLink(assignment, channelID: UUID()) == .unavailable)
+        assert(store.resolveDeepLink("assignment.invalid") == .unavailable)
+
+        let reviewed = CommitCheck(
+            id: UUID(), repo: "example/project", window: DateInterval(start: at(9), end: now),
+            result: .reviewed, date: now)
+        store.channel.commitChecks = [reviewed]
+        assert(
+            store.resolveDeepLink("check.\(reviewed.id)")
+                == .resolved(
+                    title: reviewed.receipt.label, detail: "You reviewed these changes."))
+    }
+
+    private static func receiptSurvivesDenial() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let defaults = UserDefaults.standard
+        let quietKey = "Blot.Routines.QuietHours"
+        let priorHours = defaults.object(forKey: quietKey)
+        defer { defaults.set(priorHours, forKey: quietKey) }
+        store.quietHours = QuietHours()
+        let now = at(12)
+        let origin = store.channel.id
+        _ = try result(in: store, now: now)
+        store.setCheckOnReturn(true, repo: "example/project", in: origin, now: now)
+        store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: origin)
+        let filter = CheckAlert("Private filter", includeProblems: true)!
+        try await store.setCheckAlert(filter, permission: store.channel.onReturn!, in: origin) { true }
+        let permission = store.channel.onReturn!
+        assert(store.channelAlerts(for: origin) == .whenSomethingChanges)
+        assert(store.createChannel(named: "Elsewhere"))
+        let other = store.channel.id
+        var authorizations = 0
+        var deliveries = 0
+        store.checkAlertAuthorization = {
+            authorizations += 1
+            return false
+        }
+        store.postPublicChange = { _ in deliveries += 1 }
+        store.checkOnReturn(
+            now: now, includingOtherChannels: true,
+            read: { request in
+                (
+                    Data("[]".utf8),
+                    HTTPURLResponse(
+                        url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                )
+            })
+        await store.returnPass?.value
+        let unchanged = Store(localFolder: root).routines(in: origin).first { $0.id == permission.id }!
+            .receipts.first!
+        let time = now.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        assert(
+            unchanged.date == now && unchanged.isUnchanged
+                && unchanged.label == "Checked \(time). No changes.")
+        assert(authorizations == 0 && deliveries == 0)
+        assert(
+            store.resolveDeepLink("receipt.\(unchanged.id)")
+                == .resolved(
+                    title: unchanged.label, detail: unchanged.summary))
+        let tomorrow = at(12, day: 5)
+        store.checkOnReturn(
+            now: tomorrow, includingOtherChannels: true,
+            read: { request in
+                (
+                    Data(),
+                    HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: nil)!
+                )
+            })
+        await store.returnPass?.value
+        assert(authorizations == 1 && deliveries == 0 && store.channel.id == other)
+        let reopened = Store(localFolder: root)
+        let source = reopened.state.channels.first { $0.id == origin }!
+        let pending = source.repositoryCheck!
+        assert(pending.stage == .failed && source.repositoryAttention(owner: reopened.state.owner) != nil)
+        let receipts = reopened.routines(in: origin).first { $0.id == permission.id }!.receipts
+        assert(receipts.map(\.outcome) == [.failed, .unchanged])
+        let failure = receipts[0]
+        assert(failure.date == tomorrow && !failure.isUnchanged && failure.label.hasPrefix("Couldn't check"))
+        assert(!failure.label.contains("No changes"))
+        assert(
+            reopened.resolveDeepLink("check.\(pending.id)")
+                == .resolved(
+                    title: failure.label,
+                    detail: "Nothing was read. These dates stay open for the next check."))
+        let key =
+            "Blot.Routines.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(origin)"
+        defaults.removeObject(forKey: key)
     }
 }

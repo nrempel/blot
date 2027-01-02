@@ -494,19 +494,6 @@ struct BriefEditor: View {
     @State private var failed = false
     @State private var forgetting = false
     @State private var excluded: [BriefExchange] = []
-    @State private var alertAtDue = false
-    @State private var alertOnRepeat: Bool
-    @State private var scheduling = false
-    @State private var alertFailure: String?
-
-    private var canOfferAlert: Bool {
-        original == nil && item.kind == .commitment && !item.done && !store.tour && !store.sourceTour
-    }
-
-    private var alertIsLate: Bool {
-        canOfferAlert && alertAtDue
-            && Calendar.current.compare(date, to: .now, toGranularity: .minute) != .orderedDescending
-    }
 
     init(
         channelID: UUID, item: BriefItem, editing: Bool = false, draft: String? = nil,
@@ -518,7 +505,6 @@ struct BriefEditor: View {
         self.answer = answer
         _item = State(initialValue: item)
         _frequency = State(initialValue: item.recurrence?.frequency)
-        _alertOnRepeat = State(initialValue: item.alertOnRepeat == true)
         let dates = item.answerCopy == true ? [] : BriefItem.dates(in: item.text)
         let detected = dates.count == 1 ? dates.first : nil
         _date = State(initialValue: item.due ?? detected ?? Date.now.addingTimeInterval(86400))
@@ -529,38 +515,15 @@ struct BriefEditor: View {
         if date == original?.due, let existing = original?.recurrence, frequency == existing.frequency {
             return existing
         }
-        return FollowUpRecurrence(frequency, starting: date)
+        return FollowUpRecurrence(frequency, starting: date, in: original?.recurrence?.zone ?? .current)
     }
 
     @ViewBuilder private var repeatSettings: some View {
         if item.kind == .commitment, item.calendarCopy != true, original?.done != true {
-            Section {
-                Picker("Repeat", selection: $frequency) {
-                    Text("Never").tag(nil as FollowUpRecurrence.Frequency?)
-                    ForEach(FollowUpRecurrence.Frequency.allCases, id: \.self) { choice in
-                        Text(choice.rawValue).tag(Optional(choice))
-                    }
-                }
-                if let recurrence, let zone = recurrence.zone,
-                    let next = recurrence.next(after: date, now: .now)
-                {
-                    if !store.tour && !store.sourceTour {
-                        Toggle("Alert on future dates", isOn: $alertOnRepeat)
-                            .accessibilityIdentifier("alert-on-repeat")
-                    }
-                    LabeledContent("After completion") {
-                        Text(
-                            next.formatted(
-                                Date.FormatStyle(timeZone: zone).month().day().hour().minute().timeZone()))
-                    }
-                }
-            } footer: {
-                if frequency != nil {
-                    Text(
-                        alertOnRepeat
-                            ? "Each time you complete this, Blot asks iOS for one alert at the next due time. This leaves the current alert unchanged. No task runs."
-                            : "Complete this to add the next future date. Alerts and Calendar events don’t carry over. Blot won’t run a task."
-                    )
+            Picker("Repeat", selection: $frequency) {
+                Text("Once").tag(nil as FollowUpRecurrence.Frequency?)
+                ForEach(FollowUpRecurrence.Frequency.allCases, id: \.self) { choice in
+                    Text(choice.rawValue).tag(Optional(choice))
                 }
             }
         }
@@ -577,13 +540,21 @@ struct BriefEditor: View {
                         ) { kind in Text(kind.rawValue).tag(kind) }
                     }
                     TextField(
-                        item.kind == .remit ? "What should Blot look after?" : "What matters?",
+                        item.kind == .commitment
+                            ? "What"
+                            : (item.kind == .remit
+                                ? "What should Blot look after?" : "What matters?"),
                         text: $item.text, axis: .vertical
                     )
                     .lineLimit(3...10).accessibilityIdentifier("brief-text")
                     if item.text.count > 600 { Text("Use up to 600 characters.").font(.caption) }
                     if item.kind == .commitment {
-                        DatePicker("Due", selection: $date)
+                        DatePicker("When", selection: $date)
+                            .environment(\.timeZone, recurrence?.zone ?? .current)
+                        if let zone = recurrence?.zone, zone != .current {
+                            LabeledContent("Time zone", value: zone.identifier)
+                        }
+                        repeatSettings
                         if let end = item.calendarEnd {
                             if date == item.due {
                                 LabeledContent("Ends") {
@@ -597,10 +568,6 @@ struct BriefEditor: View {
                             }
                         }
                         Toggle("Completed", isOn: $item.done)
-                        if canOfferAlert {
-                            Toggle("Alert me when due", isOn: $alertAtDue)
-                                .accessibilityIdentifier("alert-at-due")
-                        }
                     }
                 } footer: {
                     if item.kind == .remit {
@@ -608,20 +575,9 @@ struct BriefEditor: View {
                             "Describe the role in your own words. What matters, what should Blot watch for, and when should it ask you?"
                         )
                     } else if item.kind == .commitment {
-                        if alertIsLate {
-                            Text("Choose a future minute or turn off the alert.")
-                        } else if canOfferAlert && alertAtDue {
-                            Text(
-                                "One alert on this iPhone. The notification says “Open Blot to revisit a request.” Blot saves the follow-up even if notifications are off."
-                            )
-                        } else {
-                            Text(
-                                "Blot highlights this a day ahead. Changing the date or completing this removes its alert."
-                            )
-                        }
+                        Text("Opens Blot. Doesn't run by itself.")
                     }
                 }
-                repeatSettings
                 if item.copiedBrief == true {
                     Label(
                         "Copied brief · Check the text before using it in replies.", systemImage: "doc.on.doc"
@@ -663,12 +619,10 @@ struct BriefEditor: View {
                     Button("Forget", role: .destructive) { forgetting = true }
                 }
             }
-            .disabled(scheduling || alertFailure != nil)
-            .interactiveDismissDisabled(scheduling)
             .navigationTitle(store.channel.name + " brief").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(scheduling)
+                    Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
@@ -677,11 +631,12 @@ struct BriefEditor: View {
                         saved.due = item.kind == .commitment ? date : nil
                         saved.done = saved.due != nil && item.done
                         saved.recurrence = recurrence
-                        saved.alertOnRepeat = recurrence != nil && alertOnRepeat ? true : nil
+                        saved.alertOnRepeat =
+                            saved.recurrence == original?.recurrence
+                            ? original?.alertOnRepeat : nil
                         commit(saved)
                     }.disabled(
-                        scheduling || alertFailure != nil || alertIsLate
-                            || item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || item.text.count > 600)
                 }
             }
@@ -692,16 +647,6 @@ struct BriefEditor: View {
                 isPresented: $forgetting, titleVisibility: .visible
             ) {
                 Button("Forget", role: .destructive) { commit(nil) }
-            }
-            .alert(
-                "Follow-up saved without an alert",
-                isPresented: Binding(
-                    get: { alertFailure != nil }, set: { if !$0 { alertFailure = nil } }
-                )
-            ) {
-                Button("OK") { dismiss() }
-            } message: {
-                Text(alertFailure ?? "")
             }
             .alert("Couldn’t update the brief", isPresented: $failed) {
                 Button("OK") {}
@@ -722,26 +667,7 @@ struct BriefEditor: View {
             failed = true
             return
         }
-        guard canOfferAlert, alertAtDue, let value else {
-            dismiss()
-            return
-        }
-        scheduling = true
-        let owner = store.state.owner
-        Task {
-            defer { scheduling = false }
-            do {
-                try await store.scheduleDueAlert(
-                    value, in: channelID, owner: owner,
-                    authorize: store.authorizeDueAlert,
-                    add: store.addDueAlert, clear: store.clearDueAlert)
-                dismiss()
-            } catch {
-                alertFailure =
-                    (error as? Problem)?.message
-                    ?? "Check notification settings and try again from the brief."
-            }
-        }
+        dismiss()
     }
 }
 

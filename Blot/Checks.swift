@@ -374,9 +374,9 @@ struct WeeklyStart: Identifiable, Equatable {
         else { return nil }
         var text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        let qualifier = ". only bother me if something changed"
-        let conditional = text.hasSuffix(qualifier)
-        if conditional { text.removeLast(qualifier.count) }
+        let instruction = RoutineSummary.stripChangeQualifier(from: text)
+        let conditional = instruction != text
+        text = instruction
         if text.hasPrefix("check every ") {
             text.removeFirst("check ".count)
             self.sample = nil
@@ -627,6 +627,19 @@ struct CommitCheck: Codable, Equatable, Identifiable {
     let date: Date
     var commits: [Evidence]?
     var filterID: UUID?
+
+    var receipt: RoutineReceipt {
+        let outcome: RoutineReceipt.Outcome
+        switch result {
+        case .reviewed: outcome = .reviewed
+        case .unchanged: outcome = .unchanged
+        case .filtered: outcome = .filtered
+        case .incomplete: outcome = .incomplete
+        case .failed: outcome = .failed
+        }
+        return RoutineReceipt(
+            id: id, date: date, outcome: outcome, summary: result.record, detail: result.recordDetail)
+    }
 }
 
 extension Channel {

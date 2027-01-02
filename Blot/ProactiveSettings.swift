@@ -1,0 +1,88 @@
+import SwiftUI
+
+struct ProactiveSettingsView: View {
+    let channel: UUID
+
+    var body: some View {
+        Form { ChannelAlertsSection(channel: channel) }
+            .navigationTitle("Alerts").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ChannelAlertsSection: View {
+    @EnvironmentObject private var store: Store
+    let channel: UUID
+    @State private var alerts = ChannelAlerts.inBlotOnly
+    @State private var hours = QuietHours()
+    @State private var notice: String?
+
+    var body: some View {
+        Section {
+            Picker("Alerts", selection: Binding(get: { alerts }, set: changeAlerts)) {
+                ForEach(ChannelAlerts.allCases, id: \.self) { choice in
+                    Text(choice.label).tag(choice)
+                }
+            }
+        } footer: {
+            Text(notice ?? "Updates and receipts stay in Blot even when notifications are off.")
+        }
+        .disabled(store.identityMismatch || store.locked)
+        Section {
+            Toggle(
+                "Quiet hours",
+                isOn: Binding(
+                    get: { hours.enabled },
+                    set: { enabled in
+                        hours.enabled = enabled
+                        store.quietHours = hours
+                    }))
+            if hours.enabled {
+                DatePicker("Start", selection: time(start: true), displayedComponents: .hourAndMinute)
+                DatePicker("End", selection: time(start: false), displayedComponents: .hourAndMinute)
+            }
+        } footer: {
+            if hours.enabled {
+                Text("Quiet hours silence new alerts on this iPhone.")
+            }
+        }
+        .disabled(store.identityMismatch || store.locked)
+        .onAppear {
+            alerts = store.channelAlerts(for: channel)
+            hours = store.quietHours
+        }
+    }
+
+    private func changeAlerts(_ selection: ChannelAlerts) {
+        store.setChannelAlerts(selection, for: channel)
+        alerts = store.channelAlerts(for: channel)
+        notice = nil
+        guard alerts == selection, selection != .inBlotOnly, !store.usesFictionalIntentWorkspace else {
+            return
+        }
+        Task {
+            let allowed = (try? await ReminderDelegate.requestDueAccess()) == true
+            guard alerts == selection, !allowed else { return }
+            notice = "Notifications are off. Your updates still appear in Blot."
+        }
+    }
+
+    private func time(start: Bool) -> Binding<Date> {
+        let calendar = Calendar.current
+        let hour = start ? hours.startHour : hours.endHour
+        let minute = start ? hours.startMinute : hours.endMinute
+        return Binding(
+            get: { calendar.date(bySettingHour: hour, minute: minute, second: 0, of: .now) ?? .now },
+            set: { value in
+                let parts = calendar.dateComponents([.hour, .minute], from: value)
+                guard let hour = parts.hour, let minute = parts.minute else { return }
+                if start {
+                    hours.startHour = hour
+                    hours.startMinute = minute
+                } else {
+                    hours.endHour = hour
+                    hours.endMinute = minute
+                }
+                store.quietHours = hours
+            })
+    }
+}
