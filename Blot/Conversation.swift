@@ -353,7 +353,7 @@ struct Conversation: View {
         case .microsoft(let channel): MicrosoftConsent(channel: channel)
         case .newChannel(let draft): ChannelFromDraft(draft: draft)
         case .page(let review): PageReviewSheet(review: review)
-        case .photo(let choice): PhotoReview(choice: choice)
+        case .photo(let choice): PhotoReview(choice: choice) { router.present(.attachment) }
         case .picker(let choice): taskPicker(choice)
         case .recurring(let proposal):
             ReminderSheet(

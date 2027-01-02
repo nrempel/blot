@@ -46,6 +46,15 @@ extension Conversation {
                             }
                         }
                     }
+                    Button("Photo library", systemImage: "photo.on.rectangle") {
+                        add {
+                            router.present(
+                                .photo(
+                                    PhotoChoice(
+                                        id: UUID(), channel: channel.id, owner: store.state.owner, image: true
+                                    )))
+                        }
+                    }
                     Button("Text from photo", systemImage: "text.viewfinder") {
                         add {
                             router.present(
@@ -64,17 +73,15 @@ extension Conversation {
                 }
             }
         }
+        let usesGitHub =
+            github.account(for: channel.id) != nil || channel.repo != nil
+            || !PublicHistory.suggestedRepos(in: channel.draft).isEmpty
+        let usesDocs = Documentation.linked(in: channel.draft)
         Section("Link or source") {
-            if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil {
-                Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
-                    add { router.present(.source()) }
-                }
-            }
-            if !store.tour && !store.sourceTour && store.canAttachPage {
-                Button("OpenAI Docs", systemImage: "book") {
-                    add { router.present(.documentation) }
-                }
-            }
+            Button("Paste a link", systemImage: "link") { add { pasteLink() } }
+                .accessibilityIdentifier("paste-link")
+            if usesGitHub { publicGitHub }
+            if usesDocs { openAIDocs }
             if let page = store.pageReview {
                 Button("Review saved page", systemImage: "globe") {
                     add { router.present(.page(page)) }
@@ -97,7 +104,9 @@ extension Conversation {
             }
         }
         Section("More") {
-            if let computers = store.computers {
+            if let computers = store.computers,
+                !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
                 KeepGoingComposerButton(computers: computers) {
                     add { computers.requestKeepGoing(channel.draft, in: channel.id) }
                 }
@@ -122,7 +131,36 @@ extension Conversation {
                     add { store.reviewDraft() }
                 }
             }
+            if !usesGitHub { publicGitHub }
+            if !usesDocs { openAIDocs }
         }
+    }
+
+    @ViewBuilder private var publicGitHub: some View {
+        if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil {
+            Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
+                add { router.present(.source()) }
+            }
+        }
+    }
+
+    @ViewBuilder private var openAIDocs: some View {
+        if !store.tour && !store.sourceTour && store.canAttachPage {
+            Button("OpenAI Docs", systemImage: "book") {
+                add { router.present(.documentation) }
+            }
+        }
+    }
+
+    /// Puts the copied link in the draft. Blot reads the page only after the question is sent and allowed.
+    private func pasteLink() {
+        let board = UIPasteboard.general
+        guard let link = Channel.webLink(board.url?.absoluteString ?? board.string) else {
+            store.issue = "There’s no link to paste. Copy a web address first, then choose Paste a link."
+            return
+        }
+        store.channel.pasteLink(link)
+        focused = true
     }
 
     @ViewBuilder private func draftActions(perform: @escaping (@escaping () -> Void) -> Void) -> some View {

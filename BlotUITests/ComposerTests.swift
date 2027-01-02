@@ -36,6 +36,41 @@ extension BlotUITests {
         XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 5))
     }
 
+    /// Developer sources stay under More until the draft names one.
+    @MainActor func testAddSheetLeadsWithPersonalSources() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--synthetic-stream-recovery", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        app.buttons["composer-add"].tap()
+        let paste = app.buttons["paste-link"]
+        keep("Add-empty", after: paste)
+        XCTAssertTrue(app.buttons["Photo library"].exists)
+        XCTAssertFalse(app.buttons["Keep going when I close Blot"].exists)
+        let github = app.buttons["Public GitHub"]
+        let more = app.staticTexts["More"]
+        for _ in 0..<6 where !(github.exists && github.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(app.buttons["OpenAI Docs"].waitForExistence(timeout: 5))
+        XCTAssertTrue(more.exists)
+        XCTAssertGreaterThan(github.frame.minY, more.frame.minY)
+        keep("Add-empty-more", after: github)
+        app.buttons["Done"].tap()
+
+        draft.tap()
+        draft.typeText("What changed in https://github.com/example/project")
+        app.buttons["composer-add"].tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !(github.exists && github.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertGreaterThan(github.frame.minY, paste.frame.minY)
+        XCTAssertLessThan(github.frame.minY, app.buttons["Earlier answer"].frame.minY)
+        keep("Add-link", after: github)
+    }
+
     @MainActor func testDraftSurvivesChannelSwitchAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()

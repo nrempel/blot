@@ -14,17 +14,18 @@ final class FakeResponsesUITests: XCTestCase {
         labelled(text, in: app.buttons.matching(identifier: "assignment"))
     }
 
-    @MainActor private func launch(_ scenario: String) throws -> XCUIApplication {
+    @MainActor private func launch(_ scenario: String, extra: [String] = []) throws -> XCUIApplication {
         continueAfterFailure = false
         let baseURL = try XCTUnwrap(
             ProcessInfo.processInfo.environment["BLOT_FAKE_RESPONSES_URL"],
             "No fake Responses server configured. Run scripts/e2e.sh from the repository.")
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = [
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            "--fake-responses", baseURL + "/s/" + scenario,
-        ]
+        app.launchArguments =
+            [
+                "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                "--fake-responses", baseURL + "/s/" + scenario,
+            ] + extra
         app.launch()
         assertBadge(in: app.staticTexts)
         XCTAssertTrue(app.buttons["send"].waitForExistence(timeout: 12), "Test model did not load")
@@ -94,6 +95,32 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(labelled("Review worker started.", in: app.staticTexts).waitForExistence(timeout: 12))
         XCTAssertTrue(app.buttons["Stop Main answer"].exists)
         XCTAssertTrue(app.buttons["Stop Independent review"].exists)
+    }
+
+    /// A row connects through its consent page and then shows its state in this channel.
+    @MainActor func testConnectorRowConnectsForThisChannel() async throws {
+        let app = try launch("streamed-answer", extra: ["--google-test-server", "--microsoft-test-server"])
+        app.buttons["details"].firstMatch.tap()
+        tap(app.staticTexts["Channel options"], in: app)
+        tap(app.buttons["channel-connections"], in: app)
+        for (name, title) in [("google", "Google Calendar"), ("microsoft", "Microsoft 365")] {
+            let row = app.buttons["connector-" + name]
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            XCTAssertTrue(row.label.contains("Connect"))
+            tap(row, in: app)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+            tap(app.buttons[name + "-sign-in"], in: app)
+            XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 12))
+            XCTAssertTrue(row.label.contains("On here"))
+            tap(row, in: app)
+            XCTAssertTrue(app.buttons[name + "-account"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons[name + "-connect"].exists)
+            app.navigationBars[title].buttons.firstMatch.tap()
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Connections-connected"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     @MainActor func testStreamedAnswer() async throws {

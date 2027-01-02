@@ -11,6 +11,9 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(found, "Missing expected content in " + name)
     }
 
+    /// A capture for local review that the exported tour doesn’t include.
+    @MainActor func keep(_ name: String, after element: XCUIElement) { capture(name, after: element) }
+
     @MainActor func testPersonalTourLight() { personalTour(dark: false) }
 
     @MainActor func testPersonalTourDark() { personalTour(dark: true) }
@@ -26,6 +29,7 @@ final class BlotUITests: XCTestCase {
         add.tap()
         XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 10))
         let github = app.buttons["Public GitHub"].staticTexts["Public GitHub"]
+        for _ in 0..<6 where !(github.exists && github.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(github.waitForExistence(timeout: 10))
         github.tap()
         let repo = app.textFields["public-repo"]

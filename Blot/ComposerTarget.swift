@@ -33,6 +33,20 @@ extension Channel {
         return recipient.title
     }
 
+    /// A copied web address, or nil when the clipboard holds anything else.
+    static func webLink(_ copied: String?) -> String? {
+        guard let text = copied?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !text.contains(where: \.isWhitespace), text.utf8.count <= 2048,
+            let url = URLComponents(string: text), ["https", "http"].contains(url.scheme?.lowercased()),
+            url.host?.isEmpty == false
+        else { return nil }
+        return text
+    }
+
+    mutating func pasteLink(_ link: String) {
+        draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + link + " "
+    }
+
     var composerSendLabel: String {
         recipientLabel.map { "Send to " + $0 } ?? "Send"
     }

@@ -14,7 +14,7 @@ struct GitHubWriteSection: View {
                 }
                 .accessibilityIdentifier("github-write")
             } header: {
-                Text("Connections · GitHub publishing")
+                Text("Publishing")
             } footer: {
                 Text(
                     "Comments and pull requests in one repository you choose. You review the exact text before anything is sent."

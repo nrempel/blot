@@ -74,122 +74,323 @@ extension OAuthConnections {
         redirect: OAuthRedirect.address(scheme: scheme))
 }
 
-/// Accounts on remote servers, the short reviewed list and, behind
-/// Advanced, a server by address. Reached from Settings. Never part of
-/// first launch.
-struct ConnectionList: View {
-    @EnvironmentObject private var store: Store
-    @State private var leftovers = [BackgroundLink]()
-    @State private var access: BackgroundAccess?
-    @State private var grants = [OAuthAccount]()
-    @State private var problem: String?
-    /// A reviewed entry, or nil inside for a server named by address.
-    @State private var setup: Setup?
-
-    private struct Setup: Identifiable {
-        let listing: ServerListing?
-        var id: String { listing?.id ?? "" }
+extension Store {
+    /// Sign-ins on remote servers. A channel’s reference to one that is gone
+    /// is dropped, never reassigned.
+    func serverAccounts() async throws -> [OAuthAccount] {
+        let found = try await OAuthConnections.device.accounts()
+        keepConnections(Set(found.map(\.id)))
+        return found
     }
+}
+
+/// Everything a channel can read, in one list: what is on this iPhone, then
+/// accounts as equal rows. The channel page and Settings show this same page
+/// for the open channel. Never part of first launch.
+struct ConnectionDirectory: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
+    @State private var grants = [OAuthAccount]()
+    @State private var page: Page?
+    @State private var setup: ServerListing?
+    @State private var problem: String?
+
+    private enum Page: Hashable {
+        case google, googleConsent, gmail, gmailConsent, microsoft, microsoftConsent, github, githubConsent
+        case server(UUID)
+    }
+
+    private var channel: Channel { store.channel }
+    /// These sign-ins belong to a ChatGPT account. Without one their page says to sign in first.
+    private var signedIn: Bool { store.state.owner != nil }
+    private var fictional: Bool { store.tour || store.sourceTour }
 
     var body: some View {
         List {
-            if let problem { Text(problem).foregroundStyle(.secondary) }
-            if !grants.isEmpty {
-                Section("Signed in") {
-                    ForEach(grants, id: \.id) { grant in
-                        NavigationLink {
-                            ConnectionDetail(id: grant.id, changed: reload)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(
-                                    ServerDirectory.bundled.listing(at: grant.endpoint)?.name
-                                        ?? grant.endpoint.host ?? ""
-                                ).font(.headline)
-                                Text(
-                                    grant.label + " · "
-                                        + (grant.connected ? "Connected · Read-only" : "Sign in again")
-                                        + (store.state.channels.contains { $0.reads(from: grant.id) }
-                                            ? " · In use" : "")
-                                )
-                                .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            BackgroundLeftovers(links: leftovers, access: access, changed: reload)
+            Text("What Blot can read in \(channel.name). Each channel has its own choices.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .listRowBackground(Color.clear).listRowInsets(
+                    .init(top: 0, leading: 4, bottom: 0, trailing: 4))
+            if !fictional, channel.archived != true { DeviceDataSettings() }
             Section {
-                ForEach(ServerDirectory.bundled.listings) { listing in
-                    Button {
-                        setup = Setup(listing: listing)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(listing.name).font(.headline).foregroundStyle(.primary)
-                                Text(listing.reads.joined(separator: ". "))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("Connect")
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("connect-" + listing.id)
-                    .accessibilityHint("Shows what Blot will ask for before any sign-in")
+                if !fictional {
+                    if store.googleConfigured { google }
+                    if store.gmailConfigured { gmail }
+                    if store.microsoftConfigured { microsoft }
                 }
+                if showsGitHub { gitHub }
+                if fictional {
+                    Text("Real server connections aren’t available in the fictional tour.")
+                } else {
+                    ForEach(ServerDirectory.bundled.listings) { server($0) }
+                }
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
             } header: {
-                Text("Reviewed servers")
+                Text(github.fictional ? "Accounts · Fictional tour" : "Accounts")
             } footer: {
-                Text(
-                    "A short list checked against each publisher’s documentation. Read-only. Blot connects from this iPhone straight to the server and you review the request before the browser opens. Blot doesn’t use these servers in conversations yet. A computer task on OpenAI reads from one only after you turn on Use in background jobs for it."
-                )
+                Text(footer)
             }
             Section {
-                NavigationLink("Advanced") { CustomServers { setup = Setup(listing: nil) } }
+                NavigationLink("Advanced") { AdvancedConnections() }
                     .accessibilityIdentifier("connections-advanced")
             }
         }
-        .navigationTitle("Your servers").navigationBarTitleDisplayMode(.inline)
-        .task { await reload() }
-        .sheet(item: $setup, onDismiss: refresh) { setup in
-            ConnectionSetup(reconnecting: nil, listing: setup.listing)
+        .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $page) { destination($0) }
+        .deferReminderNavigation(while: page != nil || setup != nil)
+        .sheet(item: $setup, onDismiss: { Task { await reload() } }) { listing in
+            ConnectionSetup(reconnecting: nil, listing: listing)
+        }
+        .task(id: store.state.owner) {
+            guard !fictional else { return }
+            await store.refreshGoogle()
+            await store.refreshMicrosoft()
+            await reload()
         }
     }
 
-    private func refresh() { Task { await reload() } }
+    private var footer: String {
+        let unused = ServerDirectory.bundled.listings.map(\.name).formatted(.list(type: .and))
+        var text =
+            "Connecting only lets Blot read. You see what it reads before you sign in, and the sign-in stays on this iPhone."
+        if !fictional, !unused.isEmpty { text += " Blot doesn’t use \(unused) in conversations yet." }
+        #if DEBUG
+            if !fictional, !store.googleConfigured || !store.microsoftConfigured || !github.configured {
+                text +=
+                    "\n\nDebug only: a provider without a client ID in this build is hidden. See docs/install.md."
+            }
+        #endif
+        return text
+    }
+
+    @ViewBuilder private func destination(_ page: Page) -> some View {
+        switch page {
+        case .google: List { GoogleConnection() }.connectorPage("Google Calendar")
+        case .googleConsent: GoogleConsent(channel: channel.id, pushed: true)
+        case .gmail:
+            List {
+                GmailConnection()
+                GoogleConnection()
+            }.connectorPage("Gmail")
+        case .gmailConsent: GmailConsent(channel: channel.id, pushed: true)
+        case .microsoft: List { MicrosoftConnection() }.connectorPage("Microsoft 365")
+        case .microsoftConsent: MicrosoftConsent(channel: channel.id, pushed: true)
+        case .github: GitHubPage()
+        case .githubConsent:
+            GitHubConnect(channel: (channel.id, channel.name), reconnecting: nil, embedded: true)
+        case .server(let id): ConnectionDetail(id: id, changed: reload)
+        }
+    }
+
+    private func named(_ username: String?) -> String? { username?.isEmpty == false ? username : nil }
+
+    private func status(_ bound: Bool, connected: Bool) -> String {
+        bound ? (connected ? "On here" : "Sign in again") : (connected ? "Off here" : "Sign in again")
+    }
+
+    private var google: some View {
+        let accounts = store.googleAccounts.filter(\.calendar)
+        let bound = accounts.first { $0.id == channel.google }
+        return ConnectorRow(
+            id: "google", name: "Google Calendar",
+            detail: named(bound?.username) ?? "Events on your calendar",
+            status: accounts.isEmpty
+                ? nil
+                : status(bound != nil, connected: bound?.connected ?? accounts.contains(where: \.connected))
+        ) { page = accounts.isEmpty && signedIn ? .googleConsent : .google }
+    }
+
+    private var gmail: some View {
+        let accounts = store.googleAccounts.filter(\.mail)
+        let bound = accounts.first { $0.id == channel.gmail }
+        return ConnectorRow(
+            id: "gmail", name: "Gmail", detail: named(bound?.username) ?? "Messages you ask about",
+            status: accounts.isEmpty
+                ? nil
+                : status(bound != nil, connected: bound?.connected ?? accounts.contains(where: \.connected))
+        ) { page = accounts.isEmpty && signedIn ? .gmailConsent : .gmail }
+    }
+
+    private var microsoft: some View {
+        let accounts = store.microsoftAccounts
+        let bound = accounts.first { $0.id == channel.microsoft }
+        return ConnectorRow(
+            id: "microsoft", name: "Microsoft 365",
+            detail: named(bound?.username) ?? "Outlook calendar and mail",
+            status: accounts.isEmpty
+                ? nil
+                : status(bound != nil, connected: bound?.connected ?? accounts.contains(where: \.connected))
+        ) { page = accounts.isEmpty && signedIn ? .microsoftConsent : .microsoft }
+    }
+
+    private var publishes: Bool { GitHubWriteAccess.device != nil && !store.tour }
+
+    /// Hidden only when there is nothing to connect, change or turn off.
+    private var showsGitHub: Bool {
+        github.configured || publishes || github.unreadable || !github.accounts.isEmpty || channel.repo != nil
+    }
+
+    private var gitHub: some View {
+        let bound = github.account(for: channel.id)
+        let fresh = github.accounts.isEmpty && channel.repo == nil && !github.unreadable
+        let status: String? =
+            github.unreadable
+            ? "Needs attention"
+            : bound?.needsReconnect == true
+                ? "Sign in again"
+                : bound != nil || channel.repo != nil || channel.writeAccess != nil
+                    ? "On here" : fresh ? nil : "Off here"
+        return ConnectorRow(
+            id: "github", name: "GitHub",
+            detail: bound.map { "@" + $0.login } ?? channel.repo ?? "Commits and pull requests",
+            status: status
+        ) { page = fresh && !publishes ? .githubConsent : .github }
+    }
+
+    @ViewBuilder private func server(_ listing: ServerListing) -> some View {
+        let accounts = grants.filter { $0.endpoint == listing.endpoint }
+        if accounts.isEmpty {
+            ConnectorRow(
+                id: listing.id, name: listing.name, detail: listing.reads.joined(separator: ". "), status: nil
+            ) { setup = listing }
+        }
+        ForEach(accounts, id: \.id) { account in
+            ConnectorRow(
+                id: listing.id, name: listing.name, detail: account.label,
+                status: status(channel.reads(from: account.id), connected: account.connected)
+            ) { page = .server(account.id) }
+        }
+    }
 
     private func reload() async {
         do {
-            grants = try await OAuthConnections.device.accounts()
+            grants = try await store.serverAccounts()
             problem = nil
-            // A reference to a sign-in that is gone is dropped, never reassigned.
-            store.keepConnections(Set(grants.map(\.id)))
         } catch { problem = error.localizedDescription }
-        // A vault whose account is gone has no other page to be shown on.
-        let known = Set(grants.map(\.id))
-        access = store.computers?.background()
-        leftovers = (await access?.links() ?? []).filter {
-            !known.contains($0.account)
+    }
+}
+
+extension View {
+    fileprivate func connectorPage(_ title: String) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The one shape every connection uses: what it is, what it reads, and
+/// either its state in this channel or the action that turns it on.
+struct ConnectorRow: View {
+    let id: String
+    let name: String
+    let detail: String
+    /// Nil until something is connected, when the row offers `action` instead.
+    let status: String?
+    var action = "Connect"
+    let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout =
+            size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        Button(action: open) {
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).foregroundStyle(.primary)
+                    Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let status {
+                    Text(status).foregroundStyle(.secondary)
+                } else {
+                    Text(action).fontWeight(.medium)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("connector-" + id)
+        .accessibilityHint(status == nil ? "Shows what Blot will read before anything is turned on" : "")
+    }
+}
+
+/// GitHub’s own accounts, this channel’s public project and publishing.
+private struct GitHubPage: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
+    @State private var connecting = false
+
+    var body: some View {
+        List {
+            if github.configured || github.unreadable || !github.accounts.isEmpty {
+                GitHubAccountsSection(connecting: $connecting)
+            }
+            if let repo = store.channel.repo {
+                Section("Public project") {
+                    Text(repo)
+                    Button("Stop using in this channel", role: .destructive) { store.detachSource() }
+                        .accessibilityIdentifier("github-detach")
+                }
+            }
+            GitHubWriteSection()
+        }
+        .connectorPage("GitHub")
+        .navigationDestination(isPresented: $connecting) {
+            GitHubConnect(
+                channel: (store.channel.id, store.channel.name), reconnecting: nil, embedded: true)
         }
     }
 }
 
-/// A server the person names by address. Nobody reviewed it.
+/// Servers the person names by address, which nobody reviewed, and any
+/// background sign-in OpenAI did not confirm deleting.
 struct CustomServers: View {
-    /// Opens the address form on the Connections screen.
-    let add: () -> Void
+    @EnvironmentObject private var store: Store
+    @State private var grants = [OAuthAccount]()
+    @State private var leftovers = [BackgroundLink]()
+    @State private var access: BackgroundAccess?
+    @State private var adding = false
+    @State private var problem: String?
 
     var body: some View {
-        List {
-            Section {
-                Button("Add a server", systemImage: "plus", action: add)
-                    .accessibilityIdentifier("add-server")
-            } footer: {
-                Text(
-                    "For a remote MCP server that isn’t on the reviewed list. Nobody checked it for you. Blot connects from this iPhone straight to the server, using sign-in the server publishes, and uses read-only tools only."
-                )
+        Section {
+            ForEach(grants.filter { ServerDirectory.bundled.listing(at: $0.endpoint) == nil }, id: \.id) {
+                grant in
+                NavigationLink {
+                    ConnectionDetail(id: grant.id, changed: reload)
+                } label: {
+                    LabeledContent {
+                        Text(grant.connected ? grant.label : "Sign in again")
+                    } label: {
+                        Text(verbatim: grant.endpoint.host ?? "")
+                    }
+                }
             }
+            Button("Add a server", systemImage: "plus") { adding = true }
+                .accessibilityIdentifier("add-server")
+            if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
+        } header: {
+            Text("Your own connector")
+                .sheet(isPresented: $adding, onDismiss: { Task { await reload() } }) {
+                    ConnectionSetup(reconnecting: nil)
+                }
+                .task { await reload() }
+        } footer: {
+            Text(
+                "For a remote MCP server that isn’t on the list. Nobody checked it for you. Blot connects to it straight from this iPhone and uses its read-only tools only."
+            )
         }
-        .navigationTitle("Advanced").navigationBarTitleDisplayMode(.inline)
+        BackgroundLeftovers(links: leftovers, access: access, changed: reload)
+    }
+
+    private func reload() async {
+        do {
+            grants = try await store.serverAccounts()
+            problem = nil
+        } catch { problem = error.localizedDescription }
+        // A vault whose account is gone has no other page to be shown on.
+        let known = Set(grants.map(\.id))
+        access = store.computers?.background()
+        leftovers = (await access?.links() ?? []).filter { !known.contains($0.account) }
     }
 }
 
@@ -404,6 +605,11 @@ struct ConnectionSetup: View {
 
 /// One account on one server: its read-only tools, reconnect and disconnect.
 struct ConnectionDetail: View {
+    private enum Setup: String, Identifiable {
+        case again, another
+        var id: String { rawValue }
+    }
+
     let id: UUID
     let changed: () async -> Void
     @Environment(\.dismiss) private var dismiss
@@ -418,7 +624,7 @@ struct ConnectionDetail: View {
     @State private var partial = false
     @State private var checking = false
     @State private var problem: String?
-    @State private var reconnect = false
+    @State private var setup: Setup?
     @State private var confirming = false
     @State private var notice: String?
 
@@ -433,7 +639,7 @@ struct ConnectionDetail: View {
                         "Permissions",
                         value: grant.scopes.isEmpty ? "Server default" : grant.scopes.joined(separator: " "))
                     if !grant.connected {
-                        Button("Sign in again") { reconnect = true }.accessibilityIdentifier(
+                        Button("Sign in again") { setup = .again }.accessibilityIdentifier(
                             "connection-reconnect")
                     }
                 } footer: {
@@ -477,6 +683,9 @@ struct ConnectionDetail: View {
                         keyed: store.computers?.connected == true, link: link, changed: load)
                 }
                 Section {
+                    if ServerDirectory.bundled.listing(at: grant.endpoint) != nil {
+                        Button("Connect another account") { setup = .another }
+                    }
                     Button("Disconnect", role: .destructive) { confirming = true }
                 } footer: {
                     Text(
@@ -495,8 +704,12 @@ struct ConnectionDetail: View {
                 ?? "Server"
         ).navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .sheet(isPresented: $reconnect, onDismiss: refresh) {
-            if let grant { ConnectionSetup(reconnecting: grant) }
+        .sheet(item: $setup, onDismiss: refresh) { setup in
+            if let grant {
+                ConnectionSetup(
+                    reconnecting: setup == .again ? grant : nil,
+                    listing: setup == .again ? nil : ServerDirectory.bundled.listing(at: grant.endpoint))
+            }
         }
         .confirmationDialog("Disconnect this account?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { disconnect() }
@@ -600,7 +813,7 @@ struct ConnectionDetail: View {
         Task {
             do {
                 let revocable = grant?.revocable == true
-                // OpenAI’s copy goes first. What can’t be confirmed gone stays listed under Your servers.
+                // OpenAI’s copy goes first. What can’t be confirmed gone stays listed under Advanced.
                 var removal: BackgroundAccess.Removal?
                 // Read again: a setup still running may have stored one since.
                 let stored = await access?.stored(id) ?? false
@@ -612,7 +825,7 @@ struct ConnectionDetail: View {
                     grant = nil
                     link = nil
                     notice =
-                        "Removed from this iPhone. OpenAI didn’t confirm deleting the background sign-in from its vault, so it is listed under Your servers to try again."
+                        "Removed from this iPhone. OpenAI didn’t confirm deleting the background sign-in from its vault, so it is listed under Settings → Connections → Advanced to try again."
                 } else if revocable, !confirmed {
                     grant = nil
                     notice =
