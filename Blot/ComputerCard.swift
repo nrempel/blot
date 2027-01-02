@@ -212,7 +212,7 @@ private struct ComputerCard: View {
                 Button("Remove card") { computers.remove(task.id) }
             }
         }
-        .font(.subheadline).buttonStyle(.borderless).disabled(busy)
+        .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
     }
 }
 
