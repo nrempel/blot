@@ -259,6 +259,9 @@ extension Conversation {
             {
                 BrowserNotice(notice: notice)
             }
+            if let purpose = store.microsoftOffer {
+                MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
+            }
             if channel.needsFollowUpReview && !channel.requestsStop {
                 Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                     focused = false
