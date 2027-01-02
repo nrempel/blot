@@ -329,6 +329,10 @@ Access tokens last eight hours and refresh tokens six months by default. Refresh
 
 Verified with `scripts/test.sh` against an in-memory transport only: see [the log](progress.md#connect-github-for-reviewed-writes-stubbed-only). Unverified: every real GitHub request and response, including device flow with a real app, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML policies, rate and secondary limits, more than 1,000 installations or repositories, and Keychain behavior on a device.
 
+### Hand off to a coding agent
+
+A third adapter, also off, starts a [Copilot cloud agent task](https://docs.github.com/en/rest/agent-tasks/agent-tasks) through the same approval path. That API is in public preview, accepts only user tokens with the “Agent tasks” permission, and documents the start endpoint for Copilot Business and Enterprise. GitHub bills the person’s Copilot plan. Blot sends `prompt`, `base_ref` and `create_pull_request: true` once, then only reads the task and its pull request while the card is on screen and once each time Blot comes to the foreground. `WriteCapability` does not include this adapter by default, and the entry point needs an authorizer that also names the acting account. Only `--tour --handoff-tour` in Debug builds installs a stand-in. See the [hand-off research](research/coding-handoff.md) for the comparison with Codex cloud tasks and issue assignment. Verified against stubbed HTTP only.
+
 ## Spoken answers
 
 Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Playback requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.

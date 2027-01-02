@@ -433,6 +433,8 @@ The decision appears as a card in the conversation. The card shows the repositor
 | **Edit** | Changes the title or text. The destination and account are fixed. An edited card needs its own decision. |
 | **Decline** | Closes the decision. Nothing is sent. |
 
+A later build may also offer **Hand off to coding agent** in the details of a channel that follows a repository. It gives a task to GitHub Copilot cloud agent on your own Copilot plan. The card shows the agent, repository, branch, account and exact task before anything is sent. Afterwards it shows Working, Needs you, Paused, Ready or Stopped, and links the pull request once GitHub reports one. Blot checks while the card is on screen and once when you return to Blot. This is also off in every build today.
+
 Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
 
 If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. A pull request counts only when exactly one has the same branches and the same title and was opened from your account after you approved. A comment counts only when exactly one has the same text. Blot uses GitHub’s clock for this, so a wrong time on your iPhone doesn’t matter. Otherwise the card says **Check GitHub before trying again** and links the pull requests or the issue. It never changes to “not sent” on its own. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
