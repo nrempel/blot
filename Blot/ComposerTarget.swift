@@ -45,6 +45,7 @@ extension Channel {
             worker.instructions.count == 1, worker.handoffTask == nil, !worker.isolatesContext,
             worker.currentReading == nil, worker.investigation == nil, worker.evidence.isEmpty,
             worker.connectorReads?.isEmpty != false, worker.attempts?.isEmpty != false,
+            !livingDocuments.contains(where: { $0.refresh?.worker == worker.id }),
             worker.isWriting || worker.responseStarted != nil || worker.requestModel != nil
         else { return nil }
         return worker
