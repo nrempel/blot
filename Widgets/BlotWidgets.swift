@@ -135,7 +135,7 @@ struct AssignmentLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BlotAssignmentAttributes.self) { context in
             VStack(alignment: .leading, spacing: 5) {
-                Label(context.state.channelName, systemImage: "circle.dotted")
+                Label("Blot", systemImage: "circle.dotted")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     .lineLimit(1).privacySensitive()
                 assignment(context)
@@ -147,15 +147,17 @@ struct AssignmentLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(context.state.channelName).font(.caption.weight(.semibold))
+                    Text("Blot").font(.caption.weight(.semibold))
                         .lineLimit(1).privacySensitive()
                         .padding(.leading, 7)
                         .padding(.top, 3)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    workerCount(context)
-                        .padding(.trailing, 7)
-                        .padding(.top, 3)
+                    if !context.isStale {
+                        workerCount(context)
+                            .padding(.trailing, 7)
+                            .padding(.top, 3)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     assignment(context)
@@ -186,13 +188,13 @@ struct AssignmentLiveActivity: Widget {
 
     private func assignment(_ context: ActivityViewContext<BlotAssignmentAttributes>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(context.state.title).font(.headline).lineLimit(2).privacySensitive()
             if context.isStale {
-                Text("Open Blot to check status").font(.subheadline).foregroundStyle(.secondary)
+                Text("Open Blot to check status").font(.headline)
             } else {
-                Text(context.state.status).font(.subheadline).foregroundStyle(.secondary)
-                    .lineLimit(2).privacySensitive()
+                Text("Working on your task").font(.headline)
             }
+            Text("Updated \(context.state.updatedAt, style: .relative) ago")
+                .font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

@@ -5,7 +5,7 @@ enum LiveSurfaceChecks {
 
     static func check() throws {
         checkLinks()
-        checkAssignment()
+        try checkAssignment()
         checkDeferredHistory()
         try checkStorage(checkWidget())
         checkStoppedCorrection()
@@ -52,7 +52,7 @@ enum LiveSurfaceChecks {
                 == links[5])
     }
 
-    private static func checkAssignment() {
+    private static func checkAssignment() throws {
         assert(LiveAssignmentState(workspace: Workspace(), now: now) == nil)
         let prompt = String(repeating: "a", count: 125)
         let lead = Worker(
@@ -71,15 +71,17 @@ enum LiveSurfaceChecks {
         workspace.channels[0].turns = [old, newer]
 
         let single = LiveAssignmentState(workspace: workspace, now: now)
-        assert(
-            single?.assignmentID == old.id && single?.channelID == channel && single?.channelName == "Studio")
-        assert(single?.title == String(prompt.prefix(120)) && single?.status == "Reading notes")
+        assert(single?.assignmentID == old.id && single?.channelID == channel)
+        let encoded = String(decoding: try JSONEncoder().encode(single), as: UTF8.self)
+        assert(!encoded.contains("Studio") && !encoded.contains("Reading notes") && !encoded.contains("aaaa"))
+        let later = LiveAssignmentState(workspace: workspace, now: now.addingTimeInterval(50))
+        assert(later?.staleDate == now.addingTimeInterval(55))
         assert(single?.workerCount == 1 && single?.updatedAt == lead.updated)
         assert(single?.deepLink == BlotLink.worker(channel: channel, turn: old.id, worker: lead.id).url)
 
         workspace.channels[0].turns[0].workers += [check, blocked]
         let multiple = LiveAssignmentState(workspace: workspace, now: now)
-        assert(multiple?.workerCount == 2 && multiple?.status == "Reading notes · 2 running")
+        assert(multiple?.workerCount == 2)
         assert(multiple?.updatedAt == check.updated && multiple?.deepLink == single?.deepLink)
 
         workspace.channels[0].turns[0].workers[0].phase = .finished
@@ -148,7 +150,7 @@ enum LiveSurfaceChecks {
                 == String(("Clear skies. " + String(repeating: "a", count: 170)).prefix(160)))
         assert(snapshot.lastAnswer?.channelID == studio.id && snapshot.lastAnswer?.channelName == "Studio")
         assert(snapshot.lastAnswer?.turnID == turn.id && snapshot.lastAnswer?.workerID == answer.id)
-        assert(snapshot.lastAnswer?.prompt == turn.prompt && snapshot.lastAnswer?.date == answer.updated)
+        assert(snapshot.lastAnswer?.date == answer.updated)
         assert(
             snapshot.lastAnswer?.deepLink
                 == BlotLink.worker(channel: studio.id, turn: turn.id, worker: answer.id).url)
@@ -236,11 +238,22 @@ enum LiveSurfaceChecks {
         assert(store.read() == nil)
         try store.write(snapshot)
         assert(store.read() == snapshot)
+        let file = directory.appendingPathComponent("snapshot.json")
+        let data = try Data(contentsOf: file)
+        assert(!String(decoding: data, as: UTF8.self).contains("\"prompt\""))
+        var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        var answer = legacy["lastAnswer"] as! [String: Any]
+        answer["prompt"] = "Private question"
+        legacy["lastAnswer"] = answer
+        try JSONSerialization.data(withJSONObject: legacy).write(to: file)
+        assert(store.read() == snapshot)
+        try store.write(store.read()!)
+        let rewritten = try Data(contentsOf: file)
+        assert(!String(decoding: rewritten, as: UTF8.self).contains("Private question"))
         let empty = WidgetSnapshot(workspace: Workspace(), now: now)
         try store.write(empty)
         assert(store.read() == empty)
 
-        let file = directory.appendingPathComponent("snapshot.json")
         try Data("invalid JSON".utf8).write(to: file)
         assert(store.read() == nil)
         do {

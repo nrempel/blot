@@ -49,12 +49,10 @@ enum BlotLink: Equatable, Hashable {
 struct LiveAssignmentState: Codable, Hashable {
     let assignmentID: UUID
     let channelID: UUID
-    let channelName: String
-    let title: String
-    let status: String
     let workerCount: Int
     let updatedAt: Date
     let deepLink: URL
+    var staleDate: Date { updatedAt.addingTimeInterval(60) }
 }
 
 struct WidgetSnapshot: Codable, Equatable {
@@ -70,7 +68,6 @@ struct WidgetSnapshot: Codable, Equatable {
         let channelName: String
         let turnID: UUID
         let workerID: UUID
-        let prompt: String
         let excerpt: String
         let date: Date
         let deepLink: URL
@@ -139,10 +136,7 @@ struct WidgetSnapshot: Codable, Equatable {
             else { return nil }
             assignmentID = assignment.id
             channelID = lead.id.channelID
-            channelName = assignment.channel
-            title = String(assignment.prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
             workerCount = assignment.tasks.count
-            status = workerCount == 1 ? lead.status : "\(lead.status) · \(workerCount) running"
             updatedAt = dates[assignment.id] ?? assignment.date
             deepLink = BlotLink.forTarget(lead.id).url
         }
@@ -198,7 +192,7 @@ struct WidgetSnapshot: Codable, Equatable {
                         latest = LastAnswer(
                             channelID: channel.id, channelName: channel.name, turnID: turn.id,
                             workerID: worker.id,
-                            prompt: turn.prompt, excerpt: String(excerpt.prefix(160)), date: date,
+                            excerpt: String(excerpt.prefix(160)), date: date,
                             deepLink: BlotLink.worker(channel: channel.id, turn: turn.id, worker: worker.id)
                                 .url)
                     }
@@ -218,13 +212,10 @@ private enum SurfacePreview {
 }
 
 extension LiveAssignmentState {
-    static var preview: Self {
-        Self(
-            assignmentID: SurfacePreview.assignment, channelID: SurfacePreview.channel, channelName: "Studio",
-            title: "Check the launch notes", status: "Reading notes", workerCount: 1,
-            updatedAt: SurfacePreview.date,
-            deepLink: BlotLink.turn(channel: SurfacePreview.channel, turn: SurfacePreview.assignment).url)
-    }
+    static let preview = Self(
+        assignmentID: SurfacePreview.assignment, channelID: SurfacePreview.channel, workerCount: 1,
+        updatedAt: .now,
+        deepLink: BlotLink.turn(channel: SurfacePreview.channel, turn: SurfacePreview.assignment).url)
 }
 
 extension WidgetSnapshot {
@@ -234,7 +225,7 @@ extension WidgetSnapshot {
             needsYouLink: BlotLink.channel(SurfacePreview.channel).url,
             lastAnswer: LastAnswer(
                 channelID: SurfacePreview.channel, channelName: "Studio", turnID: SurfacePreview.answer,
-                workerID: SurfacePreview.worker, prompt: "Summarize the design review",
+                workerID: SurfacePreview.worker,
                 excerpt: "The layout is ready. Two labels need a final read.", date: SurfacePreview.date,
                 deepLink: BlotLink.worker(
                     channel: SurfacePreview.channel, turn: SurfacePreview.answer,
@@ -308,9 +299,6 @@ struct SurfaceStorage {
 #if os(iOS) && canImport(ActivityKit)
     struct BlotAssignmentAttributes: ActivityAttributes {
         struct ContentState: Codable, Hashable {
-            let channelName: String
-            let title: String
-            let status: String
             let workerCount: Int
             let deepLink: URL
             let updatedAt: Date
