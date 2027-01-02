@@ -718,7 +718,9 @@ private func checkScheduleModel() {
         if sent.path == "/v1/agents/automations", sent.method == "POST",
             (sent.body["target"] as? [String: Any])?["spend_control"] != nil
         {
-            return json(["error": ["code": "invalid_request"]], status: 400)
+            return json(
+                ["error": ["code": "unknown_parameter", "param": "target.spend_control"]],
+                status: 400)
         }
         return try script(sent)
     }
@@ -732,7 +734,13 @@ private func checkScheduleModel() {
     let refusal = await again.start(pending, time: time)
     demand(again.jobs.isEmpty && saved.value.isEmpty, "a refused limit creates no job")
     demand(agents.count("POST", "/v1/agents/automations") == sends + 1, "and is not sent again without it")
-    demand(refusal?.contains("spend limit") == true && relaunched.issue == nil, "the reason is said plainly")
+    demand(
+        refusal?.contains("per-run spend limit") == true && refusal?.contains("No job was created") == true
+            && relaunched.issue == nil, "the unsupported cap is explained without a raw error code")
+    demand(
+        AgentsAPI.failure(
+            json(["error": ["code": "unknown_parameter", "param": "target.other"]], status: 400))
+            == .refused(400, "unknown_parameter"), "unrelated parameters are not blamed on the cap")
     demand(again.scheduling == pending, "the pending stays open to change")
     agents.handler.value = script
     demand(await again.start(pending, time: time) == nil, "the same pending can be sent again")

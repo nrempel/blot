@@ -917,6 +917,7 @@ enum ComputerFailure: Error, Equatable {
     case missing
     case conflict
     case limit(String?)
+    case unsupportedScheduleLimit
     /// OpenAI answered and refused. The request had no effect.
     case refused(Int, String?)
     /// No usable answer. The request may or may not have taken effect.
@@ -933,6 +934,8 @@ enum ComputerFailure: Error, Equatable {
         case .missing: return "OpenAI no longer has this session."
         case .conflict: return "OpenAI had already moved on."
         case .limit(let code): return ComputerTask.explain(code ?? "rate_limit_exceeded").note
+        case .unsupportedScheduleLimit:
+            return "OpenAI doesn’t support the per-run spend limit Blot requires for scheduled jobs."
         case .refused(let status, let code):
             return "OpenAI refused the request (" + (code ?? String(status)) + ")."
         case .unknown: return "No answer from OpenAI."
@@ -1009,6 +1012,11 @@ struct AgentsAPI: Sendable {
         if let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any],
             let error = object["error"] as? [String: Any]
         {
+            if response.status == 400, error["code"] as? String == "unknown_parameter",
+                error["param"] as? String == "target.spend_control"
+            {
+                return .unsupportedScheduleLimit
+            }
             let value = error["code"] as? String ?? error["type"] as? String
             if case .problem(let label) = AgentEvent.parse(["type": "error", "error": ["code": value ?? ""]])
             {

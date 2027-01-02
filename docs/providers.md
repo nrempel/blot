@@ -177,7 +177,7 @@ The probe used `curl` on Linux with the request bodies Blot builds, at revision 
 - The run’s session reported `spend_control: {limit: null, consumed: null}` and token usage only (about 21,000 tokens). There was no dollar figure.
 - The run’s answer ended with `Changed: no` and Blot’s rule read it as unchanged.
 
-The probe ran before the limit per run was added to the target, so that field was not in the probe. A later Simulator run at `171d29a` reported that OpenAI refused this field on the target. While OpenAI refuses it, Blot creates no scheduled job. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
+The probe ran before the limit per run was added to the target. A capped request on 2027-01-02 returned HTTP 400 `unknown_parameter` for `target.spend_control`. The [automation creation schema](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) lists no per-run spending limit for `new_session`. Blot explains this specific refusal beside Start and never retries without the cap. Other invalid parameters are not attributed to the limit. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
 
 A job reuses the key, client and environment of [Use a computer](#use-a-computer-through-the-agents-api). It is offered only on a finished result with an answer, so the first success always comes before the schedule.
 

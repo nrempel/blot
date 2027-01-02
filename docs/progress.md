@@ -3039,3 +3039,9 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
+
+## Capped schedule creation · 2027-01-02 · Simulator only
+
+An authenticated request returned HTTP 400 `unknown_parameter` for `target.spend_control` (see [provider contract](providers.md)). A temporary Debug harness on the signed-in Simulator exercised the app’s schedule start path with an existing read-only example.com title result and a daily 9 AM draft. The app returned the specific per-run limit explanation, kept the draft and saved no job. The optional key was removed, ChatGPT stayed signed in and OpenAI listed zero sessions, automations and vaults.
+
+The portable test checks one capped attempt and no fallback. The updated sheet was not visually verified. Live creation, Run now, receipts and alerts remain blocked; no physical device was tested.

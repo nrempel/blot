@@ -865,11 +865,8 @@ extension ComputerCenter {
                 store.state.channels[place.channel].computerSchedules?.remove(at: place.job)
                 store.save()
             }
-            if case .refused(400, _) = failure {
-                // The request may have been refused for its spend limit. It is never sent without one.
-                return
-                    "OpenAI refused this schedule, so no job was created. Blot sends every schedule with a spend limit on each run and never creates one without it. "
-                    + failure.message
+            if failure == .unsupportedScheduleLimit {
+                return failure.message + " No job was created. You can still run individual tasks."
             }
             return "OpenAI didn’t save the schedule, so no job was created. " + failure.message
         } catch {
