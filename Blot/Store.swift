@@ -4551,9 +4551,21 @@ final class Store: ObservableObject {
                     // Turning Calendar or Reminders off also holds a result already read.
                     let home = self.state.channels.first { $0.id == next.id }
                     let held = home?.liveTurns.lazy.flatMap(\.workers).first { $0.id == worker.id }
-                    if let kind = held?.currentReading?.data?.kind, home?.deviceData?.allowed(kind) == nil {
+                    // Every result of this request is resent with each follow-up,
+                    // not only the latest one.
+                    let sent = (held?.readings ?? []).filter {
+                        $0.instruction == (held?.instructions.count ?? 0) - 1
+                    }
+                    for kind in sent.compactMap({ $0.data?.kind })
+                    where home?.deviceData?.allowed(kind) == nil {
                         throw Problem(
                             kind.name + " was turned off for this channel. Blot did not send what it read.")
+                    }
+                    if home?.webPages != true,
+                        sent.contains(where: { $0.page != nil && $0.page?.failure == nil })
+                    {
+                        throw Problem(
+                            "Web pages were turned off for this channel. Blot did not send what it read.")
                     }
                     var sending = self.state
                     guard
