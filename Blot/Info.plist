@@ -19,8 +19,14 @@
     </array>
     <key>BlotClientMetadataURL</key>
     <string></string>
+    <key>BlotGitHubAppSlug</key>
+    <string>$(BLOT_GITHUB_APP_SLUG)</string>
+    <key>BlotGitHubClientID</key>
+    <string>$(BLOT_GITHUB_CLIENT_ID)</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <key>BlotCloudContainer</key>
+    <string>$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Blot uses your microphone for on-device speech recognition during voice conversations.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>

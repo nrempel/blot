@@ -38,6 +38,8 @@ private struct TitleSelection: View {
 
 struct SourceReview: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
+    @State private var connectingGitHub = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var repo: String
@@ -156,6 +158,7 @@ struct SourceReview: View {
                             Button("Stop") { request = nil }
                         }
                     }
+                    if privateAccount?.needsReconnect == true { privateAccess }
                     attachmentDestination
                     evidence(preview).disabled(request != nil)
                     personalReview(preview)
@@ -167,6 +170,7 @@ struct SourceReview: View {
                 } else if let savedCheck, savedCheck.canRepeatWindow, !changingWindow {
                     recovery(savedCheck)
                 } else {
+                    privateAccess
                     Section {
                         if !suggestions.isEmpty {
                             Menu("Choose a repository from your draft", systemImage: "link") {
@@ -208,14 +212,19 @@ struct SourceReview: View {
                                 displayedComponents: .date)
                         }
                     } header: {
-                        Text(store.sourceTour ? "Fictional tour · Public repository" : "Public repository")
+                        Text(
+                            (store.sourceTour ? "Fictional tour · " : "")
+                                + (privateAccount.map { "Repository · @" + $0.login } ?? "Public repository"))
                     } footer: {
                         Text(
                             (continuingFrom == nil || continuingFrom != lastCheck
                                 ? dateExplanation
                                 : "Time shown in " + TimeZone.current.identifier
                                     + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
-                                + " GitHub receives the repository name and dates. No account is used."
+                                + (privateAccount.map {
+                                    " GitHub receives the repository name and dates with @" + $0.login
+                                        + "’s read-only access."
+                                } ?? " GitHub receives the repository name and dates. No account is used.")
                         )
                     }.disabled(request != nil)
                     Section {
@@ -252,7 +261,8 @@ struct SourceReview: View {
                         )
                     }
                     if !store.tour && !store.sourceTour && continuingFrom == nil && request == nil,
-                        store.channel.repositoryCheck == nil, store.channel.selection == nil
+                        privateAccount == nil, store.channel.repositoryCheck == nil,
+                        store.channel.selection == nil
                     {
                         let question = store.draftToSave(in: channelID)
                         Section {
@@ -279,6 +289,11 @@ struct SourceReview: View {
                     if let problem {
                         Section {
                             Text(problem)
+                            if github.configured, privateAccount == nil {
+                                Button("Connect GitHub for private access", systemImage: "lock.open") {
+                                    connectingGitHub = true
+                                }
+                            }
                             checkAction
                             Button("Use pasted changes instead") {
                                 if let savedCheck { store.endRepositoryCheck(savedCheck.id, discard: true) }
@@ -359,7 +374,7 @@ struct SourceReview: View {
                         check = Check(source: current, prior: continuingFrom, result: nil, owner: owner)
                     }
                     problem =
-                        (error as? Problem)?.message
+                        (error as? Problem)?.message ?? (error as? GitHubFailure)?.errorDescription
                         ?? "Couldn’t finish the read. Check your connection or paste the changes."
                 }
                 request = nil
@@ -368,8 +383,12 @@ struct SourceReview: View {
                 guard let current = lookup else { return }
                 defer { if lookup?.id == current.id { lookup = nil } }
                 lookupWarning = nil
+                let lease = github.lease(for: channelID)
+                guard lease != nil || !github.blocksAnonymous(channelID) else { return }
                 await current.run(
-                    using: store.publicGitHubTransport(),
+                    // An account's commits are never written to the public cache.
+                    cache: lease == nil ? .shared : .none,
+                    using: lease.map { github.reader($0) } ?? store.publicGitHubTransport(),
                     current: { commit in
                         lookup?.id == current.id && store.channel.id == channelID
                             && store.state.owner == destination.owner && !store.identityMismatch
@@ -397,6 +416,14 @@ struct SourceReview: View {
                 continuingFrom = nil
                 check = nil
             }
+            .sheet(isPresented: $connectingGitHub) {
+                GitHubConnect(channel: (channelID, store.channel.name), reconnecting: privateAccount)
+            }
+            .onChange(of: github.bindings[channelID]) { _, _ in
+                // A different account must never continue a read started by another.
+                request = nil
+                lookup = nil
+            }
             .onChange(of: store.channel.id) { _, id in
                 if id != channelID {
                     lookup = nil
@@ -415,6 +442,37 @@ struct SourceReview: View {
         else { return false }
         return candidate != savedCheck
             && (savedCheck.reviewRows != preview.rows || savedCheck.reviewSelection() != selection)
+    }
+
+    private var privateAccount: GitHubAccount? { github.account(for: channelID) }
+
+    /// Offered inline, never required. Public repositories work without it.
+    @ViewBuilder private var privateAccess: some View {
+        if let account = privateAccount {
+            if account.needsReconnect == true {
+                Section {
+                    Text("GitHub access for @" + account.login + " expired or was revoked.")
+                    Button("Reconnect @" + account.login, systemImage: "arrow.clockwise") {
+                        connectingGitHub = true
+                    }
+                } footer: {
+                    Text(
+                        (preview?.incomplete == true
+                            ? "Showing commits read before access stopped. Reconnect, or use current findings. "
+                            : "") + "Blot won’t use another account in this channel.")
+                }
+            }
+        } else if github.configured && (preview == nil) {
+            Section {
+                Button("Connect GitHub", systemImage: "lock.open") { connectingGitHub = true }
+                    .accessibilityIdentifier("inline-connect-github")
+            } header: {
+                Text("Private repository")
+            } footer: {
+                Text(
+                    "I need read access to its commits and pull requests. Blot explains what’s shared first.")
+            }
+        }
     }
 
     private var dateExplanation: String {
@@ -510,6 +568,13 @@ struct SourceReview: View {
                 Text("Restore this channel to check again.")
             } else if store.channel.target != nil || store.channel.parallelReview == true {
                 Text("Finish the current reply or independent review to check again.")
+            } else if let refusal = store.anonymousCheckRefusal(in: channelID) {
+                // The saved check is anonymous. Offer only what can work here.
+                Text(refusal)
+                Button("Change source or dates", systemImage: "pencil") {
+                    problem = nil
+                    changingWindow = true
+                }
             } else {
                 Button("Check the same dates", systemImage: "arrow.clockwise") {
                     do {
@@ -532,7 +597,9 @@ struct SourceReview: View {
             }
         } footer: {
             Text(
-                "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review."
+                store.anonymousCheckRefusal(in: channelID) == nil
+                    ? "Checking again sends only the repository name and dates to GitHub. Blot reads up to 40 default branch commits. Your draft stays here. Dismissing leaves these dates open for the next review."
+                    : "Your draft stays here. Dismissing leaves these dates open for the next review."
             )
         }
     }
@@ -558,6 +625,7 @@ struct SourceReview: View {
                 combinedReview(portion, count: rows.count)
             }
         } else if let savedCheck, savedCheck == destination.check, savedCheck.incomplete,
+            store.anonymousCheckRefusal(in: channelID) == nil,
             !store.tour, !store.sourceTour, request == nil, lookup == nil, !choosingTitles,
             let portion = try? SourceSelection(
                 repo: repo, rows: preview.rows, selected: selection,
@@ -690,7 +758,9 @@ struct SourceReview: View {
     }
 
     @ViewBuilder private func resumePage(_ saved: RepositoryCheck, preview: Preview) -> some View {
-        if saved.canResumeCommits, !store.sourceTour, !store.tour, store.channel.archived != true,
+        if saved.canResumeCommits, store.anonymousCheckRefusal(in: channelID) == nil, !store.sourceTour,
+            !store.tour,
+            store.channel.archived != true,
             saved == destination.check, saved.reviewRows == preview.rows, saved.repo == repo,
             saved.window == preview.window, selection == Set(preview.rows.map(\.id)),
             lookup == nil, !choosingTitles
@@ -722,7 +792,8 @@ struct SourceReview: View {
     @ViewBuilder private func resumePulls(_ saved: RepositoryCheck, preview: Preview) -> some View {
         let pending = saved.unfinishedPulls
         if !pending.isEmpty, !store.sourceTour, store.channel.archived != true,
-            saved == destination.check, saved.rows == preview.rows,
+            store.anonymousCheckRefusal(in: channelID) == nil, saved == destination.check,
+            saved.rows == preview.rows,
             selection == Set(preview.rows.map(\.id)), lookup == nil, !choosingTitles
         {
             let ids = pending.map { String($0.id.prefix(8)) }.joined(separator: ", ")
@@ -1016,6 +1087,14 @@ struct SourceReview: View {
                     }, incomplete: false)
             }
         #endif
+        if let account = privateAccount {
+            guard let lease = github.lease(for: channelID), lease.account == account.id else {
+                throw GitHubFailure.expired
+            }
+            return try await github.read(source, lease: lease)
+        }
+        // Never read anonymously while this channel's binding is unknown.
+        guard !github.blocksAnonymous(channelID) else { throw GitHubFailure.unreadable }
         return try await source.read(using: store.publicGitHubTransport())
     }
 

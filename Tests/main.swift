@@ -218,8 +218,13 @@ print("Independent assignment routing passed")
 let clock = [
     "type": "function_call", "namespace": "blot", "name": "utc_now", "arguments": "{}", "call_id": "one",
 ]
-let time = try DeviceCall(output: [clock], round: 0)?.result(now: Date(timeIntervalSince1970: 0))
-assert(time?["call_id"] == "one" && time?["output"] == "1970-01-01T00:00:00Z")
+let time = try DeviceCall(output: [clock], round: 0)?.result(
+    now: Date(timeIntervalSince1970: 0), zone: TimeZone(secondsFromGMT: 0)!)
+assert(time?["call_id"] == "one")
+assert(
+    time?["output"]
+        == #"{"local":"1970-01-01T00:00:00Z","time_zone":"GMT","utc":"1970-01-01T00:00:00Z","utc_offset":"+00:00"}"#
+)
 rejects { _ = try DeviceCall(output: [clock, clock], round: 0) }
 rejects { _ = try DeviceCall(output: [clock], round: 1) }
 for (key, value) in [
@@ -584,8 +589,10 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 
 // Registered suites — one call per line, sorted alphabetically by symbol.
 try await ConnectorChecks.run()
+try await DeviceDataChecks.run()
 try await DocsChecks.run()
 try await FakeResponsesChecks.run()
+try await GitHubChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.checkContinuation()
@@ -616,6 +623,7 @@ try LiveSurfaceChecks.check()
 try await OAuthChecks.run()
 try await PropertyChecks.run()
 try await RecoveryChecks.run()
+try RoutineChecks.run()
 try await SecondMessageChecks.run()
 try await SecurityChecks.run()
 try await SessionChecks.checkPlanJourney()
@@ -624,6 +632,7 @@ try SessionChecks.verifyObservation()
 try ShareChecks.run()
 try StorageChecks.run()
 try StorageChecks.runStore()
+try await SyncChecks.run()
 try await WorkerChecks.checkAccessRecovery()
 try await WorkerChecks.checkAdmissionRecovery()
 try await WorkerChecks.checkAnswerEnding()
@@ -635,6 +644,7 @@ WorkerChecks.checkComposerStopAnswer()
 try await WorkerChecks.checkConcurrentFailures()
 try await WorkerChecks.checkContinuation()
 try WorkerChecks.checkConversationMove()
+try await WorkerChecks.checkDeviceData()
 try await WorkerChecks.checkDirection()
 try await WorkerChecks.checkDirectionScope()
 try WorkerChecks.checkDraftCheckpoints()

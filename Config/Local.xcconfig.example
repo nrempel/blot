@@ -3,8 +3,17 @@ DEVELOPMENT_TEAM = YOUR_TEAM_ID
 BLOT_BUNDLE_ID = com.example.blot
 
 // The Share and UI-test bundle IDs append .share and .uitests.
-// The App Group uses group.<bundle ID>; future iCloud sync uses iCloud.<bundle ID>.
+// The App Group uses group.<bundle ID>; optional iCloud sync uses iCloud.<bundle ID>.
 
 // Uncomment for Xcode Personal Team installs. This removes the App Group
 // entitlement from both targets and disables the Share extension's handoff.
 // BLOT_FREE_TEAM = YES
+
+// Optional: enable read-only private GitHub with your own GitHub App
+// registration (see docs/providers.md). The client ID is public, not a secret.
+// BLOT_GITHUB_CLIENT_ID = Iv23liYourClientID
+// BLOT_GITHUB_APP_SLUG = your-app-slug
+
+// Uncomment to build optional iCloud sync. It needs a paid team and an iCloud
+// container for this bundle ID. See docs/sync.md.
+// BLOT_ICLOUD_SYNC = YES

@@ -16,6 +16,12 @@ assert info["UIBackgroundModes"] == ["fetch"]
 assert info["NSSupportsLiveActivities"] is True
 assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
 assert [scheme for item in info["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]] == ["blot"]
+# The maintainer supplies the GitHub registration at build time. Never commit a real one.
+assert info["BlotGitHubClientID"] == "$(BLOT_GITHUB_CLIENT_ID)"
+assert info["BlotGitHubAppSlug"] == "$(BLOT_GITHUB_APP_SLUG)"
+github = Path("Config/Base.xcconfig").read_text().splitlines()
+assert "BLOT_GITHUB_CLIENT_ID =" in github and "BLOT_GITHUB_APP_SLUG =" in github
+assert "BLOT_GITHUB" not in Path("Blot.xcodeproj/project.pbxproj").read_text()
 assert info["NSMicrophoneUsageDescription"]
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()
@@ -49,6 +55,28 @@ assert "// BLOT_FREE_TEAM = YES" in local_example
 assert "/Config/Local.xcconfig" in Path(".gitignore").read_text().splitlines()
 assert os.access("scripts/doctor.sh", os.X_OK)
 assert info["ITSAppUsesNonExemptEncryption"] is False
+# iCloud sync is opt-in at build time. A fresh clone builds without an iCloud capability or container.
+assert "BLOT_ICLOUD_SYNC = NO" in base
+assert "BLOT_ENTITLEMENTS_NO = Share/Blot.entitlements" in base
+assert "BLOT_APP_ENTITLEMENTS_NO = $(BLOT_ENTITLEMENTS)" in base
+project_text = Path("Blot.xcodeproj/project.pbxproj").read_text()
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_APP_ENTITLEMENTS)";') == 2
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_ENTITLEMENTS)";') == 2
+assert "BLOT_CLOUD_YES = $(BLOT_CLOUD_TEAM_$(BLOT_FREE_TEAM))" in base
+assert not any(line.startswith("BLOT_CLOUD_NO") for line in base)
+assert info["BlotCloudContainer"] == "$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))"
+cloud = plistlib.loads(Path("Blot/Cloud.entitlements").read_bytes())
+assert cloud == {
+    "com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"],
+    "com.apple.developer.icloud-container-identifiers": ["$(BLOT_ICLOUD_CONTAINER)"],
+    "com.apple.developer.icloud-services": ["CloudKit"],
+}
+for source in Path("Blot").glob("*.swift"):
+    assert "iCloud.com." not in source.read_text(), source
+# Content fields go only into encrypted CloudKit values, and the transport stays behind the protocol.
+transport = Path("Blot/CloudSync.swift").read_text()
+assert transport.count('encryptedValues["payload"]') == 2 and 'stored["payload"]' not in transport
+assert "import CloudKit" not in Path("Blot/Sync.swift").read_text()
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []
 assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
