@@ -2600,6 +2600,13 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
 
+## 2027-01-02 — D5 evidence cards
+
+- Assignments and worker threads use the same five work states, with a fact and the age of the last confirmation. Stop requests remain **Stopping…** while the stored phase is still running. The status resolver does not depend on a provider, and no stored phases changed.
+- The closed assignment shows the finding and what couldn't be checked. Expand to see cited evidence, the review window and worker threads. Only Stop remains inline on a worker row; secondary actions share one menu, and Copy no longer vibrates. Ordinary answers stay outside the card.
+- Linux verification: the portable evidence-card checks passed. The aggregate script compiled and then hit the known ISO-8859-1 assertion in `WebPageChecks.swift:663`. The project check, the remaining Python stages and recursive strict Swift formatting lint passed separately.
+- The assignment steps in `testScreenshotTour` and `testCombinedAnswers` were updated but not run on Linux. The macOS build, Simulator UI, VoiceOver and physical-device behavior remain unverified.
+
 ## 2027-01-02 — D6: Composer
 
 - Send keeps its named reply target. Recognized local instructions post in the transcript with an **On this iPhone** proposal to review; a clear Stop still stops locally.
@@ -2621,3 +2628,10 @@ Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blo
 **Notification taps (`xcrun simctl push`):** **Pass for foreground banner presentation and tap without a crash.** Destination routing for routine alerts, worker-finished alerts, and Needs You was not verified. `Blot/Reminders.swift` builds `ReminderTap` from `UNNotificationRequest.identifier`. Simulator pushes receive an iOS-generated identifier that the `.apns` payload cannot set to Blot's local request identifier. Verifying those destinations requires tapping actual local notifications scheduled by Blot.
 
 No regressions were observed in the paths exercised. The URL checks did not exercise tapping an actual widget or Live Activity.
+
+## 2027-01-02 — D2 Ink and glass
+
+- Reused the type, ink, motion and haptic tokens, glass fallback, BrushLine, and previewable seal press, drying beads, count drop, receipt stamp and nap in `Blot/Ink/`. `Ink.swift` uses the shared companion haptic and writing-surface glass while retaining the solid, outlined Increase Contrast surface.
+- Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
+- `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
+- D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
