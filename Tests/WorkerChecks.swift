@@ -945,15 +945,21 @@ extension Inference {
             let home = store.channel.id
             let cancelled = await store.connectMicrosoft(channel: home) { _, _ in throw CancellationError() }
             assert(
-                cancelled == MicrosoftFailure.denied.localizedDescription && store.channel.microsoft == nil)
+                cancelled == MicrosoftFailure.denied.localizedDescription && store.state.microsoft == nil)
             let failure = await store.connectMicrosoft(channel: home) { url, scheme in
                 assert(scheme == "msauth.com.example.blot.testserver")
                 return server.authorize(url)
             }
             let account = store.microsoftAccounts[0]
-            assert(failure == nil && store.channel.microsoft == account.id && store.microsoftOffer == nil)
-            // Another channel stays unbound until the person chooses the account there.
-            assert(store.state.channels.filter { $0.microsoft != nil }.count == 1)
+            assert(failure == nil && store.state.microsoft == account.id && store.microsoftOffer == nil)
+            // The global choice applies to another channel unless it pauses connections.
+            let other = Channel(name: "Other channel")
+            store.state.channels.append(other)
+            assert(store.microsoftAccount(for: other) == account)
+            assert(store.setConnectionsDisabled(true, in: other.id))
+            assert(
+                store.microsoftAccount(for: other) == nil
+                    && store.microsoftAccount(for: store.channel) == account)
 
             let prompt = "Summarize my Outlook email"
             store.submit()
@@ -983,7 +989,7 @@ extension Inference {
                 refused.contains("This connection is off. Nothing was read.")
                     && !refused.contains("Fixture body"))
             assert(
-                try! vault.all().isEmpty && store.channel.microsoft == nil && store.microsoftAccounts.isEmpty)
+                try! vault.all().isEmpty && store.state.microsoft == nil && store.microsoftAccounts.isEmpty)
             assert(try! tools("result-m2").suffix(1) == ["outlook__read_message"])
             // A later read by the same request stays refused without reaching Graph.
             let graphCalls = server.requests.count
@@ -1016,7 +1022,7 @@ extension Inference {
             // The saved workspace keeps the receipt, not the mail.
             assert(!visible[visible.count - 2].contains("Test server message"))
         }
-        print("Microsoft 365 reads are bound per channel, labelled for the model and stop on disconnect")
+        print("Microsoft 365 reads use the global account, are labelled for the model and stop on disconnect")
     }
 
     static func run() async throws {
@@ -2448,7 +2454,7 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
-    /// Consent is per channel, enforced by the store, and revocable.
+    /// Consent is global, enforced by the store, and revocable.
     static func checkDeviceData() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2487,24 +2493,28 @@ extension WorkerChecks {
             let waiting = first.resolve(in: store.channel)!
             assert(waiting.phase == .blocked && waiting.pendingTool?.query?.kind == .calendar)
             assert(waiting.readings == nil && !waiting.canRetry && waiting.note.contains("Nothing was read"))
-            assert(wire.calls.count == 1 && store.channel.deviceData == nil)
+            assert(wire.calls.count == 1 && store.state.deviceData == nil)
             assert(source.reads == 0 && source.asked == 0)
             rejects { try store.prepareDeviceReply(first, worker: waiting, owner: store.state.owner) }
             assert(Store(localFolder: root).channel.workers[0].pendingTool == waiting.pendingTool)
             // Another owner or an empty choice changes nothing.
             store.allowDeviceData(first, worker: waiting, containers: ["work"], owner: UUID())
             store.allowDeviceData(first, worker: waiting, containers: [], owner: store.state.owner)
-            assert(store.channel.deviceData == nil && store.pendingReview == nil)
+            assert(store.state.deviceData == nil && store.pendingReview == nil)
             // Allowing saves the choice and opens a retry review. It reads nothing itself.
             store.allowDeviceData(first, worker: waiting, containers: ["work"], owner: store.state.owner)
-            assert(store.channel.deviceData?.allowed(.calendar) == ["work"])
-            assert(store.channel.deviceData?.allowed(.reminders) == nil)
+            assert(store.state.deviceData?.allowed(.calendar) == ["work"])
+            assert(store.state.deviceData?.allowed(.reminders) == nil)
             let allowed = first.resolve(in: store.channel)!
             assert(allowed.pendingTool == nil && allowed.canRetry && store.pendingReview?.retry == true)
             assert(source.reads == 0 && wire.calls.count == 1)
-            assert(Store(localFolder: root).channel.deviceData?.allowed(.calendar) == ["work"])
+            assert(Store(localFolder: root).state.deviceData?.allowed(.calendar) == ["work"])
             store.dismissReview()
 
+            // A different channel can read with the same grant.
+            let other = Channel(name: "Another channel")
+            store.state.channels.append(other)
+            store.state.open(other.id)
             // With consent the read runs, is receipted and only labeled evidence is sent.
             let second = try await send("Again", ask("two"))
             try await Responses.waitFor { wire.calls["result-two"] != nil }
@@ -2532,14 +2542,14 @@ extension WorkerChecks {
 
             // Turning it off in settings stops the next read.
             assert(store.setDeviceData(.calendar, containers: [], owner: store.state.owner))
-            assert(store.channel.deviceData == nil)
-            assert(Store(localFolder: root).channel.deviceData == nil)
+            assert(store.state.deviceData == nil)
+            assert(Store(localFolder: root).state.deviceData == nil)
             let fourth = try await send("After", ask("four"))
             try await Responses.waitFor { store.channel.runningCount == 0 }
             assert(fourth.resolve(in: store.channel)?.pendingTool?.query?.kind == .calendar)
             assert(source.reads == 1 && wire.calls["result-four"] == nil)
         }
-        print("Per-channel Calendar and Reminders consent, receipt and revocation passed")
+        print("Global Calendar and Reminders consent, receipt and revocation passed")
     }
 
     static func checkDirection() async throws {
@@ -3406,7 +3416,7 @@ extension WorkerChecks {
             assert(pending.readings == nil && wire.calls["result-calendar"] == nil && notices.count == 3)
             store.enterForeground()
 
-            store.channel.deviceData = DeviceDataGrant(calendars: ["work"])
+            store.state.deviceData = DeviceDataGrant(calendars: ["work"])
             let priorCompletions = outcomes.count
             let (authorized, authorizedWorker) = try await start("Authorized calendar")
             store.enterBackground()

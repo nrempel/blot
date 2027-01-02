@@ -695,18 +695,18 @@ enum DeviceDataChecks {
     }
 
     private static func grants() throws {
-        // Off by default, stored per channel and per kind, and empty means off.
-        assert(Channel(name: "New").deviceData == nil)
+        // Off by default, stored in the workspace per kind, and empty means off.
+        assert(Workspace().deviceData == nil)
         var grant = DeviceDataGrant()
         assert(grant.isEmpty && grant.allowed(.calendar) == nil && grant.allowed(.reminders) == nil)
         grant.set(["work"], for: .calendar)
         assert(grant.allowed(.calendar) == ["work"] && grant.allowed(.reminders) == nil && !grant.isEmpty)
         grant.set([], for: .calendar)
         assert(grant.isEmpty)
-        var channel = Channel(name: "Week")
-        channel.deviceData = DeviceDataGrant(calendars: ["work"], lists: nil)
-        let restored = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(channel))
-        assert(restored.deviceData == channel.deviceData)
+        var workspace = Workspace()
+        workspace.deviceData = DeviceDataGrant(calendars: ["work"], lists: nil)
+        let restored = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(workspace))
+        assert(restored.deviceData == workspace.deviceData)
         // The card states the promised scope in the required words.
         assert(
             DeviceDataKind.calendar.disclosure.contains(

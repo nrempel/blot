@@ -1030,17 +1030,18 @@ enum OAuthChecks {
         check(
             bundled.offer(for: "", bound: []) == nil
                 && ServerDirectory.empty.offer(for: "sentry.io", bound: []) == nil)
-        var channel = Channel(name: "Work")
+        var workspace = Workspace()
         let account = UUID()
-        channel.bind(account, at: sentry.endpoint)
-        channel.bind(account, at: sentry.endpoint)
-        check(channel.connections?.count == 1 && channel.reads(from: account) && !channel.reads(from: UUID()))
-        check(bundled.offer(for: "Any new Sentry errors today?", bound: channel.connections ?? []) == nil)
-        let saved = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(channel))
-        check(saved.connections == channel.connections)
-        check(!String(decoding: try JSONEncoder().encode(channel), as: UTF8.self).contains("token"))
-        channel.unbind(account)
-        check(channel.connections == nil && !Channel(name: "Other").reads(from: account))
+        workspace.bind(account, at: sentry.endpoint)
+        workspace.bind(account, at: sentry.endpoint)
+        check(workspace.connections?.count == 1 && workspace.reads(from: account))
+        check(!workspace.reads(from: UUID()))
+        check(bundled.offer(for: "Any new Sentry errors today?", bound: workspace.connections ?? []) == nil)
+        let saved = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(workspace))
+        check(saved.connections == workspace.connections)
+        check(!String(decoding: try JSONEncoder().encode(workspace), as: UTF8.self).contains("token"))
+        workspace.unbind(account)
+        check(workspace.connections == nil && !Workspace().reads(from: account))
         print("Reviewed server list parses, refuses unsafe entries and asks only for reading")
     }
 

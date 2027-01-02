@@ -67,10 +67,15 @@ enum ChannelPageChecks {
         assert(previousInput.first?["content"]?.contains("Private existing role") == false)
         assert(!created.createChannel(NewChannelDraft()))
 
+        assert(created.setConnectionsDisabled(true, in: draft.id))
         assert(created.erase(.clear, in: draft.id))
-        let cleared = Store(localFolder: folder).channel
+        let clearedStore = Store(localFolder: folder)
+        let cleared = clearedStore.channel
         assert(cleared.id == draft.id && cleared.name == draft.title && cleared.icon == "leaf.fill")
         assert(cleared.brief.isEmpty)
+        assert(cleared.connectionsDisabled == true)
+        assert(clearedStore.state.connectorChannel(draft.id) == nil)
+        print("Clearing a channel preserves its saved connection pause")
 
         created.state.open(originalID)
         for item in displayed {

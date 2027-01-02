@@ -1,7 +1,7 @@
 import Foundation
 
 extension WorkerChecks {
-    /// Gmail exists only in a build that turned it on, is bound per channel
+    /// Gmail exists only in a build that turned it on, is bound app-wide
     /// apart from Calendar and ends with the shared Google sign-in.
     static func checkGmailReads() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -61,9 +61,13 @@ extension WorkerChecks {
             }
             let account = store.googleAccounts[0]
             assert(failure == nil && account.mail && !account.calendar)
-            // Bound for Gmail only, in this channel only. Calendar stays off.
-            assert(store.channel.gmail == account.id && store.channel.google == nil && !store.gmailOffer)
-            assert(store.state.channels.filter { $0.gmail != nil }.count == 1)
+            // Bound globally for Gmail only. Calendar stays off.
+            assert(store.state.gmail == account.id && store.state.google == nil && !store.gmailOffer)
+            let other = Channel(name: "Other channel")
+            store.state.channels.append(other)
+            assert(store.gmailAccount(for: other) == account)
+            assert(store.setConnectionsDisabled(true, in: other.id))
+            assert(store.gmailAccount(for: other) == nil && store.gmailAccount(for: store.channel) == account)
             assert(
                 store.gmailAccount(for: store.channel) == account
                     && store.googleAccount(for: store.channel) == nil)
@@ -86,7 +90,7 @@ extension WorkerChecks {
             assert(evidence.contains("Message id: msg3") && !evidence.contains("not.requested"))
             assert(store.channel.workers.last?.connectorReads?.map(\.coverage) == ["partial"])
 
-            // Gmail turned off in this channel while the next read is in flight: the reply is dropped.
+            // Gmail turned off while the next read is in flight: the reply is dropped.
             server.beforeCalendar = { await MainActor.run { store.bindGmail(nil, to: home) } }
             wire.calls["result-m1"]!.yield(call("gmail__read_message", #"{"id":"msg3"}"#, id: "m2"))
             wire.calls["result-m1"]!.finish()
@@ -95,7 +99,7 @@ extension WorkerChecks {
             let refused = try output("result-m2")
             assert(
                 refused.contains("This connection is off. Nothing was read.") && !refused.contains("Lunch"))
-            assert(store.channel.gmail == nil && store.googleAccounts.count == 1)
+            assert(store.state.gmail == nil && store.googleAccounts.count == 1)
             wire.calls["result-m2"]!.yield(
                 #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Done."}]}]}}"#
             )
@@ -109,7 +113,7 @@ extension WorkerChecks {
             store.bindGmail(account.id, to: home)
             let revoked = server.revoked.count
             let problem = await store.disconnectGoogle(account.id)
-            assert(problem == nil && store.channel.gmail == nil && store.googleAccounts.isEmpty)
+            assert(problem == nil && store.state.gmail == nil && store.googleAccounts.isEmpty)
             assert(try! vault.all().isEmpty && server.revoked.count == revoked + 1)
 
             // Tokens never reach ChatGPT, the saved workspace or a receipt.
@@ -141,7 +145,7 @@ extension WorkerChecks {
             saved.scopes = [GoogleClient.gmail]
             try vault.save(saved)
             await off.refreshGoogle()
-            off.channel.gmail = saved.id
+            off.state.gmail = saved.id
             assert(off.gmailAccount(for: off.channel) == nil)
             let calls = fixture.calls.count
             off.submit()
@@ -154,7 +158,7 @@ extension WorkerChecks {
             try await Responses.waitFor { off.channel.workers.last?.phase != .running }
         }
         print(
-            "Gmail is absent without the build flag, bound per channel apart from Calendar and ends on disconnect"
+            "Gmail is absent without the build flag, selected globally apart from Calendar and ends on disconnect"
         )
     }
 }

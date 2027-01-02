@@ -10,8 +10,8 @@ struct Conversation: View {
     @StateObject var router = Router()
     @StateObject var dictation = Dictation.app()
     @State private var columnVisibility = NavigationSplitViewVisibility.detailOnly
-    @State private var compactColumn = NavigationSplitViewColumn.detail
-    @State private var sidebarPath: [Channels.Destination] = []
+    @State var compactColumn = NavigationSplitViewColumn.detail
+    @State var sidebarPath: [Channels.Destination] = []
     @State private var landedChannel: UUID?
     @State private var attentionTarget: AttentionItem.Target?
     @State private var hasAlternateAccount = false
@@ -108,6 +108,7 @@ struct Conversation: View {
                         }
                     }
                     .environment(\.workStatusTick, now)
+                    .environment(\.marketplaceStarter, insertConnectorStarter)
                     .sensoryFeedback(trigger: landedChannel) { _, landed in landed == nil ? nil : .success }
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly

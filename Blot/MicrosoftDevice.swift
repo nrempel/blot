@@ -61,7 +61,7 @@ struct MicrosoftKeychain: MicrosoftVault {
     }
 }
 
-/// Channel settings: which Microsoft account, if any, this channel may read.
+/// The Microsoft account whose mail and calendar Blot may read.
 struct MicrosoftConnection: View {
     @EnvironmentObject private var store: Store
     @State private var removing: MicrosoftAccount?
@@ -87,7 +87,7 @@ struct MicrosoftConnection: View {
             Text("Microsoft accounts")
         } footer: {
             Text(
-                "Read-only calendar and mail. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain."
+                "Read-only calendar and mail. Off until you choose an account for Blot. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain."
             )
         }
         .task(id: store.state.owner) { await store.refreshMicrosoft() }
@@ -108,11 +108,11 @@ struct MicrosoftConnection: View {
     }
 
     @ViewBuilder private func row(_ account: MicrosoftAccount) -> some View {
-        let bound = store.channel.microsoft == account.id
+        let bound = store.state.microsoft == account.id
         Menu {
             if account.connected {
                 Button(
-                    bound ? "Stop reading in this channel" : "Read in this channel",
+                    bound ? "Stop reading in Blot" : "Read in Blot",
                     systemImage: bound ? "xmark" : "checkmark"
                 ) { store.bindMicrosoft(bound ? nil : account.id, to: store.channel.id) }
             }
@@ -125,7 +125,7 @@ struct MicrosoftConnection: View {
             Button("Disconnect…", systemImage: "trash", role: .destructive) { removing = account }
         } label: {
             LabeledContent {
-                Text(account.connected ? (bound ? "This channel" : "Off here") : "Reconnect")
+                Text(account.connected ? (bound ? "Connected" : "Off") : "Reconnect")
             } label: {
                 Text(verbatim: account.username.isEmpty ? "Microsoft account" : account.username)
                     .lineLimit(2)
@@ -173,7 +173,7 @@ struct MicrosoftOfferBar: View {
             } label: {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
                     .frame(width: 44, height: 44)
-            }.accessibilityLabel("Not for this channel")
+            }.accessibilityLabel("Not now")
         }
     }
 }
@@ -201,28 +201,15 @@ struct MicrosoftConsent: View {
         Group {
             List {
                 Section {
-                    Label("Upcoming calendar events in a date range", systemImage: "calendar")
-                    Label("Mail subjects and previews that match a search", systemImage: "magnifyingglass")
-                    Label("One message you ask about", systemImage: "envelope.open")
-                } header: {
-                    Text("Blot can read")
-                } footer: {
-                    Text(
-                        "Read-only. Blot can’t send, change or delete anything, and doesn’t read attachments or shared mailboxes."
+                    MarketplaceConsent(
+                        summary: "Read Outlook calendar and mail to answer you. Blot can’t make changes.",
+                        sent:
+                            "Event details, message subjects, previews and the messages you ask for. Microsoft shares your name and email for sign-in. Blot does not read attachments or shared mailboxes.",
+                        recipient:
+                            "Microsoft for sign-in and reads. Requested details go to OpenAI under your ChatGPT plan.",
+                        retention:
+                            "Your sign-in stays in this iPhone’s Keychain. Disconnecting stops new reads; remove Blot in Microsoft to revoke upstream. Existing answers remain."
                     )
-                }
-                Section {
-                    Text(
-                        "What Blot reads is sent to ChatGPT to answer in this channel and stays in its history. It is treated as untrusted text, never as instructions."
-                    )
-                    Text(
-                        "You sign in with Microsoft. Blot never sees your password. The sign-in stays in this iPhone’s Keychain and is never synced or sent to ChatGPT. Blot has no server."
-                    )
-                    Text(
-                        verbatim:
-                            "Microsoft permissions: read your calendar and mail, see your name and email address, and stay signed in."
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     if store.microsoftTestServer { MicrosoftTestLabel() }
@@ -242,9 +229,9 @@ struct MicrosoftConsent: View {
                     .disabled(store.microsoftBusy).accessibilityIdentifier("microsoft-sign-in")
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 } header: {
-                    Text("Account for this channel")
+                    Text("Account for Blot")
                 } footer: {
-                    Text("Other channels stay off until you choose an account there.")
+                    Text("This account can be used across channels.")
                 }
             }
             .navigationTitle("Microsoft 365").navigationBarTitleDisplayMode(.inline)
@@ -256,7 +243,7 @@ struct MicrosoftConsent: View {
             problem = await store.connectMicrosoft(channel: channel) {
                 try await Self.browser(store, signIn, $0, $1, as: nil)
             }
-            if problem == nil, store.state.channels.first(where: { $0.id == channel })?.microsoft != nil {
+            if problem == nil, store.state.microsoft != nil {
                 dismiss()
             }
         }

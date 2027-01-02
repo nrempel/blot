@@ -477,38 +477,67 @@ final class BlotUITests: XCTestCase {
         capture(name + "-answer", after: answer)
         XCTAssertFalse(app.buttons["device-data-choose"].exists)
 
-        // The channel page can change the choice or turn it off.
+        // The marketplace can change the choice or turn it off from connector details.
         app.buttons["details"].firstMatch.tap()
-        let deviceData = app.buttons["Calendar and Reminders"].firstMatch
-        for _ in 0..<5 where !(deviceData.exists && deviceData.isHittable) { app.swipeUp() }
-        XCTAssertTrue(deviceData.waitForExistence(timeout: 8))
-        deviceData.tap()
+        let options = app.buttons["Channel options"]
+        for _ in 0..<6 where !options.isHittable { app.swipeUp() }
+        options.tap()
+        let connections = app.buttons["channel-connections"]
+        for _ in 0..<6 where !connections.isHittable { app.swipeUp() }
+        connections.tap()
+        let calendarRow = app.buttons["connector-calendar"]
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+        for _ in 0..<6 where !calendarRow.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(calendarRow.isHittable)
+        keep(name + "-marketplace", after: calendarRow)
+        calendarRow.tap()
+        keep(name + "-detail-hero", after: app.buttons["connector-disconnect-calendar"])
         let change = app.buttons["Change Calendar access"].firstMatch
         _ = change.waitForExistence(timeout: 4)
         for _ in 0..<8 where !(change.exists && change.isHittable) { app.swipeUp(velocity: .slow) }
         capture(name + "-settings", after: change)
         change.tap()
+        let request = app.buttons["marketplace-device-request"]
+        for _ in 0..<6 where !request.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(request.isHittable)
+        request.tap()
         XCTAssertTrue(app.buttons["device-data-allow"].waitForExistence(timeout: 8))
         sleep(2)
         XCTAssertTrue(app.buttons["device-data-allow"].exists, "The chooser closed by itself")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(change.waitForExistence(timeout: 8))
-        app.buttons["device-data-off-calendar"].firstMatch.tap()
+        let disconnect = app.buttons["connector-disconnect-calendar"].firstMatch
+        for _ in 0..<8 where !disconnect.isHittable { app.swipeDown(velocity: .slow) }
+        disconnect.tap()
+        app.buttons["Confirm disconnect"].tap()
         XCTAssertTrue(change.waitForNonExistence(timeout: 8))
+        app.navigationBars["Calendar"].buttons.firstMatch.tap()
         if extra.isEmpty {
             for (kind, id) in [("calendar", "field"), ("reminders", "errands")] {
                 let row = app.buttons["connector-" + kind]
-                XCTAssertTrue(row.label.contains("Turn on"))
-                row.tap()
+                for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
+                XCTAssertTrue(row.isHittable)
+                XCTAssertEqual(row.value as? String, "Connect")
+                if kind == "reminders" { XCTAssertTrue(row.label.contains("Because you use Calendar")) }
+                app.buttons["connector-action-" + kind].tap()
+                app.buttons["marketplace-device-request"].tap()
                 let choice = app.switches["device-data-" + id].firstMatch
                 XCTAssertTrue(choice.waitForExistence(timeout: 8))
                 let control = choice.switches.firstMatch
                 if control.exists { control.tap() } else { choice.tap() }
                 allow.tap()
-                XCTAssertTrue(app.buttons["device-data-off-" + kind].waitForExistence(timeout: 8))
-                XCTAssertTrue(row.label.contains("1 chosen"))
+                XCTAssertTrue(
+                    app.buttons["connector-starter-" + kind].firstMatch.waitForExistence(timeout: 8))
+                for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
+                XCTAssertEqual(row.value as? String, "Connected")
             }
             keep("Device-rows-on", after: app.buttons["connector-reminders"])
+            let reminderStarter = app.buttons["connector-starter-reminders"]
+            for _ in 0..<6 where !reminderStarter.isHittable { app.swipeDown(velocity: .slow) }
+            reminderStarter.tap()
+            let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+            XCTAssertTrue(draft.waitForExistence(timeout: 8))
+            XCTAssertTrue((draft.value as? String)?.contains("What reminders are due this week?") == true)
         }
     }
 

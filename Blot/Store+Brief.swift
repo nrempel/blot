@@ -399,6 +399,7 @@ extension Store {
             next.channels[index] = Channel(
                 id: original.id, name: original.name, icon: original.icon,
                 pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived,
+                connectionsDisabled: original.connectionsDisabled,
                 muteResults: original.muteResults)
         case .delete:
             guard index != 0 else { return false }

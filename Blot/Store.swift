@@ -411,7 +411,7 @@ final class Store: ObservableObject {
     /// Views ask this before offering an action, so no button leads to a refusal.
     func anonymousCheckRefusal(in id: UUID) -> String? {
         usesPrivateGitHub(id)
-            ? "This channel reads GitHub with a connected account, and saved checks run without one. Preview the commits again from the + menu, or choose None under Private GitHub in channel settings to check without an account."
+            ? "Saved GitHub checks can’t use a connected account. Preview commits from the + menu, or pause connections in channel options to check a public repository."
             : nil
     }
 
@@ -714,7 +714,7 @@ final class Store: ObservableObject {
     }
 
     // Microsoft 365. Tokens stay in Keychain. The workspace keeps only
-    // which local account identifier a channel may read.
+    // the local account identifier Blot may read.
     let microsoft: MicrosoftAccounts
     @Published private(set) var microsoftAccounts = [MicrosoftAccount]()
     @Published private(set) var microsoftBusy = false
@@ -728,21 +728,26 @@ final class Store: ObservableObject {
     var microsoftConfigured: Bool { microsoft.client != nil }
     var microsoftTestServer: Bool { microsoft.testServer != nil }
 
-    /// The connected account this channel is bound to, if any.
+    /// The selected account, if this channel can use connections.
     func microsoftAccount(for channel: Channel) -> MicrosoftAccount? {
-        microsoftAccounts.first { $0.id == channel.microsoft && $0.connected }
+        guard state.connectorChannel(channel.id) != nil else { return nil }
+        return microsoftAccounts.first { $0.id == state.microsoft && $0.connected }
     }
 
     /// What to offer inline while the draft asks about Outlook mail or
     /// calendar and this channel reads no account. Nil for ordinary chat.
     var microsoftOffer: ConnectorEntry.Purpose? {
-        guard microsoftConfigured, !tour, state.owner != nil, channel.microsoftDeclined != true,
+        guard microsoftConfigured, !tour, state.owner != nil, state.microsoftDeclined != true,
+            state.connectorChannel(channel.id) != nil,
             microsoftAccount(for: channel) == nil
         else { return nil }
         return MicrosoftOffer.purpose(for: channel.draft)
     }
 
-    func declineMicrosoftOffer() { channel.microsoftDeclined = true }
+    func declineMicrosoftOffer() {
+        state.microsoftDeclined = true
+        save()
+    }
 
     func refreshMicrosoft() async {
         let owner = state.owner
@@ -751,8 +756,7 @@ final class Store: ObservableObject {
         microsoftAccounts = saved
     }
 
-    /// Signs in through `open`, the system browser sheet, and binds a new
-    /// account to `channel`. Returns what to tell the person on failure.
+    /// Signs in using the system browser. A channel indicates consent to select the account for Blot.
     func connectMicrosoft(
         reconnecting: UUID? = nil, channel: UUID?, open: (URL, String) async throws -> String
     ) async -> String? {
@@ -761,6 +765,7 @@ final class Store: ObservableObject {
         defer { microsoftBusy = false }
         // Sign-ins belong to one ChatGPT workspace. Without one there is nowhere to keep them.
         guard let owner = state.owner else { return MicrosoftFailure.unavailable.localizedDescription }
+        let selected = state.microsoft
         do {
             let attempt = try await microsoft.begin(reconnecting: reconnecting, owner: owner)
             let callback: String
@@ -770,7 +775,7 @@ final class Store: ObservableObject {
             }
             let account = try await microsoft.finish(attempt, callback: callback, owner: owner)
             await refreshMicrosoft()
-            if reconnecting == nil, let channel, state.owner == owner {
+            if reconnecting == nil, let channel, state.owner == owner, state.microsoft == selected {
                 bindMicrosoft(account.id, to: channel)
             }
             return nil
@@ -781,25 +786,23 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Chooses which account this channel reads. Nil turns reads off here.
+    /// Chooses the account Blot reads. Nil turns these reads off.
     func bindMicrosoft(_ account: UUID?, to channel: UUID) {
-        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
+        guard state.channels.contains(where: { $0.id == channel }),
             account == nil || microsoftAccounts.contains(where: { $0.id == account })
         else { return }
-        closeMicrosoftGates { $0.channel == channel && $0.account != account }
-        state.channels[index].microsoft = account
-        if account != nil { state.channels[index].microsoftDeclined = nil }
+        closeMicrosoftGates { $0.account != account }
+        state.microsoft = account
+        if account != nil { state.microsoftDeclined = nil }
         save()
     }
 
-    /// Stops reads in progress, unbinds every channel and erases the
+    /// Stops reads in progress, removes the binding and erases the
     /// sign-in from Keychain. Microsoft offers public clients no revocation
     /// endpoint, so its consent page is where access is removed upstream.
     func disconnectMicrosoft(_ account: UUID) async -> String? {
         closeMicrosoftGates { $0.account == account }
-        for index in state.channels.indices where state.channels[index].microsoft == account {
-            state.channels[index].microsoft = nil
-        }
+        if state.microsoft == account { state.microsoft = nil }
         save()
         var failure: String?
         do { try await microsoft.disconnect(account) } catch {
@@ -814,11 +817,11 @@ final class Store: ObservableObject {
         microsoftGates.removeAll { $0.gate?.isOpen != true }
     }
 
-    /// The reads one request may use: only the account bound to its channel.
+    /// Only the globally selected account is available to the request.
     private func microsoftToolbox(
         for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
     ) async -> ConnectorToolbox? {
-        guard let account = state.channels.first(where: { $0.id == channel })?.microsoft,
+        guard state.connectorChannel(channel) != nil, let account = state.microsoft,
             (try? await microsoft.account(account, owner: state.owner))?.connected == true
         else { return nil }
         let gate = ConnectorGate()
@@ -833,7 +836,8 @@ final class Store: ObservableObject {
             connector,
             ready: check,
             bound: { [weak self] in
-                gate.isOpen && self?.state.channels.first { $0.id == channel }?.microsoft == account
+                gate.isOpen && self?.state.connectorChannel(channel) != nil
+                    && self?.state.microsoft == account
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
@@ -847,7 +851,7 @@ final class Store: ObservableObject {
     }
 
     // Google Calendar. Tokens stay in Keychain. The workspace keeps only
-    // which local account identifier a channel may read.
+    // the local account identifier Blot may read.
     let google: GoogleAccounts
     @Published private(set) var googleAccounts = [GoogleAccount]()
     @Published private(set) var googleBusy = false
@@ -863,19 +867,24 @@ final class Store: ObservableObject {
     var googleConfigured: Bool { google.client != nil }
     var googleTestServer: Bool { google.testServer != nil }
 
-    /// The connected account this channel is bound to, if any.
+    /// The selected account, if this channel can use connections.
     func googleAccount(for channel: Channel) -> GoogleAccount? {
-        googleAccounts.first { $0.id == channel.google && $0.connected && $0.calendar }
+        guard state.connectorChannel(channel.id) != nil else { return nil }
+        return googleAccounts.first { $0.id == state.google && $0.connected && $0.calendar }
     }
 
     /// True while the draft names Google Calendar and this channel reads
     /// no Google account. False for ordinary chat.
     var googleOffer: Bool {
-        googleConfigured && !tour && state.owner != nil && channel.googleDeclined != true
+        googleConfigured && !tour && state.owner != nil && state.googleDeclined != true
+            && state.connectorChannel(channel.id) != nil
             && googleAccount(for: channel) == nil && GoogleOffer.matches(channel.draft)
     }
 
-    func declineGoogleOffer() { channel.googleDeclined = true }
+    func declineGoogleOffer() {
+        state.googleDeclined = true
+        save()
+    }
 
     func refreshGoogle() async {
         let owner = state.owner
@@ -884,8 +893,7 @@ final class Store: ObservableObject {
         googleAccounts = saved
     }
 
-    /// Signs in through `open`, the system browser sheet, and binds a new
-    /// account to `channel`. Returns what to tell the person on failure.
+    /// Signs in using the system browser. A channel indicates consent to select the account for Blot.
     func connectGoogle(
         reconnecting: UUID? = nil, channel: UUID?, mail: Bool? = nil,
         open: (URL, String) async throws -> String
@@ -895,6 +903,7 @@ final class Store: ObservableObject {
         defer { googleBusy = false }
         // Sign-ins belong to one ChatGPT workspace. Without one there is nowhere to keep them.
         guard let owner = state.owner else { return GoogleFailure.unavailable.localizedDescription }
+        let selected = mail == true ? state.gmail : state.google
         do {
             let attempt = try await google.begin(reconnecting: reconnecting, owner: owner, mail: mail)
             let callback: String
@@ -904,7 +913,7 @@ final class Store: ObservableObject {
             }
             let account = try await google.finish(attempt, callback: callback, owner: owner)
             await refreshGoogle()
-            if let channel, state.owner == owner {
+            if let channel, state.owner == owner, (mail == true ? state.gmail : state.google) == selected {
                 if mail == true {
                     bindGmail(account.id, to: channel)
                 } else {
@@ -919,25 +928,23 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Chooses which account this channel reads. Nil turns reads off here.
+    /// Chooses the account Blot reads. Nil turns these reads off.
     func bindGoogle(_ account: UUID?, to channel: UUID) {
-        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
-            account == nil || googleAccounts.contains(where: { $0.id == account })
+        guard state.channels.contains(where: { $0.id == channel }),
+            account == nil || googleAccounts.contains(where: { $0.id == account && $0.calendar })
         else { return }
-        closeGoogleGates { $0.channel == channel && $0.account != account && !$0.mail }
-        state.channels[index].google = account
-        if account != nil { state.channels[index].googleDeclined = nil }
+        closeGoogleGates { $0.account != account && !$0.mail }
+        state.google = account
+        if account != nil { state.googleDeclined = nil }
         save()
     }
 
-    /// Stops reads in progress, unbinds every channel, erases the sign-in
+    /// Stops reads in progress, removes bindings, erases the sign-in
     /// from Keychain and then asks Google to revoke it.
     func disconnectGoogle(_ account: UUID) async -> String? {
         closeGoogleGates { $0.account == account }
-        for index in state.channels.indices {
-            if state.channels[index].google == account { state.channels[index].google = nil }
-            if state.channels[index].gmail == account { state.channels[index].gmail = nil }
-        }
+        if state.google == account { state.google = nil }
+        if state.gmail == account { state.gmail = nil }
         save()
         var failure: String?
         do {
@@ -957,11 +964,11 @@ final class Store: ObservableObject {
         googleGates.removeAll { $0.gate?.isOpen != true }
     }
 
-    /// The reads one request may use: only the account bound to its channel.
+    /// Only the globally selected account is available to the request.
     private func googleToolbox(
         for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
     ) async -> ConnectorToolbox? {
-        guard let account = state.channels.first(where: { $0.id == channel })?.google,
+        guard state.connectorChannel(channel) != nil, let account = state.google,
             let saved = try? await google.account(account, owner: state.owner), saved.connected,
             saved.calendar
         else { return nil }
@@ -987,7 +994,7 @@ final class Store: ObservableObject {
                 try check()
             },
             bound: { [weak self] in
-                gate.isOpen && self?.state.channels.first { $0.id == channel }?.google == account
+                gate.isOpen && self?.state.connectorChannel(channel) != nil && self?.state.google == account
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
@@ -1001,39 +1008,43 @@ final class Store: ObservableObject {
     }
 
     // Gmail, only in a build whose own Google client turned it on. It
-    // shares the Google sign-in and is bound to a channel on its own.
+    // shares the Google sign-in but has a separate app-wide choice.
     var gmailConfigured: Bool { google.client?.mail == true }
 
     /// The connected account whose Gmail this channel may read, if any.
     func gmailAccount(for channel: Channel) -> GoogleAccount? {
-        guard gmailConfigured else { return nil }
-        return googleAccounts.first { $0.id == channel.gmail && $0.connected && $0.mail }
+        guard gmailConfigured, state.connectorChannel(channel.id) != nil else { return nil }
+        return googleAccounts.first { $0.id == state.gmail && $0.connected && $0.mail }
     }
 
     /// True while the draft names Gmail and this channel reads none.
     var gmailOffer: Bool {
-        gmailConfigured && !tour && state.owner != nil && channel.gmailDeclined != true
+        gmailConfigured && !tour && state.owner != nil && state.gmailDeclined != true
+            && state.connectorChannel(channel.id) != nil
             && gmailAccount(for: channel) == nil && GmailOffer.matches(channel.draft)
     }
 
-    func declineGmailOffer() { channel.gmailDeclined = true }
-
-    /// Chooses whose Gmail this channel reads. Nil turns Gmail off here.
-    func bindGmail(_ account: UUID?, to channel: UUID) {
-        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
-            account == nil || googleAccounts.contains(where: { $0.id == account && $0.mail })
-        else { return }
-        closeGoogleGates { $0.channel == channel && $0.account != account && $0.mail }
-        state.channels[index].gmail = account
-        if account != nil { state.channels[index].gmailDeclined = nil }
+    func declineGmailOffer() {
+        state.gmailDeclined = true
         save()
     }
 
-    /// The Gmail reads one request may use: only the account bound to its channel.
+    /// Chooses the account Blot reads. Nil turns these reads off.
+    func bindGmail(_ account: UUID?, to channel: UUID) {
+        guard state.channels.contains(where: { $0.id == channel }),
+            account == nil || googleAccounts.contains(where: { $0.id == account && $0.mail })
+        else { return }
+        closeGoogleGates { $0.account != account && $0.mail }
+        state.gmail = account
+        if account != nil { state.gmailDeclined = nil }
+        save()
+    }
+
+    /// Only the globally selected account is available to the request.
     private func gmailToolbox(
         for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
     ) async -> ConnectorToolbox? {
-        guard gmailConfigured, let account = state.channels.first(where: { $0.id == channel })?.gmail,
+        guard gmailConfigured, state.connectorChannel(channel) != nil, let account = state.gmail,
             let saved = try? await google.account(account, owner: state.owner), saved.connected, saved.mail
         else { return nil }
         let gate = ConnectorGate()
@@ -1056,7 +1067,7 @@ final class Store: ObservableObject {
                 try check()
             },
             bound: { [weak self] in
-                gate.isOpen && self?.state.channels.first { $0.id == channel }?.gmail == account
+                gate.isOpen && self?.state.connectorChannel(channel) != nil && self?.state.gmail == account
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
@@ -1544,7 +1555,7 @@ final class Store: ObservableObject {
         #endif
     }
 
-    private var deviceTour: Bool {
+    var deviceTour: Bool {
         #if DEBUG
             return tour && ProcessInfo.processInfo.arguments.contains("--device-data-tour")
         #else
@@ -1554,9 +1565,9 @@ final class Store: ObservableObject {
 
     /// Calendars or lists offered on the consent card. This is the only place
     /// that may show the iOS permission prompt.
-    func deviceContainers(_ kind: DeviceDataKind) async throws -> [DeviceContainer] {
+    func deviceContainers(_ kind: DeviceDataKind, asking: Bool = true) async throws -> [DeviceContainer] {
         do {
-            return try await deviceData.containers(kind, asking: true)
+            return try await deviceData.containers(kind, asking: asking)
                 .sorted { ($0.title, $0.account) < ($1.title, $1.account) }
         } catch is DeviceDataProblem {
             throw Problem(
@@ -1565,16 +1576,30 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Save the person's choice for the open channel. An empty choice turns the kind off.
-    @discardableResult
-    func setDeviceData(_ kind: DeviceDataKind, containers: [String], owner: UUID?) -> Bool {
-        guard canChangeDraft || deviceTour, state.owner == owner, channel.archived != true,
-            let index = state.channels.firstIndex(where: { $0.id == channel.id })
+    func setConnectionsDisabled(_ disabled: Bool, in channel: UUID) -> Bool {
+        guard canChangeDraft,
+            let index = state.channels.firstIndex(where: { $0.id == channel && $0.archived != true })
         else { return false }
         var next = state
-        var grant = next.channels[index].deviceData ?? DeviceDataGrant()
+        next.channels[index].connectionsDisabled = disabled ? true : nil
+        guard checkpointState(next) else { return false }
+        if disabled {
+            closeGoogleGates { $0.channel == channel }
+            closeMicrosoftGates { $0.channel == channel }
+        }
+        state = next
+        return true
+    }
+
+    /// Save the person's app-wide choice. An empty choice turns the kind off.
+    @discardableResult
+    func setDeviceData(_ kind: DeviceDataKind, containers: [String], owner: UUID?) -> Bool {
+        guard canChangeDraft || deviceTour, state.owner == owner
+        else { return false }
+        var next = state
+        var grant = next.deviceData ?? DeviceDataGrant()
         grant.set(containers, for: kind)
-        next.channels[index].deviceData = grant.isEmpty ? nil : grant
+        next.deviceData = grant.isEmpty ? nil : grant
         guard checkpointState(next) else {
             scheduleSave()
             issue = "Couldn’t save this choice. Nothing was read."
@@ -1599,7 +1624,8 @@ final class Store: ObservableObject {
     func allowDeviceData(
         _ route: WorkerRoute, worker: Worker, containers: [String], owner: UUID?, now: Date = .now
     ) {
-        guard !containers.isEmpty, route.channel == channel.id, route.resolve(in: channel) == worker,
+        guard !containers.isEmpty, route.channel == channel.id, state.connectorChannel(route.channel) != nil,
+            route.resolve(in: channel) == worker,
             worker.phase == .blocked, let query = worker.pendingTool?.query,
             setDeviceData(query.kind, containers: containers, owner: owner)
         else { return }
@@ -2292,6 +2318,7 @@ final class Store: ObservableObject {
         #endif
         if userInitiated { startContinuedRun(worker, in: next.id) }
         let catalog = models
+        let deviceGrant = state.deviceData
         // Keep late output in local revision history. Only the text available
         // when the sheet opened may be included in the reviewed request.
         let scope = (review?.snapshot ?? draftScope ?? next).requestScope(for: worker)
@@ -2376,8 +2403,9 @@ final class Store: ObservableObject {
                         $0.instruction == (held?.instructions.count ?? 0) - 1
                     }
                     for kind in sent.compactMap({ $0.data?.kind }) {
-                        guard home?.archived != true, let allowed = home?.deviceData?.allowed(kind),
-                            allowed == next.deviceData?.allowed(kind)
+                        guard self.state.connectorChannel(next.id) != nil,
+                            let allowed = self.state.deviceData?.allowed(kind),
+                            allowed == deviceGrant?.allowed(kind)
                         else {
                             throw Problem(
                                 kind.name + " access changed. Blot stopped before sending more data.")
@@ -2513,12 +2541,13 @@ final class Store: ObservableObject {
                             try check()
                             // Consent is checked here, outside the model, and again after the read.
                             @MainActor func allowed() -> [String]? {
-                                guard let current = self.state.channels.first(where: { $0.id == next.id }),
-                                    current.archived != true
-                                else { return nil }
-                                return current.deviceData?.allowed(query.kind)
+                                guard self.state.connectorChannel(next.id) != nil else { return nil }
+                                return self.state.deviceData?.allowed(query.kind)
                             }
-                            guard let chosen = allowed(), chosen == next.deviceData?.allowed(query.kind)
+                            guard self.state.connectorChannel(next.id) != nil else {
+                                throw Problem(query.kind.name + " is not available in this channel.")
+                            }
+                            guard let chosen = allowed(), chosen == deviceGrant?.allowed(query.kind)
                             else { throw PendingDeviceTool.data(query) }
                             guard !self.away else {
                                 throw Problem(
@@ -3004,7 +3033,8 @@ final class Store: ObservableObject {
         func finishDeviceExample(
             _ route: WorkerRoute, _ worker: Worker, query: DeviceDataQuery, now: Date
         ) async {
-            guard let allowed = channel.deviceData?.allowed(query.kind),
+            guard state.connectorChannel(route.channel) != nil,
+                let allowed = state.deviceData?.allowed(query.kind),
                 let reading = try? await DeviceDataReader.read(
                     query, allowed: allowed, from: deviceData, now: now)
             else { return }

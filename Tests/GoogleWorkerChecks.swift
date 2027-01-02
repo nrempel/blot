@@ -48,17 +48,22 @@ extension WorkerChecks {
             assert(!store.googleOffer)
             let home = store.channel.id
             let cancelled = await store.connectGoogle(channel: home) { _, _ in throw CancellationError() }
-            assert(cancelled == GoogleFailure.denied.localizedDescription && store.channel.google == nil)
+            assert(cancelled == GoogleFailure.denied.localizedDescription && store.state.google == nil)
             let failure = await store.connectGoogle(channel: home) { url, scheme in
                 assert(scheme == GoogleTestServer.client.scheme)
                 return server.authorize(url)
             }
             let account = store.googleAccounts[0]
-            assert(failure == nil && store.channel.google == account.id && !store.googleOffer)
-            assert(store.state.channels.filter { $0.google != nil }.count == 1)
+            assert(failure == nil && store.state.google == account.id && !store.googleOffer)
+            let other = Channel(name: "Other channel")
+            store.state.channels.append(other)
+            assert(store.googleAccount(for: other) == account)
+            assert(store.setConnectionsDisabled(true, in: other.id))
+            assert(
+                store.googleAccount(for: other) == nil && store.googleAccount(for: store.channel) == account)
             // Outlook in the same channel: both providers’ reads, each to its own account.
             let joined = await store.connectMicrosoft(channel: home) { url, _ in mailServer.authorize(url) }
-            assert(joined == nil && store.channel.microsoft != nil)
+            assert(joined == nil && store.state.microsoft != nil)
 
             store.submit()
             try await Responses.waitFor { wire.calls[prompt] != nil }
@@ -88,7 +93,7 @@ extension WorkerChecks {
             assert(
                 refused.contains("This connection is off. Nothing was read.")
                     && !refused.contains("Test server event"))
-            assert(try! vault.all().isEmpty && store.channel.google == nil && store.googleAccounts.isEmpty)
+            assert(try! vault.all().isEmpty && store.state.google == nil && store.googleAccounts.isEmpty)
             assert(server.revoked.count == 1)
             wire.calls["result-g2"]!.yield(
                 #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Done."}]}]}}"#
@@ -111,6 +116,7 @@ extension WorkerChecks {
             }
             assert(!visible[visible.count - 2].contains("Test server event"))
         }
-        print("Google Calendar reads are bound per channel, labelled for the model and stop on disconnect")
+        print(
+            "Google Calendar reads use the global account, are labelled for the model and stop on disconnect")
     }
 }
