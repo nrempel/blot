@@ -183,6 +183,26 @@ conversation = "".join(text for source, text in app.items()
                        if re.search(r"(?:struct|extension) Conversation\b", text))
 assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
 assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+# Budget leading-dot modifier continuations in each launch-time Conversation chain.
+conversation_source = app[Path("Blot/Conversation.swift")]
+for member, budgets in (
+    ("body", {12: 11}),
+    ("presentations", {12: 7}),
+    ("conversationNavigation", {8: 2, 16: 7}),
+    ("timeline", {8: 16}),
+):
+    declaration = re.search(
+        rf"^    (?:private )?(?:var {member}: some View|func {member}\b[^\n]*? -> some View) \{{\n(.*?)^    \}}",
+        conversation_source, re.MULTILINE | re.DOTALL,
+    )
+    assert declaration, f"Update the Conversation modifier budget for {member}"
+    for indent, budget in budgets.items():
+        count = len(re.findall(rf"^ {{{indent}}}\.\w+\s*[(\{{]", declaration[1], re.MULTILINE))
+        assert count <= budget, (
+            f"Conversation.{member} has {count} modifier continuations at indent {indent} (budget: {budget}). "
+            "Keep Router presentations consolidated and split long SwiftUI chains to protect launch stack depth."
+        )
+print("Conversation modifier-chain depth guard passed")
 # The stack only opens Route values. SwiftUI ignores a link to anything else without an error.
 assert not [source for source, text in app.items() if re.search(r"NavigationLink\(\s*value:\s*WorkerRoute\b", text)], \
     "Link to worker threads with Route.worker"
