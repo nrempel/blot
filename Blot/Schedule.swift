@@ -200,7 +200,8 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
         let due =
             hold == nil
             && time.next(after: calendar.startOfDay(for: now).addingTimeInterval(-1)).map {
-                calendar.isDate($0, inSameDayAs: now)
+                // A time that passed before the job existed starts nothing.
+                calendar.isDate($0, inSameDayAs: now) && $0 >= created
             } == true
         return manual + max(today.count - manual, due ? 1 : 0)
     }
@@ -799,7 +800,7 @@ extension ComputerCenter {
     /// One manual run now. An unknown outcome is settled by reading the log.
     func runNow(_ id: UUID) async {
         guard let store, let job = job(id) else { return }
-        guard let runner = runner(), let automation = job.automation else {
+        guard runner() != nil, let automation = job.automation else {
             store.issue = "Connect your API key to run this job."
             return
         }
@@ -815,6 +816,11 @@ extension ComputerCenter {
         }
         guard self.job(id)?.canRunNow() == true else {
             store.issue = ComputerSchedule.dailyLimitReached
+            return
+        }
+        // The key may have been deleted during the check. A deleted key starts nothing.
+        guard let runner = self.runner() else {
+            store.issue = "Connect your API key to run this job."
             return
         }
         do {

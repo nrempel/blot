@@ -173,6 +173,7 @@ private func checkScheduleModel() {
 
     // Three runs a day in the job’s time zone, counting a scheduled run still to come.
     var busy = job(task)
+    busy.created = date("2024-03-01T00:00:00Z")
     let noon = date("2024-03-04T19:00:00Z")
     busy.receipts = ["a", "b"].map {
         .init(id: $0, manual: true, started: noon, seen: noon, outcome: .unchanged)
@@ -188,6 +189,10 @@ private func checkScheduleModel() {
     demand(busy.runs(on: noon) == 2, "a logged scheduled run is not counted twice")
     busy.receipts.removeLast()
     busy.receipts.append(.init(id: "b", manual: true, started: noon, seen: noon, outcome: .unchanged))
+    busy.created = date("2024-03-04T17:00:00Z")
+    demand(busy.canRunNow(noon), "a time that passed before the job existed holds no place")
+    busy.created = date("2024-03-01T00:00:00Z")
+    demand(!busy.canRunNow(noon), "an older job keeps the place")
     busy.hold = .user
     demand(busy.canRunNow(noon), "a paused schedule has no run to come")
     busy.receipts.append(.init(id: "c", manual: true, started: noon, seen: noon, outcome: .failed))
