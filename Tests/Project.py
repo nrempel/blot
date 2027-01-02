@@ -35,6 +35,8 @@ camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().sp
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
 assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
+# The invitation scanner is Debug-only, so the Release text must not mention it.
+assert not any("invitation" in line for line in camera if "name = Release;" in line)
 share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
@@ -85,7 +87,8 @@ assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
 # OpenAI Docs searches carry no account or identifier, so only they are unlinked.
 assert {row["NSPrivacyCollectedDataType"]: row["NSPrivacyCollectedDataTypeLinked"]
         for row in privacy["NSPrivacyCollectedDataTypes"]} == {
-    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypeDeviceID": True,
+    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypePhotosorVideos": True,
+    "NSPrivacyCollectedDataTypeDeviceID": True,
     "NSPrivacyCollectedDataTypeSearchHistory": False}
 for row in privacy["NSPrivacyCollectedDataTypes"]:
     assert row["NSPrivacyCollectedDataTypeTracking"] is False

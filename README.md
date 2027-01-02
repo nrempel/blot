@@ -147,7 +147,7 @@ Blot doesn’t ship a hosted computer, scheduled investigations while closed, a 
 
 </details>
 
-[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Optional iCloud sync](docs/sync.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
+[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Optional iCloud sync](docs/sync.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [App Store listing](docs/app-store.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Contribute
 

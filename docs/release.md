@@ -1,6 +1,6 @@
 # Release checklist
 
-This page prepares Blot for TestFlight and the App Store. Nothing here runs automatically, and no workflow in this repository signs, uploads or submits a build. Leave Xcode Cloud disabled. Apple and OpenAI sources were reviewed on 2027-01-01. Check them again before you submit.
+This page prepares Blot for TestFlight and the App Store. The text to paste into App Store Connect is in [App Store listing](app-store.md). Nothing here runs automatically, and no workflow in this repository signs, uploads or submits a build. Leave Xcode Cloud disabled. Apple and OpenAI sources were reviewed on 2027-01-01. Check them again before you submit.
 
 ## Before App Store review
 
@@ -17,7 +17,7 @@ These items are still open. Internal TestFlight testing can start once sign-in w
 | --- | --- | --- |
 | Tracking | No, with no tracking domains | Blot has no ads, analytics or third-party SDKs. |
 | Required-reason API | User defaults, `CA92.1` | Blot stores the selected workspace and a dismissed notice for its own use. |
-| Collected data | Other User Content, Device ID, Search History | See [the privacy answers](#app-privacy-answers). |
+| Collected data | Other User Content, Photos or Videos, Device ID, Search History | See [the privacy answers](#app-privacy-answers). |
 | `ITSAppUsesNonExemptEncryption` | `false` | See [export compliance](#export-compliance). |
 
 The Share extension uses no required-reason API, so it has no manifest of its own. `Tests/Project.py` checks these values and searches the source for common undeclared APIs. Its search is not exhaustive, so also read Xcode's privacy report for the archive.
@@ -28,9 +28,10 @@ The Share extension uses no required-reason API, so it has no manifest of its ow
 | --- | --- | --- |
 | Calendar, full access | All | Explains what is shown, what is copied and that importing never changes the calendar. The same text covers the read-only `calendar_events` tool, which asks only after the person allows Calendar on the inline card in a channel. |
 | Reminders, full access | All | Explains that titles, due dates and completion are read from chosen lists when asked in a channel, and that Blot never changes reminders. Requested only from the inline card, never at onboarding. |
-| Camera | Debug only | Used to scan a private browser invitation. Release builds contain no camera code or text. |
+| Camera | All | Asked when the person chooses **Camera** to attach a photo to a draft. Explains that the photo is shrunk, loses its location data and goes to OpenAI only on send. The Debug text also covers scanning a private browser invitation, which Release builds do not contain. |
 | Notifications | All | iOS supplies the prompt. No usage text exists for it. |
-| Photos | None needed | The system picker shares only the chosen photo. |
+| Photos | None needed | The system picker shares only the chosen photo. Blot never saves to the library. |
+| Local network | None needed | Sign-in listens on `127.0.0.1` only, which needs no permission. The private browser experiment that reaches a computer is Debug-only. |
 | Adding a calendar event | None needed | Apple's event editor handles it. |
 | Microphone | All | Asked after turning on dictation or tapping **Start voice**, whichever comes first. Explains that recognition happens on this iPhone and no audio is saved. |
 | Speech recognition | None needed | Dictation and voice conversations use Apple's on-device transcribers, which work without it. Don't add `SFSpeechRecognizer` without revisiting this. |
@@ -53,13 +54,14 @@ In App Store Connect, answer **Yes, we collect data from this app**. Then enter:
 | Data type | Purpose | Linked to the user | Tracking | What it covers |
 | --- | --- | --- | --- | --- |
 | User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text, calendar titles and, once allowed in a channel, event titles, times and locations and reminder titles and due dates sent to OpenAI |
+| User Content → Photos or Videos | App Functionality | Yes | No | A photo taken with **Camera** and attached to a message, downscaled with its metadata removed, sent to OpenAI on send |
 | Identifiers → Device ID | App Functionality | Yes | No | A random ID made by Blot and sent to OpenAI at sign-in. Accounts on the same iPhone share it. |
 | Search History → Search History | App Functionality | No | No | Terms typed in OpenAI Docs search. They go to OpenAI without an account or identifier. |
 
 Leave the other types unselected, for these reasons:
 
 - **Name, email and user ID.** OpenAI returns these to the iPhone at sign-in. Blot keeps them in Keychain and sends them only back to OpenAI.
-- **Photos.** Text is read from a chosen photo on the iPhone. The image is not sent.
+- **Library photos.** Text is read from a chosen library photo on the iPhone. That image is not sent. Camera photos are declared above.
 - **Other searches.** Searches in channels and results stay on the iPhone, so they add nothing to Search History.
 - **Usage data and diagnostics.** Blot sends none. Crash reports that people share with Apple are Apple's collection.
 - **Public GitHub reads.** GitHub receives a repository name, dates and the IP address, with no Blot account or identifier.
@@ -136,6 +138,6 @@ Suggested order:
 - [ ] Commits selected from a public repository
 - [ ] One of these screens in dark mode
 
-Also prepare the description, keywords, support URL, privacy policy URL, category and age rating answers. Answer the age questions for an app that shows AI-generated text.
+The listing text, keywords, URLs, age rating answers, privacy answers by recipient, TestFlight text and the shot list mapped to the UI test tour are in [App Store listing](app-store.md).
 
 For the GitHub repository's social preview image (**Settings → General → Social preview**), upload `Design/social-preview.png` (1280×640, generated from `Design/Blot.svg`).
