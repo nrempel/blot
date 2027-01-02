@@ -419,7 +419,7 @@ struct ChannelPage: View {
     private func confirmationMessage(_ action: ChannelAction) -> String {
         if action == .signOut {
             return
-                "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them."
+                "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them. Your OpenAI API key stays on this iPhone. Remove it under Use a computer."
         }
         if action == .archive {
             return "Return checks and Docs watches turn off. Local work and scheduled reminders continue."

@@ -90,6 +90,11 @@ extension Conversation {
             Button("Earlier answer", systemImage: "text.quote") {
                 add { router.present(.results) }
             }
+            if let computers = store.computers {
+                Button("Use a computer…", systemImage: "desktopcomputer") {
+                    add { computers.request(channel.draft, in: channel.id) }
+                }.accessibilityIdentifier("use-computer")
+            }
         }
         Section("More") {
             draftActions(perform: add)
