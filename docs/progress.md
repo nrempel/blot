@@ -3168,3 +3168,5 @@ The sign-in accessibility audit now reads the recipient in context as “Recipie
 **Simulator-only.** Compared New channel and the General opening before and after on iPhone 17 in light mode and iPhone SE (3rd generation) in dark mode, including the largest accessibility text size on SE. The description opens with the keyboard, and preset cards scroll above it. At the largest text size, channel and General starters scroll above the composer and fill a draft without sending. The starter screenshots use a fictional local test server.
 
 Checked one-tap creation, Return submission, changing an icon and relaunching. Physical haptics, VoiceOver audio and live account sign-in were not verified.
+
+**Simulator-only follow-up.** The New channel suggestions now scroll horizontally beneath the focused field. Checked that Trip is visible and tappable above the open keyboard on iPhone 17 in light mode and iPhone SE in dark mode at default text size and AX5. At default text size on both phones, checked the live name and icon preview, changing the icon, and Return to create.

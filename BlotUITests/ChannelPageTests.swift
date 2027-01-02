@@ -21,7 +21,10 @@ extension BlotUITests {
         role.typeText("Plan a trip to Japan")
         XCTAssertTrue(create.isEnabled)
         let icon = app.buttons["new-channel-icon"]
+        let name = app.textFields["new-channel-name"]
+        XCTAssertEqual(name.placeholderValue, "Trip to Japan")
         XCTAssertEqual(icon.value as? String, "Trip")
+        keep("new-channel-typed", after: icon)
         icon.tap()
         let camera = app.buttons["channel-icon-camera.fill"]
         app.revealInReview(camera)
@@ -61,13 +64,14 @@ extension BlotUITests {
             app.buttons["New channel"].tap()
             let role = app.textFields["new-channel-role"]
             XCTAssertTrue(role.waitForExistence(timeout: 5))
-            if name == "Trip" {
-                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-                keep("new-channel-\(ax5 ? "ax5" : "default")", after: role)
-            }
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
             let choice = app.buttons["channel-preset-airplane"]
-            app.revealInReview(choice)
-            if name == "Trip" { keep("new-channel-cards-\(ax5 ? "ax5" : "default")", after: choice) }
+            XCTAssertTrue(choice.isHittable)
+            XCTAssertLessThanOrEqual(choice.frame.maxY, keyboard.frame.minY)
+            if name == "Trip" {
+                keep("new-channel-\(ax5 ? "ax5" : "default")", after: choice)
+            }
             choice.tap()
             let purpose = app.staticTexts["channel-role"]
             XCTAssertTrue(purpose.waitForExistence(timeout: 8))

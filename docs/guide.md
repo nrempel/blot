@@ -39,7 +39,7 @@ Put the responsibility in Home’s **About this channel** and decide what Blot m
 
 Choose **Continue with ChatGPT** and review how Blot uses your plan. After sign-in, start in **General**. Choose a starter or write your own message, then tap **Send** when a model is ready. Choosing a starter only fills the draft.
 
-Open **Channels → New channel**. Tap a card such as **Trip** or **Home** to start immediately, or **Describe it…** to make your own. Blot suggests a name and icon on this iPhone. Change either inline or tap **Create**. A newly written role is included in replies by default: OpenAI receives it with messages you send in that channel. Turn off **Use in replies** on the channel page to keep it private. Writing a role grants no access and schedules no work.
+Open **Channels → New channel**. Tap a suggestion such as **Trip** or **Home** to start immediately, or type what you’d like the channel to look after. Blot suggests a name and icon on this iPhone. Change either inline, then tap **Create** or press Return. A newly written role is included in replies by default: OpenAI receives it with messages you send in that channel. Turn off **Use in replies** on the channel page to keep it private. Writing a role grants no access and schedules no work.
 
 You can also start writing in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
 
