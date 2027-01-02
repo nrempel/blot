@@ -234,8 +234,12 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     /// Records what a run’s task shows now. Returns an alert only for a
     /// change or for something the person can fix, once per cause.
     mutating func absorb(_ task: ComputerTask, now: Date = .now) -> ScheduleAlert? {
-        guard let index = receipts.firstIndex(where: { $0.task == task.id }), !receipts[index].settled
-        else { return nil }
+        guard let index = receipts.firstIndex(where: { $0.task == task.id }) else { return nil }
+        guard !receipts[index].settled else {
+            // OpenAI’s cost can arrive after the run settles. It still counts toward the limit.
+            if let spent = task.spent, spent > receipts[index].cost ?? 0 { receipts[index].cost = spent }
+            return nil
+        }
         var receipt = receipts[index]
         defer { receipts[index] = receipt }
         receipt.seen = now
@@ -562,7 +566,22 @@ extension ComputerRunner {
         guard let task = await update(id, { _ in }), task.settled, let session = task.session,
             task.remote != .deleted
         else { return true }
-        if task.environment.publishesArtifacts { _ = await download(id) }
+        if task.environment.publishesArtifacts {
+            // The session holds the only copy of a file until it is saved here.
+            guard let list = try? await api.artifacts(session) else { return false }
+            _ = await update(id) { task in
+                task.files = list.prefix(40).map { file in
+                    var file = file
+                    file.saved = task.files.first { $0.id == file.id }?.saved
+                    return file
+                }
+            }
+            await download(id)
+            let unsaved = await update(id, { _ in })?.files.contains {
+                $0.saved == nil && $0.bytes <= Self.fileLimit
+            }
+            guard unsaved == false else { return false }
+        }
         var deleted = false
         for attempt in 0..<3 {
             do {
@@ -727,6 +746,12 @@ extension ComputerCenter {
             store.issue = job.status.fact
             return
         }
+        guard job.spent < job.spendLimit else {
+            // The limit was reached since the last check. Pause at OpenAI instead of starting paid work.
+            await checkJob(id)
+            store.issue = "This job reached its spend limit. Resume it to add to the limit."
+            return
+        }
         do {
             let run = try await runner.api.invoke(automation)
             updateJob(id) { job in
@@ -780,16 +805,31 @@ extension ComputerCenter {
         guard let store, let job = job(id) else { return }
         var gone = force || (job.automation == nil && job.creation != .sent)
         if !gone, let runner = runner(), let automation = job.automation {
+            // A run OpenAI already accepted outlives the schedule, so find it first.
+            if let page = try? await runner.api.invocations(automation) {
+                updateJob(id) { job in
+                    let audited = job.audited
+                    _ = job.merge(page.list, complete: page.complete, paused: true)
+                    job.audited = audited
+                }
+            }
             do {
                 try await runner.api.unschedule(automation)
                 gone = true
-            } catch ComputerFailure.missing { gone = true } catch {}
+            } catch ComputerFailure.missing {
+                // Another project’s key also gets a 404, so this is not proof of deletion.
+                updateJob(id) { $0.hold = .missing }
+            } catch {}
         }
-        guard gone, let place = place(id) else {
+        // A run with no card yet gets one, so it keeps its own Stop.
+        adopt(id)
+        guard gone, let place = place(id), let job = self.job(id) else {
             store.issue =
                 job.unknown
                 ? ComputerSchedule.unknownCreation + " Check it again, or remove it from this iPhone only."
-                : "Blot couldn’t confirm OpenAI deleted this schedule. It may still run. Try again."
+                : job.hold == .missing || self.job(id)?.hold == .missing
+                    ? "OpenAI can’t find this schedule with this key. It was deleted or belongs to another project, where it may still run. Delete again to remove it from this iPhone only."
+                    : "Blot couldn’t confirm OpenAI deleted this schedule. It may still run. Try again."
             return
         }
         let quiet = Set(
@@ -810,7 +850,8 @@ extension ComputerCenter {
     /// After a run settles: read when it ended, save its files, delete its
     /// session, and drop the card of a quiet run.
     func tidy(_ id: UUID) async {
-        guard let runner = runner(), let job = job(id) else { return }
+        // A result that isn’t saved here must stay on OpenAI.
+        guard let runner = runner(), let job = job(id), store?.save() == true else { return }
         for receipt in job.receipts where receipt.settled {
             guard let run = receipt.task, let task = task(run) else { continue }
             if receipt.finished == nil, let session = task.session, task.remote != .deleted,

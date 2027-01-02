@@ -1217,7 +1217,9 @@ struct Conversation: View {
         let running = latest?.workers.contains { $0.phase == .running } == true
         return Group {
             ScrollView {
-                if channel.turns.isEmpty && channel.computerTasks?.isEmpty != false {
+                if channel.turns.isEmpty && channel.computerTasks?.isEmpty != false
+                    && channel.computerSchedules?.isEmpty != false
+                {
                     TimelineView(.everyMinute) { time in
                         opening(at: time.date)
                     }.padding(.vertical, 16).id(channel.id)

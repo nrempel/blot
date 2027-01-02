@@ -427,7 +427,10 @@ private func demand(_ condition: Bool, _ message: String) {
     ])
     second.resume()
     // The screenshot is saved just after the state settles.
-    await wait { second.task(id)?.state == .ready && second.task(id)?.steps.first?.shot != nil }
+    await wait {
+        second.task(id)?.state == .ready && second.task(id)?.steps.first?.shot != nil
+            && notices.all.last?.state == .ready
+    }
     let ready = second.task(id)!
     demand(ready.state == .ready && !ready.failed, "ready")
     demand(ready.answer == "Open 9 to 5. https://example.com/hours", "final answer")

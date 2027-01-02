@@ -162,6 +162,11 @@ private func checkScheduleModel() {
     demand(quiet.status.word == .ready && quiet.status.fact == "No changes reported.", "quiet status")
     demand(quiet.baseline == "Old" && quiet.baselinePending == nil, "baseline kept")
     demand(quiet.absorb(run("completed", text: "x\nChanged: yes", id: task, job: id)) == nil, "settled once")
+    // A cost OpenAI reports after the run settled still counts toward the limit.
+    var costly = run("completed", text: "Same.\nChanged: no", id: task, job: id)
+    costly.spent = (quiet.receipts[0].cost ?? 0) + 40
+    demand(quiet.absorb(costly) == nil && quiet.receipts[0].cost == costly.spent, "late cost is recorded")
+    demand(quiet.receipts[0].outcome == .unchanged, "late cost keeps the outcome")
 
     // Changed: one alert and a new baseline to send.
     var changed = job(task)
