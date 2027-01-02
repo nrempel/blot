@@ -41,7 +41,7 @@ Start with one complete, read-only investigation. A person should be able to ask
 
 | Moment | What the person sees | What must happen |
 | --- | --- | --- |
-| First open | A composer in a general conversation and one clear invitation to sign in with ChatGPT | Let them draft before sign-in. Explain plan usage and preserve the draft through consent or cancellation. No Blot account, API key, Mac, project setup or connection checklist. |
+| First open | A non-scrolling sign-in gate with the ink mark, “What’s on your *mind?*”, and **Continue with ChatGPT** | Explain plan usage on the Continue path. No composer, role or responsibilities, sidebar, channel menu or Settings before sign-in. After sign-in, show up to three starters in an empty General. No Blot account, API key, Mac, project setup or connection checklist. |
 | Ask | “What changed in Studio since Friday?” | Use the channel and authorized history to infer the project. Show the date range and timezone used. Ask a short question only if the choice matters. |
 | Connect | “I need read access to Studio’s commits and pull requests.” **Connect GitHub** · **Later** | Say which data will reach OpenAI. Return to the original request after authorization. If declined, offer to work from pasted changes. Never ask for a token. |
 | Delegate | A compact “Checking Studio” row expands into sources checked, current activity and Stop | Keep typing and switching channels possible. Display actual progress. Avoid invented percentages, continuous log messages and simulated work. |
