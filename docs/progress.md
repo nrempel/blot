@@ -2376,3 +2376,10 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
+
+## 2027-01-02 — D6: Composer
+
+- Send keeps its named reply target. Recognized local instructions post in the transcript with an **On this iPhone** proposal to review; a clear Stop still stops locally.
+- The composer shows one priority line. **Add** brings photo, file, source, earlier-answer and draft actions into the same sheet used for incoming shared items. A pasted GitHub link opens the change review with the date range and repository named before any read.
+- Linux: `scripts/test.sh` compiled and passed the portable composer checks for line priority, local proposals with no requests, and draft continuity. The aggregate run stopped at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. Project surface checks and strict Swift formatter lint passed separately.
+- Native compilation, the composer UI tests, Dynamic Type, and the dictation, voice and camera interactions remain unverified.

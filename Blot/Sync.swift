@@ -332,7 +332,7 @@ struct SyncProjection {
                     .savedDraft, saved.id, channel.id,
                     SyncFields.SavedDraftFields(saved: saved.saved, text: saved.text, position: position))
             }
-            for turn in channel.turns {
+            for turn in channel.turns where !turn.isComposerProposal {
                 // A request leaves with its work, never ahead of it.
                 add(
                     .turn, turn.id, channel.id, Self.fields(turn),

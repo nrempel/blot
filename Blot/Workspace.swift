@@ -1149,6 +1149,7 @@ struct Turn: Codable, Identifiable, Equatable {
     var prompt: String
     var suggestedDate: Date?
     var omitFromContext: Bool?
+    var proposalFollowUps: PreparedFollowUps?
     var workers: [Worker]
 
     var needsDecision: Worker? {

@@ -1,6 +1,105 @@
 import Foundation
 
+enum ComposerInstruction {
+    case role(RoleChange)
+    case home(HomeRequest)
+    case correction([QuestionAddition])
+    case format(FormatRequest)
+    case weekly(WeeklyStart)
+    case reminder(RecurringRevisit)
+    case timing(Store.TimingOffer)
+    case publicQuestion(PublicQuestion)
+    case followUp(FollowUpReview)
+}
+
+extension Turn {
+    static let composerProposalLabel = "On this iPhone"
+
+    var isComposerProposal: Bool { omitFromContext == true && workers.isEmpty }
+}
+
 extension Store {
+    struct ComposerSkips {
+        var role: RoleChange?
+        var home: HomeRequest?
+        var separateQuestions: [QuestionAddition] = []
+        var format: FormatRequest?
+        var weekly: WeeklyStart?
+        var publicQuestion = false
+    }
+
+    func composerInstruction(skips: ComposerSkips = .init()) -> ComposerInstruction? {
+        guard !channel.requestsStop else { return nil }
+        if let role = roleChange, role != skips.role { return .role(role) }
+        if let home = homeRequest, home != skips.home { return .home(home) }
+        let additions = questionAdditions
+        if !additions.isEmpty, additions != skips.separateQuestions { return .correction(additions) }
+        if additions.isEmpty, channel.suggestsRevision, canDirectDraft { return .correction([]) }
+        if let format = formatRequest(), format != skips.format { return .format(format) }
+        if let weekly = weeklyStart(), weekly != skips.weekly { return .weekly(weekly) }
+        if let reminder = recurringRevisit ?? tourRoutine { return .reminder(reminder) }
+        if let timing = timingOffer(channel.timingProposal()) { return .timing(timing) }
+        if !skips.publicQuestion, !usesPrivateGitHub(channel.id), let question = publicQuestion {
+            return .publicQuestion(question)
+        }
+        if let followUp = channel.followUpReview { return .followUp(followUp) }
+        return nil
+    }
+
+    func sendFromComposer(skips: ComposerSkips = .init()) {
+        guard !locked, !identityMismatch, !loading, !readingFile, !away, channel.archived != true,
+            pendingReview == nil, draftReview == nil, direction == nil,
+            !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
+        if channel.requestsStop {
+            submit(keepingSeparate: questionAdditions)
+        } else if let instruction = composerInstruction(skips: skips) {
+            let index = resolvedSelectedIndex()
+            var next = state
+            let followUps: PreparedFollowUps?
+            if case .followUp = instruction {
+                followUps = channel.preparedFollowUps
+            } else {
+                followUps = nil
+            }
+            next.channels[index].turns.append(
+                Turn(
+                    prompt: channel.draft, omitFromContext: true, proposalFollowUps: followUps, workers: []))
+            next.channels[index].draft = ""
+            if checkpointState(next) { state = next }
+        } else if canRequest && !sourceTour {
+            if channel.target == nil {
+                sendDraft()
+            } else {
+                submit(keepingSeparate: questionAdditions)
+            }
+        }
+    }
+
+    func reopenComposerProposal(_ turn: Turn) -> ComposerInstruction? {
+        guard canChangeDraft || tour, !locked, !identityMismatch, channel.archived != true,
+            turn.isComposerProposal,
+            channel.turns.contains(turn)
+        else { return nil }
+        guard channel.target == nil, draft.isEmpty || draft == turn.prompt else {
+            issue = "Finish or set aside your current draft before opening this proposal."
+            return nil
+        }
+        let previous = draft
+        let previousFollowUps = channel.preparedFollowUps
+        draft = turn.prompt
+        if let followUps = turn.proposalFollowUps {
+            channel.preparedFollowUps = followUps
+        }
+        guard let instruction = composerInstruction() else {
+            draft = previous
+            channel.preparedFollowUps = previousFollowUps
+            issue = "This proposal no longer matches the channel. Nothing was sent."
+            return nil
+        }
+        return instruction
+    }
+
     var canChangeDraft: Bool {
         !tour && !sourceTour && !locked && !identityMismatch && !readingFile && fileSelection == nil
             && pendingReview == nil && draftReview == nil && direction == nil

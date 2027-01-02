@@ -778,7 +778,7 @@ final class Store: ObservableObject {
 
     /// The fictional tour shows the routine proposal without scheduling anything.
     var tourRoutine: RecurringRevisit? {
-        guard tour, let latest = channel.turns.last else { return nil }
+        guard tour, let latest = channel.turns.last(where: { !$0.isComposerProposal }) else { return nil }
         let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }

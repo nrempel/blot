@@ -83,7 +83,7 @@ enum Sheet: Identifiable {
     case revisit(Revisit)
     case role(RoleChange)
     case savedQuestion(SavedQuestionChoice)
-    case shared(SharedItem)
+    case shared(SharedItem?)
     case signIn(UUID)
     case source(continuing: String? = nil, alert: ReminderTap? = nil)
     case voice(UUID)
@@ -118,7 +118,7 @@ enum Sheet: Identifiable {
         case .revisit(let proposal): "revisit-" + proposal.id.uuidString
         case .role(let change): "role-" + change.id.uuidString
         case .savedQuestion(let choice): "savedQuestion-" + choice.id.uuidString
-        case .shared(let item): "shared-" + item.id.uuidString
+        case .shared(let item): item.map { "shared-" + $0.id.uuidString } ?? "add"
         case .signIn(let id): "signIn-" + id.uuidString
         case .source: "source"
         case .voice: "voice"
