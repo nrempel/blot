@@ -134,6 +134,15 @@ enum GoogleChecks {
             try await accounts.finish(
                 swap, callback: server.authorize(swap.url, as: "work@example.com"), owner: owner)
         }
+        // The refused account is already connected here, so its grant is left alone.
+        assert(server.revoked.count == 1)
+        let stray = try await accounts.begin(reconnecting: home.id, owner: owner)
+        await fails(.wrongAccount) {
+            try await accounts.finish(
+                stray, callback: server.authorize(stray.url, as: "stray@example.com"), owner: owner)
+        }
+        // An account saved nowhere is not left granted.
+        assert(server.revoked.count == 2)
         let kept = try await accounts.account(home.id, owner: owner)
         assert(kept?.username == "test.user@example.com" && kept?.connected == true)
 
@@ -145,7 +154,7 @@ enum GoogleChecks {
                 unsaved, callback: server.authorize(unsaved.url, as: "third@example.com"), owner: owner)
         }
         vault.failSaves = false
-        assert(try! vault.all().count == 2)
+        assert(try! vault.all().count == 2 && server.revoked.count == 3)
 
         // Renewal: one exchange shared by concurrent reads, same refresh token kept.
         let before = try! vault.all().first { $0.id == work.id }!
@@ -190,6 +199,15 @@ enum GoogleChecks {
         assert(restored.id == work.id && restored.connected)
 
         try await reads(server, accounts, account: work.id, clock: clock)
+
+        // The same Google account in another workspace: disconnecting one leaves the shared grant.
+        let other = try await accounts.begin(owner: elsewhere)
+        let twin = try await accounts.finish(
+            other, callback: server.authorize(other.url, as: "work@example.com"), owner: elsewhere)
+        let untouched = server.revoked.count
+        let parted = try await accounts.disconnect(twin.id)
+        assert(twin.id != work.id && parted && server.revoked.count == untouched)
+        _ = try await accounts.token(for: work.id)
 
         // Disconnect erases locally first, then revokes the refresh token at Google.
         let held = try! vault.all().first { $0.id == work.id }!
@@ -250,7 +268,8 @@ enum GoogleChecks {
         assert(sent["timeZone"] as? String == "America/Denver" && sent["orderBy"] as? String == "startTime")
         let firstPage = server.calls[server.calls.count - 2]["arguments"] as! [String: Any]
         assert(firstPage["endTime"] as? String == "2027-03-15T00:00:00" && firstPage["pageToken"] == nil)
-        assert(firstPage["pageSize"] as? Int == 25 && firstPage["eventType"] == nil)
+        assert(firstPage["pageSize"] as? Int == 25)
+        assert((firstPage["eventType"] as? [String])?.contains("BIRTHDAY") == true)
         // Pagination: two pages of 60 events, so the result is partial.
         assert(sent["pageToken"] as? String == "25" && server.calls.count == 2)
         assert(week.partial && week.text.components(separatedBy: "Event: ").count == 51)

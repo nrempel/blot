@@ -246,8 +246,12 @@ actor GoogleAccounts {
             "redirect_uri": client.redirect, "code_verifier": attempt.verifier,
         ])
         // Nothing is kept from a refused or partial grant, so it is ended at Google too.
-        func discard(_ failure: GoogleFailure) async -> GoogleFailure {
-            _ = await revoke(reply.refresh ?? reply.access)
+        // A grant that a saved sign-in for the same Google account still uses is left alone.
+        func discard(_ failure: GoogleFailure, subject: String? = nil) async -> GoogleFailure {
+            let used = subject.map { subject in
+                (try? stored().contains { $0.subject == subject && $0.connected }) ?? true
+            }
+            if used != true { _ = await revoke(reply.refresh ?? reply.access) }
             return failure
         }
         guard let refresh = reply.refresh, let identity = reply.identity(client: client, now: now()),
@@ -262,8 +266,9 @@ actor GoogleAccounts {
             guard let previous = saved.first(where: { $0.id == reconnecting && $0.owner == owner }) else {
                 throw await discard(.disconnected)
             }
-            // The other account’s existing grant is left alone.
-            guard previous.subject == identity.subject else { throw GoogleFailure.wrongAccount }
+            guard previous.subject == identity.subject else {
+                throw await discard(.wrongAccount, subject: identity.subject)
+            }
             id = reconnecting
         } else if let same = saved.first(where: { $0.owner == owner && $0.subject == identity.subject }) {
             id = same.id
@@ -271,7 +276,7 @@ actor GoogleAccounts {
         let record = GoogleRecord(
             id: id, owner: owner, subject: identity.subject, username: identity.username,
             access: reply.access, refresh: refresh, expires: now().addingTimeInterval(reply.lifetime))
-        do { try vault.save(record) } catch { throw GoogleFailure.storage }
+        do { try vault.save(record) } catch { throw await discard(.storage, subject: identity.subject) }
         return GoogleAccount(record)
     }
 
@@ -299,7 +304,10 @@ actor GoogleAccounts {
         do { try vault.delete(id) } catch { throw GoogleFailure.storage }
         // Already refused by Google: there is nothing left to revoke.
         guard let record, record.connected else { return true }
-        return await revoke(record.refresh)
+        // Revoking ends the whole grant at Google, so it waits until no
+        // other workspace on this iPhone still uses the same Google account.
+        let shared = try stored().contains { $0.subject == record.subject && $0.connected }
+        return shared ? true : await revoke(record.refresh)
     }
 
     /// RFC 7009 at Google. Revoking either token ends the whole grant.
@@ -495,16 +503,20 @@ enum GoogleOffer {
 private final class GoogleAuthorizer: ConnectorAuthorizer {
     private let account: UUID
     private let accounts: GoogleAccounts
+    private let allowed: @Sendable () -> Bool
     private var last: String?
 
-    init(account: UUID, accounts: GoogleAccounts) {
+    init(account: UUID, accounts: GoogleAccounts, allowed: @escaping @Sendable () -> Bool) {
         self.account = account
         self.accounts = accounts
+        self.allowed = allowed
     }
 
     private func guarded(_ work: () async throws -> String) async throws -> String {
         do {
             let token = try await work()
+            // Unbound while the token was renewed: the request is not sent.
+            guard allowed() else { throw ConnectorFailure.disabled }
             last = token
             return token
         } catch let failure as GoogleFailure {
@@ -556,7 +568,7 @@ final class GoogleCalendar: ToolServer {
         self.allowed = allowed
         server = MCPServer(
             endpoint: ConnectorEntry.google.endpoint,
-            authorizer: GoogleAuthorizer(account: account, accounts: accounts), send: send)
+            authorizer: GoogleAuthorizer(account: account, accounts: accounts, allowed: allowed), send: send)
     }
 
     /// Fixed here, so an ordinary message in a bound channel contacts
@@ -593,6 +605,11 @@ final class GoogleCalendar: ToolServer {
                 [
                     "startTime": Self.stamp(start), "endTime": Self.stamp(start: end, days: 1),
                     "timeZone": zone.identifier, "orderBy": "startTime",
+                    // Google leaves birthdays and working locations out unless asked.
+                    "eventType": [
+                        "DEFAULT", "OUT_OF_OFFICE", "FOCUS_TIME", "FROM_GMAIL", "BIRTHDAY",
+                        "WORKING_LOCATION",
+                    ],
                 ])
         case "search_events":
             guard arguments.count == 1, let text = arguments["query"] as? String else {
@@ -697,7 +714,7 @@ final class GoogleCalendar: ToolServer {
 
     /// Up to `pages` pages. A failure after the first page keeps what was
     /// read and marks it partial. A page token that repeats fails closed.
-    private func list(_ name: String, _ query: [String: String]) async throws -> [[String: Any]] {
+    private func list(_ name: String, _ query: [String: Any]) async throws -> [[String: Any]] {
         try await check()
         try await confirm(name)
         var token: String?
@@ -727,7 +744,8 @@ final class GoogleCalendar: ToolServer {
             }
             // Unbound or disconnected while the request was in flight: the reply is dropped.
             try await check()
-            guard let body = Self.body(result), let items = body["events"] as? [Any] else {
+            // Google may leave the list out when nothing matched.
+            guard let body = Self.body(result), let items = (body["events"] ?? [Any]()) as? [Any] else {
                 throw ConnectorFailure.invalid
             }
             partial = partial || items.count > Self.pageSize
@@ -1122,7 +1140,9 @@ extension GoogleAccounts {
             }
             let size = arguments["pageSize"] as? Int ?? 100
             let skip = Int(arguments["pageToken"] as? String ?? "") ?? 0
-            var body: [String: Any] = ["events": (skip..<min(events, skip + size)).map(event)]
+            // Like Google, an empty list is left out.
+            var body = [String: Any]()
+            if skip < events { body["events"] = (skip..<min(events, skip + size)).map(event) }
             if skip + size < events { body["nextPageToken"] = cursor ?? String(skip + size) }
             return result([
                 "content": [
