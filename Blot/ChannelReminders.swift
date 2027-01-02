@@ -548,7 +548,8 @@ struct ChannelReminders: View {
                 + store.channel.upcoming.map { ($0.reminderID, $0.text) },
             uniquingKeysWith: { _, item in item })
         legacy = requests.reduce(into: [:]) { records, request in
-            guard let id = ReminderDelegate.reminderID(request.identifier), let title = targets[id],
+            guard !ReminderNotificationID.isSnooze(request.identifier),
+                let id = ReminderDelegate.reminderID(request.identifier), let title = targets[id],
                 let schedule = ReminderDelegate.originalSchedule(of: request)
             else { return }
             let version = request.content.userInfo["version"].map { $0 as? String ?? "" }

@@ -111,7 +111,9 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 
     @MainActor static func clear(_ ids: [UUID], includingResults: Bool = false) {
         forgetDeferredReminders(ids)
-        var identifiers = ids.flatMap { [$0.uuidString, "reminder." + $0.uuidString] }
+        var identifiers = ids.flatMap {
+            [$0.uuidString, "reminder." + $0.uuidString, ReminderNotificationID.snooze($0)]
+        }
         if includingResults {
             identifiers += ids.flatMap { ["result." + $0.uuidString, "assignment." + $0.uuidString] }
         }
@@ -121,8 +123,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     }
 
     static func reminderID(_ identifier: String) -> UUID? {
-        UUID(uuidString: identifier)
-            ?? (identifier.hasPrefix("reminder.") ? UUID(uuidString: String(identifier.dropFirst(9))) : nil)
+        ReminderNotificationID.target(identifier)
     }
 
     static var quietHours: QuietHours {
@@ -371,7 +372,10 @@ struct ReminderSheet: View {
         }
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
         guard !Task.isCancelled, available, key == SavedReminder.key(for: store),
-            let request = requests.first(where: { ReminderDelegate.reminderID($0.identifier) == id }),
+            let request = requests.first(where: {
+                !ReminderNotificationID.isSnooze($0.identifier)
+                    && ReminderDelegate.reminderID($0.identifier) == id
+            }),
             let original = ReminderDelegate.originalSchedule(of: request)
         else { return }
         existing = true

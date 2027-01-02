@@ -294,9 +294,21 @@ extension ReminderDelegate {
     ) async throws {
         let center = UNUserNotificationCenter.current()
         let hours = quietHours
-        try await scheduleReminder(
-            id, original: schedule, version: version, hours: hours, center: center, snoozedUntil: snoozedUntil
-        )
+        let snoozeID = ReminderNotificationID.snooze(id)
+        if let snoozedUntil,
+            schedule.canDeliverSnoozeSeparately(until: snoozedUntil, after: .now, hours: hours)
+        {
+            try await scheduleReminder(id, original: schedule, version: version, hours: hours, center: center)
+            let snooze = ReminderSchedule(date: snoozedUntil, frequency: .once, zone: schedule.zone)
+            try await scheduleReminder(
+                id, original: snooze, version: version, hours: hours, center: center, identifier: snoozeID)
+        } else {
+            try await scheduleReminder(
+                id, original: schedule, version: version, hours: hours, center: center,
+                snoozedUntil: snoozedUntil)
+            center.removePendingNotificationRequests(withIdentifiers: [snoozeID])
+            center.removeDeliveredNotifications(withIdentifiers: [snoozeID])
+        }
         center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
         if hours != quietHours { await enforceQuietHours() }
     }
@@ -317,17 +329,30 @@ extension ReminderDelegate {
     @MainActor private static func reconcileReminders() async {
         let center = UNUserNotificationCenter.current()
         let requests = await center.pendingNotificationRequests()
+        let separate = Dictionary(
+            requests.filter { ReminderNotificationID.isSnooze($0.identifier) }.map { ($0.identifier, $0) },
+            uniquingKeysWith: { first, _ in first })
+        var mergedSnoozes = Set<String>()
         var deferred = deferredReminders
-        for request in requests {
+        for request in requests where !ReminderNotificationID.isSnooze(request.identifier) {
             guard let id = reminderID(request.identifier), let original = originalSchedule(of: request)
             else { continue }
             deferred[id.uuidString] = nil
             let hours = quietHours
+            let sibling = ReminderNotificationID.snooze(id)
+            let snooze = separate[sibling].flatMap { originalSchedule(of: $0)?.date }
+            let merge =
+                snooze.map { !original.canDeliverSnoozeSeparately(until: $0, after: .now, hours: hours) }
+                ?? false
             do {
                 try await scheduleReminder(
                     id, original: original, version: request.content.userInfo["version"] as? String,
                     hours: hours, center: center, replacing: request,
-                    snoozedUntil: request.content.userInfo[snoozedUntilKey] as? Date)
+                    snoozedUntil: merge ? snooze : request.content.userInfo[snoozedUntilKey] as? Date)
+                if merge {
+                    center.removePendingNotificationRequests(withIdentifiers: [sibling])
+                    mergedSnoozes.insert(sibling)
+                }
             } catch {
                 if let trigger = request.trigger as? UNCalendarNotificationTrigger,
                     let date = trigger.nextTriggerDate(), quietHours.isQuiet(at: date)
@@ -335,6 +360,14 @@ extension ReminderDelegate {
                     center.removePendingNotificationRequests(withIdentifiers: [request.identifier])
                 }
             }
+        }
+        for (identifier, request) in separate where !mergedSnoozes.contains(identifier) {
+            guard let id = reminderID(identifier), let schedule = originalSchedule(of: request) else {
+                continue
+            }
+            try? await scheduleReminder(
+                id, original: schedule, version: request.content.userInfo["version"] as? String,
+                hours: quietHours, center: center, replacing: request)
         }
         for (key, info) in deferred where deferredReminders[key] != nil {
             guard let id = UUID(uuidString: key), let original = originalSchedule(in: info) else { continue }
@@ -349,7 +382,7 @@ extension ReminderDelegate {
     @MainActor private static func scheduleReminder(
         _ id: UUID, original: ReminderSchedule, version: String?, hours: QuietHours,
         center: UNUserNotificationCenter, replacing request: UNNotificationRequest? = nil,
-        snoozedUntil: Date? = nil
+        snoozedUntil: Date? = nil, identifier override: String? = nil
     ) async throws {
         let pending = (request?.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
         let now = Date.now
@@ -385,16 +418,17 @@ extension ReminderDelegate {
         let data = try JSONEncoder().encode(original)
         content.userInfo[originalScheduleKey] = data
         if snooze { content.userInfo[snoozedUntilKey] = snoozedUntil }
-        let identifier = request?.identifier ?? notification.identifier
+        let identifier = override ?? request?.identifier ?? notification.identifier
         if let old = request?.trigger as? UNCalendarNotificationTrigger,
             old.repeats == trigger.repeats, old.dateComponents == trigger.dateComponents,
-            request?.content.userInfo[originalScheduleKey] as? Data == data,
+            request.flatMap({ originalSchedule(in: $0.content.userInfo) }) == original,
             request?.content.userInfo[snoozedUntilKey] as? Date == (snooze ? snoozedUntil : nil)
         {
             return
         }
         try await center.add(
             UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+        guard !ReminderNotificationID.isSnooze(identifier) else { return }
         let key = id.uuidString
         var info: [String: Any] = [originalScheduleKey: data]
         info["version"] = version

@@ -45,6 +45,20 @@ struct SavedReminder: Codable {
 
 }
 
+enum ReminderNotificationID {
+    private static let snoozePrefix = "reminder.snooze."
+
+    static func snooze(_ id: UUID) -> String { snoozePrefix + id.uuidString }
+
+    static func isSnooze(_ identifier: String) -> Bool { identifier.hasPrefix(snoozePrefix) }
+
+    static func target(_ identifier: String) -> UUID? {
+        if isSnooze(identifier) { return UUID(uuidString: String(identifier.dropFirst(snoozePrefix.count))) }
+        if identifier.hasPrefix("reminder.") { return UUID(uuidString: String(identifier.dropFirst(9))) }
+        return UUID(uuidString: identifier)
+    }
+}
+
 extension SavedReminder {
     func editSchedule(after now: Date) -> ReminderSchedule {
         ReminderSchedule(
@@ -74,6 +88,15 @@ extension ReminderSchedule {
     func nextAfterCompletion(at now: Date) -> Date? {
         guard frequency != .once else { return nil }
         return occurrence(from: max(date, now), direction: .forward)
+    }
+
+    func canDeliverSnoozeSeparately(
+        until date: Date, after now: Date, hours: QuietHours, calendar: Calendar = .current
+    ) -> Bool {
+        guard frequency != .once, let snoozed = hours.reminderDelivery(after: date, calendar: calendar),
+            let next = hours.reminderDelivery(for: self, after: now, calendar: calendar)
+        else { return false }
+        return now < snoozed && snoozed < next.delivery
     }
 
     func applyToFollowUp(_ item: inout BriefItem) {

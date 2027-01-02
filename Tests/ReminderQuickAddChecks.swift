@@ -65,6 +65,20 @@ func checkReminderQuickAdd() {
         renamed.what == "Weekly review" && renamed.schedule == weekly && renamed.snoozedUntil == date(11, 11))
     let rescheduled = snoozed.applyingEdit(title: snoozed.what, schedule: upcoming, from: editSchedule)
     assert(rescheduled.schedule == upcoming && rescheduled.snoozedUntil == nil)
+    let hours = QuietHours()
+    assert(
+        weekly.canDeliverSnoozeSeparately(
+            until: date(11, 11), after: date(11, 10), hours: hours, calendar: calendar))
+    assert(
+        !weekly.canDeliverSnoozeSeparately(
+            until: date(11, 11), after: date(11, 8), hours: hours, calendar: calendar))
+    assert(
+        !upcoming.canDeliverSnoozeSeparately(until: date(7, 13), after: now, hours: hours, calendar: calendar)
+    )
+    let snoozeID = ReminderNotificationID.snooze(item.id)
+    assert(ReminderNotificationID.isSnooze(snoozeID) && ReminderNotificationID.target(snoozeID) == item.id)
+    assert(ReminderNotificationID.target("reminder." + item.id.uuidString) == item.id)
+    assert(ReminderNotificationID.target("reminder.snooze.invalid") == nil)
     upcoming.applyToFollowUp(&item)
     assert(item.valid && item.recurrence == nil && item.alertOnRepeat == nil)
 
