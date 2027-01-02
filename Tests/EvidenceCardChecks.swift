@@ -75,6 +75,23 @@ enum EvidenceCardChecks {
         assert(WorkStatus.missingCoverageSummary(for: Turn(prompt: prompt, workers: [])) == nil)
         assert(WorkStatus(turn: Turn(prompt: prompt, workers: []), now: now).word == .stopped)
 
+        var pageWorker = Worker(title: "Read pages", instructions: [prompt, "Check these pages"])
+        pageWorker.readings = [
+            ToolReading(
+                instruction: 0, date: now,
+                page: PageReceipt(host: "old.example.org", url: nil, failure: "Previous attempt failed")),
+            ToolReading(
+                instruction: 1, date: now,
+                page: PageReceipt(host: "missing.example.org", url: nil, failure: "Page unavailable")),
+            ToolReading(instruction: 1, date: now, page: PageReceipt(host: "read.example.org", url: nil)),
+            ToolReading(instruction: 1, date: now),
+        ]
+        assert(
+            WorkStatus.missingCoverageSummary(for: pageWorker)
+                == "Couldn't check · Couldn’t open missing.example.org: Page unavailable")
+        pageWorker.readings?.remove(at: 1)
+        assert(WorkStatus.missingCoverageSummary(for: pageWorker) == nil)
+
         let commit = String(repeating: "a", count: 40)
         let url = URL(string: "https://github.com/demo/checkout/commit/" + commit)!
         worker.evidence = [Evidence(id: commit, title: "Checkout change", url: url)]

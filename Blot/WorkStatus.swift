@@ -110,8 +110,10 @@ struct WorkStatus: Equatable {
                 gaps.append("changes outside the reviewed selection" + scope)
             }
         }
-        if let page = worker.currentReading?.page, let failure = page.failure {
-            gaps.append(page.title + ": " + failure)
+        for reading in worker.readings ?? [] where reading.instruction == worker.instructions.count - 1 {
+            if let page = reading.page, let failure = page.failure {
+                gaps.append(page.title + ": " + failure)
+            }
         }
         if gaps.isEmpty, worker.phase == .partial {
             let detail = worker.note.trimmingCharacters(in: .whitespacesAndNewlines)
