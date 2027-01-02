@@ -58,7 +58,7 @@ enum ChannelSuggestions {
     private static func line(_ text: String) -> String? {
         let quotes = CharacterSet(charactersIn: "\"'“”‘’`*_#")
         let words = text.unicodeScalars
-            .map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined()
+            .map { $0.properties.generalCategory == .control ? " " : String($0) }.joined()
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .trimmingCharacters(in: quotes).trimmingCharacters(in: .whitespaces)
         return words.isEmpty ? nil : words

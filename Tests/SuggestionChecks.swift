@@ -43,6 +43,8 @@ private struct FakeSuggester: ChannelSuggesting {
     // Output is untrusted: one plain line each, within limits, and never an existing name.
     let messy = await run(fake(" \"Coast\n Trip.\" ", "**Track bookings\u{0007}\nand   refunds.**"))
     assert(messy == ChannelSuggestion(name: "Coast Trip", summary: "Track bookings and refunds."))
+    let joined = await run(fake("می\u{200C}خواهم", nil))
+    assert(joined?.name == "می\u{200C}خواهم")
     let duplicate = await run(fake("travel", "Track bookings."))
     assert(duplicate == ChannelSuggestion(name: nil, summary: "Track bookings."))
     let long = await run(fake(String(repeating: "n", count: 41), role + " And more."))
