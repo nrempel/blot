@@ -11,6 +11,7 @@
         lazy var hub = WorkspaceHub()
         @Published var openNeedsYou = false
         @Published var openedChannel = false
+        @Published var proactiveRoute: ProactiveRoute?
         @Published var composing = false
         private var pendingRoute: (route: IntentRoute, slot: AccountSlot)?
         private lazy var index = CSSearchableIndex(
@@ -53,6 +54,11 @@
         }
 
         private func apply(_ route: IntentRoute, to store: Store) -> Outcome {
+            if case .proactive(let tap) = route {
+                guard store.historyAvailable, !store.identityMismatch else { return .refused }
+                proactiveRoute = IntentRouting.applyProactive(tap, to: store)
+                return .opened
+            }
             guard IntentRouting.apply(route, to: store) else { return .refused }
             if route == .whatNeedsMe {
                 openNeedsYou = true
@@ -243,6 +249,12 @@
                     "What needs me in \(.applicationName)",
                     "Check what needs me in \(.applicationName)",
                 ], shortTitle: "What Needs Me", systemImageName: "tray")
+            AppShortcut(
+                intent: RunRoutineIntent(),
+                phrases: [
+                    "Run a \(.applicationName) routine",
+                    "Run \(\.$routine) in \(.applicationName)",
+                ], shortTitle: "Run Routine", systemImageName: "bolt")
         }
     }
 #endif

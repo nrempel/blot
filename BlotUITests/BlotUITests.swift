@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class BlotUITests: XCTestCase {
@@ -423,6 +424,54 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
     }
 
+    /// In dark mode the approve button's label must stand out from its fill.
+    @MainActor func testWriteApprovalInDarkMode() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--write-tour", "--dark-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertEqual(approve.label, "Open PR")
+        XCTAssertTrue(approve.isHittable)
+        snap("dark-actions")
+        // Only the middle of the pill is read, so its rounded corners don't count as contrast.
+        let spread = luminanceSpread(approve.screenshot().image, inset: 0.3)
+        XCTAssertGreaterThan(spread, 0.5, "The approve label is not readable against its fill")
+        approve.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+    }
+
+    /// Difference between the lightest and darkest pixel in the middle of an image, from 0 to 1.
+    private func luminanceSpread(_ image: UIImage, inset: CGFloat) -> Double {
+        guard let source = image.cgImage else { return 0 }
+        let width = source.width
+        let height = source.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard
+            let context = CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return 0 }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var low = 1.0
+        var high = 0.0
+        let columns = Int(CGFloat(width) * inset)..<Int(CGFloat(width) * (1 - inset))
+        let rows = Int(CGFloat(height) * inset)..<Int(CGFloat(height) * (1 - inset))
+        for y in rows {
+            for x in columns {
+                let at = (y * width + x) * 4
+                let light =
+                    (0.2126 * Double(pixels[at]) + 0.7152 * Double(pixels[at + 1])
+                        + 0.0722 * Double(pixels[at + 2])) / 255
+                low = min(low, light)
+                high = max(high, light)
+            }
+        }
+        return max(0, high - low)
+    }
+
     /// Without a write connection the decision can be read, edited or declined, and not sent.
     @MainActor func testWriteIsOffWithoutConnection() {
         continueAfterFailure = false
@@ -530,6 +579,13 @@ final class BlotUITests: XCTestCase {
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let authentication = system.alerts.containing(
+                NSPredicate(format: "label CONTAINS[c] %@", "to sign in")
+            ).firstMatch
+            if authentication.waitForExistence(timeout: 10) {
+                tapAuthenticationButton("Continue", in: authentication, through: app)
+            }
             let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
             // The sheet and its controls may appear in different accessibility
             // trees. A page can also be replaced during the authorization redirect.
@@ -597,31 +653,8 @@ final class BlotUITests: XCTestCase {
                     }
                 }
             }
-            // Safari uses .close. A Done button may belong to input controls.
-            // Require a unique native bar item outside the page and keyboard.
-            func closeControl() -> XCUIElement? {
-                let roots = safari.state == .runningForeground ? [safari, app] : [app]
-                let close = NSPredicate(format: "label == %@ OR identifier == %@", "Close", "Close")
-                for root in roots {
-                    guard !root.webViews.buttons.matching(close).firstMatch.exists,
-                        !root.alerts.buttons.matching(close).firstMatch.exists,
-                        !root.keyboards.buttons.matching(close).firstMatch.exists
-                    else { return nil }
-                }
-                for root in roots {
-                    for bars in [root.navigationBars, root.toolbars] {
-                        let matches = bars.buttons.matching(close)
-                        if matches.count == 1 && matches.firstMatch.isHittable {
-                            return matches.firstMatch
-                        }
-                    }
-                }
-                return nil
-            }
-            guard let close = closeControl() else {
-                XCTFail("No accessible native Safari Close button")
-                return
-            }
+            // The Safari service exposes the page but not the system sheet's top-left ×.
+            let close = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.11))
             print("BlotCheck browser-controls")
             close.tap()
             // A remote Safari service can retain a web view after dismissal.

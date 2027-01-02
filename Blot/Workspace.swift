@@ -176,11 +176,15 @@ struct Channel: Codable, Identifiable {
     var reference: ResultLink?
     var additionalReferences: [ResultLink]?
     var archived: Bool?
+    /// The Microsoft account this channel may read. A local identifier, never a token.
+    var microsoft: UUID?
+    var microsoftDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    var alerts: ChannelAlerts?
     /// Nil until the person answers the first request to open a web page.
     /// Only true lets the model's `open_page` requests run in this channel.
     var webPages: Bool?
@@ -188,6 +192,11 @@ struct Channel: Codable, Identifiable {
     var deviceData: DeviceDataGrant?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
+    /// Where this channel may publish after review. See GitHubWriteAccess.swift.
+    var writeAccess: GitHubWriteBinding?
+    /// Saved instructions a trigger can start, and what happened each time. See RoutineTrigger.swift.
+    var routines: [SavedRoutine]?
+    var routineRuns: [RoutineRun]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -233,6 +242,11 @@ struct Channel: Codable, Identifiable {
     var specialistDrafts: [UUID: String]?
     var savedDrafts: [SavedDraft]?
     var preparedFollowUps: PreparedFollowUps?
+    struct LocalProposalDraft: Codable {
+        let turn: UUID
+        let text: String
+    }
+    var localProposalDraft: LocalProposalDraft?
     var draft = "" {
         didSet {
             if target == nil && draft.isEmpty { preparedFollowUps = nil }
@@ -265,6 +279,7 @@ struct Channel: Codable, Identifiable {
     var turnsDeferred: Bool { $turns != nil }
     /// Only for scans of running, blocked or paused work, which deferred history never contains.
     var liveTurns: [Turn] { turnsDeferred ? [] : turns }
+    var loadedTurns: [Turn] { $turns.map { $0.cachedTurns } ?? turns }
     /// Non-nil when `turns` began as an incomplete read. See `History.seen`.
     var partialHistory: Set<UUID>? { _turns.seen }
     /// For the index copy of a channel. Never reads or waits on deferred history.
@@ -527,6 +542,11 @@ struct Channel: Codable, Identifiable {
 
     mutating func removeRequest(_ turnID: UUID) {
         guard let index = turns.firstIndex(where: { $0.id == turnID }) else { return }
+        if let localProposalDraft, localProposalDraft.turn == turnID {
+            if target == nil, draft == localProposalDraft.text { draft = "" }
+            if parkedDrafts?[id] == localProposalDraft.text { parkedDrafts?[id] = nil }
+            self.localProposalDraft = nil
+        }
         let workerIDs = Set(turns[index].workers.map(\.id))
         if let target, workerIDs.contains(target) {
             draft = ""
@@ -737,14 +757,15 @@ struct Channel: Codable, Identifiable {
         return worker
     }
 
-    /// The six-turn window is selected before exclusions. Hiding one request
+    /// The six-request window is selected before context opt-outs. Hiding one request
     /// must never pull in an older message that was outside the preview.
     func contextWindow(before worker: UUID? = nil) -> ArraySlice<Turn> {
         let end =
             worker.flatMap { id in
                 turns.lastIndex(where: { $0.workers.contains { $0.id == id } })
             } ?? turns.endIndex
-        return turns[..<end].suffix(6)
+        return ArraySlice(
+            turns[..<end].reversed().lazy.filter { !$0.isComposerProposal }.prefix(6).reversed())
     }
 
     func recentExchanges(before worker: UUID? = nil, excludingSources links: [ResultLink] = []) -> [Worker] {
@@ -955,7 +976,7 @@ extension Channel {
     }
 }
 
-struct WorkerRoute: Hashable {
+struct WorkerRoute: Hashable, Sendable {
     let channel: UUID
     let turn: UUID
     let worker: UUID
@@ -1098,6 +1119,12 @@ struct History: Codable, Sendable {
             defer { lock.unlock() }
             return partial
         }
+
+        var cachedTurns: [Turn] {
+            lock.lock()
+            defer { lock.unlock() }
+            return cached ?? []
+        }
     }
 
     private var loaded: [Turn]
@@ -1149,6 +1176,8 @@ struct Turn: Codable, Identifiable, Equatable {
     var prompt: String
     var suggestedDate: Date?
     var omitFromContext: Bool?
+    var proposalKind: ComposerInstruction.Kind?
+    var proposalFollowUps: PreparedFollowUps?
     var workers: [Worker]
 
     var needsDecision: Worker? {
@@ -1254,6 +1283,8 @@ struct Worker: Codable, Identifiable, Equatable {
     /// The site ChatGPT asked to open while web pages were off in this channel.
     var pageRequest: String?
     var readings: [ToolReading]?
+    /// Which connected account reads ran, never what they returned.
+    var connectorReads: [ConnectorReceipt]?
     var attempts: [EarlierAttempt]?
     var webGeneration: UUID?
     var webAnswer: WebAnswer?
@@ -1418,6 +1449,11 @@ struct Worker: Codable, Identifiable, Equatable {
         let cited = WebAnswer(parts: parts)
         webAnswer = cited
         answer = cited.plain
+    }
+
+    mutating func recordRead(_ receipt: ConnectorReceipt) {
+        connectorReads = Array(((connectorReads ?? []) + [receipt]).suffix(12))
+        note = "Read " + receipt.connector + ". Waiting for ChatGPT."
     }
 
     mutating func completeToolResponse() {
@@ -2359,8 +2395,9 @@ extension Worker {
 
 /// Local result alerts add an opaque attempt ID. Calendar reminders and
 /// previously delivered alerts continue to open the whole request.
-struct ReminderTap: Equatable {
+struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
+    private(set) var proactiveKind: ProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
@@ -2376,6 +2413,11 @@ struct ReminderTap: Equatable {
             id = reminder
             scheduled = true
             self.attempt = nil
+        } else if let proactive = ProactiveNotification.parse(identifier: identifier) {
+            id = proactive.id
+            scheduled = false
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+            proactiveKind = proactive.kind
         } else if identifier.hasPrefix("check."),
             let check = UUID(uuidString: String(identifier.dropFirst(6))),
             let attempt, let rule = UUID(uuidString: attempt)

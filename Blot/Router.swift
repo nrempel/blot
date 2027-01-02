@@ -71,6 +71,7 @@ enum Sheet: Identifiable {
     case followUpDraft(FollowUpReview)
     case format(FormatRequest)
     case home(HomeRequest)
+    case microsoft(UUID)
     case newChannel(ChannelDraft)
     case page(PageReview)
     case photo(PhotoChoice)
@@ -83,8 +84,7 @@ enum Sheet: Identifiable {
     case revisit(Revisit)
     case role(RoleChange)
     case savedQuestion(SavedQuestionChoice)
-    case shared(SharedItem)
-    case signIn(UUID)
+    case shared(SharedItem?)
     case source(continuing: String? = nil, alert: ReminderTap? = nil)
     case voice(UUID)
     case weekly(WeeklyStart)
@@ -106,6 +106,7 @@ enum Sheet: Identifiable {
         case .followUpDraft(let review): "followUpDraft-" + review.id.uuidString
         case .format(let request): "format-" + request.id.uuidString
         case .home(let request): "home-" + request.id.uuidString
+        case .microsoft(let channel): "microsoft-" + channel.uuidString
         case .newChannel(let draft): "newChannel-" + draft.id.uuidString
         case .page(let review): "page-" + review.id.uuidString
         case .photo(let choice): "photo-" + choice.id.uuidString
@@ -118,8 +119,7 @@ enum Sheet: Identifiable {
         case .revisit(let proposal): "revisit-" + proposal.id.uuidString
         case .role(let change): "role-" + change.id.uuidString
         case .savedQuestion(let choice): "savedQuestion-" + choice.id.uuidString
-        case .shared(let item): "shared-" + item.id.uuidString
-        case .signIn(let id): "signIn-" + id.uuidString
+        case .shared(let item): item.map { "shared-" + $0.id.uuidString } ?? "add"
         case .source: "source"
         case .voice: "voice"
         case .weekly(let proposal): "weekly-" + proposal.id.uuidString
@@ -129,7 +129,7 @@ enum Sheet: Identifiable {
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .signIn, .voice: true
+        case .accounts, .microsoft, .voice: true
         default: false
         }
     }

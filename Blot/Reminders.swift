@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UserNotifications
 
@@ -95,6 +96,65 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    static func postProactive(_ notice: ProactiveNotification, owner: UUID? = nil) async throws {
+        let content = UNMutableNotificationContent()
+        content.body = notice.body
+        content.interruptionLevel = notice.isPassive ? .passive : .active
+        var info = notice.userInfo
+        if let owner { info["owner"] = owner.uuidString }
+        content.userInfo = info
+        let trigger: UNNotificationTrigger?
+        if let parts = notice.calendarComponents() {
+            let calendarTrigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            guard calendarTrigger.nextTriggerDate() != nil else { return }
+            trigger = calendarTrigger
+        } else {
+            trigger = nil
+        }
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger))
+    }
+
+    static func cancelProactive(_ identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    static func pendingProactiveIdentifiers(
+        for owner: UUID?, channels: Set<UUID>
+    ) async -> Set<String> {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        let expectedOwner = owner?.uuidString
+        return Set(
+            requests.compactMap { request -> String? in
+                guard request.identifier.hasPrefix("proactive.") else { return nil }
+                let requestOwner = request.content.userInfo["owner"] as? String
+                if requestOwner == expectedOwner { return request.identifier }
+                if requestOwner == nil,
+                    let channelRaw = request.content.userInfo["channel"] as? String,
+                    let channelID = UUID(uuidString: channelRaw),
+                    channels.contains(channelID)
+                {
+                    return request.identifier
+                }
+                return nil
+            }
+        )
+    }
+
+    static func pendingManualReminderIDs() async -> Set<UUID> {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests().compactMap {
+            UUID(uuidString: $0.identifier)
+        }
+        let delivered = await center.deliveredNotifications().compactMap {
+            UUID(uuidString: $0.request.identifier)
+        }
+        return Set(pending).union(delivered)
     }
 }
 
@@ -1190,5 +1250,45 @@ struct SavedCheckRow: View {
             Text("Saved " + entry.date.formatted())
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
+    }
+}
+
+@MainActor enum PublicRefresh {
+    static let identifier = (Bundle.main.bundleIdentifier ?? "com.nrempel.blot") + ".public-history"
+
+    static func schedule(_ store: Store) {
+        let scheduler = BGTaskScheduler.shared
+        guard let date = store.nextPublicRefresh() else {
+            scheduler.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = date
+        do {
+            try scheduler.submit(request)
+        } catch {
+            store.issue = "Couldn’t schedule Background App Refresh. Blot can still check when you return."
+        }
+    }
+
+    static func apply(_ proposal: CheckTiming, to store: Store) {
+        do {
+            try store.applyTiming(proposal)
+            if case .once = proposal.action { return }
+            schedule(store)
+        } catch { store.issue = error.localizedDescription }
+    }
+
+    static func run(_ workspace: WorkspaceHub, github: GitHubConnections) async {
+        let store = workspace.current
+        guard store.historyAvailable else { return }
+        // A cold background wake has no view yet. Bound channels must still be skipped.
+        github.follow(store)
+        defer { if workspace.current === store { schedule(store) } }
+        await store.refreshPublicHistory(available: {
+            workspace.current === store && UIApplication.shared.isProtectedDataAvailable
+                && UIApplication.shared.backgroundRefreshStatus == .available
+                && UIApplication.shared.applicationState == .background
+        })
     }
 }

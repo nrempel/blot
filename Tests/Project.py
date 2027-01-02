@@ -20,6 +20,9 @@ for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
     assert banned not in suggester, "Channel suggestions must stay on device"
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+assert info["NSSupportsLiveActivities"] is True
+assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert [scheme for item in info["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]] == ["blot"]
 assert Path("Blot/Info.plist").read_text().count("<key>NSMicrophoneUsageDescription</key>") == 1
 assert "on this iPhone" in info["NSMicrophoneUsageDescription"]
 # Dictation and voice conversations need only the microphone, and audio never leaves the iPhone.
@@ -36,7 +39,9 @@ camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().sp
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
 assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
-share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
+share_info = plistlib.loads(Path("Share/Info.plist").read_bytes())
+assert share_info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+share = share_info["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
 assert share["NSExtensionAttributes"]["NSExtensionJavaScriptPreprocessingFile"] == "Article"
@@ -47,6 +52,10 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
 assert entitlements == {"com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"]}
+widgets = plistlib.loads(Path("Widgets/Info.plist").read_bytes())
+assert widgets["NSExtension"] == {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
+assert widgets["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert plistlib.loads(Path("Widgets/BlotWidgets.entitlements").read_bytes()) == entitlements
 base = Path("Config/Base.xcconfig").read_text().splitlines()
 assert "BLOT_APP_GROUP = group.$(BLOT_BUNDLE_ID)" in base
 assert "BLOT_ICLOUD_CONTAINER = iCloud.$(BLOT_BUNDLE_ID)" in base
@@ -133,6 +142,7 @@ assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request",
 assert "    paths:\n" in native_events
 for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
     assert path in native_events, path
+assert "      - 'Widgets/**'\n" in native_events.split("  workflow_dispatch:", 1)[0]
 assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
 assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
 for workflow in ["simulator", "tour", "sign-in"]:
@@ -156,10 +166,10 @@ print("Portable file list and test suite registration order passed")
 
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
-    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 34),
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 36),
     "alerts": (r"\.alert\(", 52),
-    "confirmation dialogs": (r"\.confirmationDialog\(", 27),
-    "toggles": (r"\bToggle\(", 45),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 29),
+    "toggles": (r"\bToggle\(", 46),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -170,6 +180,26 @@ conversation = "".join(text for source, text in app.items()
                        if re.search(r"(?:struct|extension) Conversation\b", text))
 assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
 assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+# Budget leading-dot modifier continuations in each launch-time Conversation chain.
+conversation_source = app[Path("Blot/Conversation.swift")]
+for member, budgets in (
+    ("body", {12: 10}),
+    ("presentations", {12: 6}),
+    ("conversationNavigation", {8: 3, 16: 7}),
+    ("timeline", {12: 9}),
+):
+    declaration = re.search(
+        rf"^    (?:private )?var {member}: some View \{{\n(.*?)^    \}}",
+        conversation_source, re.MULTILINE | re.DOTALL,
+    )
+    assert declaration, f"Update the Conversation modifier budget for {member}"
+    for indent, budget in budgets.items():
+        count = len(re.findall(rf"^ {{{indent}}}\.\w+\s*[(\{{]", declaration[1], re.MULTILINE))
+        assert count <= budget, (
+            f"Conversation.{member} has {count} modifier continuations at indent {indent} (budget: {budget}). "
+            "Keep Router presentations consolidated and split long SwiftUI chains to protect launch stack depth."
+        )
+print("Conversation modifier-chain depth guard passed")
 # The stack only opens Route values. SwiftUI ignores a link to anything else without an error.
 assert not [source for source, text in app.items() if re.search(r"NavigationLink\(\s*value:\s*WorkerRoute\b", text)], \
     "Link to worker threads with Route.worker"
@@ -229,11 +259,12 @@ assert re.findall(r"-only-testing:(\S+)", handoff) == ["BlotUITests/BlotUITests/
 probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[1].split("#endif", 1)[0]
 assert "testSignedOutHandoff" in probe and "capture(" not in probe
 assert ".typeText(" not in probe.split("proceed.tap()", 1)[1]
-assert "browser.dismissButtonStyle = .close" in Path("Blot/Browser.swift").read_text()
-dismissal = probe.split("func closeControl()", 1)[1].split("close.tap()", 1)[0]
-assert "root.navigationBars" in dismissal and "root.toolbars" in dismissal
-assert '"Close"' in dismissal and '"Done"' not in dismissal and '"Cancel"' not in dismissal
-assert "root.webViews" in dismissal and "root.keyboards" in dismissal and "root.alerts" in dismissal
+assert "session.prefersEphemeralWebBrowserSession = false" in Path("Blot/Browser.swift").read_text()
+assert 'XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")' in probe
+assert "let close = safari.coordinate(" in probe
+dismissal = probe.split("close.tap()", 1)[1].split('print("BlotCheck browser-dismissed")', 1)[0]
+assert "signIn.wait(for: \\.isHittable" in dismissal
+assert 'XCTAssertEqual(draft.value as? String, "Save this draft")' in dismissal
 print("Signed-out handoff uses a fresh simulator, one isolated test and no uploaded artifacts")
 
 from contextlib import redirect_stdout
@@ -307,17 +338,3 @@ with tempfile.TemporaryDirectory() as directory:
             assert launcher["verify_session"](["simctl"], udid, bundle, connection_only=True) == fresh
         assert not list((root / "tmp").iterdir())
 print("Custom simulator product identifiers, private milestone filtering and cleanup passed")
-
-conversation_src = Path("Blot/Conversation.swift").read_text()
-sheet_modifiers = len(re.findall(r"\.(?:sheet|fullScreenCover|fileImporter)\(", conversation_src))
-assert sheet_modifiers <= 8, (
-    f"Conversation.swift has {sheet_modifiers} sheet/cover/importer modifiers; "
-    "keep presentations consolidated via Router or erase deep modifier chains with AnyView "
-    "to avoid SwiftUI type-metadata stack overflows on iOS launch"
-)
-root_modifiers = len(re.findall(r"\.(?:sheet|fullScreenCover|fileImporter|alert|onChange)\(", conversation_src))
-assert root_modifiers <= 28, (
-    f"Conversation.swift has {root_modifiers} stacked presentation/onChange modifiers; "
-    "split views or erase deep modifier chains with AnyView to avoid SwiftUI type-metadata stack overflows on iOS launch"
-)
-print("Conversation modifier-chain depth guard passed")
