@@ -2352,6 +2352,8 @@ Worked through every row of [Stress cases before expanding the product](experien
 
 ## Live Activity and Needs you widget
 
+Privacy follow-up: Live Activities now carry only route identifiers, worker count and update time, not channel names, requests or worker notes. The one-minute deadline follows the last worker update. Widget snapshots omit the unused last-answer prompt on the next write. Portable state, routing and old snapshot round-trip checks passed. Recheck the Lock Screen and all Island layouts before and after expiry, including a relaunch with old work, on a signed device.
+
 Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
 
 With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.
@@ -2702,6 +2704,10 @@ Built the Apple-side path only. A channel keeps routines (name and instructions)
 Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
+
+## 2027-01-02 — Keep scheduled tasks separate from alert consent
+
+The scheduling sheet shows the current channel preference. Creating a job no longer changes that preference or requests notification permission. Portable schedule tests passed with scripted responses and the local test server, including uncertain creation, refusal and retry. Simulator recheck: try all three alert choices with OS permission undecided; verify the sheet, no permission prompt and unchanged settings after relaunch. Live delivery remains unverified.
 
 ## 2027-01-02 — D7: Routines, receipts and channel alerts
 

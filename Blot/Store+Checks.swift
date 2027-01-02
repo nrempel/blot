@@ -1184,7 +1184,7 @@ extension Store {
             return origin.turns.contains(where: { $0.id == turnID })
         }
         routines += (origin.computerSchedules ?? []).map {
-            .migrating(schedule: $0, channelID: channelID, muted: muted)
+            .migrating(schedule: $0, channelID: channelID, alerts: channelAlerts(for: channelID))
         }
         let existing = Set(routines.map(\.id))
         for row in origin.reminders(pendingReminders, now: .now) where !existing.contains(row.id) {
