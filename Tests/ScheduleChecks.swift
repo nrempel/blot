@@ -159,6 +159,33 @@ private func checkScheduleModel() {
     demand(quiet.absorb(run("completed", text: "Same.\nChanged: no", id: task, job: id)) == nil, "no alert")
     demand(quiet.receipts[0].outcome == .unchanged && quiet.receipts[0].quiet, "unchanged receipt")
     demand(quiet.receipts[0].cost == 3 && quiet.spent == 3, "cost where known")
+    demand(quiet.receipts[0].costLine == "about $0.03", "cost shown when OpenAI reports one")
+    var unpriced = job(task)
+    unpriced.receipts[0].session = "asess_1"
+    var free = run("completed", text: "Same.\nChanged: no", id: task, job: id)
+    free.spent = nil
+    _ = unpriced.absorb(free)
+    demand(
+        unpriced.receipts[0].cost == nil && unpriced.receipts[0].costLine == "Cost not reported by OpenAI",
+        "no figure is never $0")
+    unpriced.receipts[0].outcome = .working
+    demand(unpriced.receipts[0].costLine == nil, "nothing said while a run is open")
+
+    // Three runs a day in the job’s time zone, counting a scheduled run still to come.
+    var busy = job(task)
+    let noon = date("2024-03-04T19:00:00Z")
+    busy.receipts = ["a", "b"].map {
+        .init(id: $0, manual: true, started: noon, seen: noon, outcome: .unchanged)
+    }
+    demand(busy.runs(on: noon) == 2 && busy.canRunNow(noon), "a third run today is allowed")
+    demand(!busy.canRunNow(date("2024-03-04T08:00:00Z")), "today’s scheduled run is counted before it starts")
+    busy.hold = .user
+    demand(busy.canRunNow(date("2024-03-04T08:00:00Z")), "a paused schedule has no run to come")
+    busy.receipts.append(.init(id: "c", manual: true, started: noon, seen: noon, outcome: .failed))
+    demand(!busy.canRunNow(noon), "a failed run still counts")
+    demand(busy.canRunNow(date("2024-03-06T19:00:00Z")), "the next day starts again")
+    busy.receipts[2].outcome = .skipped
+    demand(busy.canRunNow(noon), "a skipped run started nothing")
     demand(quiet.status.word == .ready && quiet.status.fact == "No changes reported.", "quiet status")
     demand(quiet.baseline == "Old" && quiet.baselinePending == nil, "baseline kept")
     demand(quiet.absorb(run("completed", text: "x\nChanged: yes", id: task, job: id)) == nil, "settled once")
@@ -296,7 +323,10 @@ private func checkScheduleModel() {
     demand(body["timezone"] as? String == "America/Edmonton", "time zone")
     demand((body["metadata"] as? [String: Any])?["request_id"] as? String == id.uuidString, "request id")
     let target = body["target"] as? [String: Any] ?? [:]
-    demand(target["type"] as? String == "new_session" && target["spend_control"] == nil, "target")
+    demand(target["type"] as? String == "new_session", "target")
+    demand(
+        (target["spend_control"] as? [String: Any])?["limit"] as? Int == 500,
+        "every run carries its own spend limit")
     demand((target["environment"] as? [String: Any])?["type"] as? String == "openai_hosted", "environment")
     let agent = target["agent"] as? [String: Any] ?? [:]
     let tools = (agent["tools"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String }
@@ -330,7 +360,11 @@ private func checkScheduleModel() {
         notify: { notice in notices.change { $0.append(notice) } },
         pause: { _ in try? await Task.sleep(for: .milliseconds(2)) })
     let computers = store.computers!
-    let time = ScheduleTime(hour: 9, minute: 0, weekdays: [5], timezone: "UTC")!
+    // A weekday that is not today, so no scheduled run counts toward today’s limit.
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = .gmt
+    let away = (utc.component(.weekday, from: .now) + 2) % 7
+    let time = ScheduleTime(hour: 9, minute: 0, weekdays: [away], timezone: "UTC")!
 
     // Opt-in only after a first success.
     var unfinished = ComputerTask(prompt: "Watch the pricing page")
@@ -421,9 +455,11 @@ private func checkScheduleModel() {
             ])
         case "turns":
             let failed = turns.value[name] == "failed"
+            let working = turns.value[name] == "working"
             let turn: [String: Any] = [
-                "id": "turn_" + name, "status": failed ? "failed" : "completed", "created_at": stamp,
-                "completed_at": stamp + 30, "error": failed ? ["code": "server_error"] as Any : NSNull(),
+                "id": "turn_" + name, "status": failed ? "failed" : working ? "in_progress" : "completed",
+                "created_at": stamp, "completed_at": working ? NSNull() as Any : stamp + 30,
+                "error": failed ? ["code": "server_error"] as Any : NSNull(),
             ]
             return json(["data": [turn]])
         case "artifacts": return json(["data": [Any](), "has_more": false])
@@ -489,28 +525,16 @@ private func checkScheduleModel() {
     demand(job.receipts[2].line.hasPrefix("Couldn’t check."), "couldn’t check")
     demand(notices.value.count == 1, "a failure the person can’t fix doesn’t alert")
 
-    // The job’s spend limit: Blot pauses the schedule and says so once.
-    consumed.value = 600
-    answers.value["asess_run4"] = "Same.\nChanged: no"
-    await computers.runNow(job.id)
-    await wait { computers.jobs[0].hold == .spend }
-    job = computers.jobs[0]
-    demand(
-        job.hold == .spend && job.status.word == .paused && status.value == "paused", "paused at the limit")
-    demand(job.status.fact == "Paused at this job’s spend limit.", "says why")
-    demand(notices.value.last?.message == "A scheduled job needs you in Blot.", "limit alert")
+    // Three runs a day, Run now included. The fourth is refused before any request.
     let before = agents.count("POST", "/v1/agents/automations/auto_1/invocations")
     await computers.runNow(job.id)
     demand(
         agents.count("POST", "/v1/agents/automations/auto_1/invocations") == before, "no run past the limit")
-    await computers.checkJob(job.id)
-    demand(computers.jobs[0].hold == .spend && notices.value.count == 2, "stays paused, said once")
+    demand(store.issue == ComputerSchedule.dailyLimitReached, "says why")
+    demand(computers.jobs[0].hold == nil && computers.jobs[0].receipts.count == 3, "not paused, no receipt")
     store.issue = nil
 
-    // Resume raises the limit explicitly. Pause and resume are confirmed by OpenAI.
-    await computers.hold(job.id, paused: false)
-    job = computers.jobs[0]
-    demand(job.hold == nil && status.value == "active" && job.spendLimit > job.spent, "resumed with more")
+    // Pause and resume are confirmed by OpenAI.
     await computers.hold(job.id, paused: true)
     demand(computers.jobs[0].hold == .user && status.value == "paused", "paused by the person")
     status.value = "active"
@@ -535,7 +559,7 @@ private func checkScheduleModel() {
     let relaunched = Store(localFolder: root)
     relaunched.computerServices = store.computerServices
     let again = relaunched.computers!
-    demand(again.jobs.first?.id == kept && again.jobs[0].receipts.count == 4, "log survives relaunch")
+    demand(again.jobs.first?.id == kept && again.jobs[0].receipts.count == 3, "log survives relaunch")
     await again.checkJob(kept)
     demand(again.jobs[0].hold == nil, "checked again with the key")
 
@@ -546,8 +570,44 @@ private func checkScheduleModel() {
     demand(
         relaunched.state.channels[0].computerTasks?.allSatisfy { $0.schedule == nil } == true, "cards kept")
 
-    // A refusal leaves no job behind.
+    // Stop tasks, then delete key: a run OpenAI accepted that this iPhone had not
+    // seen is found while the schedule is deleted, then stopped before the key goes.
     lose.value = false
+    let script = agents.handler.value
+    agents.handler.value = { sent in
+        // A service that refuses the limit on a target still gets the schedule, without it.
+        if sent.path == "/v1/agents/automations", sent.method == "POST",
+            (sent.body["target"] as? [String: Any])?["spend_control"] != nil
+        {
+            return json(["error": ["code": "invalid_request"]], status: 400)
+        }
+        return try script(sent)
+    }
+    var repeated = finished("A repeated request")
+    repeated.id = UUID()
+    relaunched.state.channels[0].computerTasks?.append(repeated)
+    again.offer(repeated.id)
+    let sends = agents.count("POST", "/v1/agents/automations")
+    await again.start(again.scheduling!, time: time)
+    demand(
+        again.jobs.count == 1 && again.jobs[0].automation == "auto_1"
+            && agents.count("POST", "/v1/agents/automations") == sends + 2,
+        "a refused limit is dropped, not the schedule")
+    turns.value["asess_unseen"] = "working"
+    records.value = [
+        [
+            "id": "ainv_unseen", "status": "completed", "created_at": stamp + 50, "scheduled_at": NSNull(),
+            "source": ["type": "manual"], "session_id": "asess_unseen", "error": NSNull(),
+        ]
+    ]
+    demand(
+        await again.disconnect(stopping: true) == nil && keys.saved.value == nil, "key deleted after stops")
+    demand(again.jobs.isEmpty && saved.value.isEmpty, "schedule deleted first")
+    demand(deleted.value.contains("asess_unseen"), "the unseen run was stopped before the key was removed")
+    agents.handler.value = { _ in json(["data": [Any](), "has_more": false]) }
+    demand(await again.connect(testKey) == nil, "key accepted again")
+
+    // A refusal leaves no job behind.
     agents.handler.value = { _ in json(["error": ["code": "invalid_request"]], status: 400) }
     var other = finished("Another request")
     other.id = UUID()
@@ -616,20 +676,40 @@ private struct LocalTransport: AgentsTransport {
     first.testServer = true
     store.state.channels[0].computerTasks = [first]
     computers.offer(first.id)
-    await computers.start(computers.scheduling!, time: ScheduleTime(hour: 9, minute: 0, timezone: "UTC")!)
+    // A weekday that is not today, so all three of today’s runs are free for Run now.
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = .gmt
+    let away = (utc.component(.weekday, from: .now) + 2) % 7
+    await computers.start(
+        computers.scheduling!, time: ScheduleTime(hour: 9, minute: 0, weekdays: [away], timezone: "UTC")!)
     let id = computers.jobs[0].id
     demand(computers.jobs[0].automation == "auto_test1" && computers.jobs[0].testServer == true, "created")
 
+    // Run now answers `queued` with no session, as the live service did. A later
+    // read of the log finds it delivered.
+    func delivered() async {
+        for _ in 0..<200 where computers.jobs[0].receipts.contains(where: { $0.outcome == .waiting }) {
+            try? await Task.sleep(for: .milliseconds(50))
+            await computers.checkJob(id)
+        }
+    }
+
     // The server’s script: no change, a change, a delivery failure.
     await computers.runNow(id)
+    await delivered()
     await wait { computers.jobs[0].receipts.first?.finished != nil }
     demand(computers.jobs[0].receipts.map(\.outcome) == [.unchanged] && notices.value.isEmpty, "run 1 quiet")
-    demand(computers.jobs[0].receipts[0].cost == 3, "cost from the session")
+    demand(
+        computers.jobs[0].receipts[0].cost == nil
+            && computers.jobs[0].receipts[0].costLine == "Cost not reported by OpenAI",
+        "a null cost is not $0")
     await computers.runNow(id)
+    await delivered()
     await wait { notices.value.count == 1 && computers.jobs[0].baselinePending == nil }
     demand(computers.jobs[0].receipts.map(\.outcome) == [.unchanged, .changed], "run 2 changed")
     demand(notices.value.count == 1 && notices.value[0].state == .ready, "one alert for the change")
     await computers.runNow(id)
+    await delivered()
     demand(computers.jobs[0].receipts.map(\.outcome) == [.unchanged, .changed, .failed], "run 3 failed")
     demand(computers.jobs[0].status.word == .stopped && notices.value.count == 1, "failure is not Ready")
     await wait { store.state.channels[0].computerTasks?.filter { $0.remote == .active }.count == 1 }

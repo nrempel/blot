@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlsplit
 
 BASE = "/v1/agents/sessions"
 # Seconds an answered approval is still listed, a turn runs, and a cancel takes to land.
-LAG = {"approval": 1.0, "work": 4.0, "cancel": 2.0, "stream": 120.0}
+LAG = {"approval": 1.0, "work": 4.0, "cancel": 2.0, "stream": 120.0, "deliver": 0.3}
 sessions = {}
 lock = threading.Lock()
 
@@ -59,19 +59,34 @@ def invoke(owner):
     record = {
         "id": "ainv_test%d" % number, "object": "agent.automation.invocation", "automation_id": owner,
         "created_at": int(time.time()), "scheduled_at": None, "source": {"type": "manual"},
-        "status": "completed", "session_id": None, "skip_reason": None, "error": None,
+        "status": "queued", "session_id": None, "skip_reason": None, "error": None,
     }
-    if number == 3:
-        record.update(status="failed", error={"code": "server_error", "message": "Test server: scripted"})
-    else:
-        record["session_id"] = "asess_testrun%d" % number
+    invocations[owner].insert(0, record)
+    # The answer is a copy: the live service answered `queued` with no session.
+    return dict(record)
+
+
+def deliver(owner):
+    """A later read finds a queued run delivered, as the live list did."""
+    for record in invocations[owner]:
+        if record["status"] != "queued" or time.time() - record["created_at"] < LAG["deliver"]:
+            continue
+        number = int(record["id"][len("ainv_test"):])
+        if number == 3:
+            record.update(status="failed", error={"code": "server_error", "message": "Test server: scripted"})
+            continue
+        record.update(status="completed", session_id="asess_testrun%d" % number)
         verdict = "yes" if number == 2 else "no"
+        limit = (automations[owner]["target"].get("spend_control") or {}).get("limit")
         runs[record["session_id"]] = {
-            "limit": None, "started": int(time.time()),
+            "limit": limit, "started": int(time.time()),
             "text": "Test server run %d. No browser ran. https://example.com/\nChanged: %s" % (number, verdict),
         }
-    invocations[owner].insert(0, record)
-    return record
+
+
+def page(rows, kind="list"):
+    return {"object": kind, "data": rows, "first_id": rows[0]["id"] if rows else None,
+            "last_id": rows[-1]["id"] if rows else None, "has_more": False}
 
 
 def run_reply(handler, name, rest, method, body):
@@ -79,12 +94,12 @@ def run_reply(handler, name, rest, method, body):
     run = runs[name]
     if method == "DELETE":
         del runs[name]
-        return handler.reply({"id": name, "deleted": True})
+        return handler.reply({"id": name, "object": "agent.session.deleted", "deleted": True})
     if method == "POST" and rest == "":
         run["limit"] = (body.get("spend_control") or {}).get("limit")
     if rest == "":
         return handler.reply({"id": name, "object": "agent.session", "status": "idle", "required_actions": [],
-                              "spend_control": {"limit": run["limit"], "consumed": 3}})
+                              "spend_control": {"limit": run["limit"], "consumed": None}})
     if rest == "/items":
         return handler.reply({"data": [{
             "id": "item_" + name, "type": "message", "role": "assistant", "phase": "final_answer",
@@ -182,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         if path == AUTOMATIONS:
-            return self.reply({"data": list(automations.values()), "has_more": False})
+            return self.reply(page(list(automations.values())))
         if path.startswith(AUTOMATIONS + "/"):
             parts = path[len(AUTOMATIONS) + 1:].split("/")
             if parts[0] not in automations:
@@ -190,7 +205,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 1:
                 return self.reply(automations[parts[0]])
             if parts[1:] == ["invocations"]:
-                return self.reply({"data": invocations[parts[0]], "has_more": False})
+                deliver(parts[0])
+                return self.reply(page(invocations[parts[0]]))
             return self.reply({}, 404)
         name = path[len(BASE) + 1:].split("/")[0]
         if name in runs:
@@ -239,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         path = urlsplit(self.path).path
         if path == AUTOMATIONS:
-            return self.reply(automation(body))
+            return self.reply(automation(body), 201)
         if path.startswith(AUTOMATIONS + "/"):
             parts = path[len(AUTOMATIONS) + 1:].split("/")
             if parts[0] not in automations:

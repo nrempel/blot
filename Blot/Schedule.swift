@@ -78,7 +78,7 @@ enum ScheduleAlert: Equatable, Sendable { case changed, needsYou }
 /// person’s own API account. Each run is a new session, logged as a receipt.
 struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     enum Hold: String, Codable, Sendable {
-        case user, spend, openai
+        case user, openai
         /// OpenAI can’t find the schedule with this key.
         case missing
         /// No usable key on this iPhone. The schedule may still run.
@@ -112,6 +112,12 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
         var unchecked = [String]()
         var capped: Bool?
 
+        /// A figure only when OpenAI gave one. No figure is never shown as $0.
+        var costLine: String? {
+            if let cost { return "about $" + String(format: "%.2f", Double(cost) / 100) }
+            return settled && session != nil ? "Cost not reported by OpenAI" : nil
+        }
+
         var settled: Bool {
             switch outcome {
             case .changed, .unchanged, .partial, .failed, .skipped, .missed: return true
@@ -139,7 +145,8 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
 
     static let unknownCreation =
         "Blot can’t tell whether OpenAI saved this schedule. It was not sent again."
-    static let defaultLimit = 500
+    /// Runs a job may start in one day of its time zone, Run now included.
+    static let dailyRuns = 3
     static let kept = 60
 
     var id = UUID()
@@ -153,8 +160,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     var hold: Hold?
     /// Set while the last check could not reach OpenAI.
     var stale: String?
-    /// US cents for the whole job. Blot pauses the schedule when reported cost reaches it.
-    var spendLimit = ComputerSchedule.defaultLimit
+    /// Cost of receipts already dropped from the log, where OpenAI reported one.
     var spentEarlier = 0
     /// The last result the person was shown. Model output, sent back only as data.
     var baseline: String?
@@ -177,6 +183,28 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     }
 
     var spent: Int { spentEarlier + receipts.compactMap(\.cost).reduce(0, +) }
+
+    /// Runs OpenAI accepted on the day of `now` in the job’s time zone.
+    func runs(on now: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: time.timezone) ?? .gmt
+        return receipts.filter {
+            $0.outcome != .skipped && $0.outcome != .missed
+                && calendar.isDate($0.scheduled ?? $0.started, inSameDayAs: now)
+        }.count
+    }
+
+    /// Run now is refused once the day’s runs, plus a scheduled one still to
+    /// come today, would pass the daily limit.
+    func canRunNow(_ now: Date = .now) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: time.timezone) ?? .gmt
+        let coming =
+            hold == nil && time.next(after: now).map { calendar.isDate($0, inSameDayAs: now) } == true
+        return runs(on: now) + (coming ? 1 : 0) < Self.dailyRuns
+    }
+    static let dailyLimitReached =
+        "This job reached its limit of \(dailyRuns) runs today. It can run again tomorrow."
     var unknown: Bool { automation == nil && creation == .sent }
     var open: [Receipt] { receipts.filter { !$0.settled } }
 
@@ -190,7 +218,6 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
                 .stopped,
                 "OpenAI can’t find this schedule with this key. It was deleted or belongs to another project."
             )
-        case .spend: return (.paused, "Paused at this job’s spend limit.")
         case .openai: return (.paused, "OpenAI paused this schedule after a failure.")
         case .user: return (.paused, "Paused.")
         case nil: break
@@ -433,7 +460,7 @@ extension ComputerConfiguration {
 
     /// Each run is a new session. OpenAI documents no spend limit on this
     /// target, so Blot applies the job’s limit itself when it checks.
-    func target(_ job: ComputerSchedule) -> [String: Any] {
+    func target(_ job: ComputerSchedule, limited: Bool = true) -> [String: Any] {
         var body: [String: Any] = [
             "type": "new_session",
             "agent": [
@@ -449,16 +476,18 @@ extension ComputerConfiguration {
             ],
             "metadata": ["schedule_id": job.id.uuidString],
         ]
+        // Asks OpenAI to apply the limit to each run’s session. It reports no cost Blot could add up.
+        if limited { body["spend_control"] = ["limit": spendLimit] }
         if !vaults.isEmpty { body["vault_ids"] = vaults }
         return body
     }
 
-    func automation(_ job: ComputerSchedule) -> [String: Any] {
+    func automation(_ job: ComputerSchedule, limited: Bool = true) -> [String: Any] {
         [
             "type": "periodic", "name": "Blot scheduled job",
             "expression": job.time.expression, "timezone": job.time.timezone,
             "metadata": ["request_id": job.id.uuidString],
-            "target": target(job),
+            "target": target(job, limited: limited),
         ]
     }
 }
@@ -475,9 +504,20 @@ extension AgentsAPI {
 
     /// Sent once. The caller never repeats this after an unknown outcome.
     func schedule(_ job: ComputerSchedule) async throws -> String {
-        try automation(
-            try await perform(request("POST", "agents/automations", body: configuration.automation(job)))
-        ).id
+        do {
+            return try automation(
+                try await perform(request("POST", "agents/automations", body: configuration.automation(job)))
+            ).id
+        } catch ComputerFailure.refused(400, _) {
+            // The documentation lists no spend limit on a target. A refusal saved
+            // nothing, so the schedule is sent without it and each run is limited
+            // when Blot next sees it.
+            return try automation(
+                try await perform(
+                    request(
+                        "POST", "agents/automations", body: configuration.automation(job, limited: false)))
+            ).id
+        }
     }
 
     /// Schedules carrying this job’s metadata. OpenAI documents no filter
@@ -531,8 +571,15 @@ extension AgentsAPI {
 
     /// Replaces the whole target, as OpenAI documents, to carry the new previous result.
     func retarget(_ id: String, job: ComputerSchedule) async throws {
-        _ = try await perform(
-            request("POST", "agents/automations/" + id, body: ["target": configuration.target(job)]))
+        do {
+            _ = try await perform(
+                request("POST", "agents/automations/" + id, body: ["target": configuration.target(job)]))
+        } catch ComputerFailure.refused(400, _) {
+            _ = try await perform(
+                request(
+                    "POST", "agents/automations/" + id,
+                    body: ["target": configuration.target(job, limited: false)]))
+        }
     }
 
     /// OpenAI applies a session limit on a best-effort basis.
@@ -636,6 +683,9 @@ extension ComputerCenter {
         }
         return nil
     }
+
+    /// US cents OpenAI is asked to stop each run at.
+    var runLimit: Int { services.configuration.spendLimit }
 
     func job(_ id: UUID) -> ComputerSchedule? {
         guard let store else { return nil }
@@ -742,14 +792,12 @@ extension ComputerCenter {
             store.issue = "Connect your API key to run this job."
             return
         }
-        guard job.hold != .spend, job.hold != .missing else {
+        guard job.hold != .missing else {
             store.issue = job.status.fact
             return
         }
-        guard job.spent < job.spendLimit else {
-            // The limit was reached since the last check. Pause at OpenAI instead of starting paid work.
-            await checkJob(id)
-            store.issue = "This job reached its spend limit. Resume it to add to the limit."
+        guard job.canRunNow() else {
+            store.issue = ComputerSchedule.dailyLimitReached
             return
         }
         do {
@@ -782,9 +830,6 @@ extension ComputerCenter {
         do {
             try await runner.api.hold(automation, paused: paused)
             updateJob(id) {
-                if !paused, $0.hold == .spend {
-                    $0.spendLimit = max($0.spendLimit, $0.spent) + ComputerSchedule.defaultLimit
-                }
                 $0.hold = paused ? .user : nil
                 $0.cause = nil
                 // Times that passed while paused were not missed.
@@ -939,11 +984,7 @@ extension ComputerCenter {
             var alert: ScheduleAlert?
             updateJob(id) { job in
                 job.stale = nil
-                if active {
-                    if job.hold != .spend { job.hold = nil }
-                } else if job.hold != .spend {
-                    job.hold = remote.reason != nil ? .openai : .user
-                }
+                job.hold = active ? nil : remote.reason != nil ? .openai : .user
                 alert = job.merge(page.list, complete: page.complete, paused: !active)
             }
             if let alert { self.alert(alert, job: id) }
@@ -963,26 +1004,15 @@ extension ComputerCenter {
             await check(run)
         }
         guard let current = self.job(id) else { return }
-        let left = current.spendLimit - current.spent
-        if left <= 0, current.hold != .spend || active {
-            // The limit is Blot’s. OpenAI only learns of it through this pause.
-            if (try? await runner.api.hold(automation, paused: true)) != nil {
-                updateJob(id) { $0.hold = .spend }
-                if current.hold != .spend { alert(.needsYou, job: id) }
-            } else {
-                updateJob(id) {
-                    $0.stale = "Over this job’s spend limit, and Blot couldn’t pause it at OpenAI yet."
-                }
-            }
-        } else if left > 0 {
-            for receipt in current.open where receipt.capped != true {
-                guard let session = receipt.session else { continue }
-                let cents = min(services.configuration.spendLimit, left)
-                guard (try? await runner.api.limit(session, cents: cents)) != nil else { continue }
-                updateJob(id) { job in
-                    if let index = job.receipts.firstIndex(where: { $0.id == receipt.id }) {
-                        job.receipts[index].capped = true
-                    }
+        // The target already carries the limit per run. This repeats it on a run
+        // in progress in case OpenAI did not copy it to the session.
+        for receipt in current.open where receipt.capped != true {
+            guard let session = receipt.session else { continue }
+            guard (try? await runner.api.limit(session, cents: services.configuration.spendLimit)) != nil
+            else { continue }
+            updateJob(id) { job in
+                if let index = job.receipts.firstIndex(where: { $0.id == receipt.id }) {
+                    job.receipts[index].capped = true
                 }
             }
         }

@@ -141,7 +141,17 @@ For a first end-to-end test, give one worker an isolated workspace and a fresh b
 
 ## Scheduled jobs through Agents API automations
 
-**Status: implemented, not verified live.** Every statement about OpenAI’s behavior comes from [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations), its [API reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) and [Manage sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage), read on 2027-01-01, and from portable tests against a scripted transport and `scripts/agents-test-server.py`. Neither is OpenAI. No automation has been created on a real account.
+**Status: implemented. The request path was probed live once; the app was not.** Statements about OpenAI’s behavior come from [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations), its [API reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) and [Manage sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage), read on 2027-01-01, from portable tests against a scripted transport and `scripts/agents-test-server.py`, and from one live probe on 2027-01-01.
+
+The probe used `curl` on Linux with the request bodies Blot builds, at revision `69e2be8`, and one **Run now**. What it showed:
+
+- Create answered `201`. Get, list, Run now, the invocations list, pause, resume and delete all worked. The schedule expression and time zone came back as sent.
+- Run now answered `queued` with no `session_id`. A later invocations list showed the same invocation `completed` with its `session_id`.
+- Lists carry `object`, `first_id`, `last_id` and `has_more`. Deleting a session answers `object: agent.session.deleted`.
+- The run’s session reported `spend_control: {limit: null, consumed: null}` and token usage only (about 21,000 tokens). There was no dollar figure.
+- The run’s answer ended with `Changed: no` and Blot’s rule read it as unchanged.
+
+The probe ran before the limit per run was added to the target, so that field has not been sent to OpenAI. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
 
 A job reuses the key, client and environment of [Use a computer](#use-a-computer-through-the-agents-api). It is offered only on a finished result with an answer, so the first success always comes before the schedule.
 
@@ -153,17 +163,17 @@ A job reuses the key, client and environment of [Use a computer](#use-a-computer
 | Pause and resume | `POST …/pause` and `POST …/resume`. | Change or stop a schedule |
 | Delete | `DELETE /v1/agents/automations/{id}`. | Change or stop a schedule |
 | Carry the last result forward | `POST /v1/agents/automations/{id}` with the whole `target`, after a run reports a change. | Change or stop a schedule |
-| Limit one run | `POST /v1/agents/sessions/{id}` with `spend_control.limit`, for a run still in progress when Blot sees it. | Set a session budget |
+| Limit one run | `target.spend_control.limit` in US cents (500 by default, the same as a single task) when the schedule is created or its target is updated. The documentation lists no such field on a target, so a `400` is answered by sending the same request once without it. For a run still in progress when Blot sees it, also `POST /v1/agents/sessions/{id}` with `spend_control.limit`. | Set a session budget (the target field is undocumented) |
 
 What the documentation means for the design:
 
 - **Each run is a new session.** An existing session would keep history, but OpenAI deletes a hosted sandbox after an hour without activity and does not document what a later turn gets. A new session per run is the documented path for a hosted environment.
 - **Delivered is not done.** An invocation with status `completed` only means the session accepted its input. Blot judges the run from the session’s newest root turn and its final answer, exactly as for a single task. `queued`, `failed`, `skipped` and any status Blot does not know never read as no change.
-- **No spend limit on the schedule.** The `new_session` target documents no `spend_control` field, and the automation has none. The limit per job is therefore Blot’s: it adds up the cost OpenAI reports for each run’s session and pauses the schedule at OpenAI once that reaches the limit (about $5 by default). Blot can do this only when it checks. A run that starts and ends while the iPhone is away is not held to it. The spend limit on the key and project is the real ceiling.
+- **No dollar total per job.** The live session reported `consumed: null`, so Blot cannot add up what a job has cost and does not claim to limit it. Instead, each run’s session is given its own spend limit (about $5), which OpenAI applies on a best-effort basis, and a job starts at most three runs a day in its time zone. **Run now** counts toward the three and leaves room for a scheduled run still due that day. Blot cannot stop OpenAI’s clock from starting a run, and it schedules at most one a day. The sheet tells the person to set a spend limit for the project at platform.openai.com, which is the hard ceiling.
 - **Change detection is the agent’s claim.** The request carries the last result Blot showed, labelled as data. The agent is asked to end with `Changed: yes` or `Changed: no`. Only an explicit no from a completed run with nothing under “Couldn’t check” is logged quietly, as “No changes reported”. A missing or unclear line, a new gap, a failure or a missing run is never logged as no change. A wrong “no” from the model would still hide a change.
 - **Every site still needs approval.** OpenAI asks before each new origin in each session, and automatic review does not remove that. A scheduled run that opens the browser waits as **Needs you** until the person allows the site. To let a run finish unattended, scheduled runs also get the `web_search` tool and are told to prefer it. This is a change from a single task, which has the browser only.
 - **No idempotent create is documented.** The job is saved as sent before the request leaves. After a lost response Blot lists automations and adopts exactly one whose `metadata.request_id` matches. The list documents no metadata filter, so the match is made on the phone.
-- **Cost may not be reported.** In the live probe of a single task, `spend_control.consumed` was `null`. If scheduled runs report no cost either, receipts show none and the limit per job never pauses the schedule. This is unverified for automations.
+- **Cost is not reported.** A receipt shows a cost only when OpenAI gives one. Otherwise it says “Cost not reported by OpenAI”, never $0. The probe saw token usage, but Blot does not read it yet, so receipts show no token count.
 - **Alerts may be late.** Instant delivery needs [webhooks](https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks), which need a server. Blot has none, so it learns about a run only when it is open or when iOS grants a background refresh. iOS decides when that happens.
 - **Finished runs are deleted from OpenAI.** After a run settles, Blot reads when the turn ended, saves any published files and deletes the session, so runs do not pile up on the API account. The receipt and the answer stay on the iPhone.
 - **Deleting a job does not stop a run in progress.** OpenAI documents that pause and delete leave accepted work running. A run in progress keeps its own card and **Stop**.

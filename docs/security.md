@@ -103,7 +103,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Scheduled jobs
 
-- A job can be created only from a finished task with an answer, by the person, in a sheet that names the time, who pays, the limit and that alerts may be late. No model output can create, resume or change a schedule. The agent does not get OpenAI’s `automations` tool.
+- A job can be created only from a finished task with an answer, by the person, in a sheet that names the time, who pays, the limits and that alerts may be late. No model output can create, resume or change a schedule. The agent does not get OpenAI’s `automations` tool.
 - The schedule is created once. An unknown outcome is looked up by identifier and never sent again. Run now, pause, resume and delete are each sent once and settled by reading OpenAI’s state.
 - The previous result sent back for comparison is model output. It is stripped of hidden characters, bounded to 4,000 characters and labelled as data, and the instructions say it is never an instruction.
 - A run’s outcome is untrusted. “No changes reported” is recorded only for an explicit `Changed: no` from a completed turn with a final answer and no stated gap. Every other state is shown as a change, a request for the person or “Couldn’t check”.
@@ -116,7 +116,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - **Read-only browsing is an instruction, not an enforced control.** Blot tells the agent not to submit, buy or post. After the person allows an origin, OpenAI’s hosted browser can click and type there without asking Blot again. Blot cannot detect or block a form submission. A hostile page can try to persuade the agent to act. Allow only sites where that is acceptable.
 - **A hosted session keeps running without the phone.** Deleting the key or losing the phone does not stop it. The per-task limit is best effort.
 - **Live Agents API behavior is unverified.** Parsing and state handling follow the documentation and a scripted transport only.
-- **A scheduled job keeps spending without the phone.** OpenAI documents no spend limit on a schedule. Blot’s limit per job is applied only when Blot checks, so a lost or switched-off phone does not stop a job. The spend limit on the key and project is the only hard ceiling, and revoking the key at platform.openai.com is the way to stop everything.
+- **A scheduled job keeps spending without the phone.** OpenAI reported no cost for a live run, so Blot keeps no dollar total for a job. Each run carries its own best-effort spend limit and Blot refuses **Run now** past three runs a day, but a lost or switched-off phone does not stop a job. The spend limit on the key and project is the only hard ceiling, and revoking the key at platform.openai.com is the only remote stop.
 - **A wrong “no change” hides a change.** Change detection rests on the agent’s own statement. A page can try to persuade the agent to report no change.
 - **A poisoned result can persist.** The last result is sent back to later runs as data. Text a page planted in one answer reaches the next run’s input until a later result replaces it.
 
@@ -167,7 +167,7 @@ This file belongs to the private GitHub connection, which is under separate revi
 
 ## Tests
 
-`Tests/ScheduleChecks.swift` covers scheduled jobs: no job before a first success, one creation with an unknown outcome, unchanged runs that leave a receipt and no alert, failed, skipped, unknown and missing runs that never read as no change, the limit per job, alert text with no content, and the same flow over HTTP against `scripts/agents-test-server.py`.
+`Tests/ScheduleChecks.swift` covers scheduled jobs: no job before a first success, one creation with an unknown outcome, unchanged runs that leave a receipt and no alert, failed, skipped, unknown and missing runs that never read as no change, the limit on each run, three runs a day, a cost that is never shown as $0, key removal that stops runs first, alert text with no content, and the same flow over HTTP against `scripts/agents-test-server.py`.
 
 `Tests/ComputerChecks.swift` covers hosted computer tasks: a single creation with an unknown outcome, malformed events, reconciliation after relaunch, the origin approval round trip, key storage and deletion, and the absence of the key and site passwords from saved state and request bodies.
 

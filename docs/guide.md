@@ -319,7 +319,7 @@ OpenAI starts each run, whether or not Blot is open. Blot finds out when you ope
 
 **Run now** starts one extra run. **More** has **Pause**, **Resume**, **Check now** and **Delete job…**. Open **Log** for each run’s start, end, outcome, reported cost, cited addresses and anything it couldn’t check.
 
-Each job pauses once OpenAI reports about $5 spent on it. Choose **More → Add $5 and resume** to continue. Blot applies this limit only when it checks, so set a spend limit on the key itself as well. Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first.
+A job starts at most three runs a day, counting **Run now**. OpenAI is asked to stop each run at about $5, on a best-effort basis. OpenAI may not report what a run cost. The log then says **Cost not reported by OpenAI**, and Blot can’t add up a total for the job. Set a spend limit for your project at platform.openai.com. Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first.
 
 ## Return to a decision
 

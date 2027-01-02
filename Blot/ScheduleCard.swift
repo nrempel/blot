@@ -55,9 +55,16 @@ private struct JobCard: View {
     }
 
     private var spend: String {
-        let spent = String(format: "%.2f", Double(job.spent) / 100)
-        let limit = String(format: "%.2f", Double(job.spendLimit) / 100)
-        return "About $" + spent + " reported of a $" + limit + " limit."
+        let limit = String(computers.runLimit / 100)
+        var text =
+            "Up to \(ComputerSchedule.dailyRuns) runs a day. OpenAI is asked to stop each run at about $"
+            + limit + "."
+        if job.spent > 0 {
+            text += " About $" + String(format: "%.2f", Double(job.spent) / 100) + " reported so far."
+        } else if job.receipts.contains(where: { $0.settled && $0.session != nil }) {
+            text += " Cost not reported by OpenAI."
+        }
+        return text
     }
 
     var body: some View {
@@ -88,18 +95,13 @@ private struct JobCard: View {
                 }.font(.subheadline).accessibilityIdentifier("job-log")
             }
             HStack(spacing: 16) {
-                if !unreachable, job.hold != .spend {
+                if !unreachable {
                     Button("Run now") { run { await computers.runNow(job.id) } }
                         .accessibilityIdentifier("job-run-now")
                 }
                 Menu("More") {
                     if !unreachable {
                         switch job.hold {
-                        case .spend:
-                            Button(
-                                "Add $" + String(ComputerSchedule.defaultLimit / 100) + " and resume",
-                                systemImage: "play"
-                            ) { run { await computers.hold(job.id, paused: false) } }
                         case .user, .openai:
                             Button("Resume", systemImage: "play") {
                                 run { await computers.hold(job.id, paused: false) }
@@ -162,7 +164,7 @@ private struct ReceiptRow: View {
         } else if receipt.settled {
             text += " · end time not reported"
         }
-        if let cost = receipt.cost { text += " · about $" + String(format: "%.2f", Double(cost) / 100) }
+        if let cost = receipt.costLine { text += " · " + cost }
         return text
     }
 
@@ -243,9 +245,8 @@ struct ScheduleSheet: View {
                         "OpenAI starts each run on its own computer, whether or not Blot is open. Each run is billed to your OpenAI API account."
                     )
                     Text(
-                        "Blot pauses this job once OpenAI reports about $"
-                            + String(ComputerSchedule.defaultLimit / 100)
-                            + " spent on it. Blot can only do that when it checks, so a run that starts while your iPhone is away isn’t held to it. The spend limit on your key is the hard ceiling."
+                        "OpenAI is asked to stop each run at about $" + String(computers.runLimit / 100)
+                            + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
                     )
                     Text(
                         "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you. Every run leaves a dated receipt here."
