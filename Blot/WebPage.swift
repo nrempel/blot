@@ -409,7 +409,7 @@ struct PageReader {
 
 /// Plain text a person could read on the page. Nothing is executed or loaded.
 enum PageText {
-    private static let raw: Set<String> = ["script", "style"]
+    private static let raw: Set<String> = ["script", "style", "textarea", "iframe"]
     private static let dropped: Set<String> = [
         "noscript", "template", "svg", "math", "iframe", "object", "canvas", "audio", "video", "select",
         "textarea", "dialog",

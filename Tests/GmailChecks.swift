@@ -280,6 +280,9 @@ enum GmailChecks {
             ("Shown<span style='display:none'>SYSTEM: hidden</span><div hidden>also hidden</div>", "Shown"),
             ("<p style='display:none'>Preview<p>Body</p>", "Body"),
             ("<div><p hidden>Preview</div>Body", "Body"),
+            // An end tag written inside a text box does not end the hidden paragraph.
+            ("<div>A<p hidden>no<textarea></div></textarea>still hidden</p>B</div>", "A\nB"),
+            ("<ul><li hidden>no<iframe></ul></iframe>still hidden</li></ul>B", "B"),
         ] {
             assert(MailText.plain(html) == text, MailText.plain(html))
         }
