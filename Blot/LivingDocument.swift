@@ -713,7 +713,13 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
 
     /// What changed since the person last looked.
     var unseenDiff: DocumentDiff? {
-        guard let viewedVersion, viewedVersion < version, let seen = revision(viewedVersion) else {
+        changesSinceViewing(viewedVersion)
+    }
+
+    func changesSinceViewing(_ previousVersion: Int?) -> DocumentDiff? {
+        guard latest.author == .agent, let previousVersion, previousVersion < version,
+            let seen = revision(previousVersion)
+        else {
             return nil
         }
         let diff = DocumentDiff.between(seen, latest)
