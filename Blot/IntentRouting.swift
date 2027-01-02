@@ -27,6 +27,7 @@ enum IntentRoute: Equatable, Sendable {
     case openChannel(UUID)
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
+    case runRoutine(channelID: UUID, routineID: UUID)
     case newTask
 
     /// A new task takes over the screen: an open voice conversation ends and the composer gets focus.
@@ -88,11 +89,17 @@ enum IntentRouting {
         return needs + (ready == 1 ? " and 1 is ready for review." : " and \(ready) are ready for review.")
     }
 
-    @MainActor static func apply(_ route: IntentRoute, to store: Store) -> Bool {
+    @MainActor static func apply(
+        _ route: IntentRoute, to store: Store, includingArchived: Bool = false
+    ) -> Bool {
         guard store.historyAvailable, !store.identityMismatch else { return false }
         switch route {
         case .openChannel(let id):
-            guard resolveChannel(id: id, name: nil, in: store.state) != nil else { return false }
+            guard
+                store.state.channels.contains(where: {
+                    $0.id == id && (includingArchived || $0.archived != true)
+                })
+            else { return false }
             store.open(id)
             return true
         case .askChannel(let id, let prompt):
@@ -121,6 +128,8 @@ enum IntentRouting {
             return store.openSettingIntentDraft(channel)
         case .whatNeedsMe:
             return true
+        case .runRoutine(let channelID, let routineID):
+            return store.startRoutine(routineID, in: channelID, trigger: .shortcuts) != nil
         case .newTask:
             return newTaskChannel(in: store.state) != nil
         }

@@ -447,6 +447,8 @@ extension Conversation {
             } label: {
                 Label(notice.reason.message, systemImage: "exclamationmark.circle").frame(minHeight: 44)
             }
+        } else if let purpose = store.microsoftOffer {
+            MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
         } else if channel.needsFollowUpReview && !channel.requestsStop {
             Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                 focused = false
@@ -591,7 +593,7 @@ extension Conversation {
             attachments: store.readingFile || channel.passage != nil || !channel.references.isEmpty
                 || channel.selection != nil || channel.repositoryCheck != nil
                 || channel.parallelReview == true,
-            suggestion: store.incoming != nil || snapshotFailure != nil
+            suggestion: store.incoming != nil || snapshotFailure != nil || store.microsoftOffer != nil
                 || (channel.needsFollowUpReview && !channel.requestsStop)
                 || role != nil || weekly != nil || (reminder == nil && channel.capture != nil)
                 || docsNotice != nil

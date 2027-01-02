@@ -121,7 +121,7 @@ enum RouterChecks {
     }
 
     @MainActor private static func outsideRoutes() {
-        for kept in [Sheet.accounts, .signIn(UUID()), .voice(UUID())] {
+        for kept in [Sheet.accounts, .microsoft(UUID()), .signIn(UUID()), .voice(UUID())] {
             let router = Router()
             router.present(kept)
             router.appeared(kept.id)
