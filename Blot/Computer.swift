@@ -564,13 +564,18 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
             else { return AttributedString(text) }
             // Show destinations without making model-supplied links tappable.
             var answer = AttributedString()
-            for (link, range) in parsed.runs[\.link] {
+            for (link, image, range) in parsed.runs[\.link, \.imageURL] {
+                if let image, parsed[range].characters.elementsEqual("\u{FFFC}") {
+                    answer.append(AttributedString(image.absoluteString))
+                    continue
+                }
                 answer.append(AttributedString(parsed[range]))
-                if let link, String(parsed[range].characters) != link.absoluteString {
-                    answer.append(AttributedString(" (\(link.absoluteString))"))
+                if let url = link ?? image, String(parsed[range].characters) != url.absoluteString {
+                    answer.append(AttributedString(" (\(url.absoluteString))"))
                 }
             }
             answer.link = nil
+            answer.imageURL = nil
             return answer
         }
     #endif

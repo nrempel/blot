@@ -141,6 +141,12 @@ private func demand(_ condition: Bool, _ message: String) {
             String(formatted.characters) == "Try items[0] here (https://example.com/)"
                 && formatted.runs.allSatisfy { $0.link == nil },
             "hosted Markdown preserves code and shows inert link destinations")
+        let images = ComputerTask.formattedAnswer(
+            "![Map](https://example.com/map) ![](https://example.com/photo)")
+        demand(
+            String(images.characters) == "Map (https://example.com/map) https://example.com/photo"
+                && images.runs.allSatisfy { $0.link == nil && $0.imageURL == nil },
+            "hosted Markdown shows image destinations without loading them")
     #endif
     // Creation payload: hosted desktop, computer use, read-only instructions, no key.
     let configuration = ComputerConfiguration()
