@@ -17,6 +17,8 @@ final class GmailFixture: @unchecked Sendable {
     var cursor: Any?
     var searchReadOnly = true
     var body: [String: Any] = ["plaintextBody": "Lunch at noon?"]
+    /// Messages Gmail says each searched thread holds.
+    var count = 1
     var calls = [[String: Any]]()
     var bearers = [String]()
 
@@ -96,7 +98,8 @@ final class GmailFixture: @unchecked Sendable {
             if skip < threads {
                 body["threads"] = (skip..<min(threads, skip + size)).map { index -> [String: Any] in
                     [
-                        "id": "thread\(index)", "messageCount": 3, "messages": [message(index)],
+                        "id": "thread\(index)", "messages": [message(index)],
+                        "messageCount": arguments["view"] as? String == "THREAD_VIEW_SUMMARY" ? 3 : count,
                         "viewUrl": "https://mail.google.com/mail/u/0/?thread=\(index)",
                     ]
                 }
@@ -211,6 +214,13 @@ enum GmailChecks {
         let before = try vault.all()
         await fails(.connected) {
             try await accounts.finish(narrow, callback: server.authorize(narrow.url), owner: owner)
+        }
+        check(try vault.all() == before && server.revoked.count == 1)
+        // Calendar left unticked while adding it: the saved Gmail sign-in is neither changed nor revoked.
+        grant(gmail)
+        let unticked = try await accounts.begin(reconnecting: home.id, owner: owner, mail: false)
+        await fails(.scope) {
+            try await accounts.finish(unticked, callback: server.authorize(unticked.url), owner: owner)
         }
         check(try vault.all() == before && server.revoked.count == 1)
         // Adding Calendar to that account asks for both, so neither read is lost.
@@ -349,6 +359,11 @@ enum GmailChecks {
         fixture.threads = 10
         let exact = try await mail.read("gmail__search_messages", arguments: ["query": "ten"], for: .mail)
         assert(!exact.partial && exact.text.components(separatedBy: "Message id: ").count == 11)
+        // A thread longer than what Google returned for it: said so on each row, and partial.
+        fixture.count = 8
+        let cut = try await mail.read("gmail__search_messages", arguments: ["query": "ten"], for: .mail)
+        assert(cut.partial && cut.text.contains("Message id: msg4\nIn a thread of 8 messages\nSubject: "))
+        fixture.count = 1
         fixture.threads = 25
         // A limit on the second page keeps the first, marked partial. On the first it is a refusal.
         fixture.status = [200, 429]

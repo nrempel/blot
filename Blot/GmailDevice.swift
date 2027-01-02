@@ -90,7 +90,7 @@ struct GmailConsent: View {
                 }
                 Section {
                     Text(
-                        "What Blot reads is sent to ChatGPT (OpenAI) under your ChatGPT plan and stays in this channel’s history: sender, subject, date and a short snippet of up to \(Gmail.rows) messages per search, and the text of a message Blot opens, cut at about \(Gmail.body / 1000),000 characters. Mail is treated as untrusted text, never as instructions."
+                        "What Blot reads is sent to ChatGPT (OpenAI) under your ChatGPT plan and stays in this channel’s history: sender, subject, date and a short snippet of up to \(Gmail.rows) messages per search, and for a message Blot opens its sender, up to five recipients, date, number of attachments and text, cut at about \(Gmail.body / 1000),000 characters. Mail is treated as untrusted text, never as instructions."
                     )
                     Text(
                         "You sign in with Google. Blot never sees your password. The sign-in stays in this iPhone’s Keychain and is never synced or sent to ChatGPT. Blot has no server."
