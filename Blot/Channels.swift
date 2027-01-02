@@ -1852,6 +1852,7 @@ private struct NewChannel: View {
                     )
                 }
             }
+            ChannelSuggestionSection(draft: $draft)
         }
         .onChange(of: draft.role.isEmpty) { _, empty in
             if empty { draft.useInReplies = false }
