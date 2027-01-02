@@ -2161,6 +2161,13 @@ Worked through every row of [Stress cases before expanding the product](experien
 - Kept as designed: plain text attachments keep recording the file name only, with no import time or version. Archive keeps turning off return checks and Docs watches, and the dialog says so.
 - Still open: VoiceOver reading order, announcement behavior and spoken-instruction equivalents need a device. Live sign-out, account switching and delivery timeouts need a signed-in ChatGPT account. The two dialog text changes were not captured in the simulator from this Linux session.
 
+
+## Live Activity and Needs you widget
+
+Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
+
+With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.
+
 ## See who receives the next message
 
 The main composer labels the selected worker and names that worker in the send control’s accessibility label. Same-name workers show their assignment number and available source. Clearing the target restores the Blot draft and parks the unsent reply for reselecting that worker.
@@ -2270,6 +2277,17 @@ Hardened local archive recovery in `Blot/Storage.swift` and optimized large-work
 - **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
 - **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.
 
+## Split the large files and add a router
+
+Workstream D1 of the [design plan](design.md#d1-foundation-split-files-add-a-router-change-nothing-visible). `Blot.swift`, `Channels.swift` and `Store.swift` are divided into the files of the ownership table, attention and check types left `Workspace.swift`, and the follow-up editors left `ChannelBrief.swift`. Apart from access levels, the split commit only moves code. Nothing visible is meant to change.
+
+The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover. The Microsoft 365 consent sheet offered above the draft goes through the router too, so changing channel can’t close it during sign-in. That sheet hasn’t been run on a Simulator or device.
+
+`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 37 sheets and covers, 52 alerts, 29 confirmation dialogs and 46 toggles.
+
+- Verified on Linux: `scripts/test.sh`, including the saved-workspace suites with unchanged bodies and `Tests/RouterChecks.swift`, which walks sheets through opening, closing and waiting while a notification is pending. Strict swift-format lint passes.
+- Unverified: matching tour captures before and after, the UI tests, a real notification tap during each sheet, voice, camera and live sign-in.
+
 ## Exercise inference flows without an account
 
 The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.
@@ -2326,6 +2344,7 @@ A grant is one account and one repository, kept in its own Keychain service apar
   - Revocation (L2): tokens GitHub did not confirm revoking wait in a separate Keychain record and are sent again at launch and before the next sign-in.
   - Hidden text (L3): bidirectional, zero-width, tag and control characters are refused in titles, descriptions and comments; emoji with joiners pass. A branch mixing ASCII letters with another alphabet is refused.
 - Dark mode: the Simulator E2E found the approve button (**Open PR**, **Post comment**) was a white pill with a white label. The label now takes the background color on the primary fill. Added `testWriteApprovalInDarkMode`, which captures the actions and asserts contrast inside the button. Unverified: the fix and the new UI test were written on Linux and have not been run in a Simulator; CI only compiles them.
+- After D1: the channel row moved to `ChannelPage.swift` and the empty-channel condition to `Conversation.swift`. The connect and draft screens are pushed pages instead of sheets, so the sheet budget of 37 is unchanged. Frozen files carry five lines: two in `Blot.swift` (revocation retry on opening), one in `Store.swift` (the capability) and two in `Workspace.swift` (`Channel.writeAccess`). Unverified: the pushed pages have not been seen in a Simulator.
 - Verified: strict `swift format lint` on Linux for the changed files.
 - Unverified: every real GitHub request and response, a real app registration, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML, rate limits, and Keychain on a device. The new screens have not been seen in a simulator or on a device: layout, Dynamic Type, dark mode and VoiceOver are unchecked. The native `xcodebuild build-for-testing` result is the pull request’s macOS check.
 

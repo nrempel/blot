@@ -35,7 +35,6 @@ struct GitHubWriteSettings: View {
     let access: GitHubWriteAccess
     let channel: UUID
     @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
     @State private var accounts = [GitHubWriteAccount]()
     @State private var status: GitHubWriteStatus?
     @State private var connecting = false
@@ -126,7 +125,8 @@ struct GitHubWriteSettings: View {
         }
         .navigationTitle("Publish to GitHub").navigationBarTitleDisplayMode(.inline)
         .task(id: [binding?.account, store.publisher]) { await reload() }
-        .sheet(isPresented: $connecting) {
+        // Pushed pages, not sheets: the back button cancels.
+        .navigationDestination(isPresented: $connecting) {
             if let owner = store.publisher {
                 GitHubWriteConnect(access: access, owner: owner, suggested: store.channel.repo ?? "") {
                     account in
@@ -136,9 +136,11 @@ struct GitHubWriteSettings: View {
                 }
             }
         }
-        .sheet(item: $draft) { kind in
+        .navigationDestination(item: $draft) { kind in
             if let binding {
-                GitHubWriteDraft(channel: channel, binding: binding, adapter: kind.rawValue) { dismiss() }
+                GitHubWriteDraft(channel: channel, binding: binding, adapter: kind.rawValue) {
+                    notice = "Saved for review in the conversation. Nothing has been sent."
+                }
             }
         }
     }
@@ -195,7 +197,7 @@ private struct GitHubWriteConnect: View {
     @State private var starting = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 if let code {
                     Section {
@@ -250,9 +252,6 @@ private struct GitHubWriteConnect: View {
                 }
             }
             .navigationTitle("Connect GitHub").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
         }
         .onAppear { if repo.isEmpty { repo = suggested } }
         .onDisappear {
@@ -297,7 +296,7 @@ private struct GitHubWriteDraft: View {
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 if let adapter = GitHubWrite.registry[adapter] {
                     Section {
@@ -329,7 +328,6 @@ private struct GitHubWriteDraft: View {
                 .inline
             )
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Review") { review() }.accessibilityIdentifier("github-draft-review")
                 }
