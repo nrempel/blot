@@ -182,12 +182,38 @@ final class FakeResponsesUITests: XCTestCase {
         allow("errands")
         let complete = status("Ready, Calendar checked · Reminders checked", in: app)
         XCTAssertTrue(complete.waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["Return library books."].exists)
+        let calendar = labelled("Harbour shorebird survey", in: app.staticTexts)
+        let reminders = app.staticTexts["Return library books."]
+        let transcript = app.scrollViews["conversation-transcript"]
+        let earlier = app.staticTexts["Calendar · Earlier"]
+        XCTAssertTrue(earlier.exists)
+        XCTAssertTrue(calendar.exists)
+        XCTAssertTrue(app.staticTexts["Reminders · Now checked"].exists)
+        XCTAssertTrue(reminders.exists)
+        XCTAssertFalse(app.buttons["Earlier answer"].exists)
         XCTAssertFalse(retry.exists)
         capture("device-retry", in: app)
+        draft(app).tap()
+        if app.keyboards.firstMatch.keys.firstMatch.waitForExistence(timeout: 2) {
+            let jump = app.buttons["jump-latest"]
+            if jump.exists && jump.isHittable { jump.tap() }
+            let space =
+                draft(app).frame.minY - max(transcript.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+            if calendar.frame.union(reminders.frame).height <= space {
+                XCTAssertTrue(calendar.isHittable && reminders.isHittable)
+                XCTAssertLessThanOrEqual(reminders.frame.maxY, draft(app).frame.minY)
+            }
+            capture("device-retry-keyboard", in: app)
+        }
+        if !earlier.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertTrue(earlier.isHittable)
+            capture("device-retry-earlier", in: app)
+        }
         send("Show my calendar and reminders for September 22, 2026.", in: app)
         revealLatest()
-        let transcript = app.scrollViews["conversation-transcript"]
         let answer = app.staticTexts["Harbour shorebird survey and Return library books."]
         for _ in 0..<4 where !answer.exists { transcript.swipeDown(velocity: .slow) }
         XCTAssertTrue(answer.waitForExistence(timeout: 12))
