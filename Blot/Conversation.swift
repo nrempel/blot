@@ -342,6 +342,7 @@ struct Conversation: View {
         case .draftReview(let review): DraftReviewSheet(review: store.draftReview ?? review)
         case .followUpDraft(let review): FollowUpDraftSheet(review: review)
         case .format(let request): FormatReviewSheet(request: request) { skippedFormat = request }
+        case .google(let channel): GoogleConsent(channel: channel)
         case .home(let request):
             HomeReview(
                 request: request, skip: { skippedHome = request }, open: { attentionTarget = $0 })
