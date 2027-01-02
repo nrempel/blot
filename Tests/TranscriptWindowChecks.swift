@@ -1,6 +1,7 @@
 import Foundation
 
 func checkTranscriptWindow() {
+    checkDecisionFollowing()
     let turns = (0..<500).map { Turn(prompt: "Request \($0)", workers: []) }
     var window = TranscriptWindow(turns)
     assert(window.range(in: turns) == 460..<500)
@@ -42,4 +43,26 @@ func checkTranscriptWindow() {
     assert(visible.last?.id == turns.last?.id)
     window.update(from: shortened.count, in: [])
     assert(window.range(in: []) == 0..<0)
+}
+
+private func checkDecisionFollowing() {
+    let turn = UUID()
+    func sample(_ id: UUID, decision: Bool, remaining: CGFloat, height: CGFloat = 800) -> TranscriptViewport {
+        TranscriptViewport(
+            stream: StreamViewport(
+                assignment: id, bytes: 20, running: !decision, height: height, remaining: remaining),
+            hasDecision: decision, endIsVisible: remaining <= 1)
+    }
+    let working = sample(turn, decision: false, remaining: 0)
+    let reading = sample(turn, decision: false, remaining: 200)
+    let decision = sample(turn, decision: true, remaining: 100, height: 900)
+    let firstLayout = sample(turn, decision: true, remaining: 0)
+    let other = sample(UUID(), decision: false, remaining: 0)
+    assert(decision.shouldFollow(from: working, following: false, scrolling: false, voiceOver: false))
+    assert(decision.shouldFollow(from: firstLayout, following: true, scrolling: false, voiceOver: false))
+    assert(!decision.shouldFollow(from: decision, following: true, scrolling: false, voiceOver: false))
+    assert(!decision.shouldFollow(from: reading, following: false, scrolling: false, voiceOver: false))
+    assert(!decision.shouldFollow(from: other, following: false, scrolling: false, voiceOver: false))
+    assert(!decision.shouldFollow(from: working, following: true, scrolling: true, voiceOver: false))
+    assert(!decision.shouldFollow(from: working, following: true, scrolling: false, voiceOver: true))
 }

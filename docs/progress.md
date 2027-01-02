@@ -3119,6 +3119,12 @@ The reminder fallback asks for explicit acceptance and links the saved date and 
 
 Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.
 
+## Inline decisions with the software keyboard open
+
+Simulator only, iPhone SE (3rd generation), 375 × 667 points, iOS 26.5. On 47d34712 the composer covered Choose calendars and Review retry extended 17 points into the draft field. After following the latest decision’s layout change, Choose calendars, Review retry and Weigh both answers were hittable above the composer with the keyboard open. The combined device fixture also tapped Choose lists directly. The Add sheet dismissed the keyboard and needed a scroll to reach Set draft aside and Add independent review. Switching saved drafts after relaunch passed.
+
+Portable checks cover unchanged answer bytes, delayed layout, scrolling away, VoiceOver suppression and changes of turn. Physical devices and spoken VoiceOver remain unverified.
+
 ## Combined Calendar and Reminders checks
 
 **Simulator-only.** The [combined question in the second product pass](research/product-pass-live-r2-2027-01-02.md) could spend its last device check on Calendar after reading the clock. The answer card then treated any text as a complete answer. A direct question about both sources can now read each once. Completed device receipts distinguish zero matches from missing or limited coverage. **Check Reminders** or **Check Calendar** retries the missing part without resending the earlier answer.

@@ -1001,6 +1001,7 @@ struct Conversation: View {
     }
 
     private func scrollToTranscript(_ id: UUID, anchor: UnitPoint = .top, animation: Animation? = nil) {
+        followNewTurn = nil
         let turns = channel.turns
         let origin = channel.writes?.first { $0.id == id }?.origin ?? id
         var window = windowChannel == channel.id ? transcriptWindow : TranscriptWindow(turns)
@@ -1020,11 +1021,6 @@ struct Conversation: View {
         let channel: UUID
         let count: Int
         let hasDraft: Bool
-    }
-
-    private struct TranscriptViewport: Equatable {
-        let stream: StreamViewport
-        let endIsVisible: Bool
     }
 
     @ViewBuilder private func transcriptContent(
@@ -1135,6 +1131,11 @@ struct Conversation: View {
         let writes = channel.writes ?? []
         let latest = turns.last
         let running = latest?.workers.contains { $0.phase == .running } == true
+        let hasDecision =
+            latest.map { turn in
+                turn.needsDecision != nil || turn.canWeighAnswers
+                    || turn.workers.contains { !$0.deviceGaps.isEmpty }
+            } ?? false
         let transcript = transcriptScrollView(attention, turns: turns, range: range, writes: writes)
             .scrollPosition($position, anchor: .top)
             .onChange(of: position.viewID(type: UUID.self)) { _, id in
@@ -1231,9 +1232,10 @@ struct Conversation: View {
             if phase == .tracking || (phase == .interacting && dragStart == nil) {
                 dragStart = offset
             } else if phase == .idle {
-                if running, let dragStart, offset < dragStart - 1 {
+                if let dragStart, offset < dragStart - 1 {
+                    followNewTurn = nil
                     followingLatest = false
-                    pausedFollowing.insert(channelID)
+                    if running || hasDecision { pausedFollowing.insert(channelID) }
                 }
                 dragStart = nil
             }
@@ -1250,24 +1252,18 @@ struct Conversation: View {
                     assignment: latest?.id,
                     bytes: latest?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
                     running: running, height: height, remaining: remaining),
-                endIsVisible: hiddenAfter == 0 && remaining <= 1)
+                hasDecision: hasDecision, endIsVisible: hiddenAfter == 0 && remaining <= 1)
         } action: { before, after in
             endIsVisible = after.endIsVisible
-            if before.stream.assignment != after.stream.assignment || !running { followingLatest = false }
-            let following =
-                running && !voiceOver
-                && (followingLatest || (latest != nil && latest?.id == followNewTurn))
-            let catchingUp =
-                following && !scrolling && !after.stream.nearBottom
-                && (after.stream.bytes > before.stream.bytes
-                    || before.stream.assignment != after.stream.assignment)
+            if before.stream.assignment != after.stream.assignment { followingLatest = false }
             if hiddenAfter == 0, !pausedFollowing.contains(channelID),
-                catchingUp
-                    || after.stream.shouldFollow(
-                        from: before.stream, scrolling: scrolling, voiceOver: voiceOver)
+                after.shouldFollow(
+                    from: before, following: followingLatest || after.stream.assignment == followNewTurn,
+                    scrolling: scrolling, voiceOver: voiceOver)
             {
                 position.scrollTo(edge: .bottom)
             }
+            if !running { followingLatest = false }
         }
         .overlay(alignment: .bottomTrailing) {
             if !endIsVisible || hiddenAfter > 0 {

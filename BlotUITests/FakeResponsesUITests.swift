@@ -93,8 +93,8 @@ final class FakeResponsesUITests: XCTestCase {
     @MainActor private func startPair(_ app: XCUIApplication) {
         app.buttons["Connections and context"].tap()
         let independent = app.buttons["Add independent review"]
-        XCTAssertTrue(independent.waitForExistence(timeout: 8))
-        independent.tap()
+        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 8))
+        tap(independent, in: app)
         XCTAssertTrue(app.buttons["Answer + independent review · 2 requests"].waitForExistence(timeout: 8))
         send("Compare the launch plan", in: app)
     }
@@ -141,6 +141,12 @@ final class FakeResponsesUITests: XCTestCase {
         capture("streamed-answer-settings", in: app)
     }
 
+    @MainActor private func assertAboveComposer(_ button: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(button.waitForExistence(timeout: 12))
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertLessThanOrEqual(button.frame.maxY, draft(app).frame.minY)
+    }
+
     @MainActor func testCombinedDeviceReads() async throws {
         try await fixture("device-coverage", action: "__reset")
         let app = try launch("device-coverage", extra: ["--device-data-tour"])
@@ -156,9 +162,9 @@ final class FakeResponsesUITests: XCTestCase {
         }
         func allow(_ id: String) {
             let choose = app.buttons["device-data-choose"].firstMatch
-            revealLatest()
-            XCTAssertTrue(choose.waitForExistence(timeout: 12))
-            tap(choose, in: app)
+            assertAboveComposer(choose, in: app)
+            capture("device-choose-" + id, in: app)
+            choose.tap()
             let row = app.switches["device-data-" + id].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 8))
             let control = row.switches.firstMatch
@@ -231,7 +237,18 @@ final class FakeResponsesUITests: XCTestCase {
         capture("clock-tool", in: app)
     }
 
+    @MainActor func testIndependentReviewActionAboveComposer() async throws {
+        try await fixture("two-workers", action: "__reset")
+        let app = try launch("two-workers")
+        startPair(app)
+        XCTAssertTrue(labelled("Main worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
+        try await fixture("two-workers", action: "__release/finish")
+        assertAboveComposer(app.buttons["weigh-answers"], in: app)
+        capture("review-action", in: app)
+    }
+
     @MainActor func testTwoConcurrentWorkers() async throws {
+        try await fixture("two-workers", action: "__reset")
         let app = try launch("two-workers")
         startPair(app)
         assertOverlappingWorkers(app)
@@ -425,7 +442,9 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(status(", Paused, Connection", in: app).waitForExistence(timeout: 45))
         let retry = app.buttons["Review retry"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 15))
-        tap(retry, in: app)
+        assertAboveComposer(retry, in: app)
+        capture("retry-action", in: app)
+        retry.tap()
         XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Read partial answer"].exists)
         let confirm = app.buttons["Retry this task"]
