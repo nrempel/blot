@@ -10,6 +10,7 @@ enum MCPRegistryChecks {
     }
 
     static func run() async throws {
+        try checkChatStarters()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let file = folder.appendingPathComponent("catalog.json")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -99,6 +100,21 @@ enum MCPRegistryChecks {
 
         try await capability(mail)
         print("Registry pagination, remote safety, search, cache and OAuth capability passed")
+    }
+
+    private static func checkChatStarters() throws {
+        func starter(_ kind: MarketConnector.Kind) -> [String] {
+            MarketConnector(id: "", name: "", summary: "", category: .other, kind: kind).starter
+        }
+        let direct: [MarketConnector.Kind] = [
+            .device(.calendar), .device(.reminders), .google, .gmail, .microsoft,
+        ]
+        assert(direct.allSatisfy { !starter($0).isEmpty })
+        assert(starter(.github).isEmpty)
+        let directory = try ServerDirectory(Data(contentsOf: URL(fileURLWithPath: "Blot/Directory.json")))
+        for listing in directory.listings { assert(starter(.reviewed(listing)).isEmpty) }
+        assert(starter(.community(MCPRegistry.preview[0])).isEmpty)
+        print("Marketplace starters are restricted to direct chat connectors")
     }
 
     private static func capability(_ server: RegistryServer) async throws {
