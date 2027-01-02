@@ -2617,3 +2617,15 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
+
+## 2027-01-02 — Keep going when I close Blot
+
+- Added opt-in per-task **Keep going when I close Blot** reusing `Blot/Computer.swift` and `Blot/ComputerCenter.swift` (OpenAI Agents API, user-owned Keychain API key). Progressive disclosure: hidden everywhere without a saved API key; with a key, placed in the Add sheet’s **More** section and on a running task card’s expanded actions, with a per-task consent sheet (task text only by default, optional transcript opt-in, OpenAI/project recipient, per-use API key billing, per-run spend cap, **Continue** / **Not now**).
+- Handoff stops the local stream first, waits for confirmed remote session creation, then shows **Working · on OpenAI · your API key** only while actively running on OpenAI; creation failure restores the local worker as **Paused** with no duplicate session.
+- Added the off-by-default **Always keep going** Settings switch under **OpenAI API key** (visible only with a saved key) and `Store.handleContinuedProcessingExpiration(runID:)` for the parallel `BGContinuedProcessingTask` expiration handler. Plan pauses/limits never trigger a handoff.
+- Added `computer.<UUID>` alert-to-channel routing via `ReminderTap` and `Workspace.reminderDestination(_:)`, preserving generic notification text with no prompt or answer content.
+- Verification (Simulator / macOS only, not physical iPhone):
+  - `scripts/test.sh` (including new `checkKeepGoing()` portable tests and `Tests/Project.py`) passed.
+  - `xcrun swift-format lint --strict` passed on all changed Swift files.
+  - Unsigned `xcodebuild build-for-testing` for `generic/platform=iOS Simulator` passed.
+  - Live Agents API probe using `Blot/Computer.swift` (`AgentsAPI` with `kind: .keepGoing`) and `BLOT_TEST_OPENAI_API_KEY` validated the key, created one read-only session to summarize `https://example.com`, polled from `in_progress` to `idle`, retrieved the summary answer, and deleted the remote session afterward. No API key or account/project identifiers were logged or saved. Physical-device verification remains open.

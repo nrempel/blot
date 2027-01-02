@@ -283,8 +283,10 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(copy == schedule && copy.runs.count == 2, "schedule seam round-trips")
 
     try await checkComputerCenter()
+    try await checkKeepGoing()
     print(
-        "Hosted computer tasks: creation, unknown outcome, events, reconcile, approval, key and stop passed")
+        "Hosted computer tasks: creation, unknown outcome, events, reconcile, approval, key, keep-going and stop passed"
+    )
 }
 
 @MainActor private func checkComputerCenter() async throws {
@@ -1040,4 +1042,165 @@ private func checkComputerLiveFindings() async {
     demand(configuration.costNote.contains("a few hundred thousand tokens"), "token expectation")
     demand(configuration.costNote.contains("$5"), "cap shown")
     demand(ComputerConfiguration.unreportedCost.contains("didn’t report"), "no amount is said plainly")
+}
+
+@MainActor private func checkKeepGoing() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let agents = ScriptedAgents()
+    let keys = MemoryKeys()
+    let files = MemoryFiles()
+    let store = Store(localFolder: root)
+    store.computerServices = ComputerCenter.Services(
+        keys: keys, transport: agents, files: files, pause: { _ in })
+    let computers = store.computers!
+    let channelID = store.channel.id
+
+    // 1. Hidden without a key: no setup opens for new tasks or running workers, and switch is off by default.
+    demand(!computers.hasSavedKey, "no key saved initially")
+    demand(!store.state.keepGoingAutomatically, "Always keep going is off by default")
+    store.channel.draft = "Summarize example.com"
+    computers.requestKeepGoing(store.channel.draft, in: channelID)
+    demand(computers.setup == nil, "Keep going composer flow hidden/ignored without a key")
+    demand(store.channel.draft == "Summarize example.com", "draft preserved when no key")
+
+    // Seed a running local worker.
+    let workerA = Worker(
+        title: "Blot", instructions: ["Summarize example.com"], phase: .running, note: "Working")
+    let turnA = Turn(prompt: "Summarize example.com", workers: [workerA])
+    store.channel.turns.append(turnA)
+    computers.requestHandoff(worker: workerA.id, in: channelID)
+    demand(computers.setup == nil, "Keep going handoff hidden/ignored without a key")
+
+    // 2. Connect a key. Consent cancel keeps the draft and sends nothing.
+    agents.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("GET", "/v1/agents/sessions"):
+            return json(["data": [Any](), "has_more": false])
+        default:
+            return json(["id": "asess_kg_1", "status": "in_progress"])
+        }
+    }
+    let connectIssue = await computers.connect(testKey)
+    demand(connectIssue == nil && computers.hasSavedKey, "key saved for keep going")
+
+    computers.requestKeepGoing(store.channel.draft, in: channelID)
+    demand(computers.setup?.isKeepGoing == true, "consent sheet opens when key is saved")
+    let sentBeforeCancel = agents.sent.count
+    computers.setup = nil  // User taps "Not now"
+    demand(store.channel.draft == "Summarize example.com", "consent cancel preserves draft")
+    demand(agents.sent.count == sentBeforeCancel, "consent cancel sends nothing to OpenAI")
+    demand((store.channel.computerTasks ?? []).isEmpty, "consent cancel creates no task")
+
+    // 3. Default sends task text only; transcript sent only when opted in.
+    var lastInput: String?
+    agents.answer { sent in
+        if sent.method == "POST", sent.path == "/v1/agents/sessions" {
+            lastInput = sent.body["input"] as? String
+            return json(["id": "asess_kg_2", "status": "in_progress"])
+        }
+        if sent.path.hasSuffix("/events") { return AgentsResponse(status: 200) }
+        return json(["id": "asess_kg_2", "status": "in_progress"])
+    }
+    let priorTurn = Turn(
+        prompt: "Private prior question",
+        workers: [
+            Worker(
+                title: "Blot", instructions: ["Private prior question"], phase: .finished,
+                answer: "Private prior answer")
+        ])
+    store.channel.turns.insert(priorTurn, at: 0)
+
+    computers.requestKeepGoing("Check status page", in: channelID)
+    demand(computers.setup?.transcript != nil, "transcript option available when channel has history")
+    computers.start(computers.setup!, includeTranscript: false)
+    for _ in 0..<20 where lastInput == nil { try? await Task.sleep(for: .milliseconds(10)) }
+    demand(lastInput == "Check status page", "default sends task text only")
+    demand(lastInput?.contains("Private prior") == false, "transcript excluded by default")
+
+    // 4. Handoff failure restores local worker as Paused with no duplicate session.
+    var createAttempts = 0
+    agents.answer { sent in
+        if sent.method == "POST", sent.path == "/v1/agents/sessions" {
+            createAttempts += 1
+            return json(["error": ["message": "Rate limit exceeded"]], status: 429)
+        }
+        return json(["data": [Any]()])
+    }
+    let failingWorker = Worker(
+        title: "Blot", instructions: ["Analyze logs"], phase: .running, note: "Working")
+    let failingTurn = Turn(prompt: "Analyze logs", workers: [failingWorker])
+    store.channel.turns.append(failingTurn)
+    let tasksBeforeFail = store.channel.computerTasks?.count ?? 0
+    let handedOffFail = await computers.handoffWorker(failingWorker.id, in: channelID)
+    demand(!handedOffFail, "failed creation returns false")
+    demand(createAttempts == 1, "exactly one creation attempt on failure")
+    let restoredWorker = store.channel.turns.last?.workers.first
+    demand(restoredWorker?.phase == .paused, "handoff failure restores local task as Paused")
+    demand(restoredWorker?.handoffTask == nil, "no dangling handoff link on refused create")
+    demand(
+        (store.channel.computerTasks?.count ?? 0) == tasksBeforeFail, "no duplicate hosted card on failure")
+
+    // 5. Generic alert carries no content and routes to the owning channel.
+    let noticeTaskID = store.channel.computerTasks!.first!.id
+    let readyNotice = ComputerNotice(task: noticeTaskID, state: .ready)
+    demand(readyNotice.identifier == "computer." + noticeTaskID.uuidString, "computer alert identifier")
+    demand(
+        !readyNotice.message.contains("Check status page") && !readyNotice.message.contains("Private prior"),
+        "alert carries no prompt or transcript content")
+    let tap = ReminderTap(identifier: readyNotice.identifier)
+    demand(tap?.computerTask == true && tap?.id == noticeTaskID, "ReminderTap recognizes computer alert")
+    demand(store.state.computerDestination(noticeTaskID) == channelID, "alert routes to owning channel")
+
+    // 6. Always keep going: switch OFF -> Paused (no handoff).
+    var autoCreates = 0
+    agents.answer { sent in
+        if sent.method == "POST", sent.path == "/v1/agents/sessions" {
+            autoCreates += 1
+            return json(["id": "asess_auto_\(autoCreates)", "status": "in_progress"])
+        }
+        if sent.path.hasSuffix("/events") { return AgentsResponse(status: 200) }
+        return json(["id": "asess_auto_1", "status": "in_progress"])
+    }
+    let offWorker = Worker(
+        title: "Blot", instructions: ["Task when switch off"], phase: .running, note: "Working")
+    store.channel.turns.append(Turn(prompt: "Task when switch off", workers: [offWorker]))
+    demand(!store.state.keepGoingAutomatically, "switch starts off")
+    let offResult = await store.handleContinuedProcessingExpiration(runID: offWorker.id)
+    demand(!offResult && autoCreates == 0, "switch off never hands off to OpenAI")
+    demand(store.channel.turns.last?.workers.first?.phase == .paused, "switch off pauses local task")
+
+    // 7. Always keep going: switch ON -> one handoff, card reads "Working · on OpenAI · your API key", no duplicate.
+    store.setAlwaysKeepGoing(true)
+    demand(store.state.keepGoingAutomatically, "switch turned on")
+    let onWorker = Worker(
+        title: "Blot", instructions: ["Task when switch on"], phase: .running, note: "Working")
+    store.channel.turns.append(Turn(prompt: "Task when switch on", workers: [onWorker]))
+    let onResult = await store.handleContinuedProcessingExpiration(runID: onWorker.id)
+    demand(onResult && autoCreates == 1, "switch on hands off once")
+    let hostedTask = store.channel.computerTasks?.last
+    demand(
+        hostedTask?.taskKind == .keepGoing && hostedTask?.state == .working,
+        "hosted keep-going task is working")
+    demand(
+        hostedTask?.note == "Working · on OpenAI · your API key",
+        "card reads Working · on OpenAI · your API key")
+    let secondTry = await store.handleContinuedProcessingExpiration(runID: onWorker.id)
+    demand(!secondTry && autoCreates == 1, "repeat expiration call creates no duplicate session")
+
+    // 8. ChatGPT plan pause NEVER triggers a handoff, even with switch ON and API key saved.
+    store.state.planPause = .limit
+    let planWorker = Worker(
+        title: "Blot", instructions: ["Task during plan limit"], phase: .running, note: "Working")
+    store.channel.turns.append(Turn(prompt: "Task during plan limit", workers: [planWorker]))
+    let planResult = await store.handleContinuedProcessingExpiration(runID: planWorker.id)
+    demand(!planResult && autoCreates == 1, "plan pause never triggers automatic paid fallback")
+    demand(store.channel.turns.last?.workers.first?.phase == .paused, "plan pause keeps task Paused locally")
+    store.state.planPause = nil
+
+    // 9. Deleting the API key hides the feature and resets Always keep going.
+    _ = await computers.disconnect(stopping: false)
+    demand(
+        !computers.hasSavedKey && !store.state.keepGoingAutomatically,
+        "deleting key hides feature and resets switch")
 }

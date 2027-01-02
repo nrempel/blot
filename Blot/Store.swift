@@ -1109,6 +1109,86 @@ final class Store: ObservableObject {
         stopReceiving([worker])
     }
 
+    func setAlwaysKeepGoing(_ enabled: Bool) {
+        let next: Bool? = enabled ? true : nil
+        guard state.alwaysKeepGoing != next else { return }
+        state.alwaysKeepGoing = next
+        save()
+    }
+
+    func stopWorkerForHandoff(_ workerID: UUID) {
+        cancelAttemptOptions(for: [workerID])
+        jobs.removeValue(forKey: workerID)?.cancel()
+    }
+
+    func markWorkerHandedOff(_ workerID: UUID, taskID: UUID) {
+        for c in state.channels.indices {
+            for t in state.channels[c].turns.indices {
+                if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.id == workerID }) {
+                    state.channels[c].turns[t].workers[w].handoffTask = taskID
+                    state.channels[c].turns[t].workers[w].phase = .stopped
+                    state.channels[c].turns[t].workers[w].note = "Handed off to OpenAI."
+                    save()
+                    return
+                }
+            }
+        }
+    }
+
+    func restoreWorkerPaused(_ workerID: UUID, note: String, handoffTask: UUID? = nil) {
+        for c in state.channels.indices {
+            for t in state.channels[c].turns.indices {
+                if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.id == workerID }) {
+                    state.channels[c].turns[t].workers[w].phase = .paused
+                    state.channels[c].turns[t].workers[w].note = note
+                    if let handoffTask {
+                        state.channels[c].turns[t].workers[w].handoffTask = handoffTask
+                    }
+                    save()
+                    return
+                }
+            }
+        }
+    }
+
+    /// Entry point for a BGContinuedProcessingTask expiration handler when iOS is about to
+    /// stop an unfinished task. Hands off to OpenAI only when "Always keep going" is on,
+    /// an API key is saved, and there is no ChatGPT plan pause. Otherwise pauses as today.
+    @discardableResult
+    func handleContinuedProcessingExpiration(runID: UUID) async -> Bool {
+        var matchedChannel: UUID?
+        var matchedWorker: UUID?
+        for channel in state.channels {
+            for turn in channel.turns {
+                if let worker = turn.workers.first(where: { $0.id == runID }) {
+                    guard worker.phase == .running else { return false }
+                    matchedChannel = channel.id
+                    matchedWorker = worker.id
+                    break
+                }
+                if turn.id == runID,
+                    let worker = turn.workers.first(where: { $0.phase == .running && $0.handoffTask == nil })
+                {
+                    matchedChannel = channel.id
+                    matchedWorker = worker.id
+                    break
+                }
+            }
+            if matchedWorker != nil { break }
+        }
+        guard let channelID = matchedChannel, let workerID = matchedWorker else { return false }
+
+        // Never fall back to the API key on ChatGPT plan limits or pauses, or when the opt-in switch is off.
+        guard state.requestPause == nil, state.keepGoingAutomatically,
+            let computers, computers.hasSavedKey
+        else {
+            stopWorkerForHandoff(workerID)
+            restoreWorkerPaused(workerID, note: "Paused when iOS ended background time.")
+            return false
+        }
+        return await computers.handoffWorker(workerID, in: channelID)
+    }
+
     func stop(_ scope: AssignmentStop) {
         guard let remaining = scope.remaining(in: channel) else {
             issue = "The active tasks changed. Check the request again. Nothing was stopped."

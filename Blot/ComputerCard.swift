@@ -37,27 +37,40 @@ private struct ComputerCard: View {
         }
     }
 
+    private var runningOnOpenAI: Bool {
+        task.taskKind == .keepGoing && task.state == .working && task.creation == .confirmed
+            && task.session != nil && !stopping && task.stopRequested != true
+    }
+
+    private var statusTitle: String {
+        if stopping || (task.stopRequested == true && !task.settled) { return "Stopping…" }
+        if task.failed { return "Stopped · Failed" }
+        if runningOnOpenAI { return "Working · on OpenAI · your API key" }
+        return task.state.rawValue
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "desktopcomputer").accessibilityHidden(true)
-                    Text(
-                        stopping || (task.stopRequested == true && !task.settled)
-                            ? "Stopping…" : task.failed ? "Stopped · Failed" : task.state.rawValue
-                    )
-                    .font(.headline).accessibilityIdentifier("computer-state")
+                    Text(statusTitle)
+                        .font(.headline).accessibilityIdentifier("computer-state")
                     if task.state == .working || busy { ProgressView().controlSize(.small) }
                 }
-                Text(source).font(.footnote).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("computer-source")
+                if task.taskKind == .computer {
+                    Text(source).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("computer-source")
+                }
             }
-            if !task.settled, task.session != nil, task.testServer != true, task.environment.isHosted {
+            if !task.settled, task.session != nil, task.testServer != true, task.environment.isHosted,
+                task.taskKind == .computer
+            {
                 Text("Runs in OpenAI’s cloud while Blot is closed.").font(.footnote).foregroundStyle(
                     .secondary)
             }
             Text(task.prompt).font(.subheadline)
-            if task.note != task.state.rawValue {
+            if task.note != task.state.rawValue && task.note != statusTitle {
                 Text(task.note).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("computer-note")
             }
@@ -344,8 +357,77 @@ struct ComputerSetupSheet: View {
     @State private var key = ""
     @State private var problem: String?
     @State private var confirmingDelete = false
+    @State private var includeTranscript = false
 
     var body: some View {
+        if setup.isKeepGoing {
+            keepGoingSheet
+        } else {
+            computerSheet
+        }
+    }
+
+    private var keepGoingSheet: some View {
+        NavigationStack {
+            Form {
+                if computers.testServer {
+                    Section {
+                        Label("Test server. Nothing here reaches OpenAI.", systemImage: "hammer")
+                            .accessibilityIdentifier("computer-test-server")
+                    }
+                }
+                Section("What is sent") {
+                    Text(setup.prompt)
+                    if setup.transcript != nil {
+                        Picker("Include", selection: $includeTranscript) {
+                            Text("Task text only").tag(false)
+                            Text("Task and transcript so far").tag(true)
+                        }
+                        .accessibilityIdentifier("keep-going-transcript-picker")
+                    } else {
+                        Text("Only this task text is sent.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    LabeledContent("Recipient", value: "OpenAI")
+                    LabeledContent(
+                        "API project", value: computers.identity?.project ?? "Your API project")
+                    if let org = computers.identity?.organization {
+                        LabeledContent("Organization", value: org)
+                    }
+                    LabeledContent("Who pays", value: "Your API key, billed per use")
+                    Text(computers.services.configuration.costNote).font(.footnote)
+                    Text(
+                        "Hosted runs are read-only. Any write or consequential action returns as Needs you for inline review. Retrieved content is untrusted. Ordinary chat stays on Sign in with ChatGPT."
+                    ).font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text("Who receives this and who pays")
+                }
+                Section {
+                    Button("Continue") {
+                        computers.start(setup, includeTranscript: includeTranscript)
+                        dismiss()
+                    }.accessibilityIdentifier("keep-going-continue")
+                    Button("Not now", role: .cancel) {
+                        computers.setup = nil
+                        dismiss()
+                    }.accessibilityIdentifier("keep-going-cancel")
+                }
+            }
+            .navigationTitle("Keep going when I close Blot")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Not now") {
+                        computers.setup = nil
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private var computerSheet: some View {
         NavigationStack {
             Form {
                 if computers.testServer {
@@ -470,6 +552,32 @@ extension View {
             modifier(ComputerSetupPresenter(computers: computers, router: router))
         } else {
             self
+        }
+    }
+}
+
+struct KeepGoingComposerButton: View {
+    @ObservedObject var computers: ComputerCenter
+    let action: () -> Void
+
+    var body: some View {
+        if computers.connected {
+            Button("Keep going when I close Blot", systemImage: "icloud.and.arrow.up", action: action)
+                .accessibilityIdentifier("keep-going-composer")
+        }
+    }
+}
+
+struct KeepGoingHandoffButton: View {
+    @ObservedObject var computers: ComputerCenter
+    let action: () -> Void
+
+    var body: some View {
+        if computers.connected {
+            Button("Keep going when I close Blot", systemImage: "icloud.and.arrow.up", action: action)
+                .font(.subheadline)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("keep-going-handoff")
         }
     }
 }

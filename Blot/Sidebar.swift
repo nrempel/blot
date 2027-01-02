@@ -202,8 +202,37 @@ private struct SidebarSettings: View {
                     Label("Manage usage", systemImage: "arrow.up.right")
                 }
             }
+            if let computers = store.computers {
+                KeepGoingSettingsSection(computers: computers)
+            }
         }
         .navigationTitle("Settings")
+    }
+}
+
+private struct KeepGoingSettingsSection: View {
+    @EnvironmentObject private var store: Store
+    @ObservedObject var computers: ComputerCenter
+
+    var body: some View {
+        if computers.connected {
+            Section {
+                Toggle(
+                    "Always keep going",
+                    isOn: Binding(
+                        get: { store.state.keepGoingAutomatically },
+                        set: { store.setAlwaysKeepGoing($0) }
+                    )
+                )
+                .accessibilityIdentifier("always-keep-going")
+            } header: {
+                Text("OpenAI API key")
+            } footer: {
+                Text(
+                    "When iOS is about to stop a task you left running, finish it on OpenAI with your API key. Billed to your key, capped per run."
+                )
+            }
+        }
     }
 }
 

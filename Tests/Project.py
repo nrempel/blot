@@ -169,7 +169,7 @@ surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 36),
     "alerts": (r"\.alert\(", 50),
     "confirmation dialogs": (r"\.confirmationDialog\(", 29),
-    "toggles": (r"\bToggle\(", 45),
+    "toggles": (r"\bToggle\(", 46),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
