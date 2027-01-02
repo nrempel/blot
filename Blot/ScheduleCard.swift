@@ -386,6 +386,9 @@ struct ScheduleSheet: View {
             }
         }
         Section {
+            if let refusal {
+                Text(refusal).accessibilityIdentifier("schedule-refusal")
+            }
             Button(starting ? "Starting…" : "Start") {
                 guard let chosen else { return }
                 starting = true
@@ -397,8 +400,6 @@ struct ScheduleSheet: View {
             }
             .disabled(starting || chosen == nil)
             .accessibilityIdentifier("schedule-start")
-        } footer: {
-            if let refusal { Text(refusal).accessibilityIdentifier("schedule-refusal") }
         }
     }
 }

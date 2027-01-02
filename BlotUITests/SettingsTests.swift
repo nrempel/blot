@@ -143,6 +143,10 @@ extension BlotUITests {
         XCTAssertFalse(app.buttons["Remove key"].exists)
         addKey.tap()
         keep("Advanced-add-key", after: app.navigationBars["Add API key"])
+        XCTAssertTrue(
+            app.staticTexts[
+                "This optional key lets Blot browse the web or finish a task after you close the app. Ordinary chat doesn’t need it."
+            ].exists)
         reveal(app.buttons["computer-next-limit"])
         app.buttons["computer-next-limit"].tap()
         reveal(app.buttons["computer-next-paste"])

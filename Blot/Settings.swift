@@ -96,7 +96,7 @@ struct AdvancedConnections: View {
                 Form {
                     Section {
                         Text(
-                            "This optional key lets Blot browse the web or run scheduled checks while Blot is closed. Ordinary chat doesn’t need it."
+                            "This optional key lets Blot browse the web or finish a task after you close the app. Ordinary chat doesn’t need it."
                         )
                         Text("The key stays in this iPhone’s Keychain.").font(.footnote)
                     }
@@ -141,7 +141,7 @@ private struct APIKeySettings: View {
         } header: {
             Text("OpenAI API key (optional)")
         } footer: {
-            Text(ConsentProposal.twoAccounts + " Background and scheduled tasks also use this key.")
+            Text(ConsentProposal.twoAccounts + " Background tasks also use this key.")
             if !computers.connected {
                 Link(
                     "ChatGPT Pro or Business? Your plan may include monthly credits for this.",

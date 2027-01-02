@@ -3064,11 +3064,21 @@ Still unverified: everything listed under the earlier passes, plus notification 
 - **Use a computer** without a key shows two lines, **Set up (3 steps)** and the **How it works and what is shared** disclosure, which holds the earlier consent text unchanged in substance. The three steps are separate pages; permission names appear only after **Copy the three permissions**. With a key saved, the start button is at the top and **Key and account** opens organization, project and delete.
 - “Chat uses your ChatGPT plan. Browser tasks are extra and are paid through your own OpenAI account.” is one constant used on the sign-in sheet, Use a computer, Keep going and Settings.
 - The sign-in sheet’s **What is sent** is in plain words; Settings → Privacy keeps the full list.
-- A blank request opens the editor. Repeat offers the latest eligible result; changing the request requires a successful run before it can repeat. A finished card shows the reported cost, formats emphasis, attributes web content and distinguishes deleting on OpenAI from removing locally.
+- A blank request opens the editor. A finished card shows the reported cost, formats emphasis, attributes web content and distinguishes deleting on OpenAI from removing locally.
+- With a fictional result and offline services, **Run once…** and **+ → Run last computer task once…** both opened the original request for editing and explicit confirmation. Cancel kept the separate composer draft. New live schedules stay disabled. Portable checks cover a matching draft, one confirmed task and rejection of a stale schedule.
 - Design review 2 and 9: site access names its task-wide scope before a neutral decline; one-off tool reads remain separate. The receipt flags omitted steps and labels the image with its own saved step, title and reported outcome, including for accessibility.
-- Repeat showed **Channel alerts → In Blot only** before Start. Creating the test schedule didn’t prompt for notification permission or change the selection. The footer points to **Channel options → Alerts**. Portable checks cover a failed save with an edited request and brackets in inline code.
+- On the local test server only, Repeat showed **Channel alerts → In Blot only** before Start. Creating the test schedule didn’t prompt for notification permission or change the selection. Checked **Run now**, the no-change receipt and deletion. Portable checks cover a failed save with an edited request and brackets in inline code.
+- Checked the empty **Reminders** draft, **Channel options → Alerts** and the optional iCloud sync demo. A fictional change-only request offered a weekly reminder instead; cancelling and reopening showed the same choice. No notification was scheduled.
 - Rechecked **Settings → Connections → Advanced** with the shared directory. The Add sheet offered Keep going with a saved test key and a draft, not with an empty composer. Markdown image addresses stay inert; linked image lines retain their source because the system parser drops destinations.
 - Checked in light, dark and the largest Dynamic Type size. Not verified: a physical iPhone, VoiceOver, a real OpenAI key, and the **Open OpenAI** and limits links outside the Simulator.
+
+## Capped schedule creation · 2027-01-02 · Simulator only
+
+An authenticated request returned HTTP 400 `unknown_parameter` for `target.spend_control` (see [provider contract](providers.md)). A temporary Debug harness on the signed-in Simulator exercised the app’s schedule start path with an existing read-only example.com title result and a daily 9 AM draft. The app returned the specific per-run limit explanation, kept the draft and saved no job. The optional key was removed, ChatGPT stayed signed in and OpenAI listed zero sessions, automations and vaults.
+
+After confirming the refusal, Blot disabled new live schedules. On the signed-in Release Simulator, both the result card and Add explained the missing spending limit. Each opened **Use a computer** for the original request without a schedule picker. Cancel returned to the channel. No key was configured and neither flow ran a task.
+
+Portable tests check that even with a saved key there is no automatic run or schedule request. Only the scripted and local test servers exercise schedule creation, including the capped refusal without an uncapped fallback. Live creation, Run now, receipts and alerts remain blocked; no physical device was tested.
 
 ## 2027-01-02 · Change-only requests after a result
 

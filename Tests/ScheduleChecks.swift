@@ -81,7 +81,7 @@ private func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: te
 
 private func finished(_ prompt: String, answer: String = "Two changes. https://example.com/a") -> ComputerTask
 {
-    var task = ComputerTask(prompt: prompt)
+    var task = ComputerTask(prompt: prompt, testServer: true)
     task.session = "asess_first"
     task.creation = .confirmed
     task.remote = .active
@@ -396,8 +396,52 @@ private func checkScheduleModel() {
     let notices = Box([ComputerNotice]())
     let permissionRequests = Box(0)
     let store = Store(localFolder: root)
+    let liveAgents = Script()
+    let live = ComputerCenter(
+        store: store, services: .init(keys: Keys(), transport: liveAgents, files: NoFiles()))
+    liveAgents.handler.value = { _ in json(["data": [Any](), "has_more": false]) }
+    demand(await live.connect(testKey) == nil, "scripted key accepted")
+    liveAgents.log.value = []
+    var result = finished("Check the example page title")
+    result.testServer = nil
+    store.state.channels[0].computerTasks = [result]
+    let channel = store.state.channels[0].id
+    store.state.channels[0].draft = "Unrelated draft"
+    live.offer(result.id, draft: store.state.channels[0].draft)
+    demand(
+        live.setup?.mode == .repeatOnce && store.state.channels[0].draft == "Unrelated draft",
+        "composer repeat leaves an unrelated draft alone")
+    demand(
+        live.scheduling == nil && live.setup?.prompt == result.prompt && live.setup?.channel == channel,
+        "live repeat opens one-time consent in the original channel")
+    live.setup = nil
+    live.offer(result.id)
+    demand(
+        live.setup?.mode == .repeatOnce && live.setup?.prompt == result.prompt,
+        "card repeat asks for confirmation of the original task")
+    let stale = ScheduleDraft(task: result.id, channel: channel, prompt: result.prompt)
+    let daily = ScheduleTime(hour: 9, minute: 0, weekdays: [], timezone: "UTC")!
+    demand(
+        await live.start(stale, time: daily) == ComputerFailure.unsupportedScheduleLimit.message,
+        "a stale live schedule cannot start")
+    demand(live.jobs.isEmpty && liveAgents.log.value.isEmpty, "no automatic run or schedule request")
+    store.state.channels[0].computerSchedules = [
+        ComputerSchedule(prompt: result.prompt, time: daily, baseline: result.answer)
+    ]
+    demand(live.canRepeat(result), "an existing job does not hide one-time repeats")
+    store.state.channels[0].computerSchedules = nil
+    store.state.channels[0].draft = result.prompt
+    liveAgents.handler.value = { _ in json(["error": ["code": "invalid_request"]], status: 400) }
+    live.start(live.setup!)
+    await wait { liveAgents.count("POST", "/v1/agents/sessions") == 1 }
+    demand(liveAgents.count("POST", "/v1/agents/sessions") == 1, "confirmation starts a single task")
+    demand(store.state.channels[0].draft == result.prompt, "repeat never consumes a matching draft")
+    store.state.channels[0].draft = ""
+    var configuration = ComputerConfiguration()
+    configuration.testServer = true
+    configuration.endpoint = URL(string: "http://127.0.0.1/v1")!
     store.computerServices = ComputerCenter.Services(
-        keys: keys, transport: agents, files: NoFiles(),
+        keys: keys, transport: agents, files: NoFiles(), configuration: configuration,
         permit: { permissionRequests.change { $0 += 1 } },
         notify: { notice in notices.change { $0.append(notice) } },
         pause: { _ in try? await Task.sleep(for: .milliseconds(2)) })
@@ -718,7 +762,9 @@ private func checkScheduleModel() {
         if sent.path == "/v1/agents/automations", sent.method == "POST",
             (sent.body["target"] as? [String: Any])?["spend_control"] != nil
         {
-            return json(["error": ["code": "invalid_request"]], status: 400)
+            return json(
+                ["error": ["code": "unknown_parameter", "param": "target.spend_control"]],
+                status: 400)
         }
         return try script(sent)
     }
@@ -732,7 +778,13 @@ private func checkScheduleModel() {
     let refusal = await again.start(pending, time: time)
     demand(again.jobs.isEmpty && saved.value.isEmpty, "a refused limit creates no job")
     demand(agents.count("POST", "/v1/agents/automations") == sends + 1, "and is not sent again without it")
-    demand(refusal?.contains("spend limit") == true && relaunched.issue == nil, "the reason is said plainly")
+    demand(
+        refusal?.contains("spending limit") == true && refusal?.contains("No job was created") == true
+            && relaunched.issue == nil, "the unsupported cap is explained without a raw error code")
+    demand(
+        AgentsAPI.failure(
+            json(["error": ["code": "unknown_parameter", "param": "target.other"]], status: 400))
+            == .refused(400, "unknown_parameter"), "unrelated parameters are not blamed on the cap")
     demand(again.scheduling == pending, "the pending stays open to change")
     agents.handler.value = script
     demand(await again.start(pending, time: time) == nil, "the same pending can be sent again")

@@ -542,7 +542,10 @@ extension AgentsAPI {
     /// Sent once. The caller never repeats this after an unknown outcome.
     /// Every run’s target carries the spend limit. A refusal is never retried without it.
     func schedule(_ job: ComputerSchedule) async throws -> String {
-        try automation(
+        guard configuration.testServer, job.testServer == true else {
+            throw ComputerFailure.unsupportedScheduleLimit
+        }
+        return try automation(
             try await perform(request("POST", "agents/automations", body: configuration.automation(job)))
         ).id
     }
@@ -790,18 +793,25 @@ extension ComputerCenter {
         return job
     }
 
-    /// Only a finished result with an answer can repeat, and only once.
+    /// Only schedule creation needs to exclude an existing job for the same request.
     func canRepeat(_ task: ComputerTask) -> Bool {
         task.state == .ready && !task.failed && task.hasFinalAnswer && task.schedule == nil
-            && (task.testServer == true) == testServer && !jobs.contains { $0.prompt == task.prompt }
+            && (task.testServer == true) == testServer
+            && (!testServer || !jobs.contains { $0.prompt == task.prompt })
     }
 
     func offer(_ id: UUID, draft: String? = nil) {
         guard let place = locate(id), let task = task(id), canRepeat(task), let store else { return }
-        let text = draft?.trimmingCharacters(in: .whitespacesAndNewlines)
-        scheduling = ScheduleDraft(
-            task: id, channel: store.state.channels[place.channel].id, prompt: task.prompt,
-            initialText: text?.isEmpty == false ? text : nil)
+        let channel = store.state.channels[place.channel].id
+        if testServer {
+            let text = draft?.trimmingCharacters(in: .whitespacesAndNewlines)
+            scheduling = ScheduleDraft(
+                task: id, channel: channel, prompt: task.prompt,
+                initialText: text?.isEmpty == false ? text : nil)
+        } else {
+            load()
+            setup = ComputerSetup(prompt: task.prompt, channel: channel, mode: .repeatOnce)
+        }
     }
 
     private func alert(_ kind: ScheduleAlert, job id: UUID) {
@@ -835,6 +845,7 @@ extension ComputerCenter {
     /// before this: the result the person chose to repeat. Returns why OpenAI
     /// refused, and then the draft stays open to change and send again.
     @discardableResult func start(_ draft: ScheduleDraft, time: ScheduleTime) async -> String? {
+        guard testServer else { return ComputerFailure.unsupportedScheduleLimit.message }
         guard let store else { return nil }
         guard let runner = runner(), let task = task(draft.task), canRepeat(task),
             let index = store.state.channels.firstIndex(where: { $0.id == draft.channel })
@@ -868,11 +879,8 @@ extension ComputerCenter {
                 store.state.channels[place.channel].computerSchedules?.remove(at: place.job)
                 store.save()
             }
-            if case .refused(400, _) = failure {
-                // The request may have been refused for its spend limit. It is never sent without one.
-                return
-                    "OpenAI refused this schedule, so no job was created. Blot sends every schedule with a spend limit on each run and never creates one without it. "
-                    + failure.message
+            if failure == .unsupportedScheduleLimit {
+                return failure.message + " No job was created. You can still run individual tasks."
             }
             return "OpenAI didn’t save the schedule, so no job was created. " + failure.message
         } catch {

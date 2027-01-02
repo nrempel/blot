@@ -42,6 +42,7 @@ struct ComputerNotice: Equatable, Sendable {
 struct ComputerSetup: Identifiable, Equatable {
     enum Mode: Equatable {
         case computer
+        case repeatOnce
         case keepGoingNew
         case keepGoingHandoff(turn: UUID, worker: UUID)
     }
@@ -51,7 +52,7 @@ struct ComputerSetup: Identifiable, Equatable {
     var mode: Mode = .computer
     var transcript: String? = nil
 
-    var isKeepGoing: Bool { mode != .computer }
+    var isKeepGoing: Bool { mode != .computer && mode != .repeatOnce }
 }
 
 /// Owns hosted computer work for one local account. Chat never reads the
@@ -397,7 +398,7 @@ struct ComputerSetup: Identifiable, Equatable {
         let task = made
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
         let draft = store.state.channels[index].draft
-        if draft == pending.prompt { store.state.channels[index].draft = "" }
+        if pending.mode != .repeatOnce && draft == pending.prompt { store.state.channels[index].draft = "" }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }
