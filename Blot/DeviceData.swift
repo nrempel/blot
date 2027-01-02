@@ -70,25 +70,34 @@ struct DeviceCoverage {
         var tail = text[pair.upperBound...]
         if let apps = tail.prefixMatch(of: #/\s+apps?\b/#) {
             tail = tail[apps.range.upperBound...]
+            // Without “my” or a date, an app question may be asking for recommendations.
             guard lead.firstMatch(of: #/\bare there\b/#) == nil,
-                tail.prefixMatch(
-                    of:
-                        #/
+                lead.firstMatch(of: #/\bmy\s+$/#) != nil
+                    || tail.prefixMatch(
+                        of:
+                            #/
                         \s+(?:for\s+)?
-                        (?: today | tonight | tomorrow | yesterday | events | tasks | appointments
+                        (?: today|tonight|tomorrow|yesterday
                           | (?:this|next|last)\s+(?:morning|afternoon|evening|weekend|week|month|year)
+                          | (?:(?:next|last|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)
                         )(?:['’]s)?\b
-                        /#
-                ) != nil
+                        /#) != nil
             else { return false }
         }
-        // A noun following the pair can make the sources modifiers, e.g. “Calendar and Reminders widgets”.
-        if tail.firstMatch(
-            of:
-                #/^\s+(widgets?|permissions?|access|notifications?|integrations?|shortcuts?|features?|icons?|data sharing)\b/#
-        ) != nil {
-            return false
-        }
+        // The pair must be the object, not a modifier of a noun like “alternatives”.
+        guard
+            tail.prefixMatch(
+                of:
+                    #/
+            \s*(?: $ | [?.!,:;] |
+                (?: for|from|in|on|at|by|between|before|after|until|through|over|during|starting|since|within
+                  | today|tonight|yesterday|tomorrow|this|next|last|now|later|first|please
+                  | monday|tuesday|wednesday|thursday|friday|saturday|sunday
+                  | do|are|have|due|scheduled|and|both|together
+                )\b
+            )
+            /#) != nil
+        else { return false }
         // Match the whole request, not an embedded infinitive like “what do I need to read…”.
         let request = lead.replacing(
             #/^\s*(?:(?:please|(?:can|could|would|will) you|today|tomorrow|tell me|for me|just|quickly|briefly|kindly),?\s+)*/#,
