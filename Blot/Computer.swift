@@ -1181,6 +1181,14 @@ struct ComputerRunner: Sendable {
 
     /// Retrieve what OpenAI holds and replace local guesses with it.
     @discardableResult func reconcile(_ id: UUID) async -> ComputerTask? {
+        guard let task = await read(id) else { return nil }
+        // A stop that was still unconfirmed owes the session its deletion once the work ends,
+        // whichever read finds that out: the follower, a foreground check or a background refresh.
+        guard task.stopUnconfirmed == true, task.settled, task.remote != .deleted else { return task }
+        return await stop(id)
+    }
+
+    private func read(_ id: UUID) async -> ComputerTask? {
         guard var task = await update(id, { _ in }) else { return nil }
         if task.creationUnknown {
             guard let found = try? await api.find(request: id) else {
@@ -1274,16 +1282,6 @@ struct ComputerRunner: Sendable {
     /// Follow events until the task settles or the caller cancels. The stream
     /// opens before the retrieval so nothing between them is missed.
     func follow(_ id: UUID) async {
-        await watch(id)
-        // A stop that was still unconfirmed owes the session its deletion once the work ends.
-        if !Task.isCancelled, let task = await update(id, { _ in }), task.stopUnconfirmed == true,
-            task.settled, task.remote != .deleted
-        {
-            await stop(id)
-        }
-    }
-
-    private func watch(_ id: UUID) async {
         var quiet = 0
         while !Task.isCancelled {
             guard let task = await update(id, { _ in }), task.needsReconcile else { return }

@@ -874,7 +874,7 @@ private func checkComputerLiveFindings() async {
     demand(
         left?.needsReconcile == true && left?.stopRequested == nil, "it is followed and can be stopped again")
 
-    // 2c. The cancel lands later: the follower deletes the session the stop still owed.
+    // 2c. The cancel lands later: the next read deletes the session the stop still owed.
     let late = ScriptedAgents()
     var erased = false
     late.answer { sent in
@@ -890,7 +890,8 @@ private func checkComputerLiveFindings() async {
         default: return json(none)
         }
     }
-    await runner(late, unconfirmed).follow(unconfirmed.current.id)
+    // A single read, as a background refresh makes, is enough. No follower is needed.
+    await runner(late, unconfirmed).reconcile(unconfirmed.current.id)
     demand(erased, "a stop that lands late still deletes the session")
     demand(
         unconfirmed.current.state == .stopped && unconfirmed.current.remote == .deleted
