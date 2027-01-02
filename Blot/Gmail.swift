@@ -20,7 +20,7 @@ extension ConnectorEntry {
             .init(
                 tool: "search_messages",
                 summary:
-                    "Search the person’s Gmail with Gmail search syntax, such as from:ana@example.com newer_than:7d. Returns id, subject, sender, date and a short snippet for at most \(Gmail.rows) messages, newest first."
+                    "Search the person’s Gmail with Gmail search syntax, such as from:ana@example.com newer_than:7d. Returns id, subject, sender, date and a short snippet for at most \(Gmail.rows) messages in matching threads, newest thread first. A thread matches when any of its messages does, so a listed message may not match itself: check its sender and date."
             ),
             .init(
                 tool: "read_message",
@@ -306,11 +306,15 @@ final class Gmail: ToolServer {
 
     /// Identifier, subject, sender, date and snippet. Recipients, labels
     /// and display names are not requested from the result.
-    private static func row(_ item: [String: Any], thread: [String: Any]?) -> String? {
+    private static func row(_ item: [String: Any], thread: [String: Any], latest: Bool) -> String? {
         guard let id = id(item["id"]) else { return nil }
         var lines = ["Message id: " + id]
-        if let thread, let count = thread["messageCount"] as? Int, count > 1 {
-            lines.append("Thread of \(min(count, 9999)) messages, latest shown")
+        if let count = thread["messageCount"] as? Int, count > 1 {
+            let size = String(min(count, 9999))
+            lines.append(
+                latest
+                    ? "Thread of " + size + " messages, latest shown" : "In a thread of " + size + " messages"
+            )
         }
         lines.append("Subject: " + field(item["subject"]))
         lines.append("From: " + field(item["sender"], limit: 254))
@@ -385,8 +389,10 @@ final class Gmail: ToolServer {
                     partial = true
                     continue
                 }
+                // A search shows at most five messages of a thread. Longer threads are cut.
+                if !latest, (thread["messageCount"] as? Int ?? 0) > min(messages.count, 5) { partial = true }
                 for item in latest ? messages.suffix(1) : messages.prefix(5) {
-                    guard texts.count < Self.rows, var text = Self.row(item, thread: latest ? thread : nil)
+                    guard texts.count < Self.rows, var text = Self.row(item, thread: thread, latest: latest)
                     else {
                         partial = true
                         continue

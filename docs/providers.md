@@ -226,7 +226,7 @@ Unverified: a real Google Cloud client, Google’s sign-in sheet and the custom-
 
 **Google project.** [Personal mode](https://support.google.com/cloud/answer/15549945) limits sign-in to the account that created the project and has no user cap, 7-day expiry or unverified-app screen. An External project in **Testing** allows up to 100 listed test users over the project’s lifetime, shows the notice and [expires each authorization after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration), after which the account shows **Reconnect**. Checked 2027-01-01.
 
-**Sign-in.** The same PKCE flow and client. A sign-in asks for exactly what its consent screen named: `openid email` plus `gmail.readonly` from the Gmail screen or `calendar.readonly` from the Calendar screen. Adding the other read to a connected account signs in again for both, so the one saved sign-in never loses a read. A narrower sign-in that lands on a connected account is refused and changes nothing. A permission left unticked on Google’s page connects nothing and the partial grant is revoked. The granted read scopes are saved with the account; a sign-in saved before Gmail existed reads Calendar only.
+**Sign-in.** The same PKCE flow and client. A sign-in asks for exactly what its consent screen named: `openid email` plus `gmail.readonly` from the Gmail screen or `calendar.readonly` from the Calendar screen. Adding the other read to a connected account signs in again for both, so the one saved sign-in never loses a read. A narrower sign-in that lands on a connected account is refused and changes nothing. A permission left unticked on Google’s page connects nothing; the partial grant is revoked unless a saved sign-in for the same account still reads through it. The granted read scopes are saved with the account; a sign-in saved before Gmail existed reads Calendar only.
 
 **Binding.** A channel’s Gmail account (`Channel.gmail`) is chosen apart from its Calendar account. One Google sign-in serves both, so **Disconnect** erases it, unbinds both in every channel and revokes the grant at Google.
 
@@ -234,7 +234,7 @@ Unverified: a real Google Cloud client, Google’s sign-in sheet and the custom-
 
 | Tool | Google MCP tool | Fields kept |
 | --- | --- | --- |
-| `gmail__search_messages` | `search_threads`, Gmail search syntax, at most 500 bytes, `THREAD_VIEW_MINIMAL` | message id, subject, sender, date, snippet, link |
+| `gmail__search_messages` | `search_threads`, Gmail search syntax, at most 500 bytes, `THREAD_VIEW_MINIMAL` | message id, subject, sender, date, snippet, link, for up to five messages of each matching thread; a longer thread is marked partial |
 | `gmail__list_threads` | `search_threads` with `label:"<name>"`, `THREAD_VIEW_SUMMARY` | the same for each thread’s latest message, and the thread’s message count |
 | `gmail__read_message` | `get_message` with `PLAIN_TEXT` | subject, sender, up to five recipients, date, attachment count, body |
 

@@ -44,7 +44,7 @@ The 100-user figure is a lifetime cap for the project and cannot be reset. A Goo
 
 | Tool | Google MCP tool | What reaches ChatGPT |
 | --- | --- | --- |
-| `gmail__search_messages` | `search_threads` with your [Gmail search](https://support.google.com/mail/answer/7190) query | Message id, subject, sender, date and snippet of at most 20 messages |
+| `gmail__search_messages` | `search_threads` with your [Gmail search](https://support.google.com/mail/answer/7190) query | Message id, subject, sender, date and snippet of at most 20 messages in matching threads. Gmail matches whole threads, so a listed reply may not match the search itself |
 | `gmail__list_threads` | `search_threads` for one label name | The same for the latest message of at most 20 threads |
 | `gmail__read_message` | `get_message` as plain text | Subject, sender, up to five recipients, date, a count of attachments and the body, cut at 12,000 bytes |
 
