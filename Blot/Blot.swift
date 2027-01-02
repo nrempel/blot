@@ -38,6 +38,7 @@ struct BlotApp: App {
         let connections = github
         return WindowGroup {
             let store = hub.current
+            let _ = store.prepareComputer()
             Group {
                 if store.historyAvailable {
                     Conversation().id(store.account.slot)
@@ -90,6 +91,7 @@ struct BlotApp: App {
                                 github.follow(store)
                                 let returning = store.wasInBackground
                                 store.enterForeground()
+                                store.computers?.resume()
                                 if !store.sourceTour && !store.usesFictionalIntentWorkspace {
                                     Task { await ReminderDelegate.enforceQuietHours() }
                                 }
@@ -101,6 +103,7 @@ struct BlotApp: App {
                             }
                             if value == .background && presented {
                                 store.enterBackground()
+                                store.computers?.suspend()
                                 if !surfacePreview { syncSurfaces(store, state: store.state) }
                                 PublicRefresh.schedule(store)
                             } else if value == .inactive && presented {

@@ -904,6 +904,13 @@ final class Store: ObservableObject {
     }
 
     @discardableResult func save() -> Bool { checkpointState(state) }
+    func saveSoon() { scheduleSave() }
+
+    /// Replaced before first use by the app and by tests.
+    var computerServices: ComputerCenter.Services?
+    private(set) lazy var computers: ComputerCenter? = computerServices.map {
+        ComputerCenter(store: self, services: $0)
+    }
 
     #if targetEnvironment(simulator) || !os(iOS)
         /// The private launcher sees only a fixed flag. Verify the same active

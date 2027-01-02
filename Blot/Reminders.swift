@@ -1213,7 +1213,9 @@ struct SavedCheckRow: View {
 
     static func schedule(_ store: Store) {
         let scheduler = BGTaskScheduler.shared
-        guard let date = store.nextPublicRefresh() else {
+        // Hosted computer work is only checked, never started, in the background.
+        let computer = store.computers?.needsRefresh == true ? Date().addingTimeInterval(15 * 60) : nil
+        guard let date = [store.nextPublicRefresh(), computer].compactMap({ $0 }).min() else {
             scheduler.cancel(taskRequestWithIdentifier: identifier)
             return
         }
@@ -1240,6 +1242,7 @@ struct SavedCheckRow: View {
         // A cold background wake has no view yet. Bound channels must still be skipped.
         github.follow(store)
         defer { if workspace.current === store { schedule(store) } }
+        if UIApplication.shared.isProtectedDataAvailable { await store.computers?.refresh() }
         await store.refreshPublicHistory(available: {
             workspace.current === store && UIApplication.shared.isProtectedDataAvailable
                 && UIApplication.shared.backgroundRefreshStatus == .available
