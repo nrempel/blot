@@ -64,11 +64,11 @@ enum GitHubFailure: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return "This build has no GitHub registration. Public commits still work."
+        case .notConfigured: return "GitHub sign-in isn’t available. Public commits still work."
         case .declined: return "GitHub access wasn’t granted. Nothing was read. Your draft is unchanged."
         case .codeExpired: return "The GitHub code expired before approval. Start again for a new code."
         case .registration:
-            return "GitHub didn’t accept this build’s registration. Public commits still work."
+            return "GitHub didn’t accept Blot’s sign-in request. Public commits still work."
         case .expired: return "GitHub access expired or was revoked. Reconnect to read private commits."
         case .disconnected: return "This GitHub account was disconnected. Nothing more was read."
         case .forbidden:

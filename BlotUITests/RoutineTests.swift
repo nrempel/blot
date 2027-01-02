@@ -68,7 +68,8 @@ extension BlotUITests {
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 8))
         XCTAssertTrue(link.label.contains("When it needs me") || link.value as? String == "When it needs me")
-        for name in ["Connections", "Memory", "Manage"] { XCTAssertTrue(app.buttons[name].exists) }
+        XCTAssertTrue(app.buttons["channel-connections"].label.contains("Connections"))
+        for name in ["Memory", "Manage"] { XCTAssertTrue(app.buttons[name].exists) }
         XCTAssertFalse(app.buttons["sync-settings"].exists)
         link.tap()
         XCTAssertTrue(whenNeedsMe.waitForExistence(timeout: 8))

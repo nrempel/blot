@@ -2352,6 +2352,8 @@ Worked through every row of [Stress cases before expanding the product](experien
 
 ## Live Activity and Needs you widget
 
+Privacy follow-up: Live Activities now carry only route identifiers, worker count and update time, not channel names, requests or worker notes. The one-minute deadline follows the last worker update. Widget snapshots omit the unused last-answer prompt on the next write. Portable state, routing and old snapshot round-trip checks passed. Recheck the Lock Screen and all Island layouts before and after expiry, including a relaunch with old work, on a signed device.
+
 Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
 
 With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.
@@ -2931,6 +2933,16 @@ Launch screenshots bound when a control became visible, not when it became respo
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
 - This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
+
+## Connections and the + sheet put personal sources first
+
+**Simulator-only.** Fixes P0-1, P0-2, P1-7 and P1-14 from the [product pass](research/product-pass-2027-01-02.md).
+
+- **One directory.** **Settings → Connections** and a channel’s **Channel options → Connections** now open the same page for the open channel: **On this iPhone** (Calendar, Reminders) with **Turn on**, then **Accounts** as equal rows for Google Calendar, Gmail, Microsoft 365, GitHub and the servers in `Blot/Directory.json`, then **Advanced** (a server by address, the OpenAI API key and any background sign-in left to remove). A provider without a client ID is hidden, with one Debug-only footnote. Connecting GitHub from the list uses the account in the open channel, as Google and Microsoft already did. A reviewed server is still bound only on its account’s page, and the footer says conversations don’t use those servers yet.
+- **The + sheet.** **Photo library** attaches the picked picture through the same preparation as **Camera**. **Paste a link** puts a copied web address in the draft. **Public GitHub** and **OpenAI Docs** move to **More** unless the draft links to one or the channel uses GitHub. **Keep going when I close Blot** needs a draft.
+- **Checked on an iPhone 17 Simulator (iOS 27.0)** in light, dark and largest text: both routes to Connections, Advanced, Add with empty and linked drafts, and the Google and Microsoft sign-in gates. `testDeviceDataConsent` turned both rows on with fictional calendars and lists. `testSettingsAddsAndRemovesAPIKey` used the local test server to check **Keep going** with an empty and a written task. A Simulator library photo reached review without sending. Portable tests, strict lint, project checks and Simulator Debug and Release builds passed.
+- **Follow-up:** checked pasting a link and reviewing a library photo in light, dark and largest text without sending. Pasting no longer adds a trailing space that would leave an unchanged draft behind after starting a computer task.
+- **Unverified:** physical iPhone, real provider sign-ins, Gmail’s row (not enabled by the test server), real EventKit permissions, pasteboard permission, spoken VoiceOver and every below-fold disclosure at largest text. The Google and Microsoft **On here** state was seen only with fictional servers and a temporary local stand-in for a signed-in workspace.
 
 ## Full Simulator end-to-end pass (a6310da)
 

@@ -68,6 +68,14 @@ struct Documentation {
         return url
     }
 
+    /// Whether a draft names a page here, so the add sheet can lead with it.
+    static func linked(in text: String) -> Bool {
+        text.split(whereSeparator: \.isWhitespace).contains {
+            let token = $0.trimmingCharacters(in: CharacterSet(charactersIn: "().,;<>[]!?"))
+            return link(String(token.prefix { $0 != "#" && $0 != "?" })) != nil
+        }
+    }
+
     func search(_ query: String) async throws -> [Page] {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, query.utf8.count <= 512
         else { throw Problem("Enter a short public search term.") }

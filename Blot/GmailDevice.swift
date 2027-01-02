@@ -35,10 +35,10 @@ struct GmailConnection: View {
                 .disabled(store.googleBusy).accessibilityIdentifier("gmail-connect")
             }
         } header: {
-            Text("Connections · Gmail")
+            Text("Gmail in this channel")
         } footer: {
             Text(
-                "Read-only mail through your own Google client. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Disconnect the account under Google Calendar above. Real Gmail sign-in is not yet verified on a physical iPhone."
+                "Read-only mail. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Gmail sign-in hasn’t been tried on a real iPhone yet."
             )
         }
     }
@@ -108,7 +108,7 @@ struct GmailConsent: View {
                     )
                     Text(
                         verbatim:
-                            "Google permissions: read your Gmail messages and settings (gmail.readonly) and your email address. Google’s page names the OAuth client you created for this build."
+                            "Google permissions: read your Gmail messages and settings, and your email address."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
                 }

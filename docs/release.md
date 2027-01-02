@@ -54,14 +54,14 @@ In App Store Connect, answer **Yes, we collect data from this app**. Then enter:
 | Data type | Purpose | Linked to the user | Tracking | What it covers |
 | --- | --- | --- | --- | --- |
 | User Content → Other User Content | App Functionality | Yes | No | Messages, enabled history and brief entries, selected answers, document text, calendar titles and, once allowed in a channel, event titles, times and locations and reminder titles and due dates sent to OpenAI |
-| User Content → Photos or Videos | App Functionality | Yes | No | A photo taken with **Camera** and attached to a message, downscaled with its metadata removed, sent to OpenAI on send |
+| User Content → Photos or Videos | App Functionality | Yes | No | A photo taken with **Camera** or chosen from **Photo library** and attached to a message, downscaled with its metadata removed, sent to OpenAI on send |
 | Identifiers → Device ID | App Functionality | Yes | No | A random ID made by Blot and sent to OpenAI at sign-in. Accounts on the same iPhone share it. |
 | Search History → Search History | App Functionality | No | No | Terms typed in OpenAI Docs search. They go to OpenAI without an account or identifier. |
 
 Leave the other types unselected, for these reasons:
 
 - **Name, email and user ID.** OpenAI returns these to the iPhone at sign-in. Blot keeps them in Keychain and sends them only back to OpenAI.
-- **Library photos.** Text is read from a chosen library photo on the iPhone. That image is not sent. Camera photos are declared above.
+- **Text from photo.** Text is read from a chosen library photo on the iPhone. That image is not sent. **Camera** and **Photo library** pictures are declared above.
 - **Other searches.** Searches in channels and results stay on the iPhone, so they add nothing to Search History.
 - **Usage data and diagnostics.** Blot sends none. Crash reports that people share with Apple are Apple's collection.
 - **Public GitHub reads.** GitHub receives a repository name, dates and the IP address, with no Blot account or identifier.

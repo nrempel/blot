@@ -26,7 +26,7 @@ struct SettingsView: View {
                 }
             }
             NavigationLink {
-                ConnectionsSettingsView()
+                ConnectionDirectory()
             } label: {
                 Label("Connections", systemImage: "point.3.connected.trianglepath.dotted")
             }
@@ -68,9 +68,9 @@ struct SettingsView: View {
     }
 }
 
-private struct ConnectionsSettingsView: View {
+/// Behind one row in Connections: a server by address and the optional key.
+struct AdvancedConnections: View {
     @EnvironmentObject private var store: Store
-    @State private var connecting = false
     @State private var addingKey = false
 
     private var computers: ComputerCenter? {
@@ -82,30 +82,15 @@ private struct ConnectionsSettingsView: View {
 
     var body: some View {
         List {
-            GitHubAccountsSection(connecting: $connecting, showsChannelBinding: false)
-            Section {
-                if store.tour {
-                    Text("Real server connections aren’t available in the fictional tour.")
-                } else {
-                    NavigationLink("Your servers") { ConnectionList() }
-                        .accessibilityIdentifier("your-servers")
-                }
-            } header: {
-                Text("Connectors")
-            } footer: {
-                Text("Connector accounts and permissions are separate from your ChatGPT plan.")
-            }
+            if !store.tour && !store.sourceTour { CustomServers() }
             if let computers {
                 APIKeySettings(computers: computers, adding: $addingKey)
             } else {
                 Section("OpenAI API key (optional)") { Text("API key management isn’t available here.") }
             }
         }
-        .navigationTitle("Connections")
+        .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $connecting) {
-            GitHubConnect(channel: nil, reconnecting: nil, embedded: true)
-        }
         .navigationDestination(isPresented: $addingKey) {
             if let computers {
                 Form {
@@ -293,7 +278,7 @@ struct AccountPicker: View {
             loading = false
         }
         .confirmationDialog(
-            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. To remove it, open Settings → Connections before signing out.",
+            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. To remove it, open Settings → Connections → Advanced before signing out.",
             isPresented: $signingOutCurrent, titleVisibility: .visible
         ) {
             Button("Sign out", role: .destructive) {
