@@ -2052,7 +2052,6 @@ final class Store: ObservableObject {
                             for: worker, in: next, input: input, check: { try check() }),
                         readData: { query, date in
                             try Task.checkCancellation()
-                            guard !self.away else { throw PendingDeviceTool.data(query) }
                             try check()
                             // Consent is checked here, outside the model, and again after the read.
                             @MainActor func allowed() -> [String]? {
@@ -2062,15 +2061,31 @@ final class Store: ObservableObject {
                                 return current.deviceData?.allowed(query.kind)
                             }
                             guard let chosen = allowed() else { throw PendingDeviceTool.data(query) }
+                            guard !self.away else {
+                                throw Problem(
+                                    "ChatGPT requested " + query.kind.name
+                                        + " while Blot was in the background. Nothing was read. Return to Blot to retry.",
+                                    recovery: .toolNeedsForeground)
+                            }
                             let reading: DeviceDataReading
                             do {
                                 reading = try await DeviceDataReader.read(
                                     query, allowed: chosen, from: self.deviceData, now: date)
                             } catch is DeviceDataProblem {
+                                if self.away, allowed() == chosen {
+                                    throw Problem(
+                                        "The device read couldn’t finish. Return to Blot to retry.",
+                                        recovery: .toolNeedsForeground)
+                                }
                                 throw PendingDeviceTool.data(query)
                             }
                             try Task.checkCancellation()
-                            guard !self.away, allowed() == chosen else { throw PendingDeviceTool.data(query) }
+                            guard allowed() == chosen else { throw PendingDeviceTool.data(query) }
+                            guard !self.away else {
+                                throw Problem(
+                                    "Blot went to the background before the device result could be sent. Return to Blot to retry.",
+                                    recovery: .toolNeedsForeground)
+                            }
                             try check()
                             guard
                                 self.state.update(

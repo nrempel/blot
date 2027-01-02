@@ -3190,18 +3190,35 @@ extension WorkerChecks {
             assert(pending.readings == nil && wire.calls["result-calendar"] == nil && notices.count == 3)
             store.enterForeground()
 
+            store.channel.deviceData = DeviceDataGrant(calendars: ["work"])
+            let priorCompletions = outcomes.count
+            let (authorized, authorizedWorker) = try await start("Authorized calendar")
+            store.enterBackground()
+            wire.calls["Authorized calendar"]!.yield(calendar)
+            try await Responses.waitFor { outcomes.count == priorCompletions + 1 }
+            let blocked = authorized.resolve(in: Store(localFolder: root).channel)!
+            assert(blocked.phase == .blocked && blocked.canRetry && blocked.pendingTool == nil)
+            assert(blocked.note.contains("Nothing was read. Return to Blot to retry."))
+            assert(blocked.readings == nil && source.reads == 0 && source.asked == 0)
+            assert(wire.calls["result-calendar"] == nil && outcomes.last == false)
+            assert(
+                notices.last
+                    == .init(
+                        turn: authorized.turn, attempt: authorizedWorker.generation, needsReview: true))
+            store.enterForeground()
+
             let (quiet, _) = try await start("Muted")
             store.muteResults(true)
             store.enterBackground()
             wire.calls["Muted"]!.yield(done)
-            try await Responses.waitFor { outcomes.count == 5 }
+            try await Responses.waitFor { outcomes.count == 6 }
             assert(
-                quiet.resolve(in: Store(localFolder: root).channel)?.phase == .finished && notices.count == 3)
+                quiet.resolve(in: Store(localFolder: root).channel)?.phase == .finished && notices.count == 4)
             store.enterForeground()
 
             let (_, stopping) = try await start("Cancel this after a paragraph")
             store.stop(stopping)
-            assert(outcomes == [true, false, false, false, true, false] && !store.hasContinuedWork)
+            assert(outcomes == [true, false, false, false, false, true, false] && !store.hasContinuedWork)
 
             store.muteResults(false)
             let levels: [ChannelAlerts?] = [nil, .inBlotOnly, .whenItNeedsMe, .whenSomethingChanges]
