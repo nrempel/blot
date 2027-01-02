@@ -1218,6 +1218,7 @@ struct Details: View {
             history
             contextSettings
             connections
+            if !store.tour { MicrosoftConnection() }
             GitHubAccountsSection(connecting: $connectGitHub)
             SyncSettingsRow()
             localStorage

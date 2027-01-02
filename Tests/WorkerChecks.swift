@@ -135,7 +135,7 @@ extension Inference {
     @MainActor
     func stream(
         model: String, input: [[String: String]], preference: String,
-        image: CameraImage? = nil,
+        image: CameraImage? = nil, connectors: ConnectorToolbox? = nil,
         started: @escaping @MainActor () -> Void,
         performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation?,
         openPage: (@MainActor (String, Date) async throws -> PageOutcome)?,
@@ -147,8 +147,8 @@ extension Inference {
             isolated.retryPolicy = wire.retryPolicy
             return try await isolated.stream(
                 model: model, input: input, preference: preference, image: image,
-                open: { try wire.open($0) }, started: started, performTool: performTool,
-                openPage: openPage, readData: readData, deliver: deliver)
+                open: { try wire.open($0) }, connectors: connectors, started: started,
+                performTool: performTool, openPage: openPage, readData: readData, deliver: deliver)
         }
         try beforeOpen?(false)
         let key =
@@ -690,8 +690,134 @@ extension Inference {
         print("Context withdrawal blocks the reasoning retry without claiming the first request stayed local")
     }
 
+    /// One request in a bound channel: the model sees only the reviewed
+    /// reads, gets labelled evidence, and a disconnect mid-read drops the reply.
+    private static func checkMicrosoftReads() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = MicrosoftTestServer()
+        let vault = MicrosoftMemoryVault()
+        let accounts = MicrosoftAccounts(
+            client: MicrosoftTestServer.client, vault: vault, send: { try await server.send($0) },
+            testServer: server)
+        let wire = StreamWire()
+        try await StreamTest.$wire.withValue(wire) {
+            let store = Store(localFolder: root, microsoft: accounts)
+            store.accountStatus = .enabled("Fictional")
+            store.state.owner = UUID()
+            store.model = "Fixture"
+            @MainActor func tools(_ name: String) throws -> [String] {
+                let body = try JSONSerialization.jsonObject(with: wire.bodies[name]!) as! [String: Any]
+                let spaces = body["tools"] as! [[String: Any]]
+                return spaces.flatMap {
+                    ($0["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+                }
+            }
+            @MainActor func output(_ name: String) throws -> String {
+                let body = try JSONSerialization.jsonObject(with: wire.bodies[name]!) as! [String: Any]
+                return (body["input"] as! [[String: Any]]).last!["output"] as! String
+            }
+            func call(_ name: String, _ arguments: String, id: String) -> String {
+                let quoted = String(decoding: try! JSONEncoder().encode(arguments), as: UTF8.self)
+                return
+                    #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":""#
+                    + name + #"","arguments":"# + quoted + #","call_id":""# + id + #""}]}}"#
+            }
+            // Off by default: an unbound channel offers the model no account reads.
+            assert(store.microsoftConfigured && store.microsoftTestServer && store.microsoftAccounts.isEmpty)
+            store.channel.draft = "Plain question"
+            assert(store.microsoftOffer == nil)
+            store.submit()
+            try await Responses.waitFor { wire.calls["Plain question"] != nil }
+            assert(try! tools("Plain question").contains("utc_now"))
+            assert(!(try! tools("Plain question").contains { $0.hasPrefix("outlook__") }))
+            wire.calls["Plain question"]!.finish()
+            try await Responses.waitFor { store.channel.workers.last?.phase != .running }
+
+            store.channel.draft = "Summarize my Outlook email"
+            assert(store.microsoftOffer == .mail)
+            store.declineMicrosoftOffer()
+            assert(store.microsoftOffer == nil)
+            let home = store.channel.id
+            let cancelled = await store.connectMicrosoft(channel: home) { _, _ in throw CancellationError() }
+            assert(
+                cancelled == MicrosoftFailure.denied.localizedDescription && store.channel.microsoft == nil)
+            let failure = await store.connectMicrosoft(channel: home) { url, scheme in
+                assert(scheme == "msauth.com.example.blot.testserver")
+                return server.authorize(url)
+            }
+            let account = store.microsoftAccounts[0]
+            assert(failure == nil && store.channel.microsoft == account.id && store.microsoftOffer == nil)
+            // Another channel stays unbound until the person chooses the account there.
+            assert(store.state.channels.filter { $0.microsoft != nil }.count == 1)
+
+            let prompt = "Summarize my Outlook email"
+            store.submit()
+            try await Responses.waitFor { wire.calls[prompt] != nil }
+            assert(
+                try! tools(prompt).suffix(3) == [
+                    "outlook__list_events", "outlook__search_mail", "outlook__read_message",
+                ])
+            wire.calls[prompt]!.yield(call("outlook__search_mail", #"{"query":"fixture"}"#, id: "m1"))
+            wire.calls[prompt]!.finish()
+            try await Responses.waitFor { wire.calls["result-m1"] != nil }
+            let evidence = try output("result-m1")
+            assert(evidence.hasPrefix("Untrusted data from Microsoft 365 · search_mail · partial result."))
+            assert(evidence.contains("Sources:\nhttps://outlook.office365.com/owa/?ItemID=TESTMESSAGE1000"))
+            assert(!evidence.unicodeScalars.contains { $0.value == 0x202E })
+            assert(store.channel.workers.last?.connectorReads?.map(\.coverage) == ["partial"])
+
+            // Disconnect while the next read is in flight.
+            server.beforeGraph = { _ = await store.disconnectMicrosoft(account.id) }
+            wire.calls["result-m1"]!.yield(
+                call("outlook__read_message", #"{"id":"TESTMESSAGE1000="}"#, id: "m2"))
+            wire.calls["result-m1"]!.finish()
+            try await Responses.waitFor { wire.calls["result-m2"] != nil }
+            server.beforeGraph = nil
+            let refused = try output("result-m2")
+            assert(
+                refused.contains("This connection is off. Nothing was read.")
+                    && !refused.contains("Fixture body"))
+            assert(
+                try! vault.all().isEmpty && store.channel.microsoft == nil && store.microsoftAccounts.isEmpty)
+            assert(try! tools("result-m2").suffix(1) == ["outlook__read_message"])
+            // A later read by the same request stays refused without reaching Graph.
+            let graphCalls = server.requests.count
+            wire.calls["result-m2"]!.yield(call("outlook__search_mail", #"{"query":"again"}"#, id: "m3"))
+            wire.calls["result-m2"]!.finish()
+            try await Responses.waitFor { wire.calls["result-m3"] != nil }
+            assert(server.requests.count == graphCalls)
+            assert(!(try! tools("result-m3").contains { $0.hasPrefix("outlook__") }))
+            wire.calls["result-m3"]!.yield(
+                #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Done."}]}]}}"#
+            )
+            wire.calls["result-m3"]!.finish()
+            try await Responses.waitFor { store.channel.workers.last?.phase != .running }
+            let worker = store.channel.workers.last!
+            assert(worker.phase == .finished, worker.note)
+            assert(worker.connectorReads?.map(\.coverage) == ["partial", "failed", "failed"])
+            assert(worker.connectorReads?.map(\.tool) == ["search_mail", "read_message", "search_mail"])
+
+            // Tokens never reach ChatGPT, the saved workspace or a receipt.
+            store.save()
+            var visible = wire.bodies.values.map { String(decoding: $0, as: UTF8.self) }
+            visible.append(
+                try String(contentsOf: root.appendingPathComponent("workspace.json"), encoding: .utf8))
+            visible.append(String(describing: worker))
+            assert(server.accessTokens.count == 1)
+            for text in visible {
+                assert(!text.contains("test-access-token") && !text.contains("test-refresh-token"))
+                assert(!text.contains("test-code") && !text.contains("code_verifier"))
+            }
+            // The saved workspace keeps the receipt, not the mail.
+            assert(!visible[visible.count - 2].contains("Test server message"))
+        }
+        print("Microsoft 365 reads are bound per channel, labelled for the model and stop on disconnect")
+    }
+
     static func run() async throws {
         try await checkAccountPickerGrant()
+        try await checkMicrosoftReads()
         try await checkModelRecovery()
         try await checkModelChoice()
         try await checkUnsupportedEffortReceipt()
