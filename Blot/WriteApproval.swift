@@ -64,6 +64,8 @@ struct WriteProposal: Codable, Identifiable, Equatable {
     var dispatched: Date?
     var receipt: Receipt?
     var note: String?
+    /// Where a person can look when Blot cannot tell whether a request landed. Never a receipt.
+    var lookup: URL?
     var created = Date()
     var updated = Date()
 
@@ -143,9 +145,11 @@ struct WriteProposal: Codable, Identifiable, Equatable {
             phase = .completed
             receipt = Receipt(url: url, confirmed: now)
             note = nil
+            lookup = nil
         case .refused(let reason):
             phase = .notSent
             note = reason
+            lookup = nil
         case .unknown(let reason):
             phase = .unconfirmed
             note = reason
@@ -237,6 +241,8 @@ struct WriteField: Equatable, Identifiable {
 enum WriteSearch: Equatable {
     case found(URL)
     case absent
+    /// Reads cannot settle it: no single result matches. Never a reason to send again.
+    case unclear(String, URL)
 }
 
 protocol WriteAdapter {
@@ -433,6 +439,7 @@ struct WriteProblem: LocalizedError, Equatable {
             return
         }
         let outcome: WriteOutcome
+        var lookup: URL?
         do {
             switch try await adapter.find(seal, since: sent, lease: lease, transport: capability.transport) {
             case .found(let url): outcome = .confirmed(url)
@@ -441,12 +448,18 @@ struct WriteProblem: LocalizedError, Equatable {
                     now().timeIntervalSince(sent) < Self.settling
                     ? .unknown("Not there yet. Check again in a minute before deciding.")
                     : .refused("\(seal.identity.provider) shows no result. Nothing was created.")
+            case .unclear(let reason, let url):
+                outcome = .unknown(reason)
+                lookup = url
             }
         } catch {
             outcome = .unknown(
                 (error as? WriteProblem)?.message ?? "Couldn’t check right now. Nothing was sent again.")
         }
-        change(id) { $0.settle(seal.operation, outcome, now: self.now()) }
+        change(id) {
+            $0.settle(seal.operation, outcome, now: self.now())
+            if let lookup, $0.phase == .unconfirmed { $0.lookup = lookup }
+        }
         _ = persist()
     }
 }
@@ -615,6 +628,8 @@ enum GitHubWrite {
     }
 
     struct PullRequest: WriteAdapter {
+        /// Clocks on the phone and GitHub may differ by a few seconds.
+        private static let skew: TimeInterval = 10
         let id = "github.pull-request"
         let title = "Open a pull request"
         let action = "Open PR"
@@ -685,17 +700,25 @@ enum GitHubWrite {
             guard list.count < 100 else {
                 throw WriteProblem("Too many pull requests to check here. Open GitHub to confirm.")
             }
-            for row in list {
+            // Only one pull request with the same branches and exact title, opened by this account
+            // since the attempt began, is the result. Anything else stays unknown for a person to check.
+            let matches = list.compactMap { row -> URL? in
                 guard author(row, is: sealed.identity.login), let created = date(row),
-                    created >= since.addingTimeInterval(-skew),
+                    created >= since.addingTimeInterval(-Self.skew),
                     (row["head"] as? [String: Any])?["ref"] as? String == sealed.target["head"],
                     (row["base"] as? [String: Any])?["ref"] as? String == sealed.target["base"],
+                    let title = row["title"] as? String, title == sealed.content["title"],
                     let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
                     link(url, in: repo, kinds: ["pull"])
-                else { continue }
-                return .found(url)
+                else { return nil }
+                return url
             }
-            return .absent
+            if matches.count == 1 { return .found(matches[0]) }
+            return .unclear(
+                matches.isEmpty
+                    ? "Blot found no matching pull request. Check GitHub before trying again."
+                    : "More than one pull request matches. Check GitHub before trying again.",
+                URL(string: "https://github.com/\(repo)/pulls")!)
         }
     }
 

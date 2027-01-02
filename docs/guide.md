@@ -391,7 +391,7 @@ The decision appears as a card in the conversation. The card shows the repositor
 
 Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
 
-If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
+If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. A pull request counts only when exactly one has the same branches and the same title and was opened from your account after you approved. Otherwise the card says **Check GitHub before trying again** and links the repository’s pull requests. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
 ## Review or share a result
 

@@ -64,7 +64,12 @@ You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer**
 
 In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
 
-Optional: to publish reviewed comments and pull requests to GitHub, register a second GitHub App of your own with device flow, separate from any read-only one, and set `BLOT_GITHUB_WRITE_CLIENT_ID` in `Config/Local.xcconfig`. Follow [Set up a fork](docs/providers.md#set-up-a-fork). Without it publishing stays off and hidden. No client secret is used, and this path is unverified against real GitHub.
+Optional: two GitHub features each need a GitHub App of your own with device flow, set in `Config/Local.xcconfig`. Both IDs are public, neither uses a client secret, and both paths are unverified against real GitHub.
+
+- `BLOT_GITHUB_CLIENT_ID` (and optional `BLOT_GITHUB_APP_SLUG`): read-only private GitHub. See [Private GitHub and MCP](docs/providers.md#private-github-and-mcp).
+- `BLOT_GITHUB_WRITE_CLIENT_ID` (and optional `BLOT_GITHUB_WRITE_APP_SLUG`): publishing reviewed comments and pull requests. This must be a second app, so a read sign-in can never write. Follow [Set up a fork](docs/providers.md#set-up-a-fork).
+
+Leave either unset and that feature stays off and hidden. `scripts/doctor.sh` reports which are on.
 
 To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
 

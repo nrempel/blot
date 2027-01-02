@@ -67,5 +67,23 @@ if setting 'BLOT_(ENTITLEMENTS|APP_ENTITLEMENTS|FREE_TEAM_FLAGS)(_[A-Z]+)?' >/de
     fail "Remove entitlement or flag overrides from $config; BLOT_FREE_TEAM controls both."
 fi
 
+# Both GitHub App client IDs are optional and public. Neither is ever a client secret.
+for key in BLOT_GITHUB_CLIENT_ID BLOT_GITHUB_WRITE_CLIENT_ID; do
+    id=$(setting "$key" || :)
+    if [ -n "$id" ] && ! printf '%s\n' "$id" | grep -Eq '^[A-Za-z0-9.]{8,64}$'; then
+        fail "$key in $config does not look like a GitHub App client ID (for example, Iv23li...). Remove it or see docs/providers.md."
+    fi
+done
+read_id=$(setting BLOT_GITHUB_CLIENT_ID || :)
+write_id=$(setting BLOT_GITHUB_WRITE_CLIENT_ID || :)
+if [ -n "$write_id" ] && [ "$read_id" = "$write_id" ]; then
+    fail "BLOT_GITHUB_WRITE_CLIENT_ID must be a second GitHub App, not the read-only BLOT_GITHUB_CLIENT_ID. See docs/providers.md#github-writes."
+fi
+if setting 'BLOT_GITHUB[A-Z_]*SECRET[A-Z_]*' >/dev/null; then
+    fail "Remove the GitHub client secret from $config. Blot uses device flow and never needs one."
+fi
+
 [ "$failed" -eq 0 ] || exit 1
 printf 'Local setup looks ready (BLOT_FREE_TEAM=%s). Xcode will verify signing on your device.\n' "$mode"
+printf 'Private GitHub reading (BLOT_GITHUB_CLIENT_ID): %s\n' "$([ -n "$read_id" ] && printf on || printf 'off, optional')"
+printf 'GitHub publishing (BLOT_GITHUB_WRITE_CLIENT_ID): %s\n' "$([ -n "$write_id" ] && printf on || printf 'off, optional')"

@@ -145,6 +145,13 @@ struct WriteReview: View {
             }
             .buttonStyle(.bordered).tint(.primary).disabled(working).font(.subheadline.weight(.medium))
             .accessibilityIdentifier("write-check")
+            if let lookup = item.lookup, !store.tour {
+                Link(destination: lookup) {
+                    Label("Open \(item.identity.provider) to check", systemImage: "arrow.up.right")
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("write-lookup")
+            }
         case .completed:
             if store.tour, item.receipt != nil {
                 // The demo created nothing, so there is nothing real to open.

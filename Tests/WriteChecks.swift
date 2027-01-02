@@ -268,27 +268,57 @@ import Foundation
         wire.replies = [.status(200, "[]")]
         await desk.reconcile(id)
         assert(desk.proposal(id)!.phase == .unconfirmed)
-        // Someone else's pull request, or an older one, is not this result.
-        let row = { (login: String, date: String, head: String) in
-            #"{"html_url":"https://github.com/example-studio/checkout/pull/9","created_at":""# + date
-                + #"","user":{"login":""# + login + #""},"head":{"ref":""# + head
-                + #""},"base":{"ref":"main"}}"#
+        // Only a pull request with the same branches and exact title, opened by the approving
+        // account since the attempt began, is the result. No other row counts, however long ago.
+        let row = {
+            (login: String, date: String, head: String, base: String, title: String, number: Int) in
+            #"{"html_url":"https://github.com/example-studio/checkout/pull/"# + String(number)
+                + #"","created_at":""# + date + #"","title":""# + title + #"","user":{"login":""# + login
+                + #""},"head":{"ref":""# + head + #""},"base":{"ref":""# + base + #""}}"#
         }
-        desk.now = { start.addingTimeInterval(120) }
-        wire.replies = [
-            .status(
-                200,
-                "[" + row("someone-else", created, "fix/trial-label") + ","
-                    + row("finn-example", "2029-12-01T00:00:00Z", "fix/trial-label") + ","
-                    + row("finn-example", created, "other") + "]")
+        let title = "Restore the trial label"
+        let exact = row("Finn-Example", created, "fix/trial-label", "main", title, 9)
+        desk.now = { start.addingTimeInterval(3600) }
+        let misses = [
+            "",
+            row("someone-else", created, "fix/trial-label", "main", title, 9),
+            row("finn-example", "2029-12-31T23:59:49Z", "fix/trial-label", "main", title, 9),
+            row("finn-example", created, "other", "main", title, 9),
+            row("finn-example", created, "fix/trial-label", "release", title, 9),
+            row("finn-example", created, "fix/trial-label", "main", "Restore the trial label.", 9),
+            row("finn-example", created, "fix/trial-label", "main", "restore the trial label", 9),
+            // Two matches are as unclear as none.
+            exact + "," + row("finn-example", created, "fix/trial-label", "main", title, 10),
         ]
-        await desk.reconcile(id)
-        item = desk.proposal(id)!
-        assert(item.phase == .notSent && item.note?.contains("Nothing was created") == true)
+        for body in misses {
+            wire.replies = [.status(200, "[" + body + "]")]
+            await desk.reconcile(id)
+            item = desk.proposal(id)!
+            assert(item.phase == .unconfirmed && item.receipt == nil)
+            assert(item.note?.hasSuffix("Check GitHub before trying again.") == true)
+            assert(item.lookup?.absoluteString == "https://github.com/example-studio/checkout/pulls")
+            // Still nothing sends it again.
+            await desk.approve(id, revision: item.revision)
+            desk.reviewAgain(id)
+            desk.decline(id)
+            assert(desk.proposal(id)!.phase == .unconfirmed)
+        }
+        assert(desk.proposal(id)!.note?.contains("More than one") == true)
         assert(
             wire.posts.count == 1 && wire.requests.dropFirst().allSatisfy { $0.httpMethod ?? "GET" == "GET" })
         let query = wire.requests.last!.url!.query!
         assert(query.contains("head=example-studio:fix/trial-label") && query.contains("base=main"))
+        // A few seconds of clock difference still counts, and one exact match is the receipt.
+        wire.replies = [
+            .status(
+                200,
+                "[" + row("finn-example", "2029-12-31T23:59:55Z", "fix/trial-label", "main", title, 9) + ","
+                    + row("finn-example", "2029-12-01T00:00:00Z", "fix/trial-label", "main", title, 4) + "]")
+        ]
+        await desk.reconcile(id)
+        item = desk.proposal(id)!
+        assert(item.phase == .completed && item.receipt?.url.path.hasSuffix("/pull/9") == true)
+        assert(item.lookup == nil && item.note == nil && wire.posts.count == 1)
 
         // The same timeout where the request did land: reconcile finds it and records a receipt.
         let landed = pull(in: box)
@@ -296,7 +326,7 @@ import Foundation
         desk.now = { start }
         await desk.approve(landed, revision: desk.proposal(landed)!.revision)
         assert(desk.proposal(landed)!.phase == .unconfirmed)
-        wire.replies = [.status(200, "[" + row("Finn-Example", created, "fix/trial-label") + "]")]
+        wire.replies = [.status(200, "[" + exact + "]")]
         await desk.reconcile(landed)
         item = desk.proposal(landed)!
         assert(item.phase == .completed && item.receipt?.url.path.hasSuffix("/pull/9") == true)
@@ -411,7 +441,8 @@ import Foundation
             .status(
                 200,
                 #"[{"html_url":"https://github.com/example-studio/checkout/pull/7","created_at":""# + created
-                    + #"","user":{"login":"finn-example"},"head":{"ref":"fix/trial-label"},"base":{"ref":"main"}}]"#
+                    + #"","title":"Restore the trial label","user":{"login":"finn-example"},"#
+                    + #""head":{"ref":"fix/trial-label"},"base":{"ref":"main"}}]"#
             )
         ]
         await relaunched.reconcile(id)
