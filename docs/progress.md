@@ -2988,3 +2988,36 @@ Still unverified: everything listed under the earlier passes, plus continued pro
 ## Personal-tour screenshot refresh
 
 **Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.
+
+## Full Simulator end-to-end pass (09d2fac)
+
+Retested `main` at `09d2fac` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server, loopback Agents test server or `--tour`). No live OpenAI API call and no credentials. No app code changed. File and line references are as of `09d2fac`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **9 of 10** (was 2 of 8). Only `testSteersOnlyOneWorker` fails, at `BlotUITests/FakeResponsesUITests.swift` line 157, waiting for the independent review to finish |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** |
+| `BlotUITests/BlotUITests` | | Stopped after the first 6: 1 passed, 5 failed |
+| Idle CPU: signed out, fake-server empty, after a completed answer | real app, fixture | Pass, 0% |
+| Idle CPU: `--tour` untouched; fake-server conversation after **Stop** | fixture | **Fail, 97 to 100%**, unchanged |
+| Dropped stream (#119): partial text kept, paused, completes only after Review retry then Retry this task | fixture | Pass |
+| Stop with the server down (#119): stays Stopped, no later output | fixture | Pass |
+| Force-quit while working, relaunch (#119): draft kept, work marked interrupted, not restarted | fixture | Pass |
+| HTTP 429 (#119): allowance pause; Resume does not replay | fixture | Pass; a later successful send not checked |
+| `401 invalid_grant` (#119): `Test server access was revoked`, Reconnect test server | fixture | Pass for revocation; a successful token refresh was not exercised |
+| Archive write fault (#119) | | Not reachable by hand; covered only in `Tests/WorkerChecks.swift` |
+| Steering one of two workers by hand | fixture | Pass: Main revised, Independent finished its original review |
+| Computer-task alerts (#105): three alert choices and quiet hours shown; loopback task reached Needs you, Allow once, Ready with `No browser ran` | real UI, loopback Agents test server, dummy key | Partial: changing the choice is refused in a test workspace; notification copy, delivery and quiet-hour suppression not verified |
+| Show earlier messages, 500-turn fixture | fixture | Partial: the earlier page loads (reached turn 421) but the view first jumps to turn 500 |
+| Sign-in identifier, Shortcuts tiles, document restore diff, draft menu | | Still failing as recorded for `a6310da` |
+
+No new bugs. Still present, with this revision’s evidence under `.build/pass7/manual/`:
+
+1. Idle CPU spin in `--tour` and after Stop: `02` and `12` screenshots, `.build/pass7/cpu.txt`, `.build/pass7/tour.sample`, `.build/pass7/fake-stop.sample`.
+2. Show earlier messages jumps to the latest turn before the earlier page can be read: `21` to `23`; `Blot/Conversation.swift`, `Blot/TranscriptWindow.swift`.
+3. `signin` identifier: `01`; `Blot/Conversation.swift` lines 875 and 892.
+4. Shortcuts tiles fail with “Unable to run App Shortcut”: `25`; `Blot/Intents.swift` lines 227 to 255.
+5. Stale What changed after restore: `24`; `Blot/LivingDocumentView.swift` lines 117 and 151 to 160.
+6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
+
+Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
