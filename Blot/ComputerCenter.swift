@@ -320,8 +320,10 @@ struct ComputerSetup: Identifiable, Equatable {
             identity = found
             connected = true
             loaded = true
+            let tracked = Array(following.keys)
             for active in following.values { active.cancel() }
             following.removeAll()
+            for id in tracked where task(id)?.needsReconcile == true { follow(id) }
             await findStrays()
             return nil
         } catch let failure as ComputerFailure {
