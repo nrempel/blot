@@ -2151,6 +2151,16 @@ Verified on Linux with Swift 6.1.2: `scripts/test.sh` including the new `Tests/S
 
 Unverified: the Xcode build, Keychain behavior, the share extension and citation links on an iPhone or Simulator. No view changed, so no simulator tour was run. `Blot/GitHubConnection.swift` was read in its open proposal and left unchanged.
 
+## Read Calendar and Reminders when asked
+
+The model can call two read-only tools, `calendar_events(start, end, calendars?)` and `reminders(list?, due_before?, include_completed)`. Both are off for every channel. The first request stops on an inline card that names what is read and sent to OpenAI. The person chooses calendars or lists there, which is the only place the iOS prompt can appear, and then confirms the usual retry review. Channel details can change the choice or turn it off. A read covers at most 31 days and 50 items, leaves out notes, guests and links, runs text through `Untrusted.visible`, labels rows as untrusted evidence and leaves a receipt without event text in **Review activity**. One read may follow a clock reading so the model can learn the date first. The clock returns UTC with the phone’s local time, UTC offset and IANA time zone, so day ranges use the local day; a portable check covers 22:30 local, where the UTC day has already changed. A result already read is held if access is turned off before it is sent, day-only reminders are overdue after their day ends, and canceled events are left out. Nothing writes to EventKit.
+
+Verified: `scripts/test.sh` with the new `Tests/DeviceDataChecks.swift` and `WorkerChecks.checkDeviceData`, strict swift-format lint, the unsigned simulator build and a local Simulator review of `--tour --device-data-tour` at default text, largest text and dark mode using fictional records.
+
+Unverified: the iOS Calendar and Reminders permission prompts and a real EventKit read, on a device or Simulator, and a live model choosing the tools. The fictional tour finishes locally and makes no model request.
+
+Visual checks to keep: the consent card in a channel and in the thread, the chooser sheet, the **Review activity** receipt and **Channel details → Calendar and Reminders**.
+
 ## Open a channel from Shortcuts or Spotlight
 
 Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only prepares a draft; a displaced text draft stays in Saved drafts and a worker reply stays with the worker. What Needs Me uses the existing Channels filter and reports counts only. Spotlight uses a protected local index with channel names and a generic label, not conversation or draft contents.

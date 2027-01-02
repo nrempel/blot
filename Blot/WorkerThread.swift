@@ -280,7 +280,11 @@ struct WorkerThread: View {
                     Text(diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
-            if worker.phase == .blocked, let pending = worker.pendingTool,
+            if worker.phase == .blocked, let query = worker.pendingTool?.query,
+                !store.identityMismatch, store.channel.archived != true
+            {
+                DeviceDataConsentCard(route: route, worker: worker, query: query)
+            } else if worker.phase == .blocked, let pending = worker.pendingTool,
                 !store.identityMismatch, store.channel.archived != true
             {
                 let owner = store.state.owner
@@ -774,7 +778,12 @@ struct ToolReceipt: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                if let calculation = reading.calculation {
+                if let data = reading.data {
+                    Text("Read " + data.kind.name + " on this iPhone").fontWeight(.medium)
+                    Text(verbatim: data.summary).foregroundStyle(.primary)
+                    if let scope = data.scope { Text(verbatim: scope) }
+                    Text(data.kind.fields + " · Sent to OpenAI as untrusted evidence")
+                } else if let calculation = reading.calculation {
                     Text("Calculated on this iPhone").fontWeight(.medium)
                     if let steps = calculation.steps {
                         ForEach(steps.indices, id: \.self) { index in
@@ -807,7 +816,9 @@ struct ToolReceipt: View {
                 }
             }
         } icon: {
-            Image(systemName: reading.calculation == nil ? "clock" : "equal.circle")
+            Image(
+                systemName: reading.data?.kind.symbol
+                    ?? (reading.calculation == nil ? "clock" : "equal.circle"))
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 }
