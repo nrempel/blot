@@ -443,8 +443,11 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
     static func citations(in text: String, now: Date) -> [DocumentCitation] {
         var found = [DocumentCitation]()
         var seen = Set<URL>()
-        func add(_ label: String, _ address: Substring) {
-            let trimmed = address.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?\"'*`"))
+        // A Markdown link's destination ends at its parenthesis. A bare link may run into prose.
+        func add(_ label: String, _ address: Substring, bare: Bool) {
+            let trimmed =
+                bare
+                ? address.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?\"'*`")) : String(address)
             guard trimmed.utf8.count <= 2_000, let url = URL(string: trimmed),
                 let citation = DocumentCitation(label: label, url: url, retrieved: now),
                 seen.insert(url).inserted, found.count < 20
@@ -459,11 +462,12 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
             let address = tail.prefix { !$0.isWhitespace && !"<>()[]".contains($0) }
             var label = ""
             let before = rest[..<first.lowerBound]
-            if before.hasSuffix("]("), let open = before.dropLast(2).lastIndex(of: "[") {
+            let bare = !before.hasSuffix("](")
+            if !bare, let open = before.dropLast(2).lastIndex(of: "[") {
                 let name = before.dropLast(2)[before.index(after: open)...]
                 if !name.contains(where: \.isNewline) { label = String(name) }
             }
-            add(label, address)
+            add(label, address, bare: bare)
             rest = tail.dropFirst(max(address.count, 1))
         }
         return found
