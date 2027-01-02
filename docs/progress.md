@@ -2575,6 +2575,12 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
 
+## 2027-01-02 — D4 channel page
+
+- On Linux, strict Swift-format lint and `python3 Tests/Project.py` passed. The new portable channel page checks passed for saved sharing flags, reply context for newly written roles, and reachability, editing and removal across saved entry groups.
+- `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
+- The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.
+
 ## January 2, 2027 — D3: one Attention list and the sign-in gate
 
 - On Linux, the targeted portable Attention and intent checks passed, including grouping, ordering, stale notices, mute and archive rules, and keeping decisions pending when updates are read. The actual Debug `--tour --brief-tour` workspace returned one **Needs you** item.
@@ -2645,3 +2651,15 @@ Bugs:
 3. **Check GitHub never confirms in the write tour.** Launch `--tour --write-tour --write-timeout`, approve the pull request card, wait for `Not confirmed. It may have gone through.`, tap **Check GitHub**. The card shows `GitHub couldn’t be checked right now. Nothing was sent again.` and never reaches the demo receipt, so `testUnconfirmedWriteIsChecked` fails at `BlotUITests/BlotUITests.swift:403`. Likely `Blot/WriteApproval.swift`: `rows` (lines 643 to 652) requires a `Date` response header, and the fictional `TourWriteWire` (lines 946 to 974) answers with no headers. This is a fixture and test problem; GitHub sends `Date`, but the real check was not run. Screenshot: `.build/pass3/manual/12-check-no-replay.png`.
 
 Still unverified: everything listed under the earlier passes, plus a Live Activity driven by real work, a widget showing live signed-in state, and any real GitHub write authorization, publish or check.
+
+## Live Simulator regression pass — redesign batch 1 (261861a)
+
+Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.
+
+- **Debug and Release launch: Pass.** Both builds installed over the existing app and launched without a crash. Keychain sign-in survived (`session-renewed`, `models-loaded`).
+- **Streaming, Stop, and relaunch reconciliation: Pass.** A live prompt showed `Working · ChatGPT is responding`. Relaunching mid-stream showed `Paused · Since you left`, then `Needs you · OpenAI started responding. No answer was saved. No automatic retry.` with **Review retry**. Stopping a second stream from the expanded **Working** card showed `Stopped · Stopped receiving on this iPhone. Usage may still count.` Follow-up and worker redirection during active work were not verified.
+- **D6 composer and computer setup: Pass for the paths exercised.** The **+** opened the grouped **Add** sheet (**Photo**, **File**, **Link or source**, **More**). **Send** stayed a send control during streaming. **Use a computer…** prompted `Write what the computer should look up first.` with an empty draft and opened setup with a filled draft, showing **Who pays and what it can do** and **Set up your own API key**. Drafts survived closing sheets and switching channels. Not verified: opening every Add item, draft restoration after relaunch, and the key-configured flow. No live computer task was run because `BLOT_TEST_OPENAI_API_KEY` was unset in the test shell.
+- **D5 status words: Pass.** All five appeared live: **Working**, **Needs you**, **Paused**, **Ready**, and **Stopped**. Source taps and VoiceOver labels were not verified.
+- **#91 sign-in and draft retention on cancel: Skipped.** The existing `Blot Sign-In` session was preserved. Opening and cancelling the new sign-in sheet and completing a fresh authorization were not verified; completing authorization requires the maintainer to sign in.
+- **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
+- **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.

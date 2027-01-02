@@ -12,6 +12,7 @@ extension BlotUITests {
         XCTAssertTrue(details.waitForExistence(timeout: 12))
         details.tap()
 
+        app.buttons["Channel options"].tap()
         let link = app.buttons["proactive-updates-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 8))
         link.tap()

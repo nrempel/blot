@@ -353,10 +353,33 @@ struct NewChannelDraft {
     let id = UUID()
     var name = ""
     var responsibility = ""
-    var useInReplies = false
+    var useInReplies = true
 
-    var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var title: String {
+        let explicit = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return explicit.isEmpty ? suggestedTitle : explicit
+    }
+
+    var suggestedTitle: String {
+        let words = role.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " ")
+        return String(words.prefix(40)).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+    }
+
     var role: String { responsibility.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+struct ChannelPageEntries {
+    let roles: [BriefItem]
+    let notes: [BriefItem]
+    let followUps: [BriefItem]
+    let completed: [BriefItem]
+
+    init(_ channel: Channel) {
+        roles = channel.brief.filter { $0.kind == .remit }
+        notes = channel.brief.filter { $0.kind != .remit && $0.kind != .commitment }
+        followUps = channel.upcoming
+        completed = channel.brief.filter(\.done)
+    }
 }
 
 extension Channel {
