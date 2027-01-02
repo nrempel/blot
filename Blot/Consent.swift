@@ -12,6 +12,7 @@ struct ConsentSheet: View {
     var canContinue = true
     var primaryIdentifier = "consent-continue"
     var extra: String? = nil
+    var extraDetails: String? = nil
     var relatedLink: (title: String, destination: URL)? = nil
     let proceed: () -> Void
     let cancel: () -> Void
@@ -39,6 +40,9 @@ struct ConsentSheet: View {
             }
             if let relatedLink { Link(relatedLink.title, destination: relatedLink.destination) }
             if let extra { Section { Text(extra).foregroundStyle(ReviewDetailStyle()) } }
+            if let extraDetails {
+                DisclosureGroup("Details") { Text(extraDetails) }
+            }
         }
         .navigationTitle(proposal.title)
         .navigationBarTitleDisplayMode(.inline)

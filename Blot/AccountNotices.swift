@@ -65,32 +65,22 @@ struct ModelCheckProgress: View {
 
 struct ModelRecoveryNotice: View {
     @EnvironmentObject private var store: Store
-    @State private var showingDetails = false
-
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
+            if store.modelCheckIssue != nil { Text("Couldn’t check ChatGPT models.") }
+            Button("Reload ChatGPT models", systemImage: "arrow.clockwise") { store.discover() }
+                .accessibilityIdentifier("reload-models")
+                .accessibilityHint("Checks available models without sending your message.")
+                .frame(minHeight: 44)
             if let problem = store.modelCheckIssue {
-                Text(problem.message)
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 8) {
-                Button("Reload ChatGPT models", systemImage: "arrow.clockwise") { store.discover() }
-                    .accessibilityIdentifier("reload-models")
-                    .accessibilityHint("Checks available models without sending your message.")
-                    .frame(minHeight: 44)
-                if let diagnostic = store.modelCheckIssue?.diagnostic {
-                    Button("Check details", systemImage: "info.circle") { showingDetails = true }
-                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .alert("ChatGPT model check", isPresented: $showingDetails) {
-                            Button("Done", role: .cancel) {}
-                        } message: {
-                            Text(verbatim: diagnostic.summary)
-                        }
+                RecoveryDetails {
+                    Text(problem.message)
+                    if let diagnostic = problem.diagnostic { Text(verbatim: diagnostic.summary) }
                 }
-            }.font(.subheadline.weight(.medium))
-        }.frame(maxWidth: .infinity)
+            }
+        }
+        .font(.subheadline)
+        .lineLimit(nil)
     }
 }
 
@@ -98,18 +88,37 @@ struct RenewalNotice: View {
     let deadline: Date
 
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Try ChatGPT again after " + deadline.formatted(date: .omitted, time: .standard))
-                    .font(.subheadline.weight(.medium))
+        VStack(alignment: .leading, spacing: 4) {
+            let date: Date.FormatStyle.DateStyle =
+                Calendar.current.isDateInToday(deadline) ? .omitted : .abbreviated
+            Label(
+                "Try ChatGPT again after " + deadline.formatted(date: date, time: .shortened),
+                systemImage: "clock"
+            )
+            .font(.subheadline.weight(.medium))
+            .accessibilityIdentifier("session-wait")
+            RecoveryDetails {
                 Text("Session renewal is on hold. Nothing will send automatically.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
-        } icon: {
-            Image(systemName: "clock")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("session-wait")
+        .lineLimit(nil)
+    }
+}
+
+private struct RecoveryDetails<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        DisclosureGroup("Details") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6, content: content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 100)
+            .font(.footnote)
+            .foregroundStyle(ReviewDetailStyle())
+        }
+        .font(.subheadline)
     }
 }
 
@@ -128,22 +137,15 @@ struct PlanNotice: View {
     let reason: PlanPause
     let retryAfter: Date?
     var testServer = false
+    var showUsageWhenUnavailable = true
     let resume: () -> Void
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+                .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if reason == .limit {
-                // The code alone says neither which limit applies nor when it resets.
-                Text(
-                    "This may be your ChatGPT plan’s limit or a limit set for Blot. On Plus, the five-hour limit is shared with every app using your plan. Your draft is saved."
-                )
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                // The banner sits above the composer. Keep it from covering the conversation.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .accessibilityIdentifier("plan-limit-detail")
+                Text("Draft saved.").font(.subheadline)
             }
             if let retryAfter, retryAfter > Date.now {
                 TimelineView(.explicit([Date.now, retryAfter])) { context in
@@ -151,14 +153,9 @@ struct PlanNotice: View {
                         let time = retryAfter.formatted(
                             date: Calendar.current.isDateInToday(retryAfter) ? .omitted : .abbreviated,
                             time: .standard)
-                        VStack(spacing: 4) {
-                            Label("Try again after " + time, systemImage: "clock")
-                                .font(.subheadline)
-                            Text("Nothing will send automatically.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("plan-retry-wait")
+                        Label("Try again after " + time, systemImage: "clock")
+                            .font(.subheadline)
+                            .accessibilityIdentifier("plan-retry-wait")
                         if reason == .limit && !testServer {
                             Link("Manage usage", destination: PlanPause.usage)
                                 .font(.subheadline).frame(minHeight: 44)
@@ -170,7 +167,20 @@ struct PlanNotice: View {
             } else {
                 controls
             }
-        }.frame(maxWidth: .infinity)
+            if reason == .limit || retryAfter != nil {
+                RecoveryDetails {
+                    if reason == .limit && !testServer {
+                        Text(
+                            "This may be your ChatGPT plan’s limit or Blot’s. On Plus, the five-hour limit is shared with every app using your plan."
+                        )
+                        .accessibilityIdentifier("plan-limit-detail")
+                    }
+                    Text("Nothing will send automatically.")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lineLimit(nil)
     }
     private var title: String {
         #if DEBUG
@@ -192,7 +202,7 @@ struct PlanNotice: View {
     private var controls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 24) { actions }
-            VStack { actions }
+            VStack(alignment: .leading) { actions }
         }.font(.subheadline)
     }
     @ViewBuilder private var actions: some View {
@@ -201,7 +211,7 @@ struct PlanNotice: View {
                 Text("Check access…").frame(minHeight: 44).contentShape(Rectangle())
             }
         } else {
-            if !testServer {
+            if !testServer && (reason == .limit || showUsageWhenUnavailable) {
                 Link(destination: PlanPause.usage) {
                     Text("Manage usage").foregroundStyle(Color(uiColor: .systemBackground))
                 }.buttonStyle(.borderedProminent)
@@ -218,20 +228,25 @@ struct HistoryRecovery: View {
     @State private var failed = false
 
     var body: some View {
-        ContentUnavailableView {
-            Label("History unavailable", systemImage: "lock.doc")
-        } description: {
-            Text(
-                "Blot couldn’t read your conversations. Unlock this iPhone and try again. Your saved files won’t be replaced."
-            )
-        } actions: {
-            Button("Try again") { failed = !hub.reopenHistory() }
-                .buttonStyle(.bordered).tint(.primary)
+        ScrollView {
+            ContentUnavailableView {
+                Label("History unavailable", systemImage: "lock.doc")
+            } description: {
+                Text("History unchanged. Unlock this iPhone to try again.")
+                    .foregroundStyle(ReviewDetailStyle())
+            } actions: {
+                Button("Try again") { failed = !hub.reopenHistory() }
+                    .buttonStyle(.bordered).tint(.primary)
+                RecoveryDetails {
+                    Text("Blot couldn’t read your conversations and won’t replace your saved files.")
+                    Text("If trying again fails, keep Blot installed and restart your iPhone.")
+                }
+            }
         }
         .alert("Still unable to open history", isPresented: $failed) {
             Button("OK") {}
         } message: {
-            Text("Keep Blot installed to preserve the files. Restart your iPhone and try again.")
+            Text("History unchanged. Restart your iPhone and try again.")
         }
     }
 }

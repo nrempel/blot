@@ -42,11 +42,19 @@ struct SettingsView: View {
             .accessibilityIdentifier("sync-settings")
             NavigationLink {
                 List {
-                    Text(
-                        "ChatGPT and GitHub credentials stay in this iPhone’s Keychain. Blot doesn’t store them on a server."
-                    )
-                    Text(ConsentProposal.everythingSent(includesWebSearch: store.searchEnabled))
-                    Text("OpenAI is Blot’s only model provider.")
+                    Section("On this iPhone") {
+                        Text("ChatGPT and GitHub credentials stay in Keychain.")
+                    }
+                    Section("Sent to OpenAI when you send") {
+                        Text("Your message, relevant conversation context and selected evidence.")
+                    }
+                    DisclosureGroup("Details") {
+                        Text(ConsentProposal.everythingSent(includesWebSearch: store.searchEnabled))
+                        Text(
+                            "Blot doesn’t store credentials on a server. OpenAI is Blot’s only model provider."
+                        )
+                    }
+                    .accessibilityIdentifier("privacy-details")
                 }.navigationTitle("Privacy")
             } label: {
                 Label("Privacy", systemImage: "lock")
@@ -262,13 +270,21 @@ struct AccountPicker: View {
                     }
                 } footer: {
                     Text(
-                        "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work."
+                        "Switching or signing out pauses local work; history and your optional API key stay."
                     )
+                    .foregroundStyle(ReviewDetailStyle())
+                }
+                Section {
+                    DisclosureGroup("Details") {
+                        Text("Each account has its own channels, drafts and ChatGPT plan.")
+                        Text("To remove your API key, go to Settings → Connections → Advanced.")
+                        Text(
+                            "To revoke newer access after an interrupted sign-in, disconnect Blot in ChatGPT Settings."
+                        )
+                    }
                 }
             } else if !loading && problem == nil {
-                Text(
-                    "Continue with ChatGPT in your conversation first. You can then add another account here."
-                )
+                Text("Sign in from your conversation to add accounts here.")
             }
         }
         .navigationTitle("ChatGPT accounts")
@@ -282,13 +298,15 @@ struct AccountPicker: View {
             loading = false
         }
         .confirmationDialog(
-            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. To remove it, open Settings → Connections → Advanced before signing out.",
+            "Sign out of ChatGPT?",
             isPresented: $signingOutCurrent, titleVisibility: .visible
         ) {
             Button("Sign out", role: .destructive) {
                 store.disconnect()
                 dismiss()
             }
+        } message: {
+            Text("Local work pauses; history and your optional API key stay on this iPhone.")
         }
         .confirmationDialog(
             "Sign out of this saved account?",
@@ -298,16 +316,11 @@ struct AccountPicker: View {
             Button("Sign out of Account \(profile.number)", role: .destructive) { disconnect(profile) }
             Button("Cancel", role: .cancel) {}
         } message: { profile in
-            if profile.requiresSignIn {
-                Text(
-                    profile.label + " · Account " + String(profile.number)
-                        + "\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
-                )
-            } else {
-                Text(
-                    profile.label + " · Account " + String(profile.number)
-                        + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
-            }
+            let consequence =
+                profile.requiresSignIn
+                ? "History stays. This only revokes the last saved session."
+                : "History stays and work in your current account continues."
+            Text(profile.label + " · Account " + String(profile.number) + "\n" + consequence)
         }
         .navigationDestination(
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })
@@ -317,7 +330,9 @@ struct AccountPicker: View {
                     proposal: .chatGPTPlan(includesWebSearch: store.searchEnabled),
                     extra: slot == store.account.slot
                         ? "Authorize plan use for this same ChatGPT account. Your draft stays in this workspace."
-                        : "Switching accounts pauses local tasks and opens a separate workspace. Nothing in this workspace will be sent to the other account.",
+                        : "Local work pauses; history and your optional API key stay on this iPhone.",
+                    extraDetails: slot == store.account.slot
+                        ? nil : "A separate workspace opens. Nothing here is sent to the other account.",
                     proceed: {
                         pending = nil
                         start(slot)

@@ -890,8 +890,15 @@ final class BlotUITests: XCTestCase {
         turnOn.tap()
         let confirm = app.buttons["sync-confirm"]
         XCTAssertTrue(app.navigationBars["Before you turn on sync"].waitForExistence(timeout: 8))
+        XCTAssertTrue(confirm.isHittable)
+        XCTAssertTrue(app.buttons["Not now"].isHittable)
         keep("03-review")
+        let details = app.buttons["sync-consent-details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["ChatGPT sign-in and every connection credential"].exists)
+        details.tap()
         reach(app.staticTexts["ChatGPT sign-in and every connection credential"])
+        XCTAssertTrue(confirm.isHittable)
         // Leaving the explanation changes nothing.
         reach(app.buttons["Not now"])
         app.buttons["Not now"].tap()
@@ -915,6 +922,35 @@ final class BlotUITests: XCTestCase {
         // Back in the sidebar, the same channels are still here.
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
         reach(app.buttons["channel-Travel"])
+    }
+
+    @MainActor func testSyncConsentActionsAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--dark-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        func tap(_ element: XCUIElement) {
+            for _ in 0..<6 where !element.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(element.isHittable)
+            element.tap()
+        }
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
+        app.buttons["channels"].tap()
+        tap(app.buttons["settings"])
+        tap(app.buttons["sync-settings"])
+        tap(app.buttons["sync-turn-on"])
+        XCTAssertTrue(app.buttons["sync-confirm"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["sync-confirm"].isHittable)
+        XCTAssertTrue(app.buttons["Not now"].isHittable)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "BlotSync-AX5"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["Not now"].tap()
+        XCTAssertTrue(app.buttons["sync-turn-on"].waitForExistence(timeout: 8))
     }
 }
 

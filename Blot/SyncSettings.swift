@@ -180,16 +180,10 @@ struct SyncSettings: View {
                         .disabled(sync.unavailable != nil || sync.busy)
                         .accessibilityIdentifier("sync-turn-on")
                 }
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if sync.demo { Text("Fictional demo. Nothing leaves this simulator.") }
-                    if let detail = sync.detail { Text(detail) }
-                    if !sync.enabled && sync.unavailable == nil {
-                        Text("Off by default. Your history stays on this iPhone until you turn this on.")
-                    }
-                }
+                if sync.demo { Text("Fictional demo. Nothing leaves this simulator.") }
+                if let detail = sync.detail { Text(detail).foregroundStyle(ReviewDetailStyle()) }
             }
-            SyncDisclosureSections()
+            SyncReview(detailsIdentifier: "sync-settings-details")
         }
         .navigationTitle("iCloud sync").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $review) { SyncConsent().environmentObject(sync) }
@@ -218,20 +212,24 @@ struct SyncSettings: View {
     }
 }
 
-private struct SyncDisclosureSections: View {
+private struct SyncReview: View {
+    let detailsIdentifier: String
+
     var body: some View {
-        Section("What syncs") {
-            ForEach(SyncDisclosure.synced, id: \.self) { Label($0, systemImage: "icloud") }
-        }
-        Section("Stays on this iPhone") {
-            ForEach(SyncDisclosure.local, id: \.self) { Label($0, systemImage: "iphone") }
-        }
         Section {
-            ForEach(SyncDisclosure.rules, id: \.self) { Text($0) }
-        } header: {
-            Text("How it behaves")
-        } footer: {
-            Text(SyncDisclosure.protection)
+            Text(
+                "Sync copies this workspace to your private iCloud and merges it across devices with sync on."
+            )
+            DisclosureGroup("Details") {
+                Text("What syncs").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(SyncDisclosure.synced, id: \.self) { Text($0) }
+                Text("Stays on this iPhone").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(SyncDisclosure.local, id: \.self) { Text($0) }
+                Text("How it behaves").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(SyncDisclosure.rules, id: \.self) { Text($0) }
+                Text(SyncDisclosure.protection)
+            }
+            .accessibilityIdentifier(detailsIdentifier)
         }
     }
 }
@@ -244,24 +242,29 @@ private struct SyncConsent: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text(
-                        "Blot will copy this workspace to your private iCloud database and merge it with your other devices that have sync on."
-                    )
-                }
-                SyncDisclosureSections()
-                Section {
-                    Button("Turn on") {
+                SyncReview(detailsIdentifier: "sync-consent-details")
+            }
+            .navigationTitle("Before you turn on sync").navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    Button {
                         Task {
                             await sync.enable()
                             dismiss()
                         }
+                    } label: {
+                        Text("Turn on").frame(maxWidth: .infinity, minHeight: 32)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(uiColor: .label))
+                    .foregroundStyle(Color(uiColor: .systemBackground))
                     .disabled(sync.busy).accessibilityIdentifier("sync-confirm")
                     Button("Not now", role: .cancel) { dismiss() }
+                        .frame(minHeight: 44)
                 }
+                .padding([.horizontal, .top])
+                .background(.bar)
             }
-            .navigationTitle("Before you turn on sync").navigationBarTitleDisplayMode(.inline)
         }
     }
 }
