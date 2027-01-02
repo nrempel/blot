@@ -290,7 +290,10 @@ actor GoogleAccounts {
         // Google lets the person untick a permission on its consent page.
         let reads = [GoogleClient.calendar, GoogleClient.gmail]
         let granted = reads.filter { attempt.scopes.contains($0) && reply.scopes.contains($0) }
-        guard granted == reads.filter(attempt.scopes.contains) else { throw await discard(.scope) }
+        // The partial grant is ended, unless a saved sign-in for this account still reads through it.
+        guard granted == reads.filter(attempt.scopes.contains) else {
+            throw await discard(.scope, subject: identity.subject)
+        }
         let saved = try stored()
         var id = UUID()
         if let reconnecting = attempt.reconnecting {
