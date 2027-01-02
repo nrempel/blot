@@ -401,7 +401,7 @@ If no answer arrives, or Blot closes while a request is in flight, the card says
 
 **Edit it yourself.** Choose **Edit** under a section, or **Add a section**. Your edit is its own version. When a later update differs from text you edited or would bring back a section you removed, Blot keeps your text, shows **Needs you**, and lets you choose **Use Blot’s update** or **Keep mine**.
 
-**Go back.** **Earlier versions** lists every version. Open one and choose **Restore** to add it as the newest version. Nothing is deleted. **Share as Markdown** shares only the document. **Remove** stops keeping the document and leaves the original answer. Clearing or deleting the channel removes its documents.
+**Go back.** **Earlier versions** lists the first version and the newest 199. Open one and choose **Restore** to add it as the newest version. **Share as Markdown** shares only the document. **Remove** stops keeping the document and leaves the original answer. Clearing or deleting the channel removes its documents.
 
 Links inside a document come from the answer and are untrusted. Only `http` and `https` links are offered, each showing its site, and they open in your browser.
 

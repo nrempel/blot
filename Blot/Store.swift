@@ -4328,7 +4328,6 @@ final class Store: ObservableObject {
             let document = state.channels[index].document(id), document.refresh == nil
         else { return false }
         var worker = Worker(title: "Living document", instructions: [document.updateRequest])
-        worker.requestModel = model
         worker.requestWithheld = true
         let turn = Turn(prompt: "Update “" + document.title + "”", omitFromContext: true, workers: [worker])
         var next = state

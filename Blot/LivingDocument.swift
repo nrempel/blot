@@ -261,7 +261,11 @@ struct DocumentDiff: Equatable, Sendable {
     /// Readable text for one line, without list or emphasis marks.
     static func plain(_ line: String) -> String {
         var text = Substring(line)
-        while let first = text.first, "-*•+ \t".contains(first) { text = text.dropFirst() }
+        text = text.drop { $0 == " " || $0 == "\t" }
+        // A list mark is followed by a space. A leading sign on a number is part of the text.
+        if let first = text.first, "-*•+".contains(first), text.dropFirst().first == " " {
+            text = text.dropFirst()
+        }
         return text.replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces)
     }
 
@@ -520,9 +524,10 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
             return settle(.noChanges, fact: "No changes", now: now)
         }
         let parsed = Self.parse(reply, now: now)
-        guard !parsed.sections.isEmpty, reply.utf8.count <= Self.maximumBytes else {
+        let empty = parsed.sections.allSatisfy { $0.body.isEmpty }
+        guard !empty, reply.utf8.count <= Self.maximumBytes else {
             return settle(
-                .failed, fact: reply.isEmpty ? "The update was empty" : "The update was too long to keep",
+                .failed, fact: empty ? "The update was empty" : "The update was too long to keep",
                 now: now)
         }
         let merge = Self.merge(
@@ -707,9 +712,11 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
         guard !policy.isPaused, policy.route == .chatGPTPlanOnOpen, let interval = policy.onOpenAfter,
             refresh == nil, held.isEmpty
         else { return false }
-        let last = [lastChecked, lastAttempt, updated].compactMap { $0 }.max() ?? created
-        return now.timeIntervalSince(last) >= interval
+        return now.timeIntervalSince(lastTouched) >= interval
     }
+
+    /// The newest of the last change, check and attempt. The routine starts the stalest document.
+    var lastTouched: Date { [lastChecked, lastAttempt, updated].compactMap { $0 }.max() ?? created }
 
     /// One of the five status words and one fact. `phase` is the update request's, while one is open.
     func status(refreshPhase phase: Worker.Phase? = nil, note: String = "", now: Date)
@@ -858,6 +865,14 @@ extension Channel {
             case .running, .paused, .blocked: continue
             case .finished:
                 guard let worker, let turn = document.refresh?.turn else { continue }
+                // A continued reply holds only its last part, which is not the whole document.
+                if worker.revisions?.last?.continued == true {
+                    changed =
+                        changeDocument(document.id) {
+                            $0.fail("The update was interrupted, so nothing changed", now: now)
+                        } || changed
+                    continue
+                }
                 changed =
                     changeDocument(document.id) {
                         $0.propose(
@@ -944,7 +959,8 @@ extension Store {
         settleDocuments(now: now)
         guard !channel.turnsDeferred, channel.archived != true,
             !channel.livingDocuments.contains(where: { $0.refresh != nil }),
-            let due = channel.livingDocuments.first(where: { $0.isDue(now: now) })
+            let due = channel.livingDocuments.filter({ $0.isDue(now: now) })
+                .min(by: { $0.lastTouched < $1.lastTouched })
         else { return }
         _ = startDocumentRefresh(due.id, manual: false, now: now)
     }

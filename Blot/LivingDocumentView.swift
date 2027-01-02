@@ -354,7 +354,9 @@ struct DocumentHistory: View {
                         }
                     }
                 } footer: {
-                    Text("Every version is kept. Restoring one adds a new version.")
+                    Text(
+                        "Restoring a version adds a new one. Blot keeps the first version and the newest 199."
+                    )
                 }
                 if !document.receipts.isEmpty {
                     Section("Checks") {

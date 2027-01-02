@@ -39,6 +39,15 @@ struct LivingDocumentChecks {
                 == "What is the plan")
         assert(doc.status(now: later(3)).line == "Ready · Updated 3h ago")
 
+        // An outline with no text is a failed update, and a sign is not a list mark.
+        var outline = doc
+        assert(outline.propose("# Lisbon trip\n## Flights\n## Hotel", now: later(3)) == .failed)
+        assert(
+            outline.version == 1 && outline.sections == doc.sections && outline.lastChecked == doc.lastChecked
+        )
+        assert(DocumentDiff.plain("-5") == "-5" && DocumentDiff.plain("  - **Gate** 5") == "Gate 5")
+        assert(DocumentDiff.plain("+5") != DocumentDiff.plain("-5"))
+
         // No change: a dated receipt, the same version, and a separate checked time.
         assert(doc.propose(" no change. ", now: later(4)) == .noChanges)
         assert(doc.propose(answer, now: later(5)) == .noChanges)
