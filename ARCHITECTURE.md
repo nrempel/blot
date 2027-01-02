@@ -7,24 +7,25 @@ Start with the [product experience](PRODUCT.md). These are implementation decisi
 | Component | Responsibility |
 | --- | --- |
 | Apple device | SwiftUI conversations, local persistence, scope and permission checks, context selection, tool execution and recovery |
-| OpenAI | Eligible model requests under the user's explicit ChatGPT plan authorization, plus optional user-funded Agents API execution (hosted sandbox VM, `computer_use` browser, scheduled automations, vaults — in progress) under a separate API key. |
+| Model providers | Eligible model requests under explicit ChatGPT plan consent, or chat and supported hosted execution on the user's OpenAI, Claude or Grok account using that provider's API key. |
 | Connected service | Account consent, permitted data and operations through its MCP server or an approved native authorization flow |
-| Blot infrastructure | None required by design for ordinary chat. Add a small open-source service only for a demonstrated gap. No persistent custody of user tokens. |
+| Blot infrastructure | None for this rollout. The iPhone talks directly to each provider; Blot operates no server or runner. |
 
-Prefer Apple frameworks and official OpenAI interfaces. Evaluate dependencies against a concrete user workflow. Keep the app runnable in a local demo without production entitlements.
+Prefer Apple frameworks and official provider interfaces. Evaluate dependencies against a concrete user workflow. Keep the app runnable in a local demo without production entitlements.
 
 ## Model provider boundary
 
-OpenAI is the only model provider for now. Blot keeps two separate authorizations and billing routes on the user's device:
+The current OpenAI paths move behind a shared Swift boundary for streamed chat, function calls and hosted runs without changing behavior. The [multi-model design](docs/research/multi-model-2027-01-02.md) then adds user-owned OpenAI, Claude and Grok key routes:
 
 1. **Sign in with ChatGPT (required, user's ChatGPT plan pays).** Powers ordinary chat, the on-phone agent loop, workers, steering, local Apple tools, phone-side MCP and GitHub connectors, web search, voice, Siri, widgets and iCloud sync. OpenAI's [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) exclude background mode, hosted MCP, Code Interpreter, computer use and hosted sandboxes.
-2. **OpenAI Agents API via user-owned API key (optional, user's own API org pays; in progress, not yet shipped).** Entered once and stored in device-local Keychain (`ThisDeviceOnly`), never synced, logged, exported or sent to models. No OpenAI flow lets an app obtain an API key automatically. ChatGPT Pro ($100/$200/$500 tiers) and Business receive [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits); Plus does not. Ordinary chat never silently falls back to the API key.
+2. **User-owned OpenAI, Claude or Grok key (optional).** A key authorizes the provider's chat and supported hosted agent, subject to entitlements. Store it per provider and account in device-local Keychain (`ThisDeviceOnly`), never synced, logged, exported or sent to models. Chat requires an explicit choice in the payer-labelled model picker; adding the key under **Settings → Accounts** or inline does not select it.
 
 A connection to another service grants only the access the person approved for that service. It never selects a different model provider or billing route.
 
 - Blot owns channels, roles, drafts, worker history, evidence selection, consent and recovery. Persist local task and revision IDs independently of provider request or session IDs.
-- The OpenAI integration owns registration, plan grants, model discovery, Responses payloads, stream decoding, Agents API session calls and provider error codes. Keep token and key handling inside the account layer. Translate failures into actions the person can take.
-- Blot decides which tools may run and checks their arguments and permissions on the device. OpenAI receives only the context the person enables and authorized tool outputs. A model response cannot expand the scope of a connection.
+- Providers own their wire formats, model discovery, stream decoding, hosted session calls and error translation. Keep credentials inside the account layer. Identify routes by provider, account type and payer; model and hosted capability flags are independent.
+- Persist the chosen route with the request or run and display its provider and payer on every answer and hosted card. Never switch provider, account or plan/key route on failure. A future opt-in Blot subscription can plug into the same boundary; no subscription or infrastructure is built now.
+- Blot decides which tools may run and checks arguments and permissions on the device. The selected provider receives only enabled context and authorized tool outputs. A model response cannot expand the scope of a connection.
 
 ### Agents API path (in progress)
 
@@ -35,7 +36,7 @@ When the user supplies an optional OpenAI API key, Blot routes remote-computer a
 - **Session reconciliation and alerts:** Blot persists session and job IDs locally before dispatch and reconciles actual state on app open, foreground and iOS background refresh. Because Blot operates no server or webhook receiver, true push is unavailable and completion alerts may be late.
 - **Vaults for background connectors (implemented for MCP sign-ins, unverified live; see [providers](docs/providers.md#connected-servers-in-hosted-jobs)):** [Agents API vaults](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) store MCP credentials in the user's own OpenAI org. `mcp_oauth` credentials with refresh config (public clients with `token_endpoint_auth: none` supported) are refreshed by OpenAI so hosted jobs keep connector access while the phone is off. Storing a grant in the user's OpenAI account requires explicit per-connection consent separate from phone-only Keychain storage. Blot stores a second, separate sign-in there rather than the phone’s own tokens, because a rotating refresh token cannot have two holders, and attaches it to a task only when the person chooses it for that task. `environment_variable` credentials expose a placeholder to the sandbox that an egress proxy swaps for the secret on approved hosts only.
 
-Keep these responsibilities separate as features evolve. Introduce shared model-provider abstractions only when a concrete second integration requires them.
+Keep these responsibilities separate when adding Claude Managed Agents and Grok Build Cloud Agents. Managed Agents does not offer browser clicks. New live OpenAI schedules remain gated on a verified per-run spending limit.
 
 ## Sign-in and funding
 
@@ -90,7 +91,7 @@ Give each task one execution owner. Cloud sync is neither a distributed lock nor
 
 Keep the assistant responsive while workers run. Persist checkpoints, cap retries and delegation depth, and provide cancellation. A suspended iPhone cannot reliably serve tool calls or run a scheduler. Pause device-only steps until available.
 
-Hosted workers use the optional OpenAI Agents API path above (in progress, not yet verified on device). Verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention, and confirm real work completes with the client terminated before claiming it. Because Blot runs no server or webhook receiver, it reconciles durable remote state on app open, foreground and iOS background refresh; alerts may be late.
+Hosted workers use the selected provider's separately approved key route. Verify session IDs, disconnect and resume, cancellation, consent, credential boundaries and artifact retention, and confirm real work completes with the client terminated before claiming it. Because Blot runs no server or webhook receiver, it reconciles durable remote state on app open, foreground and iOS background refresh; alerts may be late.
 
 > **Superseded:** The earlier [delegation decision document](docs/delegation.md) evaluated a paired Mac runner and third-party sandbox providers (E2B, Browserbase, Steel). That direction is superseded by the Agents API architecture above: there is no user-owned runner (PR #33 closed) and no Blot-operated server.
 
