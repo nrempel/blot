@@ -230,6 +230,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             let report = ReadOnlyInvestigation.report(for: result, metadata: info)
             assert(
                 result.phase == .finished && !report.isPartial && info.dateWindow == question.source.window)
+            assert(result.requestModel == "fixture-model" && result.requestEffort == .high)
             assert(info.accountScope == "Public GitHub (no account)" && info.missingData.isEmpty)
             assert(info.limitations.count == 2 && result.coverage.contains("(UTC)"))
             assert(
