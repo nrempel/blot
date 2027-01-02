@@ -2,6 +2,7 @@ Blot/Brief.swift
 Blot/ComposerTarget.swift
 Blot/Connector.swift
 Blot/ConnectorAuth.swift
+Blot/DeviceData.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
 Blot/Google.swift
@@ -12,10 +13,12 @@ Blot/IntentRouting.swift
 Blot/Microsoft.swift
 Blot/Protocol.swift
 Blot/Results.swift
+Blot/Routine.swift
 Blot/Session.swift
 Blot/ShareInbox.swift
 Blot/Storage.swift
 Blot/Store.swift
+Blot/Sync.swift
 Blot/VoiceConversation.swift
 Blot/Workspace.swift
 Blot/WriteApproval.swift

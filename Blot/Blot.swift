@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = IntentCoordinator.shared.hub
+    @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
@@ -55,6 +56,7 @@ struct BlotApp: App {
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
+                                if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }
                                 presented = true
                             }
@@ -70,6 +72,7 @@ struct BlotApp: App {
                 }
             }
             .modifier(IntentScene(store: store))
+            .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
             await PublicRefresh.run(workspace)
@@ -354,10 +357,6 @@ struct Conversation: View {
                                 }
                             } else if store.testServerMode && !store.models.isEmpty {
                                 PlanModelMenu()
-                            } else if !store.models.isEmpty {
-                                Picker("Model", selection: $store.model) {
-                                    ForEach(store.models) { Text($0.displayName).tag($0.slug) }
-                                }
                             }
                         } label: {
                             Label("Options", systemImage: "ellipsis")
@@ -534,7 +533,7 @@ struct Conversation: View {
             } message: { consent in
                 Text(
                     "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                        + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+                        + consent.account + " · " + consent.model.label + "\n\n" + consent.draft.text)
             }
     }
 
@@ -634,7 +633,7 @@ struct Conversation: View {
             .sheet(item: $recurringReview) { proposal in
                 ReminderSheet(
                     id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
-                    previewOnly: false, proposal: proposal)
+                    previewOnly: store.tour, proposal: proposal)
             }
             .sheet(item: $reminderRequest) { request in
                 ReminderSheet(
@@ -1461,7 +1460,7 @@ struct Conversation: View {
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
-        let reminder = store.recurringRevisit
+        let reminder = store.recurringRevisit ?? store.tourRoutine
         let schedule = channel.timingProposal()
         let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
@@ -2057,11 +2056,20 @@ struct PlanModelMenu: View {
             if store.needsModelChoice {
                 Text("Your saved model isn’t listed for this account.")
             }
+            Button {
+                store.chooseModel(nil)
+            } label: {
+                if store.channel.selectedModel == nil {
+                    Label("Auto", systemImage: "checkmark")
+                } else {
+                    Text("Auto")
+                }
+            }
             ForEach(store.models) { choice in
                 Button {
                     store.chooseModel(choice.slug)
                 } label: {
-                    if choice.slug == store.model {
+                    if choice.slug == store.channel.selectedModel {
                         Label(choice.displayName, systemImage: "checkmark")
                     } else {
                         Text(choice.displayName)
@@ -2073,7 +2081,8 @@ struct PlanModelMenu: View {
                 Label("Choose another model", systemImage: "arrow.triangle.2.circlepath")
                     .frame(minHeight: 44)
             } else {
-                let name = store.models.first { $0.slug == store.model }?.displayName ?? store.model
+                let name =
+                    store.models.first { $0.slug == store.channel.selectedModel }?.displayName ?? "Auto"
                 Label("Model · " + name, systemImage: "cpu")
             }
         }
