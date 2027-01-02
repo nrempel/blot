@@ -14,17 +14,18 @@ final class FakeResponsesUITests: XCTestCase {
         labelled(text, in: app.buttons.matching(identifier: "assignment"))
     }
 
-    @MainActor private func launch(_ scenario: String) throws -> XCUIApplication {
+    @MainActor private func launch(_ scenario: String, extra: [String] = []) throws -> XCUIApplication {
         continueAfterFailure = false
         let baseURL = try XCTUnwrap(
             ProcessInfo.processInfo.environment["BLOT_FAKE_RESPONSES_URL"],
             "No fake Responses server configured. Run scripts/e2e.sh from the repository.")
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = [
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            "--fake-responses", baseURL + "/s/" + scenario,
-        ]
+        app.launchArguments =
+            [
+                "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                "--fake-responses", baseURL + "/s/" + scenario,
+            ] + extra
         app.launch()
         assertBadge(in: app.staticTexts)
         XCTAssertTrue(app.buttons["send"].waitForExistence(timeout: 12), "Test model did not load")
@@ -106,6 +107,23 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(labelled("Review worker started.", in: app.staticTexts).waitForExistence(timeout: 12))
         XCTAssertTrue(app.buttons["Stop Main answer"].exists)
         XCTAssertTrue(app.buttons["Stop Independent review"].exists)
+    }
+
+    /// Without a ChatGPT sign-in, a row opens its own page and asks for that first.
+    @MainActor func testConnectorRowsAskForChatGPTFirst() throws {
+        let app = try launch("streamed-answer", extra: ["--google-test-server", "--microsoft-test-server"])
+        app.buttons["details"].firstMatch.tap()
+        tap(app.staticTexts["Channel options"], in: app)
+        tap(app.buttons["channel-connections"], in: app)
+        for (name, title) in [("google", "Google Calendar"), ("microsoft", "Microsoft 365")] {
+            let row = app.buttons["connector-" + name]
+            for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.label.contains("Connect"))
+            row.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.staticTexts["Sign in with ChatGPT first"].waitForExistence(timeout: 8))
+            app.navigationBars[title].buttons.firstMatch.tap()
+        }
     }
 
     @MainActor func testStreamedAnswer() async throws {

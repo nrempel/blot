@@ -48,6 +48,8 @@ struct PhotoChoice: Identifiable {
     let id: UUID
     let channel: UUID
     let owner: UUID?
+    /// Attaches the picture itself, as Camera does, instead of only its text.
+    var image = false
 }
 
 /// Everything the conversation presents over itself.

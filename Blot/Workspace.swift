@@ -1955,7 +1955,7 @@ struct Passage: Codable, Equatable {
     var textComparison: Bool?
     var comparisonAddress: String?
     var symbol: String {
-        if cameraImage != nil { return "camera" }
+        if cameraImage != nil { return "photo" }
         if photoText == true { return "text.viewfinder" }
         if dayPlan == true { return "sun.max" }
         if comparisonAddress != nil || textComparison == true { return "doc.on.doc" }
@@ -2099,7 +2099,7 @@ struct Passage: Codable, Equatable {
         guard !trimmed.contains("\0"), trimmed.utf8.count <= Self.limit else {
             throw Problem("Recognized text exceeds 32 KB.")
         }
-        name = "Camera photo"
+        name = "Photo"
         text = trimmed
         cameraImage = image
     }

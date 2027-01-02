@@ -64,32 +64,33 @@ struct MicrosoftKeychain: MicrosoftVault {
 /// Channel settings: which Microsoft account, if any, this channel may read.
 struct MicrosoftConnection: View {
     @EnvironmentObject private var store: Store
-    @State private var consent = false
     @State private var removing: MicrosoftAccount?
     @State private var problem: String?
     @State private var signIn = MicrosoftSignIn()
 
     var body: some View {
         Section {
-            if !store.microsoftConfigured {
-                Text("Not configured in this build").foregroundStyle(.secondary)
-                    .accessibilityIdentifier("microsoft-unconfigured")
-            } else if store.state.owner == nil {
+            if store.state.owner == nil {
                 Text("Sign in with ChatGPT first").foregroundStyle(.secondary)
             } else {
                 if store.microsoftTestServer { MicrosoftTestLabel() }
                 ForEach(store.microsoftAccounts) { account in row(account) }
-                Button("Connect Microsoft account…", systemImage: "person.badge.plus") { consent = true }
-                    .disabled(store.microsoftBusy).accessibilityIdentifier("microsoft-connect")
+                NavigationLink {
+                    MicrosoftConsent(channel: store.channel.id, pushed: true)
+                } label: {
+                    Label("Connect Microsoft account…", systemImage: "person.badge.plus")
+                }
+                .disabled(store.microsoftBusy).accessibilityIdentifier("microsoft-connect")
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
         } header: {
-            Text("Connections · Microsoft 365")
+            Text("Microsoft accounts")
         } footer: {
-            Text(footer)
+            Text(
+                "Read-only calendar and mail. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain."
+            )
         }
         .task(id: store.state.owner) { await store.refreshMicrosoft() }
-        .sheet(isPresented: $consent) { MicrosoftConsent(channel: store.channel.id) }
         .confirmationDialog(
             "Disconnect \(removing?.username ?? "this account")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -104,12 +105,6 @@ struct MicrosoftConnection: View {
                 "Reads in progress stop, every channel stops using this account and its sign-in is erased from this iPhone. Microsoft gives apps like Blot no way to revoke it, so remove Blot on Microsoft’s page to end access there. Answers already in history remain."
             )
         }
-    }
-
-    private var footer: String {
-        store.microsoftConfigured
-            ? "Read-only calendar and mail. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain."
-            : "This build has no Microsoft app registration. To use Outlook calendar and mail, follow Self-install in the README and add your own client ID."
     }
 
     @ViewBuilder private func row(_ account: MicrosoftAccount) -> some View {
@@ -189,11 +184,21 @@ struct MicrosoftConsent: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let channel: UUID
+    /// Shown inside Connections’ own navigation instead of as a sheet.
+    var pushed = false
     @State private var problem: String?
     @State private var signIn = MicrosoftSignIn()
 
     var body: some View {
-        NavigationStack {
+        if pushed {
+            page
+        } else {
+            NavigationStack { page.toolbar { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    private var page: some View {
+        Group {
             List {
                 Section {
                     Label("Upcoming calendar events in a date range", systemImage: "calendar")
@@ -215,7 +220,7 @@ struct MicrosoftConsent: View {
                     )
                     Text(
                         verbatim:
-                            "Microsoft permissions: Calendars.Read, Mail.Read, User.Read, offline_access."
+                            "Microsoft permissions: read your calendar and mail, see your name and email address, and stay signed in."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -243,7 +248,6 @@ struct MicrosoftConsent: View {
                 }
             }
             .navigationTitle("Microsoft 365").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Cancel") { dismiss() } }
         }
     }
 

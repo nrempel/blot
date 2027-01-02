@@ -172,7 +172,6 @@ struct GitHubAccountsSection: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
     var connecting: Binding<Bool>? = nil
-    var showsChannelBinding = true
     @State private var problem: String?
     @State private var confirmingReset = false
 
@@ -190,50 +189,44 @@ struct GitHubAccountsSection: View {
                 Text(
                     "Blot couldn’t read its saved GitHub connections, so private and public GitHub reads are paused in every channel. Nothing was changed or deleted."
                 )
-                if !showsChannelBinding {
-                    Button("Try again", systemImage: "arrow.clockwise") { github.reload() }
-                    Button("Remove saved GitHub access", role: .destructive) { confirmingReset = true }
-                        .confirmationDialog(
-                            "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets which channels used them. Evidence already in conversations stays.",
-                            isPresented: $confirmingReset, titleVisibility: .visible
-                        ) {
-                            Button("Remove saved GitHub access", role: .destructive) {
-                                do {
-                                    try github.reset()
-                                    problem = nil
-                                } catch { problem = error.localizedDescription }
-                            }
+                Button("Try again", systemImage: "arrow.clockwise") { github.reload() }
+                Button("Remove saved GitHub access", role: .destructive) { confirmingReset = true }
+                    .confirmationDialog(
+                        "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets which channels used them. Evidence already in conversations stays.",
+                        isPresented: $confirmingReset, titleVisibility: .visible
+                    ) {
+                        Button("Remove saved GitHub access", role: .destructive) {
+                            do {
+                                try github.reset()
+                                problem = nil
+                            } catch { problem = error.localizedDescription }
                         }
-                }
+                    }
             } else if github.accounts.isEmpty {
                 Text("No GitHub accounts connected.").foregroundStyle(.secondary)
             } else {
-                if showsChannelBinding {
-                    Picker(
-                        "Use in this channel",
-                        selection: Binding(
-                            get: { github.bindings[channel.id] },
-                            set: { choice in
-                                do {
-                                    try github.bind(channel.id, to: choice)
-                                    problem = nil
-                                } catch { problem = error.localizedDescription }
-                            })
-                    ) {
-                        Text("None").tag(UUID?.none)
-                        ForEach(github.accounts.filter { $0.removing != true }) { account in
-                            Text("@" + account.login).tag(Optional(account.id))
-                        }
+                Picker(
+                    "Use in this channel",
+                    selection: Binding(
+                        get: { github.bindings[channel.id] },
+                        set: { choice in
+                            do {
+                                try github.bind(channel.id, to: choice)
+                                problem = nil
+                            } catch { problem = error.localizedDescription }
+                        })
+                ) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(github.accounts.filter { $0.removing != true }) { account in
+                        Text("@" + account.login).tag(Optional(account.id))
                     }
-                    .accessibilityIdentifier("github-binding")
                 }
-                if !showsChannelBinding {
-                    ForEach(github.accounts) { account in
-                        NavigationLink {
-                            GitHubAccountDetail(id: account.id)
-                        } label: {
-                            LabeledContent("@" + account.login, value: status(account))
-                        }
+                .accessibilityIdentifier("github-binding")
+                ForEach(github.accounts) { account in
+                    NavigationLink {
+                        GitHubAccountDetail(id: account.id)
+                    } label: {
+                        LabeledContent("@" + account.login, value: status(account))
                     }
                 }
             }
@@ -241,13 +234,13 @@ struct GitHubAccountsSection: View {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .accessibilityIdentifier("github-storage-problem")
             }
-            if let connecting {
+            if let connecting, github.configured {
                 Button("Connect GitHub", systemImage: "lock.open") { connecting.wrappedValue = true }
                     .disabled(github.unreadable)
                     .accessibilityIdentifier("connect-github")
             }
         } header: {
-            Text(github.fictional ? "Fictional tour · GitHub" : "GitHub")
+            Text(github.fictional ? "Fictional tour · Accounts" : "Accounts")
         } footer: {
             Text(
                 "Read-only. An account is used only in channels you choose. Access stays in Keychain and is never sent to OpenAI."
