@@ -823,7 +823,9 @@ extension ComputerCenter {
                 continue
             }
             // A run OpenAI already accepted outlives the schedule, so find it first.
+            var read = false
             if let page = try? await runner.api.invocations(automation) {
+                read = true
                 updateJob(id) { job in
                     let audited = job.audited
                     _ = job.merge(page.list, complete: page.complete, paused: true)
@@ -832,9 +834,10 @@ extension ComputerCenter {
             }
             adopt(id)
             var end = ComputerSchedule.Stranded.running
-            // A queued run has no session yet. Deleting now would lose it, so pause and look again.
+            // A queued run has no session yet, and an unread log may hide one.
+            // Deleting now would lose it, so pause and look again.
             let queued = self.job(id)?.receipts.contains { !$0.settled && $0.session == nil } == true
-            if !queued, (try? await runner.api.unschedule(automation)) != nil {
+            if read, !queued, (try? await runner.api.unschedule(automation)) != nil {
                 end = .deleted
             } else {
                 if state == .paused {
