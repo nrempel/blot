@@ -1,11 +1,13 @@
 import SwiftUI
 
 struct Channels: View {
+    enum Destination: Hashable { case settings, savedWorkers, newChannel }
+
     @EnvironmentObject private var store: Store
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
-    @State private var creating = false
     @State private var showArchive = false
+    @Binding var path: [Destination]
 
     let attention: Attention
     let now: Date
@@ -64,9 +66,7 @@ struct Channels: View {
                     $0.archived != true && $0.specialists?.isEmpty == false
                 })
             {
-                NavigationLink {
-                    SavedWorkers(open: openAttention)
-                } label: {
+                NavigationLink(value: Destination.savedWorkers) {
                     Label("Saved workers", systemImage: "person.2")
                 }.accessibilityIdentifier("saved-workers")
             }
@@ -88,20 +88,23 @@ struct Channels: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    SidebarSettings(showAccounts: showAccounts)
-                } label: {
+                NavigationLink(value: Destination.settings) {
                     Label("Settings", systemImage: "gearshape")
                 }.accessibilityIdentifier("settings")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New channel", systemImage: "square.and.pencil") { creating = true }
+                Button("New channel", systemImage: "square.and.pencil") { path.append(.newChannel) }
             }
         }
-        .navigationDestination(isPresented: $creating) {
-            NewChannel {
-                creating = false
-                openChannel(store.channel.id)
+        .navigationDestination(for: Destination.self) { destination in
+            switch destination {
+            case .settings: SidebarSettings(showAccounts: showAccounts)
+            case .savedWorkers: SavedWorkers(open: openAttention)
+            case .newChannel:
+                NewChannel {
+                    path.removeAll()
+                    openChannel(store.channel.id)
+                }
             }
         }
     }

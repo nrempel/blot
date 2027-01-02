@@ -11,6 +11,7 @@ struct Conversation: View {
     @StateObject var dictation = Dictation.app()
     @State private var columnVisibility = NavigationSplitViewVisibility.detailOnly
     @State private var compactColumn = NavigationSplitViewColumn.detail
+    @State private var sidebarPath: [Channels.Destination] = []
     @State private var attentionTarget: AttentionItem.Target?
     @State private var hasAlternateAccount = false
     @State var timing: CheckTiming?
@@ -85,9 +86,9 @@ struct Conversation: View {
                     NavigationSplitView(
                         columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn
                     ) {
-                        NavigationStack {
+                        NavigationStack(path: $sidebarPath) {
                             Channels(
-                                attention: attention, now: now, openChannel: openChannel,
+                                path: $sidebarPath, attention: attention, now: now, openChannel: openChannel,
                                 openAttention: openAttention, showAccounts: { router.present(.accounts) })
                         }
                     } detail: {
@@ -490,6 +491,7 @@ struct Conversation: View {
                 if signedOut {
                     compactColumn = .detail
                     columnVisibility = .detailOnly
+                    sidebarPath.removeAll()
                     router.path = []
                     focused = false
                     router.dismiss { if case .signIn = $0 { false } else { true } }
@@ -610,6 +612,7 @@ struct Conversation: View {
         dismissChannelPresentations()
         router.dismiss { if case .accounts = $0 { true } else { false } }
         router.path = []
+        sidebarPath.removeAll()
         showSidebar(toggling: false)
     }
 
