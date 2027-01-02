@@ -210,15 +210,15 @@ final class BlotUITests: XCTestCase {
 
     #if targetEnvironment(simulator)
         @MainActor func testSyntheticVoiceConversation() {
-            let app = XCUIApplication()
-            app.launchArguments = [
-                "--tour", "--voice-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            ]
-            app.launch()
-            app.buttons["voice-mode"].tap()
+            let app = openVoice()
             XCTAssertTrue(app.staticTexts["Synthetic voice test"].waitForExistence(timeout: 5))
-            app.buttons["Start voice"].tap()
+            XCTAssertFalse(app.buttons["Start voice"].exists)
             let status = app.staticTexts["voice-status"]
+            XCTAssertEqual(status.label, "Listening")
+            app.buttons["Mute"].tap()
+            XCTAssertEqual(status.label, "Muted")
+            XCTAssertFalse(app.buttons["Send sample utterance"].exists)
+            app.buttons["Unmute"].tap()
             XCTAssertEqual(status.label, "Listening")
             app.buttons["Send sample utterance"].tap()
             XCTAssertTrue(app.buttons["Interrupt"].waitForExistence(timeout: 5))
@@ -229,9 +229,78 @@ final class BlotUITests: XCTestCase {
             add(speaking)
             app.buttons["Interrupt"].tap()
             XCTAssertEqual(status.label, "Listening")
-            app.buttons["Done"].tap()
+            app.buttons["End"].tap()
             XCTAssertTrue(
                 app.staticTexts["Test transcript: What should I review today?"].waitForExistence(timeout: 5))
+            app.buttons["voice-mode"].tap()
+            XCTAssertEqual(status.label, "Listening")
+            app.buttons["Show chat"].tap()
+            XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
+        }
+
+        @MainActor func testVoiceReviewPausesListening() {
+            let app = openVoice(["--voice-state", "review"])
+            XCTAssertEqual(app.staticTexts["voice-status"].label, "Paused")
+            XCTAssertFalse(app.buttons["Resume"].isEnabled)
+            XCTAssertFalse(app.buttons["Send sample utterance"].exists)
+            keep("voice-review", after: app.buttons["Review in chat"])
+            app.buttons["Review in chat"].tap()
+            XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["assignment"].waitForExistence(timeout: 5))
+        }
+
+        @MainActor func testVoiceVisualStates() {
+            for (name, state, extra) in [
+                ("listening-light", "listening", ["--voice-first-use", "-AppleInterfaceStyle", "Light"]),
+                ("thinking-light", "thinking", ["-AppleInterfaceStyle", "Light"]),
+                ("speaking-light", "speaking", ["-AppleInterfaceStyle", "Light"]),
+                ("paused-light", "paused", ["-AppleInterfaceStyle", "Light"]),
+                ("listening-dark", "listening", ["--dark-tour"]),
+                ("thinking-dark", "thinking", ["--dark-tour"]),
+                ("speaking-dark", "speaking", ["--dark-tour"]),
+                ("paused-dark", "paused", ["--dark-tour"]),
+                ("reduce-motion", "speaking", ["--voice-reduce-motion"]),
+                (
+                    "ax5", "speaking",
+                    ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+                ),
+            ] {
+                let app = openVoice(["--voice-state", state] + extra)
+                let status = app.staticTexts["voice-status"]
+                XCTAssertEqual(status.label, state.capitalized)
+                XCTAssertTrue(app.buttons["End"].isHittable)
+                if state == "speaking", name != "ax5" {
+                    XCTAssertTrue(app.buttons["Interrupt"].isHittable)
+                }
+                keep("voice-" + name, after: status)
+                if name == "ax5" {
+                    let interrupt = app.buttons["Interrupt"]
+                    for _ in 0..<5 where !interrupt.isHittable { app.swipeUp() }
+                    XCTAssertTrue(interrupt.isHittable)
+                    keep("voice-ax5-captions", after: interrupt)
+                }
+                if state == "paused" {
+                    app.buttons["Resume"].tap()
+                    XCTAssertEqual(status.label, "Listening")
+                }
+                app.buttons["End"].tap()
+                XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
+                app.terminate()
+            }
+        }
+
+        @MainActor private func openVoice(_ extra: [String] = []) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments =
+                [
+                    "--tour", "--voice-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                ] + extra
+            app.launch()
+            let voice = app.buttons["voice-mode"]
+            XCTAssertTrue(voice.waitForExistence(timeout: 10))
+            voice.tap()
+            XCTAssertTrue(app.staticTexts["voice-status"].waitForExistence(timeout: 5))
+            return app
         }
 
         @MainActor func testSyntheticContinuedProcessing() throws {

@@ -11,7 +11,7 @@
     @MainActor final class VoiceAudioController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         @Published private(set) var conversation = VoiceConversationEngine()
         @Published private(set) var preparing = false
-        private(set) var hasStarted = false
+        @Published private(set) var muted = false
 
         var onUtterance: ((String) -> (route: WorkerRoute, generation: UUID)?)?
         var onAvailability: (() -> VoicePauseReason?)?
@@ -29,11 +29,15 @@
         private var locale: Locale?
         private var format: AVAudioFormat?
         private var attempt = UUID()
+        private var captureID = UUID()
         private var tapped = false
+        private var outputTapped = false
         private var activeSession = false
         private var sampleMode = false
         private var interrupted = false
         private let lastVoiceActivity = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+        private let inputMeter = VoiceAudioMeter()
+        private let outputMeter = VoiceAudioMeter()
         private let audio = AVAudioEngine()
         private let player = AVAudioPlayerNode()
         private let synthesizer = AVSpeechSynthesizer()
@@ -54,7 +58,7 @@
         func enter(sampleMode: Bool, reason: VoicePauseReason?) {
             self.sampleMode = sampleMode
             conversation.enter(hasConsented: false, isSignedIn: reason != .signedOut, isPlanPaused: false)
-            if let reason { pause(reason) }
+            if let reason { pause(reason) } else { start() }
             guard !sampleMode else { return }
             let monitor = NWPathMonitor()
             self.monitor = monitor
@@ -71,7 +75,6 @@
 
         func start() {
             guard !preparing, !conversation.isActive else { return }
-            hasStarted = true
             if let reason = onAvailability?() {
                 pause(reason)
                 return
@@ -136,6 +139,7 @@
                     }
                     self.locale = locale
                     self.format = format
+                    monitorPlayback()
                     conversation.beginListening()
                     listen()
                 } catch {
@@ -147,56 +151,94 @@
         }
 
         private func listen() {
-            guard let locale, let format, conversation.isActive else { return }
+            guard let locale, let format, conversation.isActive, !muted else { return }
             let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
             let analyzer = SpeechAnalyzer(modules: [transcriber])
             self.analyzer = analyzer
             let stream = AsyncStream.makeStream(of: AnalyzerInput.self)
             input = stream.continuation
             lastVoiceActivity.withLock { $0 = nil }
-            let id = attempt
+            let id = captureID
             capture = Task {
                 do {
                     try await analyzer.prepareToAnalyze(in: format)
-                    guard attempt == id else { return }
+                    guard captureID == id else { return }
                     let lastVoiceActivity = lastVoiceActivity
+                    let inputMeter = inputMeter
                     try SpeechInput.tap(audio, as: format, into: stream.continuation) { buffer in
-                        if Self.hasVoiceActivity(buffer) { lastVoiceActivity.withLock { $0 = .now } }
+                        let rms = VoiceAudioMeter.rms(buffer)
+                        inputMeter.record(rms)
+                        if rms > 0.02 { lastVoiceActivity.withLock { $0 = .now } }
                     }
                     tapped = true
                     if !audio.isRunning { try audio.start() }
                     try await analyzer.start(inputSequence: stream.stream)
                     var finalized = [String]()
                     for try await result in transcriber.results {
-                        guard attempt == id else { return }
+                        guard captureID == id else { return }
                         let phrase = String(result.text.characters)
                         if result.isFinal { finalized.append(phrase) }
                         let words = result.isFinal ? finalized : finalized + [phrase]
                         let transcript = words.filter { !$0.isEmpty }.joined(separator: " ")
                         receive(transcript, analyzer: analyzer)
                     }
-                    guard attempt == id else { return }
+                    guard captureID == id else { return }
+                    stopInput()
                     silence?.cancel()
                     silence = nil
                     submit(finalized.filter { !$0.isEmpty }.joined(separator: " "))
                     listen()
                 } catch {
-                    if attempt == id {
-                        pause(.unavailable("On-device recognition stopped. Tap Resume to try again."))
+                    if captureID == id {
+                        pause(.unavailable("Speech recognition stopped."))
                     }
                 }
             }
         }
 
-        private nonisolated static func hasVoiceActivity(_ buffer: AVAudioPCMBuffer) -> Bool {
-            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return false }
-            var sum: Float = 0
-            let stride = buffer.stride
-            for i in 0..<Int(buffer.frameLength) {
-                let sample = samples[i * stride]
-                sum += sample * sample
+        private func monitorPlayback() {
+            let outputMeter = outputMeter
+            audio.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
+                outputMeter.record(VoiceAudioMeter.rms(buffer))
             }
-            return sum / Float(buffer.frameLength) > 0.0004
+            outputTapped = true
+        }
+
+        func level(at time: TimeInterval) -> Double {
+            switch conversation.state {
+            case .listening where !muted:
+                sampleMode ? 0.23 + 0.17 * sin(time * 6) : inputMeter.level
+            case .speaking:
+                sampleMode ? 0.52 + 0.30 * sin(time * 8) : outputMeter.level
+            default: 0
+            }
+        }
+
+        func toggleMute() {
+            guard conversation.isActive else { return }
+            muted.toggle()
+            if muted {
+                cancelCapture()
+                conversation.discardPartialTranscript()
+            } else if !sampleMode {
+                listen()
+            }
+        }
+
+        func preview(_ state: String?) {
+            guard sampleMode, conversation.state == .listening else { return }
+            let prompt = "Give me a moment to reset."
+            if state == "listening" {
+                conversation.receivePartialTranscript(prompt)
+            } else if state == "thinking" || state == "speaking" {
+                let id = UUID()
+                conversation.commitUserUtterance(prompt, turnID: id)
+                if state == "speaking" {
+                    _ = conversation.receiveAssistantDelta(
+                        "Of course. Take a breath. What’s one thing you’d like to make space for today?",
+                        turnID: id)
+                }
+            }
         }
 
         private func receive(_ text: String, analyzer: SpeechAnalyzer) {
@@ -204,7 +246,7 @@
             if conversation.state == .speaking || conversation.state == .thinking { interruptSpeech(text) }
             conversation.receivePartialTranscript(text)
             silence?.cancel()
-            let id = attempt
+            let id = captureID
             silence = Task {
                 do {
                     let quiet = Duration.milliseconds(950)
@@ -218,7 +260,7 @@
                     stopInput()
                     try await analyzer.finalizeAndFinishThroughEndOfInput()
                 } catch {
-                    if !Task.isCancelled, attempt == id {
+                    if !Task.isCancelled, captureID == id {
                         pause(.unavailable("Couldn’t finish recognizing this turn."))
                     }
                 }
@@ -235,7 +277,7 @@
             }
             guard let attempt = onUtterance?(text) else {
                 conversation.receivePartialTranscript(text)
-                pause(.unavailable("The message wasn’t sent. Return to the channel and try again."))
+                pause(.unavailable("Your message wasn’t sent."))
                 return
             }
             route = attempt.route
@@ -244,16 +286,20 @@
         }
 
         func sample() {
-            guard sampleMode, conversation.state == .listening else { return }
+            guard sampleMode, !muted, conversation.state == .listening else { return }
             submit("Test transcript: What should I review today?")
         }
 
         func update(_ worker: Worker?) {
             guard let route, conversation.turnID == route.turn, let worker, worker.generation == generation
             else { return }
+            if let reason = onAvailability?() {
+                pause(reason)
+                return
+            }
             guard let sentences = conversation.receiveAssistantSnapshot(worker.answer, turnID: route.turn)
             else {
-                pause(.unavailable("The answer changed. Read it in the channel."))
+                pause(.unavailable("The reply changed."))
                 return
             }
             enqueue(sentences)
@@ -378,7 +424,7 @@
 
         func end() {
             conversation.end()
-            hasStarted = false
+            muted = false
             stopAudio()
             monitor?.cancel()
             monitor = nil
@@ -407,6 +453,19 @@
             synthesis = nil
             synthesizer.stopSpeaking(at: .immediate)
             player.stop()
+            outputMeter.reset()
+        }
+
+        private func cancelCapture() {
+            captureID = UUID()
+            silence?.cancel()
+            silence = nil
+            stopInput()
+            capture?.cancel()
+            capture = nil
+            if let analyzer { Task { await analyzer.cancelAndFinishNow() } }
+            analyzer = nil
+            inputMeter.reset()
         }
 
         private func stopAudio() {
@@ -416,13 +475,11 @@
             generation = nil
             startup?.cancel()
             startup = nil
-            silence?.cancel()
-            silence = nil
-            stopInput()
-            capture?.cancel()
-            capture = nil
-            if let analyzer { Task { await analyzer.cancelAndFinishNow() } }
-            analyzer = nil
+            cancelCapture()
+            if outputTapped {
+                audio.mainMixerNode.removeTap(onBus: 0)
+                outputTapped = false
+            }
             stopPlayback()
             audio.stop()
             if activeSession {
@@ -432,7 +489,49 @@
         }
     }
 
+    private final class VoiceAudioMeter: Sendable {
+        private let sample = OSAllocatedUnfairLock<(level: Double, time: ContinuousClock.Instant)>(
+            initialState: (0, .now))
+
+        static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
+            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+            let stride = buffer.stride
+            var sum: Float = 0
+            for index in 0..<Int(buffer.frameLength) {
+                let value = samples[index * stride]
+                sum += value * value
+            }
+            return sqrt(sum / Float(buffer.frameLength))
+        }
+
+        func record(_ rms: Float) {
+            let target = min(1, max(0, Double(rms) - 0.008) * 6)
+            sample.withLock {
+                $0 = ($0.level + (target - $0.level) * (target > $0.level ? 0.65 : 0.22), .now)
+            }
+        }
+
+        var level: Double {
+            sample.withLock {
+                let age = $0.time.duration(to: .now).components
+                let seconds = Double(age.seconds) + Double(age.attoseconds) / 1e18
+                return $0.level * exp(-8 * max(0, seconds - 0.05))
+            }
+        }
+
+        func reset() { sample.withLock { $0 = (0, .now) } }
+    }
+
     extension VoicePauseReason: Error {}
+
+    extension Conversation {
+        @ViewBuilder func coverContent(_ cover: FullScreenCover) -> some View {
+            switch cover {
+            case .camera: cameraCover
+            case .voice(let id): VoiceConversationSheet(channelID: id)
+            }
+        }
+    }
 
     @available(iOS 26.0, *)
     struct VoiceConversationSheet: View {
@@ -441,67 +540,119 @@
         @Environment(\.dismiss) private var dismiss
         @Environment(\.scenePhase) private var phase
         @Environment(\.openURL) private var openURL
+        @Environment(\.dynamicTypeSize) private var typeSize
+        @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+        @Environment(\.inkContrast) private var contrast
+        @Environment(\.inkReduceMotion) private var reduceMotion
+        @Environment(\.inkReduceTransparency) private var reduceTransparency
+        @AppStorage("hasSeenVoicePrivacy") private var hasSeenPrivacy = false
         @StateObject private var audio = VoiceAudioController()
+        @State private var showsPrivacy = false
 
-        static var synthetic: Bool {
-            #if DEBUG && targetEnvironment(simulator)
-                ProcessInfo.processInfo.arguments.contains("--tour")
-                    && ProcessInfo.processInfo.arguments.contains("--voice-tour")
-            #else
-                false
-            #endif
+        static var synthetic: Bool { VoiceTour.enabled }
+
+        private var stillOrb: Bool {
+            reduceMotion
+                || (Self.synthetic && ProcessInfo.processInfo.arguments.contains("--voice-reduce-motion"))
+        }
+
+        private static func reviewReason(in store: Store) -> VoicePauseReason? {
+            if VoiceSafetyPolicy.requiresOnScreenReview(in: store.channel)
+                || store.pendingReview != nil || store.draftReview != nil || store.direction != nil
+            {
+                return .reviewRequired
+            }
+            return store.voicePause
         }
 
         private var reason: VoicePauseReason? {
             if store.channel.id != channelID || phase == .background { return .interrupted }
-            return store.voicePause
+            return Self.reviewReason(in: store)
         }
 
         private var worker: Worker? { audio.route?.resolve(in: store.channel) }
+        private var state: VoiceState { audio.conversation.state }
 
         var body: some View {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if Self.synthetic { Text("Synthetic voice test").font(.footnote) }
-                        Text(store.channel.name).font(.subheadline).foregroundStyle(.secondary)
-                        status
-                        controls
-                        if VoiceSafetyPolicy.requiresOnScreenReview(in: store.channel) {
-                            Text("A decision needs you. Close voice mode to review it on screen.")
-                                .font(.subheadline)
+            VStack(spacing: 0) {
+                GeometryReader { geometry in
+                    let diameter = max(
+                        0,
+                        min(
+                            typeSize.isAccessibilitySize ? 156 : 286,
+                            geometry.size.width - 48, max(150, geometry.size.height - 350)))
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            header
+                            Spacer(minLength: 4)
+                            VoiceOrb(
+                                mode: orbMode, reduceMotion: stillOrb,
+                                highContrast: contrast == .increased, level: audio.level(at:)
+                            )
+                            .frame(width: diameter, height: diameter)
+                            .contentShape(Circle())
+                            .onTapGesture {
+                                if canInterrupt {
+                                    audio.interruptSpeech()
+                                } else if canResume {
+                                    audio.start()
+                                }
+                            }
+                            .accessibilityHidden(true)
+                            status
+                            captions
+                            Spacer(minLength: 4)
                         }
-                        if !audio.conversation.partialTranscript.isEmpty {
-                            LabeledContent("You", value: audio.conversation.partialTranscript)
-                        }
-                        if !audio.conversation.latestReply.isEmpty {
-                            LabeledContent("Blot", value: audio.conversation.latestReply)
-                        }
+                        .frame(maxWidth: 540)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 12)
+                        .frame(minHeight: geometry.size.height)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(24)
+                    .clipped()
                 }
-                .navigationTitle("Voice conversation")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
+                controls
             }
+            .background(InkColor.paper.ignoresSafeArea())
             .onAppear {
+                if Self.synthetic {
+                    showsPrivacy = ProcessInfo.processInfo.arguments.contains("--voice-first-use")
+                } else if !hasSeenPrivacy, reason == nil {
+                    showsPrivacy = true
+                    hasSeenPrivacy = true
+                }
                 audio.onAvailability = { [weak store] in
                     guard let store, store.channel.id == channelID, !store.wasInBackground else {
                         return .interrupted
                     }
-                    return store.voicePause
+                    return Self.reviewReason(in: store)
                 }
                 audio.onUtterance = { [weak store] text in store?.sendVoice(text, in: channelID) }
                 audio.onInterrupt = { [weak store] route, generation in
                     store?.interruptVoice(route, generation: generation)
                 }
-                audio.enter(sampleMode: Self.synthetic, reason: reason)
+                let entry = reason ?? (VoiceTour.state == "paused" ? .interrupted : nil)
+                audio.enter(sampleMode: Self.synthetic, reason: entry)
+                audio.preview(VoiceTour.state)
             }
             .onDisappear { audio.end() }
             .onChange(of: worker, initial: true) { _, worker in audio.update(worker) }
             .onChange(of: reason) { _, reason in
-                if let reason, audio.conversation.isActive || audio.preparing { audio.pause(reason) }
+                if let reason { audio.pause(reason) }
+            }
+            .onChange(of: statusText) { _, status in
+                if voiceOver, state != .idle || audio.preparing {
+                    AccessibilityNotification.Announcement(status).post()
+                }
+            }
+            .sensoryFeedback(trigger: state) { _, next in
+                switch next {
+                case .listening, .thinking, .speaking, .paused: .impact(weight: .light, intensity: 0.55)
+                default: nil
+                }
+            }
+            .sensoryFeedback(trigger: audio.muted) { _, _ in
+                state == .idle ? nil : .selection
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
@@ -523,67 +674,280 @@
             }
         }
 
+        private var header: some View {
+            let layout =
+                typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout())
+            return layout {
+                Text(store.channel.name).font(.inkStatus).foregroundStyle(InkColor.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .center : .leading)
+                Button("Show chat") { close() }.font(.inkStatus).foregroundStyle(InkColor.primary)
+                    .padding(.horizontal, 4)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .padding(.top, 4)
+        }
+
         private var status: some View {
-            Text(statusText).font(.title2).accessibilityAddTraits(.isHeader).accessibilityIdentifier(
-                "voice-status")
+            Text(statusText).font(.inkDisplay).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("voice-status")
         }
 
         private var statusText: String {
-            if audio.preparing { return "Preparing on-device voice" }
-            switch audio.conversation.state {
-            case .idle, .consent: return "Talk with Blot"
-            case .listening: return "Listening"
+            if audio.preparing { return "Preparing" }
+            switch state {
+            case .idle, .consent: return "Preparing"
+            case .listening: return audio.muted ? "Muted" : "Listening"
             case .thinking: return "Thinking"
             case .speaking: return "Speaking"
             case .paused: return "Paused"
             }
         }
 
-        @ViewBuilder private var controls: some View {
-            switch audio.conversation.state {
-            case .consent:
-                disclosure
-            case .paused(let pause):
-                Text(pause.message)
-                if case .permissionDenied(let canOpenSettings) = pause, canOpenSettings {
-                    Button("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }
-                }
-                if audio.hasStarted {
-                    Button("Resume") { audio.start() }.disabled(reason != nil || audio.preparing)
-                } else if reason == nil {
-                    disclosure
-                }
-            case .listening:
-                if Self.synthetic { Button("Send sample utterance") { audio.sample() } }
-            case .thinking, .speaking:
-                Button("Interrupt") { audio.interruptSpeech() }.buttonStyle(.bordered)
-            case .idle: EmptyView()
+        private var orbMode: VoiceOrb.Mode {
+            switch state {
+            case .thinking, .idle, .consent: .thinking
+            case .listening: audio.muted ? .still : .listening
+            case .speaking: .speaking
+            case .paused: audio.preparing ? .thinking : .still
             }
         }
 
-        private var disclosure: some View {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(
-                    "Blot uses your microphone only during voice mode. Audio stays on this iPhone. Recognized text is sent with normal channel context using your ChatGPT plan; the transcript and replies stay in the channel. Approvals require a tap on screen."
-                )
-                Button("Start voice") { audio.start() }.buttonStyle(.borderedProminent).disabled(
-                    audio.preparing)
+        private var canInterrupt: Bool { state == .thinking || state == .speaking }
+
+        private var canResume: Bool {
+            if case .paused(.permissionDenied(true)) = state, SpeechInput.access != .granted { return false }
+            if case .paused = state { return reason == nil && !audio.preparing }
+            return false
+        }
+
+        private var captions: some View {
+            VStack(spacing: 12) {
+                if Self.synthetic {
+                    Text("Synthetic voice test").font(.inkMeta).foregroundStyle(InkColor.secondary)
+                }
+                if showsPrivacy {
+                    DisclosureGroup {
+                        Text("No recordings are saved. Transcripts stay in this channel.")
+                    } label: {
+                        Text("Audio stays here. Text uses your ChatGPT plan.")
+                    }
+                    .font(.footnote).foregroundStyle(InkColor.secondary)
+                }
+                if case .paused(let pause) = state {
+                    Text(pause.message).font(.inkBody)
+                    if pause == .reviewRequired, reason == .reviewRequired {
+                        Button("Review in chat") { close() }.buttonStyle(InkPrimaryButtonStyle())
+                    }
+                    if case .permissionDenied(true) = pause {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
+                let voice = audio.conversation
+                let utterance =
+                    voice.partialTranscript.isEmpty ? voice.latestUtterance : voice.partialTranscript
+                if !utterance.isEmpty { caption("You", text: utterance, mutedInk: true) }
+                if !voice.latestReply.isEmpty { caption("Blot", text: voice.latestReply, mutedInk: false) }
+                if canInterrupt {
+                    Button("Interrupt") { audio.interruptSpeech() }
+                        .font(.inkStatus).frame(minHeight: 44)
+                } else if Self.synthetic, state == .listening, !audio.muted {
+                    Button("Send sample utterance") { audio.sample() }
+                        .font(.inkStatus).frame(minHeight: 44)
+                }
             }
+            .multilineTextAlignment(.center)
+            .tint(InkColor.primary)
+            .frame(maxWidth: 420)
+        }
+
+        private func caption(_ speaker: String, text: String, mutedInk: Bool) -> some View {
+            VStack(spacing: 4) {
+                Text(speaker).font(.inkStatus).foregroundStyle(InkColor.secondary)
+                Text(text).font(.inkBody).foregroundStyle(mutedInk ? InkColor.secondary : InkColor.primary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+
+        private var controls: some View {
+            InkGlassContainer(spacing: 24) {
+                HStack(alignment: .top, spacing: 24) {
+                    if case .paused = state {
+                        control("Resume", symbol: "play.fill", hint: "Resume voice") { audio.start() }
+                            .disabled(!canResume)
+                    } else {
+                        control(
+                            audio.muted ? "Unmute" : "Mute",
+                            symbol: audio.muted ? "mic.slash.fill" : "mic.fill",
+                            hint: audio.muted ? "Turn your microphone back on" : "Turn your microphone off"
+                        ) { audio.toggleMute() }
+                        .disabled(!audio.conversation.isActive)
+                    }
+                    control("End", symbol: "xmark", hint: "End voice and return to chat") { close() }
+                }
+                .padding(.horizontal, 20)
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+        }
+
+        private func control(
+            _ label: String, symbol: String, hint: String, action: @escaping () -> Void
+        ) -> some View {
+            Button(action: action) {
+                VStack(spacing: 6) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 23, weight: .semibold))
+                        .frame(width: 66, height: 66)
+                        .modifier(VoiceControlGlass(reduceTransparency: reduceTransparency))
+                    Text(label).font(.inkStatus).multilineTextAlignment(.center)
+                }
+                .frame(minWidth: 66)
+                .foregroundStyle(InkColor.primary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(label)
+            .accessibilityHint(hint)
+        }
+
+        private func close() {
+            audio.end()
+            dismiss()
+        }
+    }
+
+    private struct VoiceControlGlass: ViewModifier {
+        let reduceTransparency: Bool
+
+        func body(content: Content) -> some View {
+            if reduceTransparency {
+                content.inkGlass(in: Circle())
+            } else {
+                content.glassEffect(.regular.interactive(), in: .circle)
+            }
+        }
+    }
+
+    private struct VoiceOrb: View {
+        enum Mode: Equatable {
+            case listening, thinking, speaking, still
+
+            var scale: Double {
+                switch self {
+                case .listening: 0.93
+                case .thinking: 0.86
+                case .speaking: 1
+                case .still: 0.82
+                }
+            }
+        }
+
+        let mode: Mode
+        let reduceMotion: Bool
+        let highContrast: Bool
+        let level: (TimeInterval) -> Double
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || mode == .still)) {
+                timeline in
+                let time = reduceMotion || mode == .still ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                let energy = reduceMotion ? 0 : level(time)
+                Canvas { context, size in
+                    draw(context, size: size, time: time, energy: energy)
+                }
+            }
+            .padding(11)
+            .inkGlass(in: Circle())
+            .scaleEffect(mode.scale)
+            .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.78), value: mode)
+        }
+
+        private func draw(_ context: GraphicsContext, size: CGSize, time: Double, energy: Double) {
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) * (0.35 + 0.042 * energy)
+            let dark = scheme == .dark
+            let drift = sin(time * (mode == .thinking ? 1.6 : 2.1))
+            let ink = Color(white: dark ? 0.78 : 0.11)
+            let edge = Color(white: dark ? 0.28 : 0.035)
+            let halo = Path(ellipseIn: bounds(center, radius: radius * 1.37))
+            context.fill(
+                halo,
+                with: .radialGradient(
+                    Gradient(colors: [InkColor.primary.opacity(dark ? 0.26 : 0.20), .clear]),
+                    center: center, startRadius: radius * 0.7, endRadius: radius * 1.37))
+            for index in 0..<2 {
+                let ring = radius * (1.12 + Double(index) * 0.15 + energy * 0.07)
+                context.stroke(
+                    Path(ellipseIn: bounds(center, radius: ring)),
+                    with: .color(InkColor.primary.opacity(highContrast ? 0.83 : (index == 0 ? 0.26 : 0.12))),
+                    lineWidth: highContrast ? 2 : 1)
+            }
+
+            let globe = Path(ellipseIn: bounds(center, radius: radius))
+            context.fill(
+                globe,
+                with: .radialGradient(
+                    Gradient(colors: [ink, edge]),
+                    center: CGPoint(x: center.x - radius * 0.5, y: center.y - radius * 0.7),
+                    startRadius: 0, endRadius: radius * 1.65))
+            var liquid = context
+            liquid.clip(to: globe)
+            for index in 0..<3 {
+                let offset = Double(index) - 1
+                let y = center.y + radius * (0.1 + offset * 0.22)
+                let amplitude = radius * (0.36 + energy * 0.30)
+                let bend = radius * (0.28 * drift + offset * 0.16)
+                let left = center.x - radius
+                let right = center.x + radius
+                var ribbon = Path()
+                ribbon.move(to: CGPoint(x: left, y: y + amplitude * 0.5))
+                ribbon.addCurve(
+                    to: CGPoint(x: right, y: y - amplitude * 0.5),
+                    control1: CGPoint(x: center.x - radius * 0.22, y: y - amplitude - bend),
+                    control2: CGPoint(x: center.x + radius * 0.24, y: y + amplitude - bend))
+                ribbon.addCurve(
+                    to: CGPoint(x: left, y: y + amplitude * 0.5),
+                    control1: CGPoint(x: center.x + radius * 0.50, y: y + amplitude * 1.46),
+                    control2: CGPoint(x: center.x - radius * 0.28, y: y - amplitude * 0.44))
+                ribbon.closeSubpath()
+                liquid.fill(
+                    ribbon,
+                    with: .linearGradient(
+                        Gradient(colors: [.white.opacity(dark ? 0.43 : 0.57), .white.opacity(0.04)]),
+                        startPoint: CGPoint(x: center.x - radius * 0.68, y: y - amplitude),
+                        endPoint: CGPoint(x: center.x + radius * 0.78, y: y + amplitude)))
+            }
+            context.stroke(
+                globe,
+                with: .linearGradient(
+                    Gradient(colors: [.white.opacity(0.68), InkColor.primary.opacity(0.22)]),
+                    startPoint: CGPoint(x: center.x - radius, y: center.y - radius),
+                    endPoint: CGPoint(x: center.x + radius, y: center.y + radius)),
+                lineWidth: highContrast ? 2 : 1)
+        }
+
+        private func bounds(_ center: CGPoint, radius: Double) -> CGRect {
+            CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
         }
     }
 
     extension VoicePauseReason {
         fileprivate var message: String {
             switch self {
-            case .interrupted: return "Audio was interrupted or Blot left the foreground. Resume when ready."
-            case .routeChanged: return "Your audio device changed. Resume to use the new route."
-            case .offline: return "Reconnect to the internet to use your ChatGPT plan."
+            case .interrupted: return "Voice was interrupted."
+            case .routeChanged: return "Your audio device changed."
+            case .offline: return "Reconnect to use your ChatGPT plan."
             case .permissionDenied: return "Allow microphone access in Settings to use voice."
             case .unavailable(let detail): return detail
             case .signedOut: return "Sign in with ChatGPT and allow plan use to start voice."
-            case .planPaused: return "Voice is paused until your ChatGPT plan is available again."
+            case .planPaused: return "Your ChatGPT plan is unavailable."
+            case .reviewRequired: return "A decision needs you."
             }
         }
     }

@@ -224,7 +224,9 @@ Speak, then tap the stop button. Your words follow anything already in the draft
 
 Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied the microphone, Blot links to Settings and leaves the draft alone.
 
-The waveform beside the microphone starts a voice conversation instead, which sends what you say. It’s hidden while you dictate.
+The waveform beside the microphone starts a full-screen voice conversation instead. Once you allow the microphone, Blot listens right away. The orb and live captions show when Blot is listening, thinking or speaking. Use **Mute** to turn off the microphone without ending the conversation, **Interrupt** to stop a reply, or **End** or **Show chat** to return to the channel. The text of what you said and Blot's reply stay there. Voice pauses if a decision needs you; choose **Review in chat** to review it on screen.
+
+The waveform is hidden while you dictate.
 
 Dictation uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
 

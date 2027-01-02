@@ -190,7 +190,7 @@ for surface_name, (pattern, budget) in surface.items():
 conversation = "".join(text for source, text in app.items()
                        if re.search(r"(?:struct|extension) Conversation\b", text))
 assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
-assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Present full-screen covers through Router"
 # Budget leading-dot modifier continuations in each launch-time Conversation chain.
 conversation_source = app[Path("Blot/Conversation.swift")]
 for member, budgets in (

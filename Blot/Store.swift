@@ -2834,6 +2834,7 @@ final class Store: ObservableObject {
         }
 
         static var example: Workspace {
+            if let voice = VoiceTour.workspace { return voice }
             #if os(iOS)
                 if ProcessInfo.processInfo.arguments.contains("--investigation-tour") {
                     return investigationExample

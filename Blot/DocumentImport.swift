@@ -428,6 +428,32 @@ struct CameraImage: Codable, Equatable, Sendable {
         }
     }
 
+    extension Conversation {
+        var cameraCover: some View {
+            CameraCapture { bytes in
+                router.camera = false
+                guard let id = selectionID else { return }
+                selectionID = nil
+                guard let bytes else {
+                    store.cancelFileSelection(id)
+                    return
+                }
+                Task {
+                    if await store.attachFile(id, read: { try await CameraImage.passage(from: bytes) }) {
+                        if channel.passage != nil { router.present(.attachment) }
+                    }
+                }
+            }
+            .ignoresSafeArea()
+            .onDisappear {
+                if let id = selectionID {
+                    selectionID = nil
+                    store.cancelFileSelection(id)
+                }
+            }
+        }
+    }
+
     struct CameraCapture: UIViewControllerRepresentable {
         let finish: @MainActor (Data?) -> Void
 

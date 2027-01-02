@@ -27,11 +27,14 @@ import Foundation
 
     let turn = UUID()
     engine.commitUserUtterance(" \n", turnID: turn)
-    assert(engine.turnID == nil)
+    assert(engine.turnID == nil && engine.latestUtterance.isEmpty)
     engine.receivePartialTranscript("Tell me")
     assert(engine.partialTranscript == "Tell me")
+    engine.discardPartialTranscript()
+    assert(engine.partialTranscript.isEmpty && engine.state == .listening)
     engine.commitUserUtterance("Tell me a joke.", turnID: turn)
     assert(engine.state == .thinking && engine.partialTranscript.isEmpty)
+    assert(engine.latestUtterance == "Tell me a joke.")
     assert(engine.receiveAssistantDelta("First.", turnID: turn).isEmpty)
     assert(engine.receiveAssistantDelta(" And more", turnID: turn) == ["First."])
     assert(engine.state == .speaking && engine.latestReply == "First. And more")
@@ -70,6 +73,7 @@ import Foundation
     assert(engine.state == .paused(.permissionDenied(canOpenSettings: true)))
     engine.end()
     assert(engine.state == .idle && engine.partialTranscript.isEmpty && engine.latestReply.isEmpty)
+    assert(engine.latestUtterance.isEmpty)
 
     var channel = Channel(name: "Voice")
     channel.draft = "Keep this typed draft."

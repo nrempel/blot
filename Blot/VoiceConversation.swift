@@ -9,12 +9,42 @@ enum VoicePauseReason: Equatable {
     case interrupted, routeChanged, offline
     case permissionDenied(canOpenSettings: Bool)
     case unavailable(String)
-    case signedOut, planPaused
+    case signedOut, planPaused, reviewRequired
 }
 
 enum VoiceSafetyPolicy {
     static func requiresOnScreenReview(in channel: Channel) -> Bool {
         channel.turns.contains { $0.needsDecision != nil }
+    }
+}
+
+enum VoiceTour {
+    static var enabled: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+            let arguments = ProcessInfo.processInfo.arguments
+            return arguments.contains("--tour") && arguments.contains("--voice-tour")
+        #else
+            false
+        #endif
+    }
+
+    static var state: String? {
+        guard enabled else { return nil }
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--voice-state") else { return nil }
+        return arguments.dropFirst(index + 1).first
+    }
+
+    static var workspace: Workspace? {
+        guard enabled, !ProcessInfo.processInfo.arguments.contains("--dictation-tour") else { return nil }
+        var channel = Channel(name: "General")
+        if state == "review" {
+            let prompt = "Review this fictional request."
+            let worker = Worker(
+                title: "Sample decision", instructions: [prompt], phase: .blocked, note: "Approval needed")
+            channel.turns = [Turn(prompt: prompt, workers: [worker])]
+        }
+        return Workspace(channel)
     }
 }
 
@@ -74,6 +104,7 @@ struct VoiceSentenceBuffer {
 struct VoiceConversationEngine {
     private(set) var state = VoiceState.idle
     private(set) var partialTranscript = ""
+    private(set) var latestUtterance = ""
     private(set) var latestReply = ""
     private(set) var turnID: UUID?
     private var sentences = VoiceSentenceBuffer()
@@ -107,12 +138,15 @@ struct VoiceConversationEngine {
             return
         }
         self.turnID = turnID
+        latestUtterance = text
         partialTranscript = ""
         latestReply = ""
         sentences.reset()
         responseFinished = false
         state = .thinking
     }
+
+    mutating func discardPartialTranscript() { partialTranscript = "" }
 
     mutating func receiveAssistantDelta(_ text: String, turnID: UUID) -> [String] {
         guard self.turnID == turnID, !responseFinished else { return [] }
