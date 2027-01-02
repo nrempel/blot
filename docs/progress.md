@@ -2867,3 +2867,30 @@ Bugs:
 5. **The Connections and context menu still opens with New channel from draft out of view.** `Blot/Composer.swift` lines 125 and 155. Screenshot: `.build/pass5/manual/menu-before-after.png`.
 
 Still unverified: everything listed under the earlier passes, plus reminder and alert delivery, quiet-hour deferral, any Gmail read, and a routine run started from Shortcuts.
+
+## Full Simulator end-to-end pass (ba9d8e6)
+
+Retested `main` at `ba9d8e6` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used signed Debug and Release builds on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server, loopback Agents test server or `--tour`). No live OpenAI API call and no credentials. No app code changed. File and line references are as of `ba9d8e6`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **2 of 8**, the same six failures as `88d7d11` and `a6310da` |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** |
+| `BlotUITests/BlotUITests` | | Stopped after the first 7: 1 passed, 6 failed |
+| Idle CPU after #118: signed out, fake-server empty, after a completed answer | real app, fixture | Pass, 0% |
+| Idle CPU after #118: `--tour` untouched; fake-server conversation after **Stop** | fixture | **Fail, 98 to 114%**, unchanged by #118 |
+| Release build (#111): plain launch, and `--tour` (ignored in Release, shows the sign-in gate) | real app | Pass, 0% idle |
+| Release build with the tour fixture compiled in | fixture | Launches; **100% idle CPU**, so the spin is not a Debug artifact |
+| Always keep going (#113): off by default, persists across relaunch; light, dark, largest text | real settings | Pass |
+| Keep going when I close Blot (#113): consent shows task, recipient, API project, who pays, spend limit, read-only boundary | real UI, loopback Agents test server | Pass; no hosted task started |
+| Backgrounding mid-answer (#112): Home, wait, return | fixture | Pass for recovery: partial answer kept, `Needs you · Paused in background`, Review retry, no automatic retry. iOS continued-processing scheduling and handoff not verified |
+| Long transcript (#118), 500-turn fixture | fixture | Partial (bug 1) |
+| Sign-in identifier, Shortcuts tiles, document restore diff, draft menu | | Still failing as recorded for `a6310da`; Shortcuts tiles also fail after reinstall and Simulator reboot |
+
+Bugs new in this pass (the five recorded for `a6310da` all remain):
+
+1. **Show earlier messages does not hold an earlier page in a long transcript.** Open the 500-turn archive fixture, scroll to the top of the loaded window (turns 461 and 462 and **Show earlier messages**), tap it: the view shows turn 500 again rather than a stable earlier page. No data loss was shown; turn 1 and the pages between were not reached. Likely scroll anchoring in `Blot/Conversation.swift` lines 1095 and 1117 to 1168 and `Blot/TranscriptWindow.swift` line 21. Screenshots: `.build/pass6/manual/17-change500.png`, `.build/pass6/manual/18-first-window.png`.
+
+Idle CPU evidence for this revision: `.build/pass6/cpu.txt`, `.build/pass6/debug-tour.sample`, `.build/pass6/fake-stop.sample`, `.build/pass6/release-tour.sample`; screenshots `.build/pass6/manual/02-debug-tour.png`, `.build/pass6/manual/05-stop.png`. Tour frames seen: `Blot/Assignment.swift` lines 30, 75 and 322.
+
+Still unverified: everything listed under the earlier passes, plus continued processing and its Live Activity on a device, the handoff to a hosted task, the Gmail read receipt (#117), and typing latency in a long transcript with Needs-you items.
