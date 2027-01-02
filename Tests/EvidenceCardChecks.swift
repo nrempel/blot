@@ -22,6 +22,14 @@ enum EvidenceCardChecks {
             phase: .paused, fact: "Waiting for the device", lastConfirmed: nil, now: now, hasEvidence: false)
         assert(waiting.statusLine == "Paused · Waiting for the device")
         assert(waiting.age == nil)
+        var permission = Worker(
+            title: "Read a page", instructions: [prompt], pageRequest: "example.org", phase: .paused,
+            answer: "Partial finding")
+        assert(WorkStatus(worker: permission, now: now).word == .needsYou)
+        permission.phase = .partial
+        assert(WorkStatus(worker: permission, now: now).word == .ready)
+        permission.phase = .finished
+        assert(WorkStatus(worker: permission, now: now).word == .ready)
         assert(
             WorkStatus(
                 worker: Worker(title: "Paused worker", instructions: [prompt], phase: .paused),

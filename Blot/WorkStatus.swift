@@ -78,9 +78,12 @@ struct WorkStatus: Equatable {
         } else {
             fact = worker.note
         }
+        let hasPendingChoice =
+            (worker.phase == .blocked || worker.phase == .paused)
+            && (worker.pendingTool != nil || worker.pageRequest != nil)
         self = Self.resolve(
             phase: phase, fact: fact, lastConfirmed: worker.updated, now: now, hasEvidence: hasContent,
-            needsChoice: worker.pendingTool != nil || worker.pageRequest != nil
+            needsChoice: hasPendingChoice
                 || (worker.phase == .paused && canRecover && worker.canRetry)
                 || (failed && worker.retryable == true),
             failed: failed, isStopping: isStopping)
