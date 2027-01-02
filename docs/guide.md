@@ -155,10 +155,10 @@ A revision stops receiving the old answer on this iPhone. Open the worker thread
 
 **If more text arrives during review**, choose **Include newer text** to update just that task’s answer. Read the excerpt before sending. For answers longer than 6,000 characters, **Part to use** starts at **Beginning**. Choose **End** to continue from the last lines. Expand **Review text** to see exactly which part will go with your reply. New text stays out until you refresh. If you send without refreshing, expand **Text that arrived after review** in the thread to read what stayed behind. Retrying keeps that text out. Choose the beginning or end again on a retry. For a comparison, choose **Review newer text** and then turn on **Include previous response** if you want to share that version. Refreshing clears that switch. Your other context choices stay in place. If the task finishes, you can cancel to read the completed answer or send a new request. The original stays in the thread.
 
-To get one private notification while working in another channel, expand a running assignment and choose **Alert me in other channels**.
+To get one private notification while working in another channel, expand a running assignment and choose **Alert me for this assignment**. If you see **Alerts** instead, choose a notification level there first.
 
-- **Only if needed** alerts you as soon as a worker gets blocked or returns a partial answer. Other workers keep going. If everything succeeds, Blot stays quiet.
-- **When all finish** waits until the last worker finishes. Tapping the banner opens a blocked worker first, then a partial result, or the primary answer if both succeeded.
+- **When it needs me** alerts you as soon as a worker gets blocked or returns a partial answer. Other workers keep going. If everything succeeds, Blot stays quiet.
+- **When something changes** waits until the last worker finishes. Tapping the banner opens a blocked worker first, then a partial result, or the primary answer if both succeeded.
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
