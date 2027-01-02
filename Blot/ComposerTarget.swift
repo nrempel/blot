@@ -44,7 +44,7 @@ extension Channel {
     }
 
     mutating func pasteLink(_ link: String) {
-        draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + link + " "
+        draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + link
     }
 
     var composerSendLabel: String {

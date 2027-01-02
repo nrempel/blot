@@ -31,10 +31,12 @@ import Foundation
         }
         var room = Channel(name: "Lisbon trip")
         room.pasteLink("https://example.com/a")
-        assert(room.draft == "https://example.com/a ")
+        assert(room.draft == "https://example.com/a")
         room.draft = "Is this open on Sunday?"
         room.pasteLink("https://example.com/a")
-        assert(room.draft == "Is this open on Sunday? https://example.com/a ")
+        assert(room.draft == "Is this open on Sunday? https://example.com/a")
+        room.pasteLink("https://example.com/b")
+        assert(room.draft == "Is this open on Sunday? https://example.com/a https://example.com/b")
         assert(Documentation.linked(in: "See (https://developers.openai.com/api/docs), please"))
         assert(Documentation.linked(in: "https://platform.openai.com/docs/guides?lang=swift#example"))
         assert(!Documentation.linked(in: "See https://example.com/developers.openai.com and openai docs"))
