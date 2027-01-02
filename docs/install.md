@@ -29,18 +29,18 @@ Leave either unset and that feature stays off and hidden. `scripts/doctor.sh` re
 
 ### Optional: Microsoft 365 / Outlook
 
-Blot can read your Outlook calendar and mail, read-only, straight from your iPhone. The repository ships no Microsoft app registration, so a fresh build shows **Not configured in this build** under **Connections · Microsoft 365**. To enable it, register your own public client. It is free, needs no client secret and takes a few minutes:
+Blot can read your Outlook calendar and mail, read-only, straight from your iPhone. The repository ships no Microsoft app registration, so a fresh build leaves Microsoft 365 out of **Connections**; a Debug build says so in a footnote. To enable it, register your own public client. It is free, needs no client secret and takes a few minutes:
 
 1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) and open **App registrations → New registration**. Any name works. For **Supported account types** choose **Accounts in any organizational directory and personal Microsoft accounts**.
 2. Under **Authentication → Add a platform → iOS / macOS**, enter the `BLOT_BUNDLE_ID` from your `Config/Local.xcconfig`. Entra creates the redirect `msauth.<bundle ID>://auth`, which is the one Blot uses. Create no client secret; Blot is a [public client](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) and signs in with PKCE.
 3. Under **API permissions**, add the Microsoft Graph **delegated** permissions `Calendars.Read`, `Mail.Read`, `User.Read` and `offline_access`. Add nothing that writes.
 4. Copy the **Application (client) ID** into `Config/Local.xcconfig` as `BLOT_MS_CLIENT_ID = <your ID>` and rebuild. The ID is not a secret, but it is yours, so it stays out of Git.
 
-In Blot, open a channel’s settings and choose **Connect Microsoft account…**, or ask about your Outlook mail or calendar and accept the inline offer. Some work or school tenants require an administrator to approve the app first. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone; Microsoft gives public clients no way to revoke a token, so also remove the app under [My Apps](https://myapps.microsoft.com) (work or school) or [account consent](https://account.live.com/consent/Manage) (personal) to end access there. See [provider notes](providers.md#microsoft-365-calendar-and-mail).
+In Blot, open **Settings → Connections** or a channel’s **Channel options → Connections** and tap **Microsoft 365**, or ask about your Outlook mail or calendar and accept the inline offer. Some work or school tenants require an administrator to approve the app first. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone; Microsoft gives public clients no way to revoke a token, so also remove the app under [My Apps](https://myapps.microsoft.com) (work or school) or [account consent](https://account.live.com/consent/Manage) (personal) to end access there. See [provider notes](providers.md#microsoft-365-calendar-and-mail).
 
 ### Optional: Google Calendar
 
-Blot can read your primary Google calendar, read-only, straight from your iPhone. The repository ships no Google OAuth client, so a fresh build shows **Not configured in this build** under **Connections · Google Calendar**. To enable it, create your own. It is free and needs no client secret. **Real Google sign-in and live reads are not yet verified on a physical iPhone.**
+Blot can read your primary Google calendar, read-only, straight from your iPhone. The repository ships no Google OAuth client, so a fresh build leaves Google Calendar out of **Connections**; a Debug build says so in a footnote. To enable it, create your own. It is free and needs no client secret. **Real Google sign-in and live reads are not yet verified on a physical iPhone.**
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create a project and enable both the **Google Calendar API** and the **Google Calendar MCP API** (`calendar-json.googleapis.com` and `calendarmcp.googleapis.com`), as Google’s [Calendar MCP setup](https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server) describes.
 2. Under **Google Auth Platform**, configure the consent screen with audience **External**, leave it in **Testing**, and add the Google accounts you will sign in with as **test users**. Under **Data access**, add only the scope `https://www.googleapis.com/auth/calendar.readonly`.
@@ -49,7 +49,7 @@ Blot can read your primary Google calendar, read-only, straight from your iPhone
 
 Testing mode has limits set by Google: at most 100 listed test users, an “unverified app” notice at sign-in, and a sign-in that [expires after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration), after which Blot asks you to reconnect. Lifting them means publishing the consent screen and passing Google’s verification for a sensitive scope.
 
-In Blot, open a channel’s settings and choose **Connect Google account…**, or ask about your Google calendar and accept the inline offer. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone and asks Google to revoke them; if Google can’t be reached, remove Blot under [third-party connections](https://myaccount.google.com/connections). See [provider notes](providers.md#google-calendar).
+In Blot, open **Settings → Connections** or a channel’s **Channel options → Connections** and tap **Google Calendar**, or ask about your Google calendar and accept the inline offer. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone and asks Google to revoke them; if Google can’t be reached, remove Blot under [third-party connections](https://myaccount.google.com/connections). See [provider notes](providers.md#google-calendar).
 
 ### Optional: Gmail (your own Google client only)
 

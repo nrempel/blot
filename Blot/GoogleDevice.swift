@@ -39,10 +39,7 @@ struct GoogleConnection: View {
 
     var body: some View {
         Section {
-            if !store.googleConfigured {
-                Text("Not configured in this build").foregroundStyle(.secondary)
-                    .accessibilityIdentifier("google-unconfigured")
-            } else if store.state.owner == nil {
+            if store.state.owner == nil {
                 Text("Sign in with ChatGPT first").foregroundStyle(.secondary)
             } else {
                 if store.googleTestServer { GoogleTestLabel() }
@@ -59,17 +56,13 @@ struct GoogleConnection: View {
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
         } header: {
-            Text("Connections · Google Calendar")
+            Text("Google accounts")
         } footer: {
-            Text(footer)
+            Text(
+                "Read-only calendar. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain. Google sign-in hasn’t been tried on a real iPhone yet."
+            )
         }
         .task(id: store.state.owner) { await store.refreshGoogle() }
-    }
-
-    private var footer: String {
-        store.googleConfigured
-            ? "Read-only calendar. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain. Real Google sign-in is not yet verified on a physical iPhone."
-            : "This build has no Google OAuth client. To use Google Calendar, follow Self-install in the README and add your own client ID."
     }
 
     /// Asked in place, under the account it removes.
@@ -199,7 +192,7 @@ struct GoogleConsent: View {
                     )
                     Text(
                         verbatim:
-                            "Google permissions: see your calendars (calendar.readonly) and your email address."
+                            "Google permissions: see your calendars and your email address."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
                 }

@@ -29,12 +29,78 @@ extension BlotUITests {
         app.navigationBars["ChatGPT accounts"].buttons["Settings"].tap()
         app.staticTexts["Connections"].tap()
         XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["connect-github"].exists)
-        XCTAssertFalse(app.buttons["your-servers"].exists)
+        XCTAssertTrue(app.buttons["connector-github"].exists)
+        XCTAssertFalse(app.buttons["connector-linear"].exists)
         XCTAssertTrue(
             app.staticTexts["Real server connections aren’t available in the fictional tour."].exists)
+        XCTAssertFalse(app.staticTexts["OpenAI API key (optional)"].exists)
+        app.buttons["connections-advanced"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["add-server"].exists)
         XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
         XCTAssertFalse(app.buttons["Add API key"].exists)
+    }
+
+    /// The channel page and Settings show one directory: this iPhone, then accounts as equal rows.
+    @MainActor func testConnectionsLeadWithThisIPhone() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--synthetic-stream-recovery", "--google-test-server", "--microsoft-test-server",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        func reveal(_ element: XCUIElement) {
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+            for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(element.isHittable)
+        }
+        func checkDirectory(_ name: String) {
+            XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+            let calendar = app.buttons["connector-calendar"]
+            capture(name, after: calendar)
+            XCTAssertTrue(calendar.isHittable)
+            XCTAssertTrue(calendar.label.contains("Turn on"))
+            XCTAssertFalse(app.staticTexts["Not configured in this build"].exists)
+            XCTAssertFalse(app.staticTexts["Public GitHub"].exists)
+            let google = app.buttons["connector-google"]
+            reveal(google)
+            XCTAssertTrue(google.label.contains("Connect"))
+            reveal(app.buttons["connector-microsoft"])
+            reveal(app.buttons["connector-linear"])
+            reveal(app.buttons["connections-advanced"].firstMatch)
+            capture(name + "-end", after: app.buttons["connections-advanced"].firstMatch)
+        }
+
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.firstMatch.tap()
+        let options = app.staticTexts["Channel options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        reveal(options)
+        options.tap()
+        let link = app.buttons["channel-connections"]
+        reveal(link)
+        link.tap()
+        checkDirectory("Connections-channel")
+        app.terminate()
+
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launch()
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        channels.tap()
+        let settings = app.buttons["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        let row = app.staticTexts["Connections"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        reveal(row)
+        row.tap()
+        checkDirectory("Connections-settings")
+        app.buttons["connections-advanced"].firstMatch.tap()
+        keep("Connections-advanced", after: app.buttons["add-server"])
     }
 
     @MainActor func testSettingsAddsAndRemovesAPIKey() throws {
@@ -49,13 +115,19 @@ extension BlotUITests {
         app.launch()
         let channels = app.buttons["channels"]
         XCTAssertTrue(channels.waitForExistence(timeout: 12))
-        channels.tap()
-        let settings = app.buttons["settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 8))
-        settings.tap()
-        app.staticTexts["Connections"].tap()
+        func openAdvanced() {
+            channels.tap()
+            let settings = app.buttons["settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 8))
+            settings.tap()
+            app.staticTexts["Connections"].tap()
+            let advanced = app.buttons["connections-advanced"].firstMatch
+            for _ in 0..<4 where !(advanced.exists && advanced.isHittable) { app.swipeUp() }
+            advanced.tap()
+        }
+        openAdvanced()
         let addKey = app.buttons["Add API key"]
-        XCTAssertTrue(addKey.waitForExistence(timeout: 8))
+        keep("Advanced-no-key", after: addKey)
         XCTAssertFalse(app.staticTexts["Saved on this iPhone"].exists)
         XCTAssertFalse(app.buttons["Remove key"].exists)
         addKey.tap()
@@ -78,6 +150,27 @@ extension BlotUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Use a computer"].exists)
         XCTAssertFalse(addKey.exists)
+        keep("Advanced-saved", after: saved)
+
+        // Check with a saved key: without it the button would always be hidden.
+        app.terminate()
+        app.launch()
+        let add = app.buttons["composer-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        add.tap()
+        app.swipeUp()
+        let background = app.buttons["keep-going-composer"]
+        keep("Add-connected-empty", after: app.buttons["Public GitHub"])
+        XCTAssertFalse(background.exists)
+        app.buttons["Done"].tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        draft.tap()
+        draft.typeText("Check opening hours")
+        add.tap()
+        app.swipeUp()
+        keep("Add-connected-draft", after: background)
+        app.buttons["Done"].tap()
+        openAdvanced()
         let remove = app.buttons["Remove key"]
         remove.tap()
         let confirm = app.buttons["computer-delete-confirm"]

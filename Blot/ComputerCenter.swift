@@ -326,7 +326,7 @@ struct ComputerSetup: Identifiable, Equatable {
         // Without the key nothing could take a sign-in back out of OpenAI’s vault.
         if let background = background(), await background.removeAll() > 0 {
             return
-                "OpenAI didn’t confirm removing every background sign-in, so the key was kept. Try again, or open Your servers to see what is left."
+                "OpenAI didn’t confirm removing every background sign-in, so the key was kept. Try again, or open Settings → Connections → Advanced to see what is left."
         }
         do { try services.keys.delete() } catch {
             return "Couldn’t delete the key from Keychain. Unlock the iPhone and try again."

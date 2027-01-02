@@ -70,6 +70,8 @@ An optional independent review sends two requests with distinct instructions and
 
 **Camera** asks for iOS Camera access when you choose to take a photo. Blot downscales the captured JPEG to at most 1568 pixels on its longest side (capped at 1 MB) and strips EXIF, GPS location, XMP, IPTC and comment metadata before saving it to the draft. Apple Vision optionally recognizes text on the device. Blot attaches the prepared photo and any recognized text to your draft for review and never sends automatically. When you send, OpenAI receives the downscaled photo inline as an `input_image` (supported for ChatGPT plan requests when the selected model accepts images per [OpenAI’s preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)) along with any recognized text as untrusted evidence. Revoke Camera access in iOS Settings under Privacy & Security → Camera.
 
+**Photo library** uses the system picker for a single image without requesting library access. Blot prepares the chosen picture the same way as a **Camera** photo, including the metadata removal, and OpenAI receives it when you send.
+
 **Text from photo** uses the system picker for a single image without requesting library access. Photos may download the selected item from iCloud. Apple Vision recognizes text on the device. Blot saves only the text you attach. Sending includes that reviewed text as untrusted evidence. Blot excludes the image, its metadata and the original recognition result from conversation storage and model requests.
 
 PDFKit extracts text from your selected PDF pages on-device. Check the preview for hidden text, incorrect reading order and sensitive details. Blot saves only the selected text and page numbers when you attach. The original PDF, its filename and other pages stay out of the request. Removing a draft attachment leaves the original file in Files.
@@ -224,7 +226,7 @@ Not verified against OpenAI. No live session or automation has been run.
 
 ### Connected servers in computer tasks
 
-Off until you turn on **Use in background jobs** for one account under **Your servers**, review what it does and sign in again in the browser. That second sign-in is sent to OpenAI and stored in a vault in your own OpenAI API project. OpenAI refreshes it and uses it to connect to that server. The sign-in already on your iPhone is not sent. Blot keeps a copy of what it handed over in this iPhone’s Keychain, only to ask the server to revoke it.
+Off until you turn on **Use in background jobs** for one account under **Settings → Connections**, review what it does and sign in again in the browser. That second sign-in is sent to OpenAI and stored in a vault in your own OpenAI API project. OpenAI refreshes it and uses it to connect to that server. The sign-in already on your iPhone is not sent. Blot keeps a copy of what it handed over in this iPhone’s Keychain, only to ask the server to revoke it.
 
 A task reads from that server only if you choose it for that task. OpenAI then connects to the server directly, may call the read-only tools you saw listed, and gives what they return to the model. Blot does not see those calls. Turning the switch off, disconnecting the account or deleting your API key deletes the vault. A task that is already running keeps its access until it ends. This has not been checked against OpenAI’s live service.
 
