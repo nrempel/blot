@@ -1191,6 +1191,9 @@ extension Store {
             guard case .reminder(_, let turnID?) = reminder.runner else { return false }
             return origin.turns.contains(where: { $0.id == turnID })
         }
+        routines += (origin.computerSchedules ?? []).map {
+            .migrating(schedule: $0, channelID: channelID, muted: muted)
+        }
         let existing = Set(routines.map(\.id))
         for row in origin.reminders(pendingReminders, now: .now) where !existing.contains(row.id) {
             routines.append(

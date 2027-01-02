@@ -149,6 +149,9 @@ import SwiftUI
                 if !outcome.removedReminders.isEmpty {
                     ReminderDelegate.clear(outcome.removedReminders, includingResults: true)
                 }
+                if !outcome.strandedJobs.isEmpty {
+                    Task { await store.computers?.retire(outcome.strandedJobs) }
+                }
                 return true
             })
         if !session.enabled, !demo, defaults.string(forKey: Self.key) == slot?.key {

@@ -504,6 +504,89 @@ Known limits: read-only browsing is an instruction, since OpenAI does not confir
 
 Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
 
+## Scheduled jobs on Agents API automations with the person’s own API key
+
+Stacked on the hosted computer work above. It reuses that key storage, client, environment and card.
+
+Added **Do this every…** to a finished computer result, and **Repeat a computer task…** to the composer menu once a channel has such a result. A job is offered only on a task that is Ready with an answer, so the first success always comes first. The one new sheet asks for a time of day and **Every day**, **Weekdays** or **Weekly**, shows the time zone, and says who pays, the limit and that alerts may be late. **Start** saves the job as sent, then creates one `periodic` automation with a `new_session` target. The job sits under the conversation with one of the five status words, its schedule, the next run and a dated log. **Run now**, **Pause**, **Resume**, **Check now** and **Delete job…** each make one request and are settled by reading OpenAI’s state.
+
+How a run is judged:
+
+- Each receipt records the scheduled time, when the run started, when OpenAI says it ended, the outcome, the cost when OpenAI reports one (otherwise “Cost not reported by OpenAI”, never $0), the addresses the answer cited and the agent’s “Couldn’t check” list.
+- An unchanged run leaves a receipt, “No changes reported”, with no alert and no card. That needs a completed turn with a final answer, an explicit `Changed: no` line and no stated gap.
+- A change posts the result as a card, marks the channel unread and sends one alert.
+- A failed run, a failed or skipped delivery, a status Blot does not know and a scheduled time with no record are logged as “Couldn’t check”. The job then reads **Stopped**, never Ready.
+- A run waiting on a site approval or a limit is **Needs you** or **Paused** and alerts once per cause.
+- Alert text is fixed and shared with every routine: “Something changed in Blot.” or “A channel needs you.” One notification per job replaces the earlier one.
+- Blot keeps no dollar total for a job, because OpenAI reported none. Every run’s target carries a spend limit of about $5 for OpenAI to apply, and a job starts at most three runs a day, counting **Run now**. The sheet says to set a project spend limit at platform.openai.com.
+
+Jobs are reconciled on launch, on return to the foreground, on **Check now** and in Background App Refresh, which is requested for shortly after the next expected run. Instant push needs a webhook server, which Blot does not have, so alerts may be late. The sheet, the card, the guide and the README say so.
+
+Checked with portable tests (`Tests/ScheduleChecks.swift`, run by `scripts/test.sh` on Linux):
+
+- The cron expression, time zone and next run for daily, weekday and weekly schedules.
+- No job before a first success, and no request without a key.
+- One creation with a lost response, adopted by identifier and never sent twice. A refusal leaves no job.
+- Run now with an unchanged, a changed and a failed run. The unchanged run produced a receipt, no alert and no card, and its session was deleted.
+- Failed, skipped, unknown and missing runs never read as no change. A failure is never Ready.
+- The limit in every run’s target. A `400` creates no job, is not sent again without the limit, and leaves the draft open.
+- A channel deleted on another device: sync keeps its job in a surviving channel as Needs you, and Blot deletes the schedule, pauses it when deletion fails, and says it may still run when neither is confirmed.
+- Three runs a day in the job’s time zone: failed runs count, skipped ones do not, the day’s scheduled run always holds one place whether or not Blot has seen it, Run now reads OpenAI’s log first, and a fourth Run now starts nothing.
+- A run with no reported cost reads “Cost not reported by OpenAI”.
+- **Stop tasks, then delete key** deletes schedules first, so a run found at that moment is stopped before the key goes.
+- Pause, resume, a resume made elsewhere, key deletion, relaunch and delete.
+- No key in request bodies or saved files, and alert text with no content.
+- The same create, Run now three times, pause, resume and delete over real HTTP against `scripts/agents-test-server.py`, started by the test on a free port. The server follows the live shapes: create answers `201`, Run now answers `queued` with no session and a later list shows it delivered, lists carry `object`, `first_id`, `last_id` and `has_more`, a deleted session answers `agent.session.deleted` and `consumed` is null. Its manual runs follow a fixed script: no change, a change, a delivery failure.
+
+Live probe (2027-01-01, by the maintainer’s session, not this one): `curl` on Linux with Blot’s exact request bodies at `69e2be8`, and one Run now.
+
+- Create answered `201`. Get, list, Run now, invocations, pause, resume and delete worked. The expression and time zone were preserved.
+- Run now answered `queued` with no `session_id`; a later invocations list showed `completed` with the session. Blot’s fixture had answered `completed` at once and now follows the live order.
+- The session reported `spend_control: {limit: null, consumed: null}` and about 21,000 tokens, with no dollar figure. The dollar limit per job was removed for that reason.
+- The run’s `Changed: no` was read as unchanged.
+
+Unverified:
+
+- Runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
+- `spend_control` inside a target. It is not in the documentation and was added after the probe. A later Simulator run at `171d29a` reported that OpenAI refused this field on the target. Blot never schedules runs without the limit, so while OpenAI refuses it no job can be created against OpenAI: the sheet says why and stays open.
+- Token usage on receipts. The probe saw it, but this session did not see where OpenAI reports it, so Blot does not read it.
+- Whether a restricted key with the three listed permissions may create automations. The probe’s run used Blot’s body with `web_search` beside `computer_use` and completed.
+- Whether the agent reliably writes the `Changed:` line, and how often its “no” is wrong.
+- Background App Refresh timing on a device.
+- The interface. `testScheduledJobAgainstLocalTestServer` was written but not run, because this session had no Mac. Nothing was looked at on a simulator or a phone.
+
+Decisions that differ from a plain reading of the brief, per the documentation (details in [providers](providers.md#scheduled-jobs-through-agents-api-automations)):
+
+- OpenAI documents no spend limit on a schedule or on its new-session target, and reported no cost for a live run. Blot therefore keeps no dollar limit per job: it asks for a limit on each run and caps runs per day.
+- OpenAI asks for approval of every website in every session. Scheduled runs therefore also get `web_search` and are told to prefer it. A run that opens the browser waits for the person.
+- Change detection is the agent’s own statement, compared with the last result Blot showed, which is sent back as data.
+- Blot deletes a finished run’s session from OpenAI after saving its result.
+
+Also fixed a race in `Tests/ComputerChecks.swift` from the stacked branch: the check read a screenshot name before it was saved.
+
+Not built: changing a saved job’s time, one-time jobs, a job that continues one session, schedules the agent creates itself, and a per-channel choice of alerts.
+
+Visual checks still to do on a phone: the schedule sheet and the job card at large Dynamic Type and in dark mode, the log with a long address, the **More** menu in each held state, and a Ready card with three controls.
+
+### Security review at 349163d
+
+Fixed and covered by portable tests only; none of this has run against OpenAI.
+
+- The previous result is a separate input message inside a per-call random boundary. A test sends a previous result containing `<<<`, `>>>` and the boundary itself.
+- Blot lists the key’s schedules when the key is saved and when jobs are checked, and shows its own that this iPhone has no job for, with Delete. Nothing is deleted unasked. Unverified: the `name` and `metadata` fields on a live list beyond the earlier probe, and the Simulator UI for this card.
+- Run now waits for an in-flight check and allows one start per job at a time, so the three-a-day limit reads a fresh log.
+- Receipt links are shown only for public hosts.
+
+### Fit with routines and channel alerts (D7)
+
+Portable tests only.
+
+- A scheduled job is one of its channel’s routines: the trigger is `remoteSchedule` with OpenAI’s automation ID and the runner is `openAIAgent`. `ComputerSchedule` stays as the saved record, the way a public check and a docs check keep theirs.
+- Settled runs appear as routine receipts in the channel’s **Recent runs**. A failed, skipped or missed run is a failed receipt, never an unchanged one.
+- Job alerts follow the channel’s alert setting and quiet hours, through the same `ComputerNotice.notification` plan as computer tasks (#105), with the shared fixed text. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
+- Starting a job switches a channel with no chosen setting from In Blot only to When something changes, and the sheet says so. A setting the person chose is left alone.
+- Unverified: the Simulator interface for any of this.
+
 ## Let a hosted job read from a connected server through an OpenAI vault
 
 Stacked on the browser task above. Each account under **Your servers** has a **Background jobs** section with one row, **Use in background jobs**, off by default. It appears once an API key is connected. Opening it pushes a consent screen that names the server, the account, where the sign-in is stored, who refreshes it, the exact read-only tools a job may call, and what Blot cannot check. Then the browser opens for a second sign-in. That sign-in goes to a new [vault](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) in the person’s own OpenAI API project as one `mcp_oauth` credential (`static_bearer` when the server issues a token with no refresh and no expiry). Nothing is used until the person switches the server on for one task in the **Use a computer** sheet, which is also off by default. The session then carries `vault_ids` and one `mcp` tool with `allowed_tools`, `credential_id`, `connection_origin: "service"` and `required: true`. It never carries a token.
