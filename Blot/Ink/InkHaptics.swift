@@ -15,6 +15,10 @@ enum InkHaptic: Hashable {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var inkFeedbackVisible = true
+}
+
 extension View {
     func inkConversationFeedback(sent: UUID?, created: Int, channel: UUID?) -> some View {
         self.inkHaptic(.messageAccepted, trigger: sent)

@@ -13,6 +13,7 @@ extension EnvironmentValues {
 struct Assignment: View {
     @EnvironmentObject private var store: Store
     @Environment(\.workStatusTick) private var tick
+    @Environment(\.inkFeedbackVisible) private var feedbackVisible
     @Environment(\.dynamicTypeSize) private var typeSize
     var turn: Turn
     var liftMessage = false
@@ -127,13 +128,13 @@ struct Assignment: View {
         content()
             .onAppear { presented = true }
             .inkHaptic(.answerFinished, trigger: finishedGenerations) { old, new in
-                turn.ordinaryAnswer != nil && !new.subtracting(old).isEmpty
+                feedbackVisible && turn.ordinaryAnswer != nil && !new.subtracting(old).isEmpty
             }
             .inkHaptic(.taskResolved, trigger: finishedGenerations) { old, new in
-                turn.ordinaryAnswer == nil && !new.subtracting(old).isEmpty
+                feedbackVisible && turn.ordinaryAnswer == nil && !new.subtracting(old).isEmpty
             }
             .inkHaptic(.taskResolved, trigger: turn.needsDecision?.generation) { old, new in
-                old != nil && new == nil
+                feedbackVisible && old != nil && new == nil
                     && turn.workers.contains {
                         $0.generation == old
                             && ($0.phase == .closed || $0.keptPartial == true || $0.phase == .running)

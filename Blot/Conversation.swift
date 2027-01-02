@@ -103,6 +103,7 @@ struct Conversation: View {
                             // Keep the transcript and its path observer mounted behind Channels.
                             let browsing = compactColumn == .sidebar
                             conversationNavigation(attention)
+                                .environment(\.inkFeedbackVisible, !browsing)
                                 .allowsHitTesting(!browsing)
                                 .accessibilityHidden(browsing)
                                 .overlay { if browsing { sidebar } }
