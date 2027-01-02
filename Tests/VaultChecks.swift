@@ -381,6 +381,12 @@ private func text(_ value: Any) -> String {
     let untouched = await foreign.removeAll()
     check(untouched == 0 && agents.sent.count == count && openai.vaults.count == 1)
     check(try await access.link(account.id) == link)
+    // A record that can’t be read counts as left, so the key is kept.
+    let unreadable = UUID()
+    try await connections.keepBackground(unreadable, Data("{".utf8))
+    let unread = await foreign.removeAll()
+    check(unread == 1)
+    try await connections.dropBackground(unreadable)
     let keyless = BackgroundAccess(connections: connections, api: nil)
     removal = await keyless.remove(account.id)
     check(removal == .init(deleted: false, revoked: true) && agents.sent.count == count)

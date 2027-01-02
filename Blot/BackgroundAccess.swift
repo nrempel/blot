@@ -409,8 +409,14 @@ struct BackgroundAccess: Sendable {
     func removeAll() async -> Int {
         var left = 0
         // Another local account’s key made the rest, and they stay with it.
-        for link in await links() where owns(link) {
-            if await !remove(link.account).deleted { left += 1 }
+        guard let accounts = try? await connections.backgrounds() else { return 1 }
+        for account in accounts {
+            // A record Blot can’t read may still have a vault, so it counts as left.
+            guard let link = try? await link(account) else {
+                left += 1
+                continue
+            }
+            if owns(link), await !remove(account).deleted { left += 1 }
         }
         return left
     }
