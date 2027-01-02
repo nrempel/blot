@@ -108,6 +108,7 @@ private struct ConnectionsSettingsView: View {
 }
 
 private struct APIKeySettings: View {
+    @EnvironmentObject private var store: Store
     @ObservedObject var computers: ComputerCenter
     @Binding var adding: Bool
 
@@ -116,6 +117,21 @@ private struct APIKeySettings: View {
             if computers.connected {
                 Text("Saved on this iPhone")
                 LabeledContent("Use a computer", value: "In the composer’s add menu")
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(
+                        "Always keep going",
+                        isOn: Binding(
+                            get: { store.state.keepGoingAutomatically },
+                            set: { store.setAlwaysKeepGoing($0) }
+                        )
+                    )
+                    .accessibilityIdentifier("always-keep-going")
+                    Text(
+                        "When iOS is about to stop a task you left running, finish it on OpenAI with your API key. Billed to your key, capped per run."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
                 ComputerKeyRemoval(computers: computers, title: "Remove key")
             } else {
                 Button("Add API key") { adding = true }
