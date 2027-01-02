@@ -27,15 +27,17 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+architecture=$(uname -m)
+
 run_test() {
     local test="$1" derived_data="$2"
     shift 2
     echo "Testing $test on $phone (Release)"
     time xcodebuild test -project Blot.xcodeproj -scheme Blot -configuration Release \
-        -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$derived_data" \
+        -destination "platform=iOS Simulator,id=$phone,arch=$architecture" -derivedDataPath "$derived_data" \
         -parallel-testing-enabled NO -only-testing:"BlotUITests/ReleaseLaunchTests/$test" \
         -collect-test-diagnostics never \
-        CODE_SIGNING_ALLOWED=NO "$@"
+        ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO "$@"
     echo "Passed $test"
 }
 
