@@ -317,6 +317,8 @@ final class Store: ObservableObject {
     var suspended: Bool { state.requestPause != nil }
     @Published var identityMismatch = false
     @Published var loading = false
+    var startedForegroundAccountLoad = false
+    var localAccountIssue: String?
     let account: Account
     let tour: Bool
     #if DEBUG

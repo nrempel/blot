@@ -175,7 +175,10 @@ extension Store {
 
     func validateOwner() async throws {
         guard !testServerMode else { return }
-        let owner = try await account.owner()
+        try validateWorkspaceOwner(await account.owner())
+    }
+
+    private func validateWorkspaceOwner(_ owner: UUID?) throws {
         guard state.owner == nil || state.owner == owner else {
             identityMismatch = true
             throw Problem(
@@ -189,6 +192,35 @@ extension Store {
         identityMismatch = false
     }
 
+    private var canRestoreLocalAccount: Bool {
+        historyAvailable && !usesFictionalIntentWorkspace && !sourceTour
+            && !startedForegroundAccountLoad && !loading && accountStatus == .signedOut
+    }
+
+    func restoreLocalAccount() async {
+        guard canRestoreLocalAccount else { return }
+        do {
+            guard let local = try await account.localStatus(),
+                !Task.isCancelled, canRestoreLocalAccount
+            else { return }
+            // The foreground path assigns legacy registrations a local owner before opening history.
+            guard local.status == .signedOut || local.owner != nil else { return }
+            try validateWorkspaceOwner(local.owner)
+            accountStatus = local.status
+        } catch {
+            guard !Task.isCancelled, canRestoreLocalAccount else { return }
+            let message = accountRestoreMessage(error)
+            localAccountIssue = message
+            issue = message
+        }
+    }
+
+    private func accountRestoreMessage(_ error: Error) -> String {
+        let message = (error as? Problem)?.message
+        return AccountNotice.isKeychainIssue(message)
+            ? AccountNotice.keychainIssue : message ?? AccountNotice.keychainIssue
+    }
+
     func loadAccount(
         afterSignIn signedInHere: Bool = false,
         loadModels: @escaping (Account) async throws -> [Model] = {
@@ -196,6 +228,9 @@ extension Store {
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
+        startedForegroundAccountLoad = true
+        if let localAccountIssue, issue == localAccountIssue { issue = nil }
+        localAccountIssue = nil
         #if DEBUG
             if testServerMode {
                 guard testServer != nil else {
@@ -234,10 +269,7 @@ extension Store {
             loading = false
             models = []
             accountStatus = .signedOut
-            let message = (error as? Problem)?.message
-            issue =
-                AccountNotice.isKeychainIssue(message)
-                ? AccountNotice.keychainIssue : message ?? AccountNotice.keychainIssue
+            issue = accountRestoreMessage(error)
         }
     }
 
@@ -425,6 +457,7 @@ extension Store {
     }
 
     func disconnect() {
+        startedForegroundAccountLoad = true
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
         let running = Set(
