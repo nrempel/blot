@@ -97,6 +97,65 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
+
+    static func postProactive(_ notice: ProactiveNotification, owner: UUID? = nil) async throws {
+        let content = UNMutableNotificationContent()
+        content.body = notice.body
+        content.interruptionLevel = notice.isPassive ? .passive : .active
+        var info = notice.userInfo
+        if let owner { info["owner"] = owner.uuidString }
+        content.userInfo = info
+        let trigger: UNNotificationTrigger?
+        if let parts = notice.calendarComponents() {
+            let calendarTrigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            guard calendarTrigger.nextTriggerDate() != nil else { return }
+            trigger = calendarTrigger
+        } else {
+            trigger = nil
+        }
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger))
+    }
+
+    static func cancelProactive(_ identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    static func pendingProactiveIdentifiers(
+        for owner: UUID?, channels: Set<UUID>
+    ) async -> Set<String> {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        let expectedOwner = owner?.uuidString
+        return Set(
+            requests.compactMap { request -> String? in
+                guard request.identifier.hasPrefix("proactive.") else { return nil }
+                let requestOwner = request.content.userInfo["owner"] as? String
+                if requestOwner == expectedOwner { return request.identifier }
+                if requestOwner == nil,
+                    let channelRaw = request.content.userInfo["channel"] as? String,
+                    let channelID = UUID(uuidString: channelRaw),
+                    channels.contains(channelID)
+                {
+                    return request.identifier
+                }
+                return nil
+            }
+        )
+    }
+
+    static func pendingManualReminderIDs() async -> Set<UUID> {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests().compactMap {
+            UUID(uuidString: $0.identifier)
+        }
+        let delivered = await center.deliveredNotifications().compactMap {
+            UUID(uuidString: $0.request.identifier)
+        }
+        return Set(pending).union(delivered)
+    }
 }
 
 /// Dialogs owned by a row or a pushed screen are invisible to the root
@@ -1199,7 +1258,9 @@ struct SavedCheckRow: View {
 
     static func schedule(_ store: Store) {
         let scheduler = BGTaskScheduler.shared
-        guard let date = store.nextPublicRefresh() else {
+        // Hosted computer work is only checked, never started, in the background.
+        let computer = store.computers?.needsRefresh == true ? Date().addingTimeInterval(15 * 60) : nil
+        guard let date = [store.nextPublicRefresh(), computer].compactMap({ $0 }).min() else {
             scheduler.cancel(taskRequestWithIdentifier: identifier)
             return
         }
@@ -1226,6 +1287,7 @@ struct SavedCheckRow: View {
         // A cold background wake has no view yet. Bound channels must still be skipped.
         github.follow(store)
         defer { if workspace.current === store { schedule(store) } }
+        if UIApplication.shared.isProtectedDataAvailable { await store.computers?.refresh() }
         await store.refreshPublicHistory(available: {
             workspace.current === store && UIApplication.shared.isProtectedDataAvailable
                 && UIApplication.shared.backgroundRefreshStatus == .available

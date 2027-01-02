@@ -457,6 +457,39 @@ Needs you now offers Prepare in the original channel and Complete without switch
 
 The delegation milestone now names the isolated workspace and browser explicitly. The iPhone-only experience is the target. A paired Mac remains optional. Checked the OpenAI [routes and limits](providers.md#an-isolated-computer-and-browser-for-a-worker). Blot has no live execution host yet. Browser takeover, unattended execution and artifact retrieval remain unverified.
 
+## One browser task on OpenAI’s computer with the person’s own API key
+
+Maintainer decision: hosted computer work uses OpenAI’s Agents API with an optional key from the person’s own API organization. Updated the product contract in `AGENTS.md`.
+
+Added **Use a computer…** to the composer menu. The first use opens the only new screen, a setup sheet that says who pays, links to the key page, names the three permissions and asks for a spend limit. The key is checked with one list request and saved to Keychain on this device only. Starting saves the task as sent, then creates one `openai_hosted` session with the desktop and `computer_use`. The inline card reads **Runs on OpenAI’s computer · your API account** and shows Working, Needs you, Paused, Ready or Stopped. Origin requests, sign-in requests and questions appear on the card. Blot follows events while open and reconciles on launch, foreground and Background App Refresh. Stop cancels, keeps the partial result, saves files and deletes the session. Local notices for Needs you and Ready carry no content.
+
+Checked with portable tests over a scripted transport (`Tests/ComputerChecks.swift`): one creation with an unknown outcome, recovery by request identifier after relaunch, malformed events, the approval round trip, key storage and deletion, no key in the archive or request bodies, and stop.
+
+Checked on an iPhone simulator against `scripts/agents-test-server.py` with `--computer-test-server` (`testComputerTaskAgainstLocalTestServer`, which is skipped unless `BLOT_COMPUTER_TEST_SERVER` is set): setup sheet, key saved to the simulator Keychain, one origin request answered with Allow once, Ready with the test answer, and Ready again after relaunch. Every screen was labeled as the test server. This needs a signed simulator build, because an unsigned one cannot use Keychain. It proves nothing about OpenAI.
+
+Live probe, 2027-01-01, run by a separate session with curl on Linux and a spend-limited key, sending Blot’s exact request bodies: the key check, create, lookup, list, events, items, turns, two origin approvals, cancel and delete worked and matched the parsers. It also showed five things the first version assumed wrongly, each now fixed with a test: an open stream carried only heartbeats for 45 seconds through an approval and completion (Blot now also reads the session every 5 to 30 seconds while a stream is open); cancel answers an empty `202` while the session is still `in_progress` (Blot stays Stopping until the turn ends and says the stop is not confirmed after ten reads, never Stopped); the same `Idempotency-Key` created two sessions; a read straight after an approval can still list the answered request (not shown again); and `spend_control.consumed` was `null` while one two-page task used about 268,000 tokens (the setup sheet now says a short task can use a few hundred thousand tokens; the 500-cent cap is unchanged). `scripts/agents-test-server.py` now copies these shapes and `Tests/AgentsTestServer.py` checks it.
+
+After the file split (D1), the setup sheet is the router’s `Sheet.computer`, with no `.sheet` of its own, and Stop and Delete key ask inline in the card and the sheet instead of in confirmation dialogs, which keeps the surface budget unchanged. Deleting the key leaves Ready, Stopped and failed tasks as they are; a finished task whose session is not deleted yet keeps its status and says the key is needed to delete it. `testComputerTaskAgainstLocalTestServer` passed again on this layout against the test server. The inline Stop and Delete key questions were not looked at on a Simulator.
+
+Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
+
+Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
+
+- 1: the task stays one card in the conversation. No Browser tab.
+- 3: a running task on OpenAI says “Runs in OpenAI’s cloud while Blot is closed.” Test-server tasks never show it.
+- 4: a site request offers **Allow once** and **Deny**, separate from any action approval. An allowed origin covers that task only. Nothing is remembered for the channel and there is no “always allow”, because an allowed site is one Blot can no longer police. The card says so: “Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click.”
+- 8 (part): Stop shows “Stopping…” until OpenAI answers the cancel and delete. The composer is never locked.
+- 9 (part): a working card shows how long ago Blot last confirmed anything. A failed, blocked or answerless session settles as Stopped or Needs you, never Ready.
+- 10 (part): the agent is told to end with a “Couldn’t check:” list. Blot shows it above the answer. It is the agent’s own account, not something Blot verified.
+- 11 (part): each task carries a default limit of about $5 and pauses when OpenAI reports the limit. Reported cost sits under **How this was made**.
+
+Skipped for follow-ups: 2 (peekable live view), 5 (a review card per consequential action; the API does not ask Blot before each action), 6 (takeover sheet with a live browser), 7 (list of saved remote sign-ins), the steering note in 8, automatic bot-block detection by host and a freshness threshold that changes state in 9, per-claim source links and timestamps in 10, an editable limit and a Continue button in 11, and 12 (per-channel Alerts choice for these notices).
+
+
+Known limits: read-only browsing is an instruction, since OpenAI does not confirm each action inside an allowed origin. The key check proves read permission only. The project is not reported by any documented response. Scheduled jobs, vaults and self-hosted environments are seams only.
+
+Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.
@@ -1907,6 +1940,12 @@ Local scripts/test.sh, strict lint and project checks passed. Tests covered a li
 
 Local scripts/test.sh, Swift parsing, strict lint and project checks passed. Controlled tests covered a restored alert, mixed titles, previously reviewed matches, ordering, a narrowed attachment with partial coverage, a replacement rule, wrong owner and partial results. Verify notification delivery after relaunch on iPhone and review the selection, VoiceOver order, Select all and cancellation in the next private walkthrough.
 
+## Proactive local alerts per channel
+
+Added opt-in per-channel proactive local notifications (`Blot/ProactiveUpdates.swift`, `Blot/ProactiveSettings.swift`) reusing `ReminderDelegate`, `ReminderTap`, `ReminderNavigation`, `IntentCoordinator`, and `Needs you`. Aligned with `docs/design.md` D7: each channel has one **Alerts** choice (**In Blot only** by default, **When it needs me**, or **When something changes**), with no duplicate quiet-hours UI (relying on iPhone Focus and passive/active interruption levels). Scans use `Channel.liveTurns` so deferred lazy history is never loaded from disk. Notification payloads use opaque UUIDs and fixed private text carrying no content, and request iOS notification permission only on first opt-in.
+
+Verified with `scripts/test.sh` (portable tests in `Tests/ProactiveChecks.swift` covering alert levels, turn-level bundling, deduplication, lazy history, privacy, interruption levels, permission gating, persistence, owner-scoped cancellation, and `IntentRouting` deep links), strict `swift-format lint`, and unsigned `xcodebuild build-for-testing` for iOS Simulator. Real local notification delivery on a locked physical iPhone, the system permission sheet, and tapping a delivered banner from the Lock Screen remain unverified until device testing.
+
 ## Verify a correction while both answers are arriving
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53165138152) and the [unsigned build and macOS tests](https://github.com/nrempel/blot/actions/runs/53165137803) passed on adc1344. A correction after partial text now retains the original response start time with the earlier model and answer. A private simulator session can observe steering-restored after a correction to one of two active replies. Blot compares the original sibling and replacement attempt with the same saved assignment. Local identifiers stay in memory for this check. The launcher sees only an empty marker.
@@ -2340,6 +2379,28 @@ Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsi
 
 Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
 
+## Connect GitHub for reviewed writes (stubbed only)
+
+Made the review card from the section above usable with a connection a fork configures. GitHub’s documentation, read on 2027-01-01, requires a client secret for the web flow even with PKCE and none for a GitHub App’s device flow or for refreshing a device-flow token, so Blot uses a GitHub App with device flow. The client ID comes from `BLOT_GITHUB_WRITE_CLIENT_ID` in `Config/Local.xcconfig`, a second GitHub App apart from the read-only `BLOT_GITHUB_CLIENT_ID`, because every user token of one app carries that app’s permissions. The project ships none. Unset, no authorizer exists, the channel setting is absent and a card cannot be approved. Setup is in [providers](providers.md#set-up-a-fork).
+
+A grant is one account and one repository, kept in its own Keychain service apart from read connections, chosen per channel. `GitHubWriteAuthorizer` asks GitHub again at approval for the account ID, the installation’s Issues and Pull requests write permission and the repository ID before leasing. Only the two existing adapters can send. The channel’s screen lets a person write a comment or pull request, which becomes a pending card. Nothing yet proposes one from a model response.
+
+- Verified with `scripts/test.sh` against an in-memory transport (`Tests/GitHubWriteChecks.swift`): unset and malformed client IDs; device flow pacing including `slow_down`; denial, expiry, device flow disabled and a token carrying scopes; app not installed, installed for another owner, read-only permission, suspended; one Keychain item per account and repository with nothing stored on refusal or cancel; a lease for the exact account and repository only, with another repository, login, account or provider refused without a request; permission reduced, repository removed or replaced by the same name, outage and a token answering for another account between connecting and approving; one shared refresh for simultaneous callers, rotation saved, refused refresh ends the grant and an outage keeps it; disconnect clearing Keychain before an unauthenticated revocation, withdrawing only that account’s pending cards and leaving a second account intact; and the real authorizer behind `WriteDesk` sending one `POST` with that grant’s token only after approval. The saved workspace never contains a token, and no request carries a client secret.
+- Verified in `Tests/WriteChecks.swift`: after a timed-out pull request, one row with the same head, base, exact title and account created since the attempt (ten seconds of skew allowed) becomes the receipt. No row, another author, an earlier one, another head, another base, another title, or two matching rows each leave the write unconfirmed with “Check GitHub before trying again” and a link to the pull request list, and nothing is sent again. A pull request lookup no longer ends as “Not sent”.
+- `scripts/doctor.sh` now reports both optional GitHub client IDs and fails on a malformed one, a shared one or a client secret. Unverified: it needs Xcode, so only the new checks were run on Linux against sample configs.
+- Independent security review fixes, each verified with a portable check and none against real GitHub or on a device:
+  - Clock (H1): the attempt is placed on GitHub’s clock, taken from the `Date` header of the access check just before sending and saved with it, and “not found” never becomes “Not sent”. Phones 10 minutes fast, 10 minutes slow, a day fast, and moved a month forward or two hours back after sending all reject an identical older comment and confirm the delivered one with one `POST`. No match, an older identical comment, other text, two matches and an answer without a `Date` header each stay unconfirmed.
+  - Workspace (H2): a grant records its ChatGPT workspace, which is part of its ID. Another workspace lists nothing, gets no lease or status without a request, and cannot disconnect it. Signed out, nothing is leased: the authorizer check is portable, while `Store.publisher` returning none after ChatGPT sign-out and the new screen states are unverified. The revocation retry on opening Blot is also unverified on a device. Keycap emoji such as 1️⃣ pass the hidden-text check.
+  - Disconnect (M1): a review GitHub refused is declined on disconnect and cannot be approved after reconnecting. Approval also requires the review’s channel to publish to that account and repository still.
+  - Permissions (M2): `contents`, `administration`, `workflows` or `secrets` on the installation refuses the sign-in and, later, every lease. For a private repository the code screen says the sign-in covers every repository the app is installed on. Narrowing on refresh was not tried because GitHub does not document it. The screen text is unverified.
+  - Expiry (L1): a token without an expiry and refresh token is refused and revoked at sign-in and at refresh.
+  - Revocation (L2): tokens GitHub did not confirm revoking wait in a separate Keychain record and are sent again at launch and before the next sign-in.
+  - Hidden text (L3): bidirectional, zero-width, tag and control characters are refused in titles, descriptions and comments; emoji with joiners pass. A branch mixing ASCII letters with another alphabet is refused.
+- Dark mode: the Simulator E2E found the approve button (**Open PR**, **Post comment**) was a white pill with a white label. The label now takes the background color on the primary fill. Added `testWriteApprovalInDarkMode`, which captures the actions and asserts contrast inside the button. Unverified: the fix and the new UI test were written on Linux and have not been run in a Simulator; CI only compiles them.
+- After D1: the channel row moved to `ChannelPage.swift` and the empty-channel condition to `Conversation.swift`. The connect and draft screens are pushed pages instead of sheets, so the sheet budget of 37 is unchanged. Frozen files carry five lines: two in `Blot.swift` (revocation retry on opening), one in `Store.swift` (the capability) and two in `Workspace.swift` (`Channel.writeAccess`). Unverified: the pushed pages have not been seen in a Simulator.
+- Verified: strict `swift format lint` on Linux for the changed files.
+- Unverified: every real GitHub request and response, a real app registration, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML, rate limits, and Keychain on a device. The new screens have not been seen in a simulator or on a device: layout, Dynamic Type, dark mode and VoiceOver are unchecked. The native `xcodebuild build-for-testing` result is the pull request’s macOS check.
+
 ## Living documents (first slice)
 
 A channel can keep a document made from a finished answer ([design](living-documents.md)). New code is in `Blot/LivingDocument.swift` (Foundation only) and `Blot/LivingDocumentView.swift`. Existing files change by one stored property on `Channel`, one request method and one settle call in `Store`, and four lines that place the views. Documents are stored as an optional `Channel.documents` array in the existing JSON archive, so an archive written before this change loads unchanged and needs no version bump. The design's SwiftData model is not used.
@@ -2524,6 +2585,20 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
 
+## 2027-01-02 — D5 evidence cards
+
+- Assignments and worker threads use the same five work states, with a fact and the age of the last confirmation. Stop requests remain **Stopping…** while the stored phase is still running. The status resolver does not depend on a provider, and no stored phases changed.
+- The closed assignment shows the finding and what couldn't be checked. Expand to see cited evidence, the review window and worker threads. Only Stop remains inline on a worker row; secondary actions share one menu, and Copy no longer vibrates. Ordinary answers stay outside the card.
+- Linux verification: the portable evidence-card checks passed. The aggregate script compiled and then hit the known ISO-8859-1 assertion in `WebPageChecks.swift:663`. The project check, the remaining Python stages and recursive strict Swift formatting lint passed separately.
+- The assignment steps in `testScreenshotTour` and `testCombinedAnswers` were updated but not run on Linux. The macOS build, Simulator UI, VoiceOver and physical-device behavior remain unverified.
+
+## 2027-01-02 — D6: Composer
+
+- Send keeps its named reply target. Recognized local instructions post in the transcript with an **On this iPhone** proposal to review; a clear Stop still stops locally.
+- The composer shows one priority line. **Add** brings photo, file, source, earlier-answer and draft actions into the same sheet used for incoming shared items. A pasted GitHub link opens the change review with the date range and repository named before any read.
+- Linux: `scripts/test.sh` compiled and passed the portable composer checks for line priority, local proposals with no requests, and draft continuity. The aggregate run stopped at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. Project surface checks and strict Swift formatter lint passed separately.
+- Native compilation, the composer UI tests, Dynamic Type, and the dictation, voice and camera interactions remain unverified.
+
 ## Live Simulator deep-link and notification follow-up (1c700a6)
 
 Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blot Sign-In` (Xcode 26.6 `17F113`, iOS 27.0 Simulator). These results are Simulator-only and were not verified on a physical device.
@@ -2538,3 +2613,10 @@ Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blo
 **Notification taps (`xcrun simctl push`):** **Pass for foreground banner presentation and tap without a crash.** Destination routing for routine alerts, worker-finished alerts, and Needs You was not verified. `Blot/Reminders.swift` builds `ReminderTap` from `UNNotificationRequest.identifier`. Simulator pushes receive an iOS-generated identifier that the `.apns` payload cannot set to Blot's local request identifier. Verifying those destinations requires tapping actual local notifications scheduled by Blot.
 
 No regressions were observed in the paths exercised. The URL checks did not exercise tapping an actual widget or Live Activity.
+
+## 2027-01-02 — D2 Ink and glass
+
+- Reused the type, ink, motion and haptic tokens, glass fallback, BrushLine, and previewable seal press, drying beads, count drop, receipt stamp and nap in `Blot/Ink/`. `Ink.swift` uses the shared companion haptic and writing-surface glass while retaining the solid, outlined Increase Contrast surface.
+- Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
+- `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
+- D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).

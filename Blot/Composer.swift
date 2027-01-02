@@ -1,40 +1,40 @@
 import SwiftUI
 
 extension Conversation {
-    private var contextActions: some View {
-        Menu {
+    private func add(_ action: @escaping () -> Void) {
+        afterAdd = action
+        router.dismiss()
+    }
+
+    func finishAdd() {
+        let action = afterAdd
+        afterAdd = nil
+        action?()
+    }
+
+    private var addButton: some View {
+        Button {
+            focused = false
+            router.present(.shared(nil))
+        } label: {
+            Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+        }.accessibilityLabel("Connections and context").accessibilityHint("Opens Add")
+            .accessibilityIdentifier("composer-add")
+    }
+
+    @ViewBuilder var addActions: some View {
+        if let item = store.incoming {
             Section {
-                if let count = channel.savedDrafts?.count, count > 0 {
-                    Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
-                        focused = false
-                        router.present(.drafts)
-                    }.accessibilityIdentifier("saved-drafts")
-                }
-                if let draft = store.draftToSave(in: channel.id) {
-                    Button("Set draft aside", systemImage: "tray.and.arrow.down") {
-                        do {
-                            try store.changeDraft(.save(draft), in: draft.channel, owner: draft.owner)
-                        } catch { store.issue = error.localizedDescription }
-                    }.accessibilityIdentifier("set-aside")
+                Button("Review " + item.title.lowercased(), systemImage: "square.and.arrow.down") {
+                    add { router.present(.shared(item)) }
                 }
             }
-            Section {
-                if let consent = store.searchConsent {
-                    Button("Search the web…", systemImage: "globe") {
-                        focused = false
-                        searchConsent = consent
-                    }
-                }
-                if let page = store.pageReview {
-                    Button("Review saved page", systemImage: "globe") {
-                        focused = false
-                        router.present(.page(page))
-                    }
-                }
-                if channel.passage == nil && !store.readingFile {
-                    if !store.tour && !store.sourceTour {
-                        Button("Camera", systemImage: "camera") {
-                            focused = false
+        }
+        if channel.passage == nil && !store.readingFile {
+            if !store.tour && !store.sourceTour {
+                Section("Photo") {
+                    Button("Camera", systemImage: "camera") {
+                        add {
                             let origin = channel.id
                             Task {
                                 if let problem = await CameraAccess.request() {
@@ -45,81 +45,117 @@ extension Conversation {
                                 }
                             }
                         }
-                        Button("Text from photo", systemImage: "text.viewfinder") {
-                            focused = false
+                    }
+                    Button("Text from photo", systemImage: "text.viewfinder") {
+                        add {
                             router.present(
                                 .photo(PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner))
                             )
                         }
                     }
-                    Button("Attach from Files", systemImage: "paperclip") {
-                        focused = false
+                }
+            }
+            Section("File") {
+                Button("Attach from Files", systemImage: "paperclip") {
+                    add {
                         selectionID = store.beginFileSelection()
                         importing = selectionID != nil
                     }
                 }
-                Button("Earlier answer", systemImage: "text.quote") {
-                    focused = false
-                    router.present(.results)
-                }
-                if !store.tour && !store.sourceTour && store.canAttachPage {
-                    Button("OpenAI Docs", systemImage: "book") {
-                        focused = false
-                        router.present(.documentation)
-                    }
-                }
-                if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil
-                {
-                    Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
-                        focused = false
-                        router.present(.source())
-                    }
+            }
+        }
+        Section("Link or source") {
+            if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil {
+                Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
+                    add { router.present(.source()) }
                 }
             }
-            Section {
-                if channel.parallelReview != true && !channel.includeSource {
-                    Button("Add independent review", systemImage: "person.2") {
-                        store.channel.parallelReview = true
-                    }
-                }
-                if store.canDirectDraft {
-                    Button("Reply to running task…", systemImage: "arrowshape.turn.up.left") {
-                        store.chooseDirection()
-                    }
-                }
-                if store.canReviewDraft {
-                    Button("Review before sending", systemImage: "text.magnifyingglass") {
-                        focused = false
-                        store.reviewDraft()
-                    }
+            if !store.tour && !store.sourceTour && store.canAttachPage {
+                Button("OpenAI Docs", systemImage: "book") {
+                    add { router.present(.documentation) }
                 }
             }
-            if !store.readingFile, let draft = channel.movableDraft {
-                Section {
-                    if let followUp = channel.draftFollowUp {
-                        Button("Make follow-up", systemImage: "calendar.badge.plus") {
-                            focused = false
-                            router.present(
-                                .briefEntry(.init(channel: channel.id, draft: channel.draft, item: followUp)))
-                        }.accessibilityIdentifier("draft-follow-up")
-                    }
-                    if let role = channel.draftRole {
-                        Button("Use draft as channel role", systemImage: "bookmark") {
-                            focused = false
-                            router.present(
-                                .briefEntry(.init(channel: channel.id, draft: channel.draft, item: role)))
-                        }
-                    }
-                    Button("New channel from draft", systemImage: "square.and.pencil") {
-                        focused = false
-                        router.present(.newChannel(draft))
-                    }
+            if let page = store.pageReview {
+                Button("Review saved page", systemImage: "globe") {
+                    add { router.present(.page(page)) }
                 }
             }
-        } label: {
-            Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-        }.accessibilityLabel("Connections and context")
-            .accessibilityValue(channel.savedDrafts == nil ? "" : "Saved drafts available")
+            if let consent = store.searchConsent {
+                Button("Search the web…", systemImage: "globe") {
+                    add { searchConsent = consent }
+                }
+            }
+        }
+        Section {
+            Button("Earlier answer", systemImage: "text.quote") {
+                add { router.present(.results) }
+            }
+            if let computers = store.computers {
+                Button("Use a computer…", systemImage: "desktopcomputer") {
+                    add { computers.request(channel.draft, in: channel.id) }
+                }.accessibilityIdentifier("use-computer")
+            }
+        }
+        Section("More") {
+            draftActions(perform: add)
+            if channel.parallelReview == true {
+                Button("Remove independent review", systemImage: "person.2") {
+                    add { store.channel.parallelReview = nil }
+                }
+            } else if !channel.includeSource {
+                Button("Add independent review", systemImage: "person.2") {
+                    add { store.channel.parallelReview = true }
+                }
+            }
+            if store.canDirectDraft {
+                Button("Reply to running task…", systemImage: "arrowshape.turn.up.left") {
+                    add { store.chooseDirection() }
+                }
+            }
+            if store.canReviewDraft {
+                Button("Review before sending", systemImage: "text.magnifyingglass") {
+                    add { store.reviewDraft() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func draftActions(perform: @escaping (@escaping () -> Void) -> Void) -> some View {
+        if let draft = store.draftToSave(in: channel.id) {
+            Button("Set draft aside", systemImage: "tray.and.arrow.down") {
+                perform {
+                    do {
+                        try store.changeDraft(.save(draft), in: draft.channel, owner: draft.owner)
+                    } catch { store.issue = error.localizedDescription }
+                }
+            }.accessibilityIdentifier("set-aside")
+        }
+        if let count = channel.savedDrafts?.count, count > 0 {
+            Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
+                perform { router.present(.drafts) }
+            }.accessibilityIdentifier("saved-drafts")
+        }
+        if !store.readingFile, let draft = channel.movableDraft {
+            if let followUp = channel.draftFollowUp {
+                Button("Make follow-up", systemImage: "calendar.badge.plus") {
+                    perform {
+                        router.present(
+                            .briefEntry(.init(channel: channel.id, draft: channel.draft, item: followUp)))
+                    }
+                }.accessibilityIdentifier("draft-follow-up")
+            }
+            if let role = channel.draftRole {
+                Button("Use draft as channel role", systemImage: "bookmark") {
+                    perform {
+                        router.present(
+                            .briefEntry(.init(channel: channel.id, draft: channel.draft, item: role)))
+                    }
+                }.accessibilityIdentifier("draft-role")
+            }
+            Button("New channel from draft", systemImage: "square.and.pencil") {
+                perform { router.present(.newChannel(draft)) }
+            }
+        }
     }
 
     private func reviewCorrection(_ additions: [QuestionAddition]) {
@@ -130,25 +166,411 @@ extension Conversation {
         }
     }
 
+    @ViewBuilder private var composerAccountNotice: some View {
+        if store.checkingModels {
+            HStack {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text("Checking ChatGPT models…")
+                Button("Cancel") { store.stopCheckingModels() }
+                    .accessibilityLabel("Cancel model check").frame(minHeight: 44)
+            }
+        } else if store.loading || login.busy {
+            HStack {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text("Connecting…")
+            }
+        } else if store.identityMismatch {
+            Button("Choose another account") { router.present(.accounts) }.frame(minHeight: 44)
+        } else if store.label == nil {
+            Button(action: connect) {
+                Text(store.connectTitle)
+                    .font(.headline).lineLimit(1)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .background(Color(uiColor: .label), in: Capsule())
+            }.buttonStyle(.plain).accessibilityIdentifier("signin")
+        } else if let deadline = store.renewalDeadline {
+            Label(
+                "Try ChatGPT again after " + deadline.formatted(date: .omitted, time: .standard),
+                systemImage: "clock"
+            ).accessibilityHint("Nothing will send automatically.").accessibilityIdentifier("session-wait")
+        } else if let reason = store.state.requestPause {
+            let title =
+                switch reason {
+                case .access: store.testServerMode ? "Check test server access" : "Check your ChatGPT account"
+                case .ineligible:
+                    store.testServerMode
+                        ? "Check test server access" : "This workspace isn’t eligible for ChatGPT plan use"
+                case .limit: store.testServerMode ? "Test server usage limit reached" : "Usage limit reached"
+                case .unavailable:
+                    store.testServerMode
+                        ? "Test server availability unknown" : "ChatGPT plan availability unknown"
+                }
+            TimelineView(.explicit([Date.now, store.state.planRetryAfter ?? Date.now])) { context in
+                HStack {
+                    Text(title)
+                    if let retryAfter = store.state.planRetryAfter, retryAfter > context.date {
+                        Text("Try again after " + retryAfter.formatted(date: .abbreviated, time: .shortened))
+                            .accessibilityIdentifier("plan-retry-wait")
+                    } else {
+                        Button(
+                            reason == .access || reason == .ineligible ? "Check access…" : "Resume requests…"
+                        ) {
+                            resume = true
+                        }.frame(minHeight: 44)
+                    }
+                    if reason == .limit && !store.testServerMode {
+                        Link(destination: PlanPause.usage) {
+                            Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Manage usage")
+                    }
+                }.font(.subheadline).lineLimit(1)
+            }
+        } else if store.needsModelChoice {
+            PlanModelMenu()
+        } else {
+            HStack {
+                Button("Reload ChatGPT models", systemImage: "arrow.clockwise") { store.discover() }
+                    .accessibilityIdentifier("reload-models")
+                    .accessibilityHint("Checks available models without sending your message.")
+                    .frame(minHeight: 44)
+                if let problem = store.modelCheckIssue {
+                    Button("Check details", systemImage: "info.circle") {
+                        store.issue = problem.diagnostic?.summary ?? problem.message
+                    }.labelStyle(.iconOnly).frame(width: 44, height: 44)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var composerBrowserControls: some View {
+        #if DEBUG || targetEnvironment(simulator)
+            if !store.testServerMode,
+                ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
+            {
+                // Preserve the in-memory grant and status task for each pending job.
+                // Only the selected channel can present controls or start a read.
+                ForEach(
+                    store.state.channels.filter { item in
+                        item.id == channel.id || item.snapshotJob != nil
+                    }
+                ) { item in
+                    LocalBrowserControl(
+                        privateConnection: true, destination: item.id, controls: $browserControls
+                    )
+
+                }
+            } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
+                #if targetEnvironment(simulator)
+                    LocalBrowserControl(privateConnection: false, controls: $browserControls)
+
+                #endif
+            }
+        #endif
+
+    }
+
+    private var composerSkips: Store.ComposerSkips {
+        .init(
+            role: skippedRole, home: skippedHome, separateQuestions: separateQuestions,
+            format: skippedFormat, weekly: skippedWeekly,
+            publicQuestion: declined[channel.id] != nil || github.account(for: channel.id) != nil
+        )
+    }
+
+    func reviewComposerProposal(_ turn: Turn) {
+        guard let instruction = store.reopenComposerProposal(turn) else { return }
+        focused = false
+        switch instruction {
+        case .role(let role): router.present(.role(role))
+        case .home(let home): router.present(.home(home))
+        case .correction(let additions): reviewCorrection(additions)
+        case .format(let format): router.present(.format(format))
+        case .weekly(let weekly): router.present(.weekly(weekly))
+        case .reminder(let reminder): router.present(.recurring(reminder))
+        case .timing(.review(let proposal)): timing = proposal
+        case .timing(let offer): checkRefusal = offer
+        case .publicQuestion(let question): questionReview = question
+        case .followUp(let review): router.present(.followUpDraft(review))
+        }
+    }
+
+    @ViewBuilder private var composerReplyLine: some View {
+        if let targetLabel = channel.recipientLabel {
+            let announcement = "Reply to " + targetLabel
+            HStack {
+                Label(announcement, systemImage: "arrowshape.turn.up.left.fill")
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(announcement))
+                    .accessibilityIdentifier("composer-target")
+                Spacer()
+                Button {
+                    store.channel.address(nil)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Clear reply").accessibilityIdentifier("clear-reply")
+            }.padding(.horizontal, 8)
+        }
+    }
+
+    @ViewBuilder private var composerAttachmentLine: some View {
+        if store.readingFile {
+            HStack {
+                ProgressView("Reading file…")
+                Spacer()
+                Button {
+                    store.cancelFileSelection()
+                } label: {
+                    Text("Cancel").frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }.font(.subheadline).padding(.horizontal, 8)
+        } else if let passage = channel.passage {
+            HStack {
+                Button {
+                    router.present(.attachment)
+                } label: {
+                    Label(passage.name, systemImage: passage.symbol)
+                        .lineLimit(1).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                Spacer()
+                Button {
+                    _ = store.removeAttachment(passage, from: channel.id)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Remove attachment")
+            }.font(.subheadline).padding(.horizontal, 8)
+        } else if !channel.references.isEmpty {
+            Button {
+                focused = false
+                router.present(.results)
+            } label: {
+                HStack {
+                    let sources = channel.references.compactMap {
+                        store.state.reviewed($0, in: channel.id)
+                    }
+                    if sources.count != channel.references.count {
+                        Label("Review unavailable answers", systemImage: "exclamationmark.circle")
+                    } else {
+                        Label(
+                            sources.count == 1
+                                ? (sources.first?.link.formatSample == true
+                                    ? "Format example"
+                                    : "Answer from " + (sources.first?.channelName ?? ""))
+                                : String(sources.count) + " earlier answers", systemImage: "text.quote")
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.font(.subheadline).padding(.horizontal, 8)
+                .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
+                    "attached-answers")
+        } else if channel.parallelReview == true {
+            Button {
+                store.channel.parallelReview = nil
+            } label: {
+                Label("Answer + independent review · 2 requests", systemImage: "xmark.circle")
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }.font(.subheadline).accessibilityHint("Remove the second worker")
+        } else if let snapshot = channel.selection {
+            HStack {
+                Button {
+                    router.present(.source())
+                } label: {
+                    Label(
+                        snapshot.repo + " · " + String(snapshot.items.count) + " commits",
+                        systemImage: "doc.text"
+                    ).frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityIdentifier("selection")
+                Spacer()
+                Button {
+                    declined[channel.id] = snapshot.repo
+                    store.channel.selection = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Remove commits")
+            }.font(.subheadline).padding(.horizontal, 8)
+        } else if let check = channel.repositoryCheck, !store.identityMismatch {
+            HStack(spacing: 10) {
+                if check.active {
+                    ProgressView().accessibilityHidden(true)
+                    Text(check.summary)
+                    Spacer()
+                    Button("Stop") { store.endRepositoryCheck(check.id) }
+                        .frame(minHeight: 44)
+                } else {
+                    Button {
+                        focused = false
+                        router.present(.source())
+                    } label: {
+                        Label(check.summary, systemImage: "doc.text.magnifyingglass")
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }.disabled(channel.parallelReview == true)
+                        .accessibilityIdentifier("review-check")
+                    Spacer()
+                    Button {
+                        store.endRepositoryCheck(check.id, discard: true)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Discard public check")
+                }
+            }.font(.subheadline).padding(.horizontal, 8)
+        }
+    }
+
+    @ViewBuilder private func composerSuggestionLine(
+        snapshotFailure: SnapshotFailure?, role: RoleChange?, weekly: WeeklyStart?,
+        capture: BriefItem?, docsNotice: String?, pageSuggestion: PageReview?, format: FormatRequest?,
+        multipleRepos: Bool, suggestedRepo: String?, correction: [QuestionAddition]?
+    ) -> some View {
+        if let item = store.incoming, !store.identityMismatch {
+            Button {
+                focused = false
+                router.present(.shared(item))
+            } label: {
+                Label(
+                    "Review " + item.title.lowercased(),
+                    systemImage: "square.and.arrow.down"
+                )
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }.buttonStyle(.plain)
+        } else if let notice = snapshotFailure {
+            Menu {
+                if let review = store.browserQuestionRecovery(notice) {
+                    Button(review.saving == nil ? "Reopen saved question" : "Save draft and reopen question")
+                    {
+                        do { try store.restoreBrowserQuestion(review) } catch {
+                            store.issue = error.localizedDescription
+                        }
+                    }
+                }
+                Button("Details") { store.issue = notice.reason.message + "\n" + notice.job.address }
+                Button("Dismiss browser notice") {
+                    do { try store.dismissBrowserFailure(notice) } catch {
+                        store.issue = error.localizedDescription
+                    }
+                }
+            } label: {
+                Label(notice.reason.message, systemImage: "exclamationmark.circle").frame(minHeight: 44)
+            }
+        } else if let purpose = store.microsoftOffer {
+            MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
+        } else if store.googleOffer {
+            GoogleOfferBar { router.present(.google(channel.id)) }
+        } else if channel.needsFollowUpReview && !channel.requestsStop {
+            Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
+                focused = false
+                if let review = channel.followUpReview { router.present(.followUpDraft(review)) }
+            }
+            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            .accessibilityIdentifier("review-follow-ups")
+        } else if let role {
+            Button("Review channel role", systemImage: "pencil") {
+                focused = false
+                router.present(.role(role))
+            }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+        } else if let weekly {
+            Button("Review weekly check", systemImage: "calendar.badge.clock") {
+                focused = false
+                router.present(.weekly(weekly))
+            }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+        } else if let item = capture {
+            Button(
+                item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
+                systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
+            ) {
+                focused = false
+                router.present(
+                    .briefEntry(.init(channel: channel.id, draft: channel.draft, item: item)))
+            }.font(.subheadline.weight(.medium)).frame(minHeight: 44).accessibilityIdentifier(
+                "keep-draft")
+        } else if let notice = docsNotice, let watch = channel.docsWatch {
+            NavigationLink(value: Route.docs(watch.id)) {
+                Label(notice, systemImage: "doc.text.magnifyingglass")
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }
+        } else if let page = pageSuggestion, let host = page.file.source?.link?.host {
+            Button {
+                focused = false
+                router.present(.page(page))
+            } label: {
+                Label(
+                    channel.quietPageMatch ? "Title and text match · " + host : "Review page · " + host,
+                    systemImage: channel.quietPageMatch ? "checkmark.circle" : "globe"
+                )
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }.accessibilityHint("Saved for review. Not attached.")
+                .accessibilityIdentifier("review-page")
+        } else if let format {
+            Button {
+                focused = false
+                router.present(.format(format))
+            } label: {
+                Label(
+                    "Find a format from "
+                        + format.day.start.formatted(date: .abbreviated, time: .omitted),
+                    systemImage: "doc.text.magnifyingglass")
+            }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("find-format")
+        } else if multipleRepos {
+            HStack {
+                Button {
+                    focused = false
+                    router.present(.source())
+                } label: {
+                    Label(
+                        "Choose a public repository",
+                        systemImage: "point.3.connected.trianglepath.dotted"
+                    ).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                Spacer()
+                Button {
+                    declined[channel.id] = "multiple"
+                } label: {
+                    Text("Later").frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }.font(.subheadline).padding(.horizontal, 8)
+        } else if let repo = suggestedRepo {
+            HStack {
+                Button {
+                    focused = false
+                    router.present(.source())
+                } label: {
+                    Label("Review changes in " + repo, systemImage: "doc.text.magnifyingglass")
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityIdentifier("suggested-source")
+                Spacer()
+                Button("Later") { declined[channel.id] = repo }
+                    .frame(minHeight: 44)
+            }.font(.subheadline).padding(.horizontal, 8)
+        } else if let correction {
+            Button("Review correction…", systemImage: "text.badge.plus") {
+                focused = false
+                reviewCorrection(correction)
+            }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("add-to-check")
+        }
+    }
+
     var composer: some View {
-        let proposal =
-            declined[channel.id] == nil && github.account(for: channel.id) == nil ? store.publicQuestion : nil
+        let instruction = store.composerInstruction(skips: composerSkips)
         let request = store.formatRequest()
         let format = request == skippedFormat ? nil : request
-        let additions = store.questionAdditions
-        let routeCorrection = !additions.isEmpty && separateQuestions != additions
-        let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
-        let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
+        let correction: [QuestionAddition]? =
+            if case .correction(let additions) = instruction {
+                additions
+            } else {
+                nil
+            }
+        let role = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
         let reminder = store.recurringRevisit ?? store.tourRoutine
-        let schedule = store.timingOffer(channel.timingProposal())
         let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
-        let plan = channel.followUpReview
-        let available =
-            answerToStop != nil || ready || stop || role != nil || home != nil || routeCorrection
-            || format != nil
-            || weekly != nil || reminder != nil || schedule != nil || proposal != nil || plan != nil
+        let available = answerToStop != nil || (ready && !store.sourceTour) || stop || instruction != nil
         let enabled =
             answerToStop != nil || stop
             || (!login.busy && !store.loading && !store.readingFile && !dictation.active
@@ -157,342 +579,60 @@ extension Conversation {
         let key: (icon: String, label: String) = {
             if answerToStop != nil { return ("stop.fill", "Stop answer") }
             if stop { return ("stop.fill", "Stop task") }
-            if role != nil { return ("pencil", "Review channel role") }
-            if let home { return (home.icon, home.label) }
-            if routeCorrection { return ("doc.text.magnifyingglass", "Review correction") }
-            if format != nil { return ("doc.text.magnifyingglass", "Review format example") }
-            if weekly != nil { return ("calendar.badge.clock", "Review weekly public check") }
-            if let reminder {
-                return (
-                    "bell.badge",
-                    reminder.frequency == .daily ? "Review daily reminder" : "Review weekly reminder"
-                )
-            }
-            if let schedule {
-                if case .unavailable = schedule {
-                    return ("calendar.badge.exclamationmark", "See why this check can’t run here")
-                }
-                if case .once = schedule.proposal.action {
-                    return ("calendar.badge.clock", "Review one-time public check")
-                }
-                return ("calendar.badge.clock", "Review automatic checks")
-            }
-            if proposal != nil { return ("doc.text.magnifyingglass", "Review public changes") }
-            if plan != nil { return ("doc.text.magnifyingglass", "Review draft") }
             return ("arrow.up", channel.composerSendLabel)
         }()
+        let snapshotFailure = channel.snapshotFailure.flatMap {
+            $0.job.channel == channel.id && $0.job.owner == store.state.owner && !store.identityMismatch
+                ? $0 : nil
+        }
+        let docsNotice: String? =
+            !focused && channel.target == nil && channel.muteResults != true
+                && channel.docsWatch?.owner == store.state.owner
+                && channel.docsWatch.map({ store.docsChecks[$0.id] == nil }) == true
+            ? channel.docsWatch?.notice : nil
+        let pageSuggestion =
+            !focused && channel.passage == nil && channel.target == nil ? store.pageReview : nil
+        let multipleRepos =
+            !store.tour && channel.target == nil && channel.parallelReview != true
+            && channel.draft.contains("://") && PublicHistory.suggestedRepos(in: channel.draft).count > 1
+            && declined[channel.id] != "multiple"
+        let suggestedRepo =
+            !store.tour ? channel.suggestedRepo.flatMap { declined[channel.id] == $0 ? nil : $0 } : nil
+        let line = ComposerLine.resolve(
+            replyTarget: channel.recipientLabel != nil,
+            accountNotice: (!ready && !store.sourceTour) || login.busy || store.checkingModels,
+            attachments: store.readingFile || channel.passage != nil || !channel.references.isEmpty
+                || channel.selection != nil || channel.repositoryCheck != nil
+                || channel.parallelReview == true,
+            suggestion: store.incoming != nil || snapshotFailure != nil || store.microsoftOffer != nil
+                || store.googleOffer
+                || (channel.needsFollowUpReview && !channel.requestsStop)
+                || role != nil || weekly != nil || (reminder == nil && channel.capture != nil)
+                || docsNotice != nil
+                || pageSuggestion != nil || format != nil || multipleRepos || suggestedRepo != nil
+                || correction != nil,
+            plan: store.planReady && channel.turns.isEmpty && channel.emptyComposer)
         return ComposerStack(dictation: dictation) {
-            if let item = store.incoming, !store.identityMismatch {
-                Button {
-                    focused = false
-                    router.present(.shared(item))
-                } label: {
-                    Label(
-                        "Review " + item.title.lowercased(),
-                        systemImage: "square.and.arrow.down"
-                    )
-                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                }.buttonStyle(.plain)
-            }
-            if !ready {
-                if store.checkingModels {
-                    ModelCheckProgress()
-                } else if store.loading || login.busy {
-                    ProgressView("Connecting…")
-                } else if store.identityMismatch {
-                    Button {
-                        router.present(.accounts)
-                    } label: {
-                        Text("Choose another account").frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                } else if store.label == nil {
-                    Button(action: connect) {
-                        Text(store.connectTitle)
-                            .font(.headline)
-                            .frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .foregroundStyle(Color(uiColor: .systemBackground))
-                            .background(Color(uiColor: .label), in: Capsule())
-                    }.buttonStyle(.plain).accessibilityIdentifier("signin")
-                        .accessibilityHint(
-                            store.testServerMode
-                                ? "Your draft stays unsent." : "Review plan access. Your draft stays unsent.")
-                } else {
-                    if let deadline = store.renewalDeadline {
-                        RenewalNotice(deadline: deadline)
-                    } else if let reason = store.state.requestPause {
-                        PlanNotice(
-                            reason: reason, retryAfter: store.state.planRetryAfter,
-                            testServer: store.testServerMode
-                        ) { resume = true }
-                    } else if store.needsModelChoice {
-                        PlanModelMenu()
-                    } else {
-                        ModelRecoveryNotice()
-                    }
+            Group {
+                switch line {
+                case .replyTarget: composerReplyLine
+                case .accountNotice: composerAccountNotice
+                case .attachments: composerAttachmentLine
+                case .suggestion:
+                    composerSuggestionLine(
+                        snapshotFailure: snapshotFailure, role: role, weekly: weekly,
+                        capture: reminder == nil ? channel.capture : nil, docsNotice: docsNotice,
+                        pageSuggestion: pageSuggestion, format: format, multipleRepos: multipleRepos,
+                        suggestedRepo: suggestedRepo, correction: correction)
+                case .plan:
+                    Link("Using ChatGPT plan · Manage usage", destination: PlanPause.usage)
+                        .font(.subheadline).frame(minHeight: 44)
+                case nil:
+                    EmptyView()
                 }
-            }
-            #if DEBUG || targetEnvironment(simulator)
-                if !store.testServerMode,
-                    ProcessInfo.processInfo.arguments.contains("--verify-private-browser")
-                {
-                    // Preserve the in-memory grant and status task for each pending job.
-                    // Only the selected channel can present controls or start a read.
-                    ForEach(
-                        store.state.channels.filter { item in
-                            item.id == channel.id || item.snapshotJob != nil
-                        }
-                    ) { item in
-                        LocalBrowserControl(
-                            privateConnection: true, destination: item.id, controls: $browserControls
-                        )
-                        .containerValue(\.staysWhileDictating, true)
-                    }
-                } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
-                    #if targetEnvironment(simulator)
-                        LocalBrowserControl(privateConnection: false, controls: $browserControls)
-                            .containerValue(\.staysWhileDictating, true)
-                    #endif
-                }
-            #endif
-            if let notice = channel.snapshotFailure, notice.job.channel == channel.id,
-                notice.job.owner == store.state.owner, !store.identityMismatch
-            {
-                BrowserNotice(notice: notice)
-            }
-            if let purpose = store.microsoftOffer {
-                MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
-            }
-            if store.googleOffer { GoogleOfferBar { router.present(.google(channel.id)) } }
-            if channel.needsFollowUpReview && !channel.requestsStop {
-                Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
-                    focused = false
-                    if let review = channel.followUpReview { router.present(.followUpDraft(review)) }
-                }
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                .accessibilityIdentifier("review-follow-ups")
-            } else if let role {
-                Button("Review channel role", systemImage: "pencil") {
-                    focused = false
-                    router.present(.role(role))
-                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            } else if let weekly {
-                Button("Review weekly check", systemImage: "calendar.badge.clock") {
-                    focused = false
-                    router.present(.weekly(weekly))
-                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            } else if reminder == nil, let item = channel.capture {
-                Button(
-                    item.kind == .commitment ? "Make follow-up" : "Keep in brief · " + item.kind.rawValue,
-                    systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
-                ) {
-                    focused = false
-                    router.present(
-                        .briefEntry(.init(channel: channel.id, draft: channel.draft, item: item)))
-                }.font(.subheadline.weight(.medium)).frame(minHeight: 44).accessibilityIdentifier(
-                    "keep-draft")
-            }
-            if !focused, channel.target == nil, channel.muteResults != true,
-                let watch = channel.docsWatch, watch.owner == store.state.owner,
-                store.docsChecks[watch.id] == nil, let notice = watch.notice
-            {
-                NavigationLink(value: Route.docs(watch.id)) {
-                    Label(notice, systemImage: "doc.text.magnifyingglass")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                }
-            }
-            if !focused, channel.passage == nil, channel.target == nil, let page = store.pageReview,
-                let host = page.file.source?.link?.host
-            {
-                Button {
-                    focused = false
-                    router.present(.page(page))
-                } label: {
-                    Label(
-                        channel.quietPageMatch ? "Title and text match · " + host : "Review page · " + host,
-                        systemImage: channel.quietPageMatch ? "checkmark.circle" : "globe"
-                    )
-                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                }.accessibilityHint("Saved for review. Not attached.")
-                    .accessibilityIdentifier("review-page")
-            }
-            if store.readingFile {
-                HStack {
-                    ProgressView("Reading file…")
-                    Spacer()
-                    Button {
-                        store.cancelFileSelection()
-                    } label: {
-                        Text("Cancel").frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                }.font(.subheadline).padding(.horizontal, 8)
-            }
-            if let passage = channel.passage {
-                HStack {
-                    Button {
-                        router.present(.attachment)
-                    } label: {
-                        Label(passage.name, systemImage: passage.symbol)
-                            .lineLimit(1).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    Spacer()
-                    Button {
-                        _ = store.removeAttachment(passage, from: channel.id)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Remove attachment")
-                }.font(.subheadline).padding(.horizontal, 8)
-            }
-            if let format {
-                Button {
-                    focused = false
-                    router.present(.format(format))
-                } label: {
-                    Label(
-                        "Find a format from "
-                            + format.day.start.formatted(date: .abbreviated, time: .omitted),
-                        systemImage: "doc.text.magnifyingglass")
-                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    .accessibilityIdentifier("find-format")
-            }
-            if !channel.references.isEmpty {
-                Button {
-                    focused = false
-                    router.present(.results)
-                } label: {
-                    HStack {
-                        let sources = channel.references.compactMap {
-                            store.state.reviewed($0, in: channel.id)
-                        }
-                        if sources.count != channel.references.count {
-                            Label("Review unavailable answers", systemImage: "exclamationmark.circle")
-                        } else {
-                            Label(
-                                sources.count == 1
-                                    ? (sources.first?.link.formatSample == true
-                                        ? "Format example"
-                                        : "Answer from " + (sources.first?.channelName ?? ""))
-                                    : String(sources.count) + " earlier answers", systemImage: "text.quote")
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
-                    }.lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
-                }.font(.subheadline).padding(.horizontal, 8)
-                    .accessibilityHint("Review, add or remove answers").accessibilityIdentifier(
-                        "attached-answers")
-            }
-            if channel.parallelReview == true {
-                Button {
-                    store.channel.parallelReview = nil
-                } label: {
-                    Label("Answer + independent review · 2 requests", systemImage: "xmark.circle")
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                }.font(.subheadline).accessibilityHint("Remove the second worker")
-            }
-            if let targetLabel = channel.recipientLabel {
-                let announcement = "Reply to " + targetLabel
-                HStack {
-                    Label(announcement, systemImage: "arrowshape.turn.up.left.fill")
-                        .font(.subheadline.weight(.medium))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(announcement))
-                        .accessibilityIdentifier("composer-target")
-                    Spacer()
-                    Button {
-                        store.channel.address(nil)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Clear reply").accessibilityIdentifier("clear-reply")
-                }.padding(.horizontal, 8)
-            } else if let snapshot = channel.selection {
-                HStack {
-                    Button {
-                        router.present(.source())
-                    } label: {
-                        Label(
-                            snapshot.repo + " · " + String(snapshot.items.count) + " commits",
-                            systemImage: "doc.text"
-                        ).lineLimit(2).frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityIdentifier("selection")
-                    Spacer()
-                    Button {
-                        declined[channel.id] = snapshot.repo
-                        store.channel.selection = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Remove commits")
-                }.font(.subheadline).padding(.horizontal, 8)
-            } else if let check = channel.repositoryCheck, !store.identityMismatch {
-                HStack(spacing: 10) {
-                    if check.active {
-                        ProgressView().accessibilityHidden(true)
-                        Text(check.summary).lineLimit(2)
-                        Spacer()
-                        Button("Stop") { store.endRepositoryCheck(check.id) }
-                            .frame(minHeight: 44)
-                    } else {
-                        Button {
-                            focused = false
-                            router.present(.source())
-                        } label: {
-                            Label(check.summary, systemImage: "doc.text.magnifyingglass")
-                                .frame(minHeight: 44).contentShape(Rectangle())
-                        }.disabled(channel.parallelReview == true)
-                            .accessibilityIdentifier("review-check")
-                        Spacer()
-                        Button {
-                            store.endRepositoryCheck(check.id, discard: true)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Discard public check")
-                    }
-                }.font(.subheadline).padding(.horizontal, 8)
-            } else if !store.tour, channel.target == nil, channel.parallelReview != true,
-                channel.draft.contains("://"), PublicHistory.suggestedRepos(in: channel.draft).count > 1,
-                declined[channel.id] != "multiple"
-            {
-                HStack {
-                    Button {
-                        focused = false
-                        router.present(.source())
-                    } label: {
-                        Label(
-                            "Choose a public repository",
-                            systemImage: "point.3.connected.trianglepath.dotted"
-                        ).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    Spacer()
-                    Button {
-                        declined[channel.id] = "multiple"
-                    } label: {
-                        Text("Later").frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                }.font(.subheadline).padding(.horizontal, 8)
-            } else if !store.tour, let repo = channel.suggestedRepo, declined[channel.id] != repo {
-                HStack {
-                    Button {
-                        focused = false
-                        router.present(.source())
-                    } label: {
-                        Label("Review changes in " + repo, systemImage: "doc.text.magnifyingglass")
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityIdentifier("suggested-source")
-                    Spacer()
-                    Button(proposal == nil ? "Later" : "Skip check") { declined[channel.id] = repo }
-                        .frame(minHeight: 44)
-                }.font(.subheadline).padding(.horizontal, 8)
-            }
-            if routeCorrection {
-                Button("Review correction…", systemImage: "text.badge.plus") {
-                    focused = false
-                    reviewCorrection(additions)
-                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    .accessibilityIdentifier("add-to-check")
-            }
+            }.lineLimit(1)
             HStack(alignment: .bottom, spacing: 8) {
-                if !store.tour && channel.target == nil { contextActions }
+                if !store.tour && channel.target == nil { addButton }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
                     text: $store.draft, axis: .vertical
@@ -501,7 +641,13 @@ extension Conversation {
                     .vertical, 12
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
-                    "draft")
+                    "draft"
+                )
+                .contextMenu {
+                    if !focused {
+                        draftActions { action in action() }
+                    }
+                }
                 DictationKey(dictation: dictation) { focused = false }
                 if !dictation.active,
                     (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
@@ -536,42 +682,11 @@ extension Conversation {
                                         direction: nil, options: options, message: channel.draft,
                                         reads: reads)))
                         } else {
-                            store.submit()
+                            store.sendFromComposer()
                         }
-                    } else if let role {
-                        focused = false
-                        router.present(.role(role))
-                    } else if let home {
-                        focused = false
-                        router.present(.home(home))
-                    } else if routeCorrection {
-                        focused = false
-                        reviewCorrection(additions)
-                    } else if let format {
-                        focused = false
-                        router.present(.format(format))
-                    } else if let weekly {
-                        focused = false
-                        router.present(.weekly(weekly))
-                    } else if let proposal = reminder {
-                        focused = false
-                        router.present(.recurring(proposal))
-                    } else if let offer = schedule {
-                        focused = false
-                        switch offer {
-                        case .review(let proposal): timing = proposal
-                        // Explain it here. The draft is never sent to ChatGPT as a question.
-                        case .unavailable: checkRefusal = offer
-                        }
-                    } else if let proposal {
-                        focused = false
-                        questionReview = proposal
-                    } else if let review = plan {
-                        focused = false
-                        router.present(.followUpDraft(review))
-                    } else if ready {
-                        store.submit(keepingSeparate: additions)
-                        declined[channel.id] = nil
+                    } else {
+                        if instruction != nil { focused = false }
+                        store.sendFromComposer(skips: composerSkips)
                     }
                 }
                 .alert(
@@ -638,6 +753,46 @@ extension Conversation {
                 separateQuestions = []
             }
         }.padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+extension View {
+    @ViewBuilder func showingComposerProposal(_ turn: Turn, review: @escaping () -> Void) -> some View {
+        if turn.isComposerProposal {
+            ComposerProposalCard(turn: turn, review: review)
+        } else {
+            self
+        }
+    }
+}
+
+private struct ComposerProposalCard: View {
+    @EnvironmentObject private var store: Store
+    let turn: Turn
+    let review: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(verbatim: turn.prompt).textSelection(.enabled).padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(
+                    Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 21)
+                )
+                .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 2) {
+                Label(Turn.composerProposalLabel, systemImage: "iphone").font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Review proposal", action: review).frame(minHeight: 44)
+                    .accessibilityIdentifier("review-local-proposal")
+                    .contextMenu {
+                        if !store.tour {
+                            Button("Delete proposal", systemImage: "trash", role: .destructive) {
+                                _ = store.erase(.request(turn.id), in: store.channel.id)
+                            }
+                        }
+                    }
+            }
+        }
     }
 }
 

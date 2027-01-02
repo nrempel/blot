@@ -125,6 +125,8 @@ To get one private notification while working in another channel, expand a runni
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
+**Channel alerts.** Tap a channel title and open **Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), or **When something changes** (Needs you items plus finished results). Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
+
 If OpenAI says your account or workspace is ineligible, new ChatGPT requests pause across its channels. Your drafts and history stay here. Tap **Check access → Choose account** to switch workspaces. If your eligibility changes, use **Check access** to reload models. Blot won’t repeat the rejected message. Any separate usage limit still applies.
 
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.
@@ -419,9 +421,11 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 ## Review before anything is published
 
-**This is off in every build today.** Blot has no connection that can change anything in another service, so you won’t see this card yet. Investigations only read. Asking Blot to look into something never lets it publish.
+**This is off unless the person who built your copy [registered a GitHub App](providers.md#set-up-a-fork) for it.** Without one you won’t see any of this. Investigations only read. Asking Blot to look into something never lets it publish. It has been tested against stand-in responses only, never real GitHub.
 
-When a later build can open a pull request or post a comment on GitHub, the decision appears as a card under the request that asked for it. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
+In a channel’s details, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and closes every card that could still be sent. You need to be signed in to ChatGPT, and the GitHub sign-in belongs to that workspace only. For a private repository the code screen tells you that GitHub’s sign-in covers every repository the app is installed on for you, though Blot publishes only to the one you chose.
+
+The decision appears as a card in the conversation. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
 
 | Choice | What happens |
 | --- | --- |
@@ -431,7 +435,7 @@ When a later build can open a pull request or post a comment on GitHub, the deci
 
 Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
 
-If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
+If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. A pull request counts only when exactly one has the same branches and the same title and was opened from your account after you approved. A comment counts only when exactly one has the same text. Blot uses GitHub’s clock for this, so a wrong time on your iPhone doesn’t matter. Otherwise the card says **Check GitHub before trying again** and links the pull requests or the issue. It never changes to “not sent” on its own. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
 ## Keep a document updated
 

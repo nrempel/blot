@@ -14,6 +14,12 @@ At sign-in, Blot sends OpenAI a randomly generated identifier for this installat
 
 When you send a message, Blot sends it directly to OpenAI under your authorized account to generate an answer. Depending on the request and your settings, this may include recent messages and answers from the current channel, the thread you reply to, saved notes you’ve enabled for replies, a writing preference, and evidence you’ve chosen to include. Evidence can include excerpts from earlier answers, files, photos, Calendar, OpenAI Docs or GitHub. OpenAI can also ask Blot for the current time or a calculation. The time includes your phone’s local time, UTC offset and time zone, which can indicate your region. Blot runs those checks on your phone and returns their results to OpenAI. Use **Review before sending** to check the context and leave out optional information. Blot does not automatically share content across channels.
 
+## Optional computer tasks on your OpenAI API account
+
+This is off unless you choose **Use a computer** and add an API key from your own OpenAI API organization. Blot stores that key only in your iPhone’s Keychain. It is not synced and Blot’s developers never receive it. Chat does not use it.
+
+When you start a computer task, Blot sends your request directly to OpenAI’s Agents API under your API account. OpenAI runs a web browser on its computer and bills your API account. Blot also sends your decisions about which websites the browser may open, answers you type and, if you choose to sign in to a site, the sign-in details you enter. Blot does not keep those sign-in details. Results, screenshots and files you download are saved on your iPhone. OpenAI keeps the session on your API account until it is deleted or expires. Stopping a task in Blot asks OpenAI to delete it. Deleting the key from Blot does not stop tasks already running. Websites the hosted browser visits receive requests from OpenAI’s computer, not from your iPhone.
+
 ## Public OpenAI Docs and GitHub reads
 
 - **OpenAI Docs.** Tapping **Search** sends your search terms to OpenAI’s public documentation service. Opening a result inside the picker or enabling a check for changes sends the public page address when Blot reads it. These reads include app and protocol information, not your ChatGPT account, Blot’s random device ID, or your drafts and history. They do not use an AI model. Searches of your own channels stay on your phone.

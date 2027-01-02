@@ -184,6 +184,22 @@ Signing out stops local jobs and immediately disables the session. Only the toke
 
 To erase an entire local conversation, open the channel title and choose **Clear channel**.
 
+## Use a computer
+
+Off until you choose **Use a computer** in the composer menu and connect an API key from your own OpenAI API organization. Blot asks for the key only then. It checks the key with one list request to `api.openai.com` and keeps it in this iPhone’s Keychain, this device only. It is never synced, backed up with the workspace, logged, exported or sent to a model. Chat never uses it.
+
+Starting a task sends OpenAI’s Agents API your request text, Blot’s fixed read-only instructions and a random request identifier, under your API account. OpenAI runs a browser on its own computer. You pay OpenAI for the model and the computer. Blot sends nothing to any other party and has no server.
+
+While a task runs, Blot sends your decisions: allow or deny for each website origin, a typed answer to a question, or a stop. If a site asks you to sign in and you choose to, what you type goes to OpenAI’s hosted browser for that site. Blot does not keep it. OpenAI documents that sign-in values stay out of model input and session history. Blot has not verified that.
+
+Blot saves on your iPhone: the request, OpenAI’s session identifier, state, your origin decisions, the answer, step titles, the latest screenshots and any file you download. Screenshots can show whatever the page showed. These stay in protected storage, excluded from backups, until you remove the card.
+
+OpenAI keeps the session, its history and its files on your API account until the session is deleted or expires. **Stop** cancels the work, saves what Blot can and deletes the session. Deleting the key only disconnects Blot. It does not stop or delete sessions unless you choose that, and Blot says which tasks may still be running. Revoke the key at platform.openai.com to disable it everywhere.
+
+A local notification says only that a computer task needs you or is ready. It carries no request, site or answer.
+
+Not verified against OpenAI. No live session has been run.
+
 ## Result alerts
 
 **Alert me to changes** is a separate, persistent choice for one channel with automatic public checks enabled across the workspace. The optional title phrase stays in the protected workspace. Blot compares it locally and sends neither the rule nor the phrase to GitHub or OpenAI. After a complete matching check outside the open channel, iOS can display “New changes are ready to review in Blot.” The notification contains random identifiers for the check and alert rule. It contains no titles, repository, channel or account details.

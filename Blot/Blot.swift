@@ -38,6 +38,7 @@ struct BlotApp: App {
         let connections = github
         return WindowGroup {
             let store = hub.current
+            let _ = store.prepareComputer()
             Group {
                 if store.historyAvailable {
                     Conversation().id(store.account.slot)
@@ -50,6 +51,8 @@ struct BlotApp: App {
                         .task(id: presented ? store.account.slot : nil) {
                             // A cold system wake must never start a ChatGPT catalog request.
                             guard presented else { return }
+                            // Ask GitHub again to revoke sign-ins it did not confirm revoking.
+                            if !store.tour { Task { await GitHubWriteAccess.device?.settle() } }
                             if phase == .active { store.refreshShare() }
                             await store.loadAccount()
                             #if DEBUG || targetEnvironment(simulator)
@@ -88,6 +91,7 @@ struct BlotApp: App {
                                 github.follow(store)
                                 let returning = store.wasInBackground
                                 store.enterForeground()
+                                store.computers?.resume()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }
@@ -96,6 +100,7 @@ struct BlotApp: App {
                             }
                             if value == .background && presented {
                                 store.enterBackground()
+                                store.computers?.suspend()
                                 if !surfacePreview { syncSurfaces(store, state: store.state) }
                                 PublicRefresh.schedule(store)
                             } else if value == .inactive && presented {

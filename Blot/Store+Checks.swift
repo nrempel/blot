@@ -37,7 +37,8 @@ extension Store {
             channel.archived != true, channel.target == nil, channel.reference == nil,
             channel.additionalReferences?.isEmpty != false, channel.passage == nil,
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
-            let latest = channel.turns.last, let sample = revisit(latest.id)
+            let latest = channel.turns.last(where: { !$0.isComposerProposal }),
+            let sample = revisit(latest.id)
         else { return nil }
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
@@ -190,6 +191,7 @@ extension Store {
             clear(item.reminderID)
             throw Problem("The follow-up changed. Check the channel brief.")
         }
+        scheduleProactiveReconcile()
     }
 
     func weeklyStart(now: Date = .now, calendar: Calendar = .current) -> WeeklyStart? {
