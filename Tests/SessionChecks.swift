@@ -831,6 +831,7 @@ enum SessionChecks {
             fatalError("Unexpected renewal")
         } catch let problem as Problem {
             assert(problem.recovery == .interrupted && problem.message.contains("session renewals"))
+            assert(problem.renewalFailed)
         }
         assert(
             limited.record.rotation == nil && limited.record.tokens == originalTokens && limited.saves == 2)
@@ -844,6 +845,7 @@ enum SessionChecks {
             fatalError("Unexpected session renewal")
         } catch let problem as Problem {
             assert(problem.recovery == .interrupted && problem.message.contains("later"))
+            assert(problem.renewalFailed)
         }
         assert(
             outage.saves == 2 && outage.record.tokens == before && outage.record.status == .enabled("Example")

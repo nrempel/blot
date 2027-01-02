@@ -110,6 +110,9 @@ class FakeResponsesTests(unittest.TestCase):
             stream = events(result)
             created = next(stream)
             first = next(stream)
+            self.assertEqual(next(stream)["type"], "fixture.keepalive")
+            with request(self.origin, "POST", "/s/streamed-answer/__release/finish", token=None) as release:
+                self.assertEqual(release.status, 200)
             started = time.monotonic()
             remaining = list(stream)
         self.assertGreater(time.monotonic() - started, 0.5)

@@ -9,7 +9,7 @@
             "Main worker started. ",
             "Main worker finished."
           ],
-          "stall_ms": 10000
+          "gate": "finish"
         }
       ]
     },
@@ -22,7 +22,7 @@
             "Review worker started. ",
             "Review worker finished."
           ],
-          "stall_ms": 10000
+          "gate": "finish"
         }
       ]
     }

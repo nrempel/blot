@@ -590,7 +590,7 @@ final class Store: ObservableObject {
     }()
     private var pendingSave: Task<Void, Never>?
     private var writing = false
-    private var dirty = false
+    private(set) var dirty = false
     var checkpoint: UInt64 = 0
     #if targetEnvironment(simulator) || !os(iOS)
         var recordCatalogMilestone: (SessionMilestone) -> Void = { $0.record() }
@@ -606,7 +606,7 @@ final class Store: ObservableObject {
 
     init(
         localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false,
-        microsoft: MicrosoftAccounts = .device, google: GoogleAccounts = .device
+        microsoft: MicrosoftAccounts = .device, google: GoogleAccounts = .device, localArchive: Archive? = nil
     ) {
         self.account = account
         self.microsoft = microsoft
@@ -648,7 +648,7 @@ final class Store: ObservableObject {
         #else
             folder = account.slot.folder(in: folder)
         #endif
-        let disk = Archive(file: folder.appending(path: "workspace.json"))
+        let disk = localArchive ?? Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
         do {
             #if DEBUG
@@ -1145,10 +1145,12 @@ final class Store: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     self.writing = false
+                    let changedWhileWriting = self.dirty
                     if !success && self.checkpoint == revision {
+                        self.dirty = true
                         self.issue = "Changes couldn’t be saved. Check available storage."
                     }
-                    if self.dirty { self.scheduleSave() }
+                    if changedWhileWriting { self.scheduleSave() }
                 }
             }
         }
@@ -1200,6 +1202,7 @@ final class Store: ObservableObject {
             scheduleProactiveReconcile()
             return true
         } catch {
+            dirty = true
             issue = "Changes couldn’t be saved. Check available storage."
             return false
         }
@@ -1468,7 +1471,7 @@ final class Store: ObservableObject {
             return
         }
         guard !remaining.isEmpty else {
-            issue = "No tasks are still running for this request."
+            issue = "No tasks can still be stopped for this request."
             return
         }
         stopReceiving(remaining)
@@ -1483,7 +1486,9 @@ final class Store: ObservableObject {
         var next = state
         var cancelled = [UUID]()
         for worker in workers {
-            let current = next.update(worker.id, generation: worker.generation) {
+            let current = next.update(
+                worker.id, generation: worker.generation, allowPaused: !keepVoiceContext
+            ) {
                 $0.phase = .stopped
                 $0.note = $0.stoppedNotice
                 $0.voiceInterruptedContext = keepVoiceContext ? true : nil
@@ -1681,9 +1686,9 @@ final class Store: ObservableObject {
         guard channel.id == option.channel, channel.requestsStop,
             channel.target == nil || channel.target == option.worker,
             let worker = channel.workers.first(where: { $0.id == option.worker }),
-            worker.generation == option.generation, worker.phase == .running
+            worker.generation == option.generation, worker.canStop
         else {
-            issue = "That task is no longer running as selected. Nothing was stopped."
+            issue = "That task can no longer be stopped as selected. Nothing was stopped."
             return
         }
         channel.draft = ""
@@ -1747,8 +1752,8 @@ final class Store: ObservableObject {
             return
         }
         if Channel.isStop(channel.reply(to: current.id)) {
-            guard current.phase == .running else {
-                issue = "That task is no longer running."
+            guard current.canStop else {
+                issue = "That task can no longer be stopped."
                 return
             }
             channel.setReply("", for: current.id)
@@ -1919,7 +1924,7 @@ final class Store: ObservableObject {
             } else if options.isEmpty {
                 issue =
                     channel.target == nil
-                    ? "Nothing is running in this channel." : "That task is no longer running."
+                    ? "No tasks can be stopped in this channel." : "That task can no longer be stopped."
             } else {
                 issue = "Choose a task to stop."
             }
@@ -2579,11 +2584,18 @@ final class Store: ObservableObject {
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))
                     $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
-                    if problem?.renewalDeadline != nil {
-                        $0.note +=
-                            $0.currentReading == nil
-                            ? " Your request stayed on this iPhone."
-                            : " Your device result stayed on this iPhone."
+                    if recovery == .pause(.limit) || recovery == .pause(.unavailable) {
+                        $0.phase = .paused
+                        $0.planPaused = true
+                    }
+                    if problem?.renewalDeadline != nil || problem?.renewalFailed == true {
+                        if $0.currentReading?.followUpWithheld == true {
+                            $0.note += " The tool result wasn’t sent with a follow-up."
+                        } else if $0.requestWithheld == true {
+                            $0.note += " Your request stayed on this iPhone."
+                        } else {
+                            $0.note += " No further request was sent."
+                        }
                     } else if recovery == .contextChanged {
                         $0.withholdChangedContext()
                     } else if recovery == .interrupted {
