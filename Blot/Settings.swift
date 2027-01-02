@@ -60,6 +60,14 @@ struct SettingsView: View {
 private struct ConnectionsSettingsView: View {
     @EnvironmentObject private var store: Store
     @State private var connecting = false
+    @State private var addingKey = false
+
+    private var computers: ComputerCenter? {
+        guard let computers = store.computers,
+            !store.usesFictionalIntentWorkspace || computers.testServer
+        else { return nil }
+        return computers
+    }
 
     var body: some View {
         List {
@@ -76,11 +84,10 @@ private struct ConnectionsSettingsView: View {
             } footer: {
                 Text("Connector accounts and permissions are separate from your ChatGPT plan.")
             }
-            Section("OpenAI API key (optional)") {
-                Text(
-                    "Separately authorized hosted computer, browser and scheduled jobs use a device-local Keychain key billed to your OpenAI API organization, never your ChatGPT plan. Ordinary chat never uses this key."
-                )
-                Text("Set up or remove your key under Use a computer in the composer’s add menu.")
+            if let computers {
+                APIKeySettings(computers: computers, adding: $addingKey)
+            } else {
+                Section("OpenAI API key (optional)") { Text("API key management isn’t available here.") }
             }
         }
         .navigationTitle("Connections")
@@ -88,6 +95,45 @@ private struct ConnectionsSettingsView: View {
         .navigationDestination(isPresented: $connecting) {
             GitHubConnect(channel: nil, reconnecting: nil, embedded: true)
         }
+        .navigationDestination(isPresented: $addingKey) {
+            if let computers {
+                Form {
+                    ComputerKeyEntry(computers: computers) { addingKey = false }
+                }
+                .navigationTitle("Add API key")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+}
+
+private struct APIKeySettings: View {
+    @ObservedObject var computers: ComputerCenter
+    @Binding var adding: Bool
+
+    var body: some View {
+        Section {
+            if computers.connected {
+                Text("Saved on this iPhone")
+                LabeledContent("Use a computer", value: "In the composer’s add menu")
+                ComputerKeyRemoval(computers: computers, title: "Remove key")
+            } else {
+                Button("Add API key") { adding = true }
+            }
+        } header: {
+            Text("OpenAI API key (optional)")
+        } footer: {
+            Text(
+                "Unlocks hosted computer and browser tasks, billed to your OpenAI API project. Ordinary chat never uses this key."
+            )
+            if !computers.connected {
+                Link(
+                    "ChatGPT Pro or Business? Your plan may include monthly API credits.",
+                    destination: URL(
+                        string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
+            }
+        }
+        .task { computers.load() }
     }
 }
 
@@ -220,7 +266,7 @@ struct AccountPicker: View {
             loading = false
         }
         .confirmationDialog(
-            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. Remove it under Use a computer.",
+            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. To remove it, open Settings → Connections before signing out.",
             isPresented: $signingOutCurrent, titleVisibility: .visible
         ) {
             Button("Sign out", role: .destructive) {

@@ -34,6 +34,60 @@ extension BlotUITests {
         XCTAssertTrue(
             app.staticTexts["Real server connections aren’t available in the fictional tour."].exists)
         XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
+        XCTAssertFalse(app.buttons["Add API key"].exists)
+    }
+
+    @MainActor func testSettingsAddsAndRemovesAPIKey() throws {
+        guard let port = ProcessInfo.processInfo.environment["BLOT_COMPUTER_TEST_SERVER"], UInt16(port) != nil
+        else { throw XCTSkip("Start scripts/agents-test-server.py and pass its port.") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--computer-test-server", port, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        channels.tap()
+        let settings = app.buttons["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        app.staticTexts["Connections"].tap()
+        let addKey = app.buttons["Add API key"]
+        XCTAssertTrue(addKey.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Saved on this iPhone"].exists)
+        XCTAssertFalse(app.buttons["Remove key"].exists)
+        addKey.tap()
+
+        let key = app.secureTextFields["computer-key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 8))
+        key.tap()
+        key.typeText("invalid")
+        app.buttons["computer-connect"].tap()
+        XCTAssertTrue(
+            app.staticTexts[
+                "That doesn’t look like an OpenAI API key. Keys start with sk-. Never paste a ChatGPT password or token."
+            ].waitForExistence(timeout: 5))
+        key.tap()
+        key.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "invalid".count))
+        key.typeText("sk-test-server-not-a-real-key-0000")
+        app.buttons["computer-connect"].tap()
+
+        let saved = app.staticTexts["Saved on this iPhone"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Use a computer"].exists)
+        XCTAssertFalse(addKey.exists)
+        let remove = app.buttons["Remove key"]
+        remove.tap()
+        let confirm = app.buttons["computer-delete-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        app.buttons["Keep key"].tap()
+        XCTAssertTrue(saved.exists)
+        remove.tap()
+        confirm.tap()
+        XCTAssertTrue(addKey.waitForExistence(timeout: 8))
+        XCTAssertFalse(saved.exists)
     }
 
     @MainActor func testAuthenticationSessionLoopbackDenial() {
