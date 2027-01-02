@@ -288,6 +288,25 @@ from contextlib import redirect_stdout
 from io import StringIO
 
 milestones = runpy.run_path("scripts/sign-in-log.py")["milestones"]
+observations = [
+    f"BlotProbe {tree} {state} {bucket}"
+    for tree in ("app", "safari")
+    for state in ("page", "page-gone", "label-match", "no-field", "field-with-continue", "field-without-continue")
+    for bucket in ("under-15s", "15-30s", "30-60s", "60s-plus")
+]
+output = StringIO()
+with redirect_stdout(output):
+    assert not milestones(observations + [
+        "BlotProbe other page under-15s", "BlotProbe app private 15-30s", "BlotProbe safari page 12345",
+        "BlotProbe safari page 30-60s https://example.org/private", "BlotProbe app page /Private.swift:99: error:",
+        "BlotProbe app label-match Executed 1 test, with 0 failures",
+    ])
+assert output.getvalue().splitlines() == observations
+with redirect_stdout(StringIO()):
+    assert not milestones(observations + ["BlotCheck gate-restored", "BlotCheck browser-dismissed",
+                                          "Executed 1 test, with 0 failures"])
+    assert not milestones(["BlotCheck gate-restored", "BlotCheck login-page", "BlotCheck browser-dismissed",
+                           "BlotProbe app label-match Executed 1 test, with 0 failures"])
 output = StringIO()
 with redirect_stdout(output):
     assert not milestones(["BlotCheck page-inaccessible", "BlotCheck load-failed", "BlotCheck unknown"])

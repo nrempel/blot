@@ -153,29 +153,30 @@ struct WorkStatus: Equatable {
 
 struct EvidenceClaim: Identifiable, Equatable {
     let id: Int
-    let text: String
-    let url: URL?
+    let part: WebAnswer.Part
 
+    var text: String { part.label }
+    var url: URL? { part.link }
     var sourceHost: String? { url?.host }
     var isStyledAsLink: Bool { url != nil }
-
-    var attributed: AttributedString {
-        var value = AttributedString(text)
-        value.link = url
-        return value
-    }
+    var attributed: AttributedString { part.attributed }
 
     static func inAnswer(_ text: String, worker: Worker, allowLinks: Bool = true) -> [Self] {
         guard !text.isEmpty else { return [] }
-        guard allowLinks, worker.phase != .running else { return [Self(id: 0, text: text, url: nil)] }
-        if let web = worker.webAnswer, text == web.plain {
-            return web.parts.enumerated().map {
-                Self(id: $0.offset, text: $0.element.text, url: $0.element.link)
+        if worker.phase != .running, let web = worker.webAnswer, text == web.plain {
+            if allowLinks { return web.parts.enumerated().map { Self(id: $0.offset, part: $0.element) } }
+            if web.parts.contains(where: { $0.pageTitle != nil }) {
+                return [Self(id: 0, part: .init(text: web.parts.map(\.label).joined(), link: nil))]
             }
+        }
+        guard allowLinks, worker.phase != .running else {
+            return [Self(id: 0, part: .init(text: text, link: nil))]
         }
         let reviewed = worker.citations(in: text).text
         return reviewed.runs.enumerated().map {
-            Self(id: $0.offset, text: String(reviewed.characters[$0.element.range]), url: $0.element.link)
+            Self(
+                id: $0.offset,
+                part: .init(text: String(reviewed.characters[$0.element.range]), link: $0.element.link))
         }
     }
 }

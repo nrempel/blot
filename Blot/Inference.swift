@@ -11,6 +11,8 @@ protocol PlanGrant: Sendable {
     func access() async throws -> String
 }
 #if os(iOS)
+    import SwiftUI
+
     extension Account: PlanGrant {}
 #endif
 
@@ -922,12 +924,28 @@ struct Inference {
     }
 #endif
 
-/// Only a completed provider search with inline URL annotations can produce
-/// a saved result. Never render streamed, uncited prose as verified research.
+/// Links come from completed search annotations or successful page receipts.
+/// Never render streamed, uncited prose as verified research.
 struct WebAnswer: Codable, Equatable {
     struct Part: Codable, Equatable {
         let text: String
         let link: URL?
+        // Titles come from public pages. Keep them out of plain text used as conversation context.
+        var pageTitle: String?
+
+        var label: String {
+            guard let pageTitle else { return text }
+            return pageTitle + " · " + text + " ↗"
+        }
+
+        var attributed: AttributedString {
+            var value = AttributedString(label)
+            value.link = link
+            #if os(iOS)
+                if pageTitle != nil { value.underlineStyle = .single }
+            #endif
+            return value
+        }
     }
     let parts: [Part]
 
@@ -943,13 +961,12 @@ struct WebAnswer: Codable, Equatable {
     var cited: AttributedString {
         var result = AttributedString()
         for part in parts {
-            var value = AttributedString(part.text)
-            if let link = part.link {
-                value.link = link
-                #if os(iOS)
+            var value = part.attributed
+            #if os(iOS)
+                if part.link != nil && part.pageTitle == nil {
                     value.inlinePresentationIntent = .stronglyEmphasized
-                #endif
-            }
+                }
+            #endif
             result += value
         }
         return result

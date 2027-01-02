@@ -564,7 +564,7 @@ Decisions that differ from a plain reading of the brief, per the documentation (
 
 Also fixed a race in `Tests/ComputerChecks.swift` from the stacked branch: the check read a screenshot name before it was saved.
 
-Not built: changing a saved job’s time, one-time jobs, a job that continues one session, schedules the agent creates itself, and a per-channel choice of alerts.
+Not built: changing a saved job’s time, one-time jobs, a job that continues one session, and schedules the agent creates itself.
 
 Visual checks still to do on a phone: the schedule sheet and the job card at large Dynamic Type and in dark mode, the log with a long address, the **More** menu in each held state, and a Ready card with three controls.
 
@@ -584,7 +584,7 @@ Portable tests only.
 - A scheduled job is one of its channel’s routines: the trigger is `remoteSchedule` with OpenAI’s automation ID and the runner is `openAIAgent`. `ComputerSchedule` stays as the saved record, the way a public check and a docs check keep theirs.
 - Settled runs appear as routine receipts in the channel’s **Recent runs**. A failed, skipped or missed run is a failed receipt, never an unchanged one.
 - Job alerts follow the channel’s alert setting and quiet hours, through the same `ComputerNotice.notification` plan as computer tasks (#105), with the shared fixed text. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
-- Starting a job switches a channel with no chosen setting from In Blot only to When something changes, and the sheet says so. A setting the person chose is left alone.
+- Starting a job leaves channel alerts unchanged. The default is **In Blot only**.
 - Unverified: the Simulator interface for any of this.
 
 ## Let a hosted job read from a connected server through an OpenAI vault
@@ -2533,6 +2533,8 @@ Still unverified: physical-device VoiceOver spoken focus order and rotor navigat
 
 ## Connect GitHub for reviewed writes (stubbed only)
 
+**Simulator-only — timeout tour recheck.** On `c26d5673`, **Check GitHub** failed after a fictional timeout: the stub omitted the HTTP date and pull request title. With the corrected in-memory responses, iPhone 17 / iOS 26.5 showed one demo receipt per approved action (pull request and issue comment), with no retry or link. No live GitHub writes or physical device tested. On the same baseline, **+ → More → New channel from draft** was reachable after scrolling, and the unsent draft moved from General to Launch and survived another relaunch without a duplicate.
+
 Made the review card from the section above usable with a connection a fork configures. GitHub’s documentation, read on 2027-01-01, requires a client secret for the web flow even with PKCE and none for a GitHub App’s device flow or for refreshing a device-flow token, so Blot uses a GitHub App with device flow. The client ID comes from `BLOT_GITHUB_WRITE_CLIENT_ID` in `Config/Local.xcconfig`, a second GitHub App apart from the read-only `BLOT_GITHUB_CLIENT_ID`, because every user token of one app carries that app’s permissions. The project ships none. Unset, no authorizer exists, the channel setting is absent and a card cannot be approved. Setup is in [providers](providers.md#set-up-a-fork).
 
 A grant is one account and one repository, kept in its own Keychain service apart from read connections, chosen per channel. `GitHubWriteAuthorizer` asks GitHub again at approval for the account ID, the installation’s Issues and Pull requests write permission and the repository ID before leasing. Only the two existing adapters can send. The channel’s screen lets a person write a comment or pull request, which becomes a pending card. Nothing yet proposes one from a model response.
@@ -2948,6 +2950,14 @@ On iPhone 17 / iOS 26.5, signed Debug, five process CPU readings starting after 
 - **Follow-up:** checked pasting a link and reviewing a library photo in light, dark and largest text without sending. Pasting no longer adds a trailing space that would leave an unchanged draft behind after starting a computer task.
 - **Unverified:** physical iPhone, real provider sign-ins, Gmail’s row (not enabled by the test server), real EventKit permissions, pasteboard permission, spoken VoiceOver and every below-fold disclosure at largest text. The Google and Microsoft **On here** state was seen only with fictional servers and a temporary local stand-in for a signed-in workspace.
 
+## Connector instructions before and after sign-in
+
+**Simulator-only.** Rechecked the [second live pass](research/product-pass-live-r2-2027-01-02.md) P2 finding. **Connected** describes the sign-in on this iPhone. Setup and the account page explain that chat can’t use these servers yet. With an API key saved, setup explains the separate approval and the account shows **Computer tasks → Use in background jobs** above the tool list. Each task also needs an account selection.
+
+Compared Settings, Advanced, custom setup, Linear setup, pre-browser consent and a fictional connected account on an iPhone 17 Simulator in light mode and in dark mode with the largest text size. The screenshots use presentation fixtures. The new copy wrapped cleanly. The existing field placeholders looked small and dim at the largest size.
+
+The signed XCUITests passed on iOS 26.5 and 27.0. They checked the shared setup sheet before and after saving a test key against the local server, then removed the key. Portable tests, project checks and strict lint passed. No live provider sign-in, new grant, hosted task, physical device or VoiceOver check.
+
 ## Full Simulator end-to-end pass (a6310da)
 
 Retested `main` at `a6310da` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). No live OpenAI API call was made in this pass and no credentials were entered. No app code changed. File and line references are as of `a6310da`.
@@ -3057,6 +3067,22 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
 
+## Computer setup, hosted results and account consent
+
+**Simulator-only.** Product pass P0-4, P1-8 and P1-9; live-pass P1-1 through P1-6 and P2-3. Used an iPhone 17 Simulator with a local test server, not OpenAI. The screenshot fixture adds Markdown and a simulated cost to the server response.
+
+- **Use a computer** without a key shows two lines, **Set up (3 steps)** and the **How it works and what is shared** disclosure, which holds the earlier consent text unchanged in substance. The three steps are separate pages; step 1 lists all three permissions without requiring a clipboard change. With a key saved, the start button is at the top and **Key and account** opens organization, project and delete.
+- “Chat uses your ChatGPT plan. Browser tasks are extra and are paid through your own OpenAI account.” is one constant used on the sign-in sheet, Use a computer, Keep going and Settings.
+- The sign-in sheet’s **What is sent** is in plain words; Settings → Privacy keeps the full list.
+- A blank request opens the editor. A finished card shows the reported cost, formats emphasis, attributes web content and distinguishes deleting on OpenAI from removing locally.
+- Live round 2, Simulator-only: fictional **Keep going** cards retained the payer when Ready or Paused without a reported cost. Checked a reported cost and a separately labelled test server. A snack suggestion without browser steps no longer claimed to be from the web. Step 1 showed each permission on its own line, without added hyphens at the largest text size.
+- With a fictional result and offline services, **Run once…** and **+ → Run last computer task once…** both opened the original request for editing and explicit confirmation. Cancel kept the separate composer draft. New live schedules stay disabled. Portable checks cover a matching draft, one confirmed task and rejection of a stale schedule.
+- Design review 2 and 9: site access names its task-wide scope before a neutral decline; one-off tool reads remain separate. The receipt flags omitted steps and labels the image with its own saved step, title and reported outcome, including for accessibility.
+- On the local test server only, Repeat showed **Channel alerts → In Blot only** before Start. Creating the test schedule didn’t prompt for notification permission or change the selection. Checked **Run now**, the no-change receipt and deletion. Portable checks cover a failed save with an edited request and brackets in inline code.
+- Checked the empty **Reminders** draft, **Channel options → Alerts** and the optional iCloud sync demo. A fictional change-only request offered a weekly reminder instead; cancelling and reopening showed the same choice. No notification was scheduled.
+- Rechecked **Settings → Connections → Advanced** with the shared directory. The Add sheet offered Keep going with a saved test key and a draft, not with an empty composer. Markdown image addresses stay inert; linked image lines retain their source because the system parser drops destinations.
+- Checked in light, dark and the largest Dynamic Type size. Not verified: a physical iPhone, VoiceOver, a real OpenAI key, and the **Open OpenAI** and limits links outside the Simulator.
+
 ## Capped schedule creation · 2027-01-02 · Simulator only
 
 An authenticated request returned HTTP 400 `unknown_parameter` for `target.spend_control` (see [provider contract](providers.md)). A temporary Debug harness on the signed-in Simulator exercised the app’s schedule start path with an existing read-only example.com title result and a daily 9 AM draft. The app returned the specific per-run limit explanation, kept the draft and saved no job. The optional key was removed, ChatGPT stayed signed in and OpenAI listed zero sessions, automations and vaults.
@@ -3080,3 +3106,11 @@ Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest a
 **Simulator-only.** The [combined question in the second product pass](research/product-pass-live-r2-2027-01-02.md) could spend its last device check on Calendar after reading the clock. The answer card then treated any text as a complete answer. A direct question about both sources can now read each once. Completed device receipts distinguish zero matches from missing or limited coverage. **Check Reminders** or **Check Calendar** retries the missing part without resending the earlier answer.
 
 On an iPhone 17 Simulator (iOS 26.5), `testCombinedDeviceReads` passed in light, dark and the largest accessibility text size with a local test server and fictional records only. It chose Field notes, received a partial answer, checked Reminders through a separate Errands grant, then asked again with both grants. Portable tests cover the read budget, denied access, date bounds, empty and truncated results, saved receipts and retry isolation. No live credentials, physical iPhone or real EventKit stores were tested.
+
+## 2027-01-02 · One citation per opened page
+
+The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.
+
+**Simulator only.** Compared a fictional local museum answer on an iPhone 17 before (`3f4635c`) and after (changes on `8f7d50d`) at default and largest accessibility text. Results previously needed scrolling at the largest size. The sentence and **Opening hours · museum.example.org ↗** now fit together in light and dark mode. A temporary local handler caught a tap and received the exact receipt URL. Live browsing and physical iPhone behavior remain unverified.
+
+`scripts/test.sh`, strict Swift formatting checks and the Simulator build for testing passed. Regression tests cover the separate preference line, inline and untrusted addresses, distinct queries, duplicate and failed reads, and saved evidence. A two-page check verifies that numbered references match each claim to its source even when the answer cites the pages in reverse order.

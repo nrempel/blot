@@ -49,6 +49,7 @@ final class AuthWorld: @unchecked Sendable {
     var calls = 0
     var bearers = [String]()
     var delay: UInt64 = 0
+    var cancelOnTokenReply = false
     /// The `scope` member of token replies, when the server states one.
     var granted: String?
     var grantedValue: Any?
@@ -119,7 +120,12 @@ final class AuthWorld: @unchecked Sendable {
             // The server finishes its work even when the caller has given up.
             try? await Task.sleep(nanoseconds: delay)
         }
-        return lock.withLock { handle(request) }
+        let response = lock.withLock { handle(request) }
+        if cancelOnTokenReply, request.url?.path.hasSuffix("/token") == true {
+            // Cancel after the fake server issues tokens but before finish can save them.
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+        return response
     }
 
     private func handle(_ request: URLRequest) -> (Data, URLResponse) {
@@ -528,19 +534,17 @@ enum OAuthChecks {
         }
         check(world.revoked.count == 2 && world.valid.isEmpty && world.refreshTokens.isEmpty)
         locked.locked = false
-        asked = try await careful.begin(wide)
-        world.delay = 50_000_000
-        let slow = asked
-        let cancelled = Task { try await careful.finish(slow, callback: world.authorize(slow.url)) }
-        try await Task.sleep(nanoseconds: 10_000_000)
-        cancelled.cancel()
+        let pending = try await careful.begin(wide)
+        world.cancelOnTokenReply = true
+        let cancelled = Task { try await careful.finish(pending, callback: world.authorize(pending.url)) }
         do {
             _ = try await cancelled.value
             fatalError("A cancelled sign-in was saved")
         } catch is CancellationError {}
+        world.cancelOnTokenReply = false
+        check(world.revoked.count == 4, "Both tokens from the cancelled sign-in were revoked")
         check(try await careful.grants().isEmpty && world.valid.isEmpty && world.refreshTokens.isEmpty)
         // Disconnect during a refresh: the rotated tokens are revoked, not orphaned.
-        world.delay = 0
         world.life = 30
         let brief = try await connect(world, careful)
         world.delay = 50_000_000

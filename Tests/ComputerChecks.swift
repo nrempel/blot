@@ -135,6 +135,53 @@ private func demand(_ condition: Bool, _ message: String) {
 }
 
 @MainActor func checkComputer() async throws {
+    var background = ComputerTask(prompt: "Suggest three snacks", kind: .keepGoing)
+    demand(!background.sourceLabel.contains("billed"), "no charge implied before confirmation")
+    background.creation = .confirmed
+    for state in [ComputerTask.State.ready, .paused] {
+        background.state = state
+        demand(
+            background.spent == nil && background.sourceLabel.contains("billed to your OpenAI account"),
+            "Keep going shows who pays even without reported cost")
+        demand(
+            background.answerLabel == (state == .ready ? "Answer" : "Partial result"),
+            "non-browser work is not attributed to the web")
+    }
+    background.decisions = [.init(origin: "https://example.com", approved: true, date: .now)]
+    demand(!background.webResult, "permission alone does not establish a browser visit")
+    background.spent = 7
+    background.steps = [.init(id: "visit", title: "Read a page")]
+    demand(
+        background.sourceLabel.contains("billed to your OpenAI account")
+            && background.answerLabel == "Partial result · from the web",
+        "browser work identifies web content separately from billing")
+    background.testServer = true
+    demand(
+        background.sourceLabel == "Test server on this Mac · not OpenAI" && !background.webResult,
+        "the local fixture isn't paid or real web activity")
+    #if canImport(Darwin)
+        let formatted = ComputerTask.formattedAnswer("**Try** `items[0]` [here](https://example.com/)")
+        demand(
+            String(formatted.characters) == "Try items[0] here (https://example.com/)"
+                && formatted.runs.allSatisfy { $0.link == nil },
+            "hosted Markdown preserves code and shows inert link destinations")
+        let images = ComputerTask.formattedAnswer(
+            "![Map](https://example.com/map) ![](https://example.com/photo)")
+        demand(
+            String(images.characters) == "Map (https://example.com/map) https://example.com/photo"
+                && images.runs.allSatisfy { $0.link == nil && $0.imageURL == nil },
+            "hosted Markdown shows image destinations without loading them")
+        for alt in ["Map", ""] {
+            let linked = ComputerTask.formattedAnswer(
+                "**See**\n[![\(alt)](https://example.com/map)](https://example.com/page)")
+            let shown = String(linked.characters)
+            demand(
+                shown.hasPrefix("See\n") && shown.contains("https://example.com/map")
+                    && shown.contains("https://example.com/page")
+                    && linked.runs.allSatisfy { $0.link == nil && $0.imageURL == nil },
+                "linked images keep both addresses even without alt text")
+        }
+    #endif
     // Creation payload: hosted desktop, computer use, read-only instructions, no key.
     let configuration = ComputerConfiguration()
     let request = UUID()
@@ -163,6 +210,13 @@ private func demand(_ condition: Bool, _ message: String) {
 
     // Malformed and hostile events never crash and never change a task.
     var generator = SystemRandomNumberGenerator()
+    let earlier = ComputerTask.Step(id: "first", title: "Opened example.com", status: "completed")
+    let last = ComputerTask.Step(id: "last", title: "Read page", status: "failed")
+    demand(
+        earlier.screenshotLabel(at: 0, count: 2)
+            == "Earlier screenshot · step 1 of 2 saved: Opened example.com · completed"
+            && last.summary == "Read page · failed",
+        "an earlier screenshot describes only its own step")
     var untouched = ComputerTask(prompt: "p")
     untouched.session = "asess_1"
     let before = untouched
@@ -312,6 +366,8 @@ private func demand(_ condition: Bool, _ message: String) {
     let channel = store.channel.id
 
     // Nothing is sent or saved before the key is accepted.
+    computers.request("  ", in: channel)
+    demand(computers.setup?.prompt == "" && store.issue == nil, "blank draft opens an editable request")
     computers.request("  Find the opening hours  ", in: channel)
     demand(computers.setup?.prompt == "Find the opening hours" && !computers.connected, "setup first")
     demand(agents.sent.isEmpty, "asking sends nothing")
@@ -335,6 +391,24 @@ private func demand(_ condition: Bool, _ message: String) {
         "cheap check")
     demand(check.headers["openai-beta"] == "agents=v1", "beta header")
     demand(check.headers["authorization"] == "Bearer " + testKey, "bearer key")
+    var empty = computers.setup!
+    empty.prompt = "  "
+    let countBefore = agents.sent.count
+    computers.start(empty)
+    demand(computers.setup != nil && agents.sent.count == countBefore, "no empty task can start")
+
+    var edited = computers.setup!
+    edited.prompt = "Find the holiday hours"
+    store.state.channels[0].draft = "Another draft"
+    store.locked = true
+    computers.start(edited)
+    demand(
+        computers.setup?.id == edited.id && store.channel.draft == "Another draft"
+            && store.channel.computerTasks?.isEmpty == true && agents.sent.count == countBefore,
+        "failed save leaves the editor open and the composer intact without sending")
+    store.locked = false
+    store.issue = nil
+    store.state.channels[0].draft = ""
 
     // Unknown outcome: saved as sent, never sent twice, found by metadata.
     var creates = 0

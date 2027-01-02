@@ -1,6 +1,20 @@
 import XCTest
 
 extension BlotUITests {
+    /// The custom and reviewed sign-in sheets share the same availability notice.
+    /// Opening the custom sheet stops before discovery or any request to a provider.
+    @MainActor private func checkServerSetup(_ app: XCUIApplication, savedKey: Bool) {
+        let add = app.buttons["add-server"]
+        for _ in 0..<6 where !(add.exists && add.isHittable) { app.swipeDown() }
+        add.tap()
+        XCTAssertTrue(app.staticTexts["This server isn’t available in chat."].waitForExistence(timeout: 8))
+        let approval = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Connect first.'"))
+        XCTAssertEqual(approval.firstMatch.exists, savedKey)
+        XCTAssertFalse(app.descendants(matching: .any)["background-use"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
+    }
+
     @MainActor func testSettingsFitsAndSeparatesConnections() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -104,6 +118,7 @@ extension BlotUITests {
         checkDirectory("Connections-settings")
         app.buttons["connections-advanced"].firstMatch.tap()
         keep("Connections-advanced", after: app.buttons["add-server"])
+        checkServerSetup(app, savedKey: false)
     }
 
     @MainActor func testSettingsAddsAndRemovesAPIKey() throws {
@@ -118,6 +133,12 @@ extension BlotUITests {
         app.launch()
         let channels = app.buttons["channels"]
         XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        func reveal(_ element: XCUIElement, above: Bool = false) {
+            for _ in 0..<10 where !(element.exists && element.isHittable) {
+                if above { app.swipeDown() } else { app.swipeUp() }
+            }
+            XCTAssertTrue(element.isHittable)
+        }
         func openAdvanced() {
             channels.tap()
             let settings = app.buttons["settings"]
@@ -125,15 +146,26 @@ extension BlotUITests {
             settings.tap()
             app.staticTexts["Connections"].tap()
             let advanced = app.buttons["connections-advanced"].firstMatch
-            for _ in 0..<4 where !(advanced.exists && advanced.isHittable) { app.swipeUp() }
+            reveal(advanced)
             advanced.tap()
+            XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
         }
         openAdvanced()
         let addKey = app.buttons["Add API key"]
+        reveal(addKey)
         keep("Advanced-no-key", after: addKey)
         XCTAssertFalse(app.staticTexts["Saved on this iPhone"].exists)
         XCTAssertFalse(app.buttons["Remove key"].exists)
         addKey.tap()
+        keep("Advanced-add-key", after: app.navigationBars["Add API key"])
+        XCTAssertTrue(
+            app.staticTexts[
+                "This optional key lets Blot browse the web or finish a task after you close the app. Ordinary chat doesn’t need it."
+            ].exists)
+        reveal(app.buttons["computer-next-limit"])
+        app.buttons["computer-next-limit"].tap()
+        reveal(app.buttons["computer-next-paste"])
+        app.buttons["computer-next-paste"].tap()
 
         let key = app.secureTextFields["computer-key"]
         XCTAssertTrue(key.waitForExistence(timeout: 8))
@@ -150,10 +182,12 @@ extension BlotUITests {
         app.buttons["computer-connect"].tap()
 
         let saved = app.staticTexts["Saved on this iPhone"]
-        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
+        reveal(saved)
         XCTAssertTrue(app.staticTexts["Use a computer"].exists)
         XCTAssertFalse(addKey.exists)
         keep("Advanced-saved", after: saved)
+        checkServerSetup(app, savedKey: true)
 
         // Check with a saved key: without it the button would always be hidden.
         app.terminate()
@@ -161,7 +195,7 @@ extension BlotUITests {
         let add = app.buttons["composer-add"]
         XCTAssertTrue(add.waitForExistence(timeout: 12))
         add.tap()
-        app.swipeUp()
+        reveal(app.buttons["Public GitHub"])
         let background = app.buttons["keep-going-composer"]
         keep("Add-connected-empty", after: app.buttons["Public GitHub"])
         XCTAssertFalse(background.exists)
@@ -170,19 +204,28 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("Check opening hours")
         add.tap()
-        app.swipeUp()
+        reveal(background)
         keep("Add-connected-draft", after: background)
         app.buttons["Done"].tap()
         openAdvanced()
         let remove = app.buttons["Remove key"]
+        reveal(remove)
         remove.tap()
         let confirm = app.buttons["computer-delete-confirm"]
+        reveal(app.buttons["Keep key"])
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         app.buttons["Keep key"].tap()
-        XCTAssertTrue(saved.exists)
+        reveal(saved, above: true)
+        reveal(remove)
         remove.tap()
+        reveal(confirm)
         confirm.tap()
-        XCTAssertTrue(addKey.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        openAdvanced()
+        reveal(addKey)
         XCTAssertFalse(saved.exists)
     }
 

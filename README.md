@@ -20,13 +20,13 @@
 - **Give each responsibility a place.** Trip plans, the family calendar, email follow-ups, renewals and errands can each have their own channel, role and history.
 - **Hand off a task and keep talking.** Ask about something else, send one worker a correction, or stop the work without losing your draft.
 - **Hear about what matters.** Use routines, alerts and quiet hours to decide what Blot checks and when it should interrupt you. If Blot can’t check for changes, it asks before setting a recurring reminder instead. Pending decisions land in **Needs you**.
-- **See where an answer came from.** Open the source links and see what Blot found, what it missed, and what it couldn’t check.
+- **See where an answer came from.** Each [public page](docs/guide.md#read-a-public-web-page) Blot reads gets one link with the site’s name. See what Blot found, what it missed, and what it couldn’t check.
 - **Stay in charge of consequential actions.** Blot brings decisions back to you and asks for approval before acting on your behalf.
 - **Keep your workspace on your iPhone.** History and drafts stay on-device by default. Requests go directly to the providers you use. There’s no Blot server.
 
 ## Optional superpowers with your own OpenAI API key
 
-Give Blot its own hosted computer and browser for web errands, [keep a read-only task going after you close the app](docs/guide.md#send-and-steer), or opt selected connectors into background work. The computer opens setup until you add your own key; handoff and background connector controls stay hidden until then. Usage is billed to your OpenAI API account. Everyday chat never uses the API key.
+Give Blot a hosted computer and browser for web errands or [keep a read-only task going after you close the app](docs/guide.md#send-and-steer). Save your key to see handoff and [connector controls](docs/guide.md#let-a-computer-task-read-from-a-connected-server). Approve access separately and choose accounts per task. OpenAI bills your API account. Chat never uses this key.
 
 [Scheduling computer tasks](docs/guide.md#repeat-a-computer-task-on-a-schedule) is unavailable because OpenAI doesn’t support a spending limit for each scheduled run. You can review and run a finished task once more instead.
 
