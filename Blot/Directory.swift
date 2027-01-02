@@ -92,6 +92,7 @@ struct ServerDirectory: Equatable {
 
     /// The one listed server a draft plainly asks about, unless this
     /// channel already reads from it. Matching happens on the phone.
+    /// Not shown anywhere until conversations can read from these servers.
     func offer(for draft: String, bound: [ChannelConnection]) -> ServerListing? {
         // Words keep inner dots so a host reads as one word. Sentence
         // punctuation ends a phrase, so a hint never spans two sentences.

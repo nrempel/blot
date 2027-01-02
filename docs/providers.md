@@ -145,7 +145,7 @@ Connect opens the same consent card as a custom server and runs the same planner
 
 A finished sign-in is bound to the channel it was started from. `Channel.connections` holds only the account identifier and endpoint. Other channels don’t see the account until **Use in this channel** is turned on for them, and no other account stands in for a missing one. Disconnect removes the binding from every channel.
 
-When a signed-in person’s draft names exactly one reviewed server that this channel doesn’t read from, a **Connect** row appears above the composer and opens the same screen. The match is a local phrase check. Nothing is shown during first launch, the tour or while signed out.
+Blot does not yet offer these servers inline. `ServerDirectory.offer` can match a draft that names exactly one reviewed server with a local phrase check, but no screen shows it until conversations can read from a connected server.
 
 Unverified: a real sign-in, token exchange, refresh, revocation and tool listing for Linear or Sentry; whether either server issues a token for the narrowed scopes; every screen on a simulator or iPhone. `.build/check --live-directory` ran unauthenticated discovery for both on Linux on 2027-01-01 and produced the scopes above. Bindings are recorded but nothing reads from these servers in conversations yet. Microsoft Learn, Cloudflare Docs, Notion, Vercel, PostHog and GitHub from [the research](research/mcp-directory.md) are left out: the planner doesn’t run anonymous or device-flow sign-in, and it found no read-only scope to request for Notion, Vercel or PostHog.
 
