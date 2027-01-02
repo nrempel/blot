@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ink-dark.jpg">
-  <img src="docs/screenshots/ink.jpg" width="1334" height="946" alt="Blot on iPhone: a Lisbon trip conversation with a worker checking a tram route, a museum answer with sources, and a bike-share renewal waiting in Needs you.">
+  <img src="docs/screenshots/ink.jpg" alt="Blot on iPhone: a Lisbon trip conversation with a worker checking a tram route, a museum answer with sources, and a bike-share renewal waiting in Needs you.">
 </picture>
 
 ## What it does for you
