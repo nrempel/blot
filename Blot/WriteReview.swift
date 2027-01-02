@@ -113,7 +113,7 @@ struct WriteReview: View {
         switch item.phase {
         case .pending:
             if !desk.available {
-                Text("This build can’t send it. Publishing needs a separate connection with write access.")
+                Text("This build can’t send it. Publishing needs its own GitHub registration.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(
                         horizontal: false, vertical: true
                     )
@@ -124,9 +124,15 @@ struct WriteReview: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                Button(adapter.action) {
+                Button {
                     // The revision on screen is the one approved. A card that is out of date does nothing.
                     run { await desk.approve(item.id, revision: item.revision) }
+                } label: {
+                    // The fill is the primary color, white in dark mode, so the label takes the
+                    // background color instead of the style's fixed white.
+                    Text(adapter.action).foregroundStyle(
+                        desk.available && !working
+                            ? AnyShapeStyle(Color(uiColor: .systemBackground)) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.borderedProminent).disabled(!desk.available || working)
                 .accessibilityIdentifier("write-approve")
@@ -145,6 +151,13 @@ struct WriteReview: View {
             }
             .buttonStyle(.bordered).tint(.primary).disabled(working).font(.subheadline.weight(.medium))
             .accessibilityIdentifier("write-check")
+            if let lookup = item.lookup, !store.tour {
+                Link(destination: lookup) {
+                    Label("Open \(item.identity.provider) to check", systemImage: "arrow.up.right")
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("write-lookup")
+            }
         case .completed:
             if store.tour, item.receipt != nil {
                 // The demo created nothing, so there is nothing real to open.
