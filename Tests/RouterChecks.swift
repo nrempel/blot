@@ -8,7 +8,7 @@ enum RouterChecks {
         let page = try Passage(name: "notes.txt", bytes: Data("Fictional notes".utf8))
         let sheets: [Sheet] = [
             .accounts, .attachment, .brief(item: id), .briefEntry(.init(channel: id, draft: nil, item: item)),
-            .channels, .details, .documentation, .drafts, .results, .signIn(id), .voice(id),
+            .channels, .details, .documentation, .drafts, .results, .voice(id),
             .document(
                 DocumentChoice(id: id, url: URL(fileURLWithPath: "/notes.pdf"), channel: id, owner: nil)),
             .newChannel(ChannelDraft(id: id, text: "Plan a trip")),
@@ -90,22 +90,22 @@ enum RouterChecks {
         let router = Router()
         router.present(.details)
         router.appeared(Sheet.details.id)
-        let browser = Sheet.signIn(UUID())
-        let isBrowser: (Sheet) -> Bool = { if case .signIn = $0 { true } else { false } }
-        router.present(browser)
-        assert(router.dismiss(where: isBrowser).map(\.id) == [browser.id], "Never seen, so never dismissed")
+        let sheet = Sheet.voice(UUID())
+        let isVoice: (Sheet) -> Bool = { if case .voice = $0 { true } else { false } }
+        router.present(sheet)
+        assert(router.dismiss(where: isVoice).map(\.id) == [sheet.id], "Never seen, so never dismissed")
         assert(router.sheet?.id == Sheet.details.id)
         router.dismiss()
         assert(router.closed()?.id == Sheet.details.id)
         router.advance()
         assert(router.sheet == nil && !router.busy)
 
-        router.present(browser)
-        assert(router.dismiss(where: isBrowser).map(\.id) == [browser.id] && !router.busy)
-        router.present(browser)
-        router.appeared(browser.id)
-        assert(router.dismiss(where: isBrowser).isEmpty, "SwiftUI reports this one")
-        assert(router.closed()?.id == browser.id)
+        router.present(sheet)
+        assert(router.dismiss(where: isVoice).map(\.id) == [sheet.id] && !router.busy)
+        router.present(sheet)
+        router.appeared(sheet.id)
+        assert(router.dismiss(where: isVoice).isEmpty, "SwiftUI reports this one")
+        assert(router.closed()?.id == sheet.id)
     }
 
     @MainActor private static func closesBeforeAppearing() {
@@ -121,7 +121,7 @@ enum RouterChecks {
     }
 
     @MainActor private static func outsideRoutes() {
-        for kept in [Sheet.accounts, .microsoft(UUID()), .signIn(UUID()), .voice(UUID())] {
+        for kept in [Sheet.accounts, .microsoft(UUID()), .voice(UUID())] {
             let router = Router()
             router.present(kept)
             router.appeared(kept.id)

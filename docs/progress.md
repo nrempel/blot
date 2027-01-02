@@ -393,6 +393,10 @@ The composer’s optional review shows the account, model, message, attachments 
 
 The README, gallery, app, tests and guides now live together on main. The clone command uses the default branch. The only integration conflict was the README, resolved with local guide links and the full screenshot gallery. The simulator tour is manual. A separate, manually requested iOS build compiles the app and UI tests without simulator startup or capture. No distribution actions are configured in either workflow.
 
+## Reuse ChatGPT sign-in from Safari
+
+ChatGPT sign-in now uses the iOS web authentication sheet so the browser can reuse an existing Safari login after you accept the system prompt. The documented HTTP loopback callback and plan-consent checks are unchanged. The Simulator check uses a local refused grant, without contacting OpenAI. Safari login reuse on a physical iPhone remains unverified.
+
 ## Native build on main
 
 Continue work directly on main. GitHub [portable checks](https://github.com/nrempel/blot/actions/runs/52968935659) and the [compile-only iOS build](https://github.com/nrempel/blot/actions/runs/52968944710) passed at 8e4997c. Xcode 26.6 compiled Blot and its UI test target for the simulator in about 98 seconds without starting a simulator. Xcode logged warnings about stripping signed XCTest binaries and two exit-code-zero copy diagnostics for XCUnit and XCTestSupport. The build step returned success and there were no Swift source errors. This does not exercise UI behavior, device sign-in or live model access. The project checks now guard against automatic macOS dispatch.
@@ -2425,6 +2429,81 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
 
+## Full Simulator end-to-end pass (03a9c4e)
+
+Tested `main` at `03a9c4e` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0. Every result below is **Simulator-only**; nothing was verified on a physical iPhone. This VM had no signed-in Simulator, so there was no live ChatGPT sign-in: model replies came from the account-free fake Responses server or `--tour` launch arguments and are marked **fixture**. `BLOT_TEST_OPENAI_API_KEY` was not set, so the live "Use a computer" task and the scheduled job with Run now were skipped. No credentials were entered anywhere and no app code changed.
+
+Automated suites:
+
+| Suite | Result |
+|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`, fixture) | Pass, 8 of 8, 11 screenshots exported |
+| `BlotUITests/AccessibilityTests` | Pass, 2 of 2 |
+| `BlotUITests/BlotUITests` | 25 of 26; `testSwitchUnsentDraftsAfterRelaunch` fails (bug 2) |
+
+Manual pass, recorded:
+
+| Area | Kind | Result |
+|---|---|---|
+| First run, sign-in screen, Continue with ChatGPT consent | real UI | Pass up to the `auth.openai.com` page on a signed Simulator build. Live login not tested. The unsigned `CODE_SIGNING_ALLOWED=NO` build stops at `Unlock Keychain and try again.` before any browser handoff |
+| Channels, composer, set a draft aside and restore it after relaunch | real UI | Pass |
+| Streaming, two concurrent workers, steering one with Reply | fixture | Pass |
+| Stop mid-stream, then relaunch keeps the partial answer, `Stopped locally` and the unsent draft | fixture | Pass |
+| Needs you filter opens the blocked worker | fixture | Pass |
+| Write review (`--tour --write-tour`) | fixture | Works, but fails visually in dark mode (bug 1) |
+| Largest Dynamic Type with dark mode on General, Channels, worker thread, write review | real UI and fixture | Partial: navigation and scrolling work and composer placeholders ellipsize; bug 1 applies. Not every screen or size was checked |
+| Voice and camera fallbacks | real UI | Pass: voice pauses and asks for plan access; Camera reports `Camera isn’t available on this device.` |
+| `open_page` | fixture model, real fetch | Pass: held with `Nothing was opened`, per-channel consent, explicit retry, `example.com` receipt `HTTP 200 · 577 bytes` |
+| Calendar and Reminders consent | fixture and real iOS prompt | Pass for the branches tried: fictional calendar returned two events; denying the Reminders prompt showed Settings recovery. No real list was read |
+| Auto model receipt | fixture | Pass: `Answered with Test Model · low effort (Auto used the discovered default)` |
+| Preferences and routines | fixture workspace | Pass: saved a preference, reviewed a weekly routine. No notification delivery checked |
+| Shortcuts and New Task intent | real Shortcuts app | Pass: `New Task in Blot` opened General with the composer focused and sent nothing. `Ask Blot in Channel`, `Open Channel` and `What Needs Me` were listed but not run. No Run Routine action at this revision |
+| Curated connectors | real UI | Partial: the curated list has one entry, OpenAI Docs, which returned five linked results |
+| MCP sign-in (`https://mcp.linear.app/mcp`) | real UI and provider | Pass up to Linear's `Blot is requesting access` page on the signed build. Stopped there |
+| Private GitHub device flow | real UI and fixture | Fictional code screen passes. Real flow blocked: `This build has no GitHub registration.` |
+| iCloud sync toggle | real UI and fixture | Gate and fictional toggle pass. Real sync blocked: the build is not set up for iCloud |
+| Living documents, scheduled jobs, hosted computer UI, API key entry | | Not on main at `03a9c4e` |
+| Live OpenAI API features | | Skipped, no key |
+
+Bugs:
+
+1. **The approve button on a write review has no visible label in dark mode.** Set the Simulator to dark appearance, launch with `--tour --write-tour`, and scroll either review card to its actions. **Open PR** and **Post comment** render as solid white pills with no text; **Edit** and **Decline** stay readable. The blank button is enabled, keeps its accessibility name and still approves the fictional write. Reproduced at default and the largest text size; light mode is correct. The accessibility audits do not catch it. Likely in `Blot/WriteReview.swift` lines 127 to 138, where the `.borderedProminent` approve button inherits `.tint(.primary)`. Screenshots (local run output, not committed): `.build/pass1/manual/27-dark-vs-light.png` and `19-dark-invisible-open-pr.png`.
+2. **`testSwitchUnsentDraftsAfterRelaunch` fails, 3 of 3 runs, but the feature works by hand.** Run `xcodebuild test-without-building ... -only-testing:BlotUITests/BlotUITests/testSwitchUnsentDraftsAfterRelaunch`. It fails at `BlotUITests/BlotUITests.swift:209` waiting for `app.buttons["set-aside"]` after opening **Connections and context**. By hand, in a fresh workspace and in an isolated `BLOT_UI_TEST` workspace with the test's locale, **Set draft aside** is in the menu, clears the composer, and the draft is restored after relaunch. Likely a test lookup problem with the menu item's identifier on iOS 27.0, in `BlotUITests/BlotUITests.swift` lines 197 to 215 (the item is defined in `Blot/Blot.swift` near line 1355). Screenshots: `.build/pass1/manual/02-draft-menu.png` and `35-draft-menu-test-env.png`.
+
+Also noted: after a failing UI test, `xcodebuild test-without-building` did not exit on this VM and had to be stopped.
+
+Still unverified: live ChatGPT sign-in and real model replies, real microphone and camera, a real Reminders or Calendar read, notification delivery, a registered private GitHub flow, CloudKit sync, VoiceOver, and anything on a physical iPhone.
+
+## Full Simulator end-to-end pass (187ddad)
+
+Retested `main` at `187ddad` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0, with a signed Simulator Debug build for the manual pass. Every result is **Simulator-only**. No signed-in Simulator and no `BLOT_TEST_OPENAI_API_KEY`, so model replies are **fixture** (fake Responses server or `--tour`) and live OpenAI API checks were skipped. No credentials entered, no app code changed. File and line references are as of `187ddad`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | Pass, 8 of 8 |
+| `BlotUITests/AccessibilityTests` | | Pass, 2 of 2 |
+| `BlotUITests/BlotUITests` | | 29 of 31; `testSwitchUnsentDraftsAfterRelaunch` and `testDraftSurvivesConsentCancellationAndRelaunch` fail (bug 3) |
+| Living documents: Keep this updated, both entry points, Update now | real UI, fixture replies | Pass |
+| Living documents: update choices, edit, add a section, Keep mine and Use Blot’s update | real UI, fixture replies | Pass. Timed updates were not waited for |
+| Living documents: Restore, Share as Markdown, Remove, dark mode at the largest text size | real UI, fixture content | Pass except the stale **What changed** (bug 1) |
+| Run a Blot Routine from the Shortcuts app, sending off | real Shortcuts, signed-out app | Pass: instructions placed unsent, the earlier draft moved to Saved drafts, run listed as `Needs you · Started by Shortcuts` |
+| Run a Blot Routine with **Let Shortcuts send this** | real Shortcuts | Signed out: pass, `Nothing was sent.` Sending from Shortcuts against the fake server is not reachable because test-server workspaces are excluded from intents. **Routines → Run now** completed against the fake server |
+| Dictation: first-use explanation, microphone prompt, denial with Settings link, turn off | real UI | Pass. With permission granted the Simulator reports `Dictation couldn’t start. Your draft is unchanged.` No real speech recognition |
+| Dictation and voice together (`--dictation-tour`, `--dictation-denied`) | fixture | Pass |
+| Microsoft 365 | real UI | Pass for the gates only: `Not configured in this build`, and with `--microsoft-test-server` `Sign in with ChatGPT first`. Consent sheet, provider page and Graph reads not reached |
+| Curated connectors | real UI | Unchanged: OpenAI Docs only |
+| First run, channels, draft to new channel, Stop, Needs you | real UI and fixture | Pass |
+| Write review in dark mode | fixture | Still fails (bug 2) |
+| Scheduled jobs, hosted computer UI, API key entry | | Not on main at `187ddad` |
+
+Bugs:
+
+1. **What changed is stale after restoring a living document.** Keep an answer as a document, update it a few times, then open **Earlier versions**, pick v1 and **Restore**. Back on the still-open document page the history says `Restored by you` and the sections show the restored text, but **What changed** still lists the previous update (`Added: Version 4 shipped.`). Reopening the document from the channel title clears it. Likely `Blot/LivingDocumentView.swift` lines 116 to 163: `changes` is only replaced after an update from Blot, not after a restore or manual edit. Screenshot: `.build/pass2/manual/07-restored-v8-stale-diff.png`.
+2. **The approve button on a write review still has no visible label in dark mode.** Same steps as the `03a9c4e` pass; `Blot/WriteReview.swift` lines 127 to 138. Screenshot: `.build/pass2/manual/19-dark-blank-approvals.png`.
+3. **The Connections and context menu opens scrolled to its lower end, hiding New channel from draft.** Type a draft, relaunch, open **Connections and context**. **Attach from Files** and **Set draft aside** are visible; **New channel from draft** is above the visible part and needs a drag to reach. With the keyboard up it is not in the visible accessibility tree at all. The action itself works. This is the likely cause of the new `testDraftSurvivesConsentCancellationAndRelaunch` failure at `BlotUITests/BlotUITests.swift:153` (it passed at `03a9c4e`). `testSwitchUnsentDraftsAfterRelaunch` still fails at line 209 looking up `set-aside` by identifier although the item is visible and works. Likely `Blot/Blot.swift` near lines 1358 and 1453 (the menu) and the two tests. Screenshot: `.build/pass2/manual/menu-before-after.png`.
+
+Still unverified: everything listed under the `03a9c4e` pass, plus timed living-document updates, a real Shortcuts automation trigger, real dictation, and any Microsoft sign-in or read.
+
 ## Run a saved routine from a Shortcuts automation
 
 Research: [docs/research/event-triggers.md](research/event-triggers.md) compares triggers that work with no Blot server (Shortcuts personal automations, scheduled hosted polling on the Agents API, connector change checks with cursors) and recommends an order. Provider behavior was read in current official documentation on 2027-01-01: Apple App Intents `supportedModes` and `authenticationPolicy`, GitHub conditional requests and `X-Poll-Interval`, Microsoft Graph delta links and `410 Gone`, Google Calendar `syncToken` and `410`, and OpenAI Agents API cron automations.
@@ -2434,3 +2513,51 @@ Built the Apple-side path only. A channel keeps routines (name and instructions)
 Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
+
+## Live Simulator daily-driver pass (187ddad)
+
+Tested `187ddad` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. These results are Simulator-only; none were verified on a physical device.
+
+- **First launch after update and sign-in survival:** **Pass** — rebuilding and reinstalling preserved Keychain sign-in (`models-loaded`, no browser prompt) and restored channels, history, and `Needs you · 1`.
+- **Live conversation and Auto model:** **Pass** — answers streamed cleanly in `Daily 187ddad` with **Model · Auto** active (`gpt-6.3-astra`).
+- **Living documents (#70):** **Pass** — **Keep in brief → Keep this updated** promoted a finished answer. It showed `Living document · v1 · Updates when you open Blot · Using ChatGPT plan`. The Living Document page showed `Ready · Updated just now`, **Update now**, **Edit**, and `Updates: When I open Blot, daily`. A subsequent update was not verified.
+- **Shortcuts routines (#71):** **Pass for routine setup** — saved `Quick check` under **Live Pass → Routines**. **Let Shortcuts send this** was off by default, and the screen showed how to add **Run a Blot Routine** to a Shortcuts automation. An actual automation run was not verified.
+- **On-device dictation (#24):** **Pass for the Simulator fallback** — the consent sheet opened, then Blot reported `Dictation couldn't start. Your draft is unchanged.`
+- **Voice (#58) and camera (#59):** **Pass for Simulator fallbacks** — **Talk with Blot** opened cleanly, and **Camera** reported `Camera isn't available on this device.`
+- **Microsoft 365 connector (#62):** **Verified unconfigured state** — **Connections → Microsoft 365** showed `Not configured in this build` and self-install client ID guidance. No live connection was exercised.
+- **Hosted computer/browser and scheduled jobs (#63, #74):** **Not tested** — not on `main` at `187ddad`; `BLOT_TEST_OPENAI_API_KEY` was not set for this pass.
+- **Not verified for this revision:** two concurrent workers, steering and Stop; persistence after a separate relaunch; `open_page`; Calendar and Reminders.
+
+## Live Simulator daily-driver pass — D1 Router refactor (1c700a6)
+
+Tested `1c700a6` (D1 file split and Router refactor, #67, plus widgets and Live Activity, #22) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. None of these results were verified on a physical device.
+
+- **Release and Debug launches and sign-in survival:** **Pass** — both builds installed over the existing app and launched cleanly. Keychain sign-in survived (`models-loaded`), and channel history was preserved.
+- **Router presentation:** **Pass for the surfaces exercised** — Channels sidebar, New Channel sheet, ChannelPage sheet, Options/Settings menu, and Voice sheet all opened and dismissed cleanly.
+- **Live streaming and worker thread:** **Pass** — `Reply with exactly: d1-ok` streamed on `gpt-6.3-astra` with **Model · Auto**. **Review activity** opened the worker thread, which showed `Answered with GPT-6.3-Astra · low effort (Auto used the discovered default)`.
+- **Regressions:** None observed in the flows above. Notification taps, widget and Live Activity links, a fresh sign-in, and other sheets were not verified in this pass.
+
+## Live Agents API verification on Simulator (PR #63 / #74)
+
+Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s Agents API on Xcode 26.6 (`17F113`), fresh iPhone 17 Pro Simulator (iOS 26.5, ad-hoc signed for Keychain), using a spend-limited user API key pasted via the simulator pasteboard. These results are Simulator-only and are not verified on a physical iPhone.
+
+- **API key setup and consent copy:** **Pass** — **Use a computer…** displayed the billing, read-only limitation, ~$5 best-effort spend limit and restricted-scope instructions (`api.agents.read`, `api.agents.write`, `api.responses.write`), accepted the key in the masked `SecureField`, verified it against OpenAI, saved it in device-local Keychain and displayed the connected organization and project.
+- **Use a computer (#63):** **Pass** — started a read-only task (`Open https://example.com and report the page title.`). Run 1 paused on **Needs you** with a local notification asking for exact-origin approval (`https://example.com`) before navigation; **Stop** → **Stop and delete OpenAI’s session** transitioned through `Stopping…` to `Stopped. OpenAI’s session is deleted. Partial results kept.` Run 2 paused on the same approval, completed as **Ready** after **Allow once** with `The page title is **Example Domain**.`, and **How this was made · untrusted** listed the allowed site, cited link, reported browser steps and cost disclosure. **Delete from OpenAI** deleted the completed session cleanly.
+- **Scheduled jobs (#74):** **Pass** — **Do this every…** created a live daily automation (noting OpenAI refused a per-run spend limit on the automation target, falling back to per-run checks). Two **Run now** invocations completed and logged dated receipts (`No changes reported.`, about `$0.01` each, `$0.02` total). **Pause**, **Resume** and **Delete job…** → **Delete the schedule on OpenAI** all succeeded.
+- **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
+- **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
+
+## Live Simulator deep-link and notification follow-up (1c700a6)
+
+Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blot Sign-In` (Xcode 26.6 `17F113`, iOS 27.0 Simulator). These results are Simulator-only and were not verified on a physical device.
+
+**Widget and Live Activity URL routing (`xcrun simctl openurl`):**
+
+- `blot://channel/<channel-id>` — **Pass:** switched from `Daily 187ddad` to `Live Pass`.
+- `blot://worker/<channel-id>/<turn-id>/<worker-id>` — **Pass:** jumped from `Live Pass` to the `Reply with exactly: d1-ok` worker thread in `Daily 187ddad`.
+- `blot://turn/<channel-id>/<turn-id>` — **Pass:** dismissed that worker thread, switched to `Live Pass`, scrolled to `Check my reminders.`, and expanded **Review activity**.
+- `blot://channel/<channel-id>/repository` (channel without a connected repository) — **Pass, safe no-op:** no crash or unintended navigation.
+
+**Notification taps (`xcrun simctl push`):** **Pass for foreground banner presentation and tap without a crash.** Destination routing for routine alerts, worker-finished alerts, and Needs You was not verified. `Blot/Reminders.swift` builds `ReminderTap` from `UNNotificationRequest.identifier`. Simulator pushes receive an iOS-generated identifier that the `.apns` payload cannot set to Blot's local request identifier. Verifying those destinations requires tapping actual local notifications scheduled by Blot.
+
+No regressions were observed in the paths exercised. The URL checks did not exercise tapping an actual widget or Live Activity.
