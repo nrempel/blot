@@ -397,7 +397,7 @@ extension Store {
         case .clear:
             removed = original.turns
             next.channels[index] = Channel(
-                id: original.id, name: original.name,
+                id: original.id, name: original.name, icon: original.icon,
                 pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived,
                 muteResults: original.muteResults)
         case .delete:

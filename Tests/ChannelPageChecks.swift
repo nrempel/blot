@@ -67,6 +67,11 @@ enum ChannelPageChecks {
         assert(previousInput.first?["content"]?.contains("Private existing role") == false)
         assert(!created.createChannel(NewChannelDraft()))
 
+        assert(created.erase(.clear, in: draft.id))
+        let cleared = Store(localFolder: folder).channel
+        assert(cleared.id == draft.id && cleared.name == draft.title && cleared.icon == "leaf.fill")
+        assert(cleared.brief.isEmpty)
+
         created.state.open(originalID)
         for item in displayed {
             var edited = item
