@@ -874,6 +874,28 @@ private func checkComputerLiveFindings() async {
     demand(
         left?.needsReconcile == true && left?.stopRequested == nil, "it is followed and can be stopped again")
 
+    // 2c. The cancel lands later: the follower deletes the session the stop still owed.
+    let late = ScriptedAgents()
+    var erased = false
+    late.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions/asess_1/events"): return AgentsResponse(status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1/turns"):
+            return json(["data": [["id": "turn_1", "status": "cancelled"]]])
+        case ("GET", "/v1/agents/sessions/asess_1"):
+            return erased ? json(["error": ["code": "not_found_error"]], status: 404) : json(live("idle"))
+        case ("DELETE", "/v1/agents/sessions/asess_1"):
+            erased = true
+            return json(["id": "asess_1", "object": "agent.session.deleted", "deleted": true])
+        default: return json(none)
+        }
+    }
+    await runner(late, unconfirmed).follow(unconfirmed.current.id)
+    demand(erased, "a stop that lands late still deletes the session")
+    demand(
+        unconfirmed.current.state == .stopped && unconfirmed.current.remote == .deleted
+            && unconfirmed.current.stopUnconfirmed == nil, "and the card then says it is deleted")
+
     // 3. OpenAI made two sessions for one key, so an unknown create is looked up and never repeated.
     let twice = ScriptedAgents()
     var wanted = [String]()
