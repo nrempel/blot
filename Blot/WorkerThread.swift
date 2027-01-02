@@ -46,8 +46,12 @@ struct WorkerThread: View {
                                             Text(updated.formatted()).font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
-                                        if let model = attempt.requestModel {
-                                            Text("Requested model · " + model).font(.caption).foregroundStyle(
+                                        if let receipt = ModelReceipt.text(
+                                            model: attempt.requestModel, effort: attempt.requestEffort,
+                                            effortUnsupported: attempt.effortUnsupported,
+                                            fallback: attempt.autoModelFallback, answered: false)
+                                        {
+                                            Text(receipt).font(.caption).foregroundStyle(
                                                 .secondary)
                                         }
                                         if let started = attempt.responseStarted {
@@ -81,7 +85,7 @@ struct WorkerThread: View {
                                     ? "Partial answer"
                                     : (stamp?.phase == .running
                                         ? "Interrupted by your correction" : "Earlier answer")
-                                answer(previous, title: title, worker: worker, stamp: stamp)
+                                answer(previous, title: title, worker: worker, stamp: stamp, historical: true)
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
                                         VStack(alignment: .leading, spacing: 8) {
@@ -185,7 +189,9 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(_ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil)
+    private func answer(
+        _ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil, historical: Bool = false
+    )
         -> some View
     {
         VStack(alignment: .leading, spacing: 9) {
@@ -193,8 +199,15 @@ struct WorkerThread: View {
                 Ink(finished: worker.phase == .finished)
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
-            if let model = stamp?.requestModel {
-                Text("Requested model · " + model).font(.caption).foregroundStyle(.secondary)
+            let phase = stamp?.phase ?? worker.phase
+            if let receipt = ModelReceipt.text(
+                model: historical ? stamp?.requestModel : worker.requestModel,
+                effort: historical ? stamp?.requestEffort : worker.requestEffort,
+                effortUnsupported: historical ? stamp?.effortUnsupported : worker.effortUnsupported,
+                fallback: historical ? stamp?.autoModelFallback : worker.autoModelFallback,
+                answered: phase == .finished || phase == .partial)
+            {
+                Text(receipt).font(.caption).foregroundStyle(.secondary)
             }
             if stamp?.phase == .running, let started = stamp?.responseStarted {
                 Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
@@ -262,8 +275,13 @@ struct WorkerThread: View {
                 }
             }
             if !store.tour || worker.phase != .finished { Text(worker.note) }
-            if let model = worker.requestModel, worker.phase != .finished && worker.phase != .partial {
-                Text("Requested model · " + model).font(.caption)
+            if worker.answer.isEmpty,
+                let receipt = ModelReceipt.text(
+                    model: worker.requestModel, effort: worker.requestEffort,
+                    effortUnsupported: worker.effortUnsupported,
+                    fallback: worker.autoModelFallback, answered: false)
+            {
+                Text(receipt).font(.caption)
             }
             if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
                 Text("Response started " + started.formatted()).font(.caption)
@@ -280,7 +298,11 @@ struct WorkerThread: View {
                     Text(diagnostic.summary).font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
-            if worker.phase == .blocked, let pending = worker.pendingTool,
+            if worker.phase == .blocked, let query = worker.pendingTool?.query,
+                !store.identityMismatch, store.channel.archived != true
+            {
+                DeviceDataConsentCard(route: route, worker: worker, query: query)
+            } else if worker.phase == .blocked, let pending = worker.pendingTool,
                 !store.identityMismatch, store.channel.archived != true
             {
                 let owner = store.state.owner
@@ -718,7 +740,7 @@ struct ReplyReviewSheet: View {
                 }
                 Section {
                     LabeledContent("ChatGPT", value: review.account)
-                    LabeledContent("Model", value: review.model)
+                    LabeledContent("Model", value: review.model.label)
                 } footer: {
                     Text(
                         review.retry
@@ -774,7 +796,12 @@ struct ToolReceipt: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                if let calculation = reading.calculation {
+                if let data = reading.data {
+                    Text("Read " + data.kind.name + " on this iPhone").fontWeight(.medium)
+                    Text(verbatim: data.summary).foregroundStyle(.primary)
+                    if let scope = data.scope { Text(verbatim: scope) }
+                    Text(data.kind.fields + " · Sent to OpenAI as untrusted evidence")
+                } else if let calculation = reading.calculation {
                     Text("Calculated on this iPhone").fontWeight(.medium)
                     if let steps = calculation.steps {
                         ForEach(steps.indices, id: \.self) { index in
@@ -807,7 +834,9 @@ struct ToolReceipt: View {
                 }
             }
         } icon: {
-            Image(systemName: reading.calculation == nil ? "clock" : "equal.circle")
+            Image(
+                systemName: reading.data?.kind.symbol
+                    ?? (reading.calculation == nil ? "clock" : "equal.circle"))
         }.font(.subheadline).foregroundStyle(.secondary).accessibilityElement(children: .contain)
     }
 }
@@ -898,7 +927,7 @@ struct DraftReviewSheet: View {
                 }
                 Section {
                     LabeledContent("ChatGPT", value: review.account)
-                    LabeledContent("Model", value: review.model)
+                    LabeledContent("Model", value: review.model.label)
                 } footer: {
                     Text(
                         channel.parallelReview == true

@@ -1154,6 +1154,7 @@ struct Details: View {
                 notifications
                 preferenceSettings
             }
+            if store.channel.archived != true { DeviceDataSettings() }
             history
             contextSettings
             connections
