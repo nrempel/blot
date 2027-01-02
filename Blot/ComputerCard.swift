@@ -232,7 +232,7 @@ private struct ComputerCard: View {
     @ViewBuilder private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
             if task.state == .stopped && task.failed {
-                Button("Try again") { computers.request(task.prompt, in: channel) }
+                Button("Try again") { computers.retryTask(task, in: channel) }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("computer-try-again")
             } else if task.state == .paused && task.note.contains("API key") {
