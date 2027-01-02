@@ -400,9 +400,12 @@ struct ChannelReminders: View {
             return
         }
         if record.createdInReminders == true,
-            let item = store.channel.upcoming.first(where: { $0.reminderID == row.id }),
-            item.recurrence != nil
+            let item = store.channel.upcoming.first(where: { $0.reminderID == row.id })
         {
+            guard item.recurrence != nil else {
+                remove(row, record: record, complete: true)
+                return
+            }
             let existing = Set(store.channel.upcoming.map(\.id))
             let timestamp = Date.now
             var completed = item
