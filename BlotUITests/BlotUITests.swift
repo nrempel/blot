@@ -901,6 +901,7 @@ final class BlotUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
         app.buttons["details"].tap()
+        openChannelContext(in: app)
         let start = app.buttons["handoff-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         for _ in 0..<8 where !start.isHittable { app.swipeUp() }
@@ -954,10 +955,7 @@ final class BlotUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
         app.buttons["details"].tap()
-        let options = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "Channel options")
-        ).firstMatch
-        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        openChannelContext(in: app)
         for _ in 0..<4 { app.swipeUp() }
         XCTAssertFalse(app.buttons["handoff-start"].exists)
     }

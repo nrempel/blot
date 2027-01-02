@@ -10,7 +10,9 @@ extension BlotUITests {
         app.launch()
         XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
         app.buttons["details"].tap()
-        app.buttons["routines"].tap()
+        app.buttons["channel-more-menu"].tap()
+        app.buttons["More"].tap()
+        app.buttons["manage-shortcuts"].tap()
         XCTAssertTrue(app.navigationBars["Saved requests"].waitForExistence(timeout: 8))
         app.buttons["New saved request"].tap()
         let name = app.textFields["routine-name"]
@@ -23,14 +25,10 @@ extension BlotUITests {
         app.buttons["Edit My week"].tap()
         XCTAssertTrue(app.navigationBars["Saved request"].waitForExistence(timeout: 8))
         app.buttons["Cancel"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My week'")).firstMatch.tap()
-        // With no account, the request waits in the composer rather than being sent.
-        let notice = app.alerts.firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 8))
-        XCTAssertTrue(
-            notice.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Nothing was sent.'")).firstMatch
-                .exists)
-        notice.buttons["OK"].tap()
+        app.navigationBars["Saved requests"].buttons.firstMatch.tap()
+        let chip = app.buttons["My week"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 8))
+        chip.tap()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertEqual(draft.value as? String, "What is on this week?")
@@ -46,7 +44,8 @@ extension BlotUITests {
         XCTAssertTrue(details.waitForExistence(timeout: 12))
         details.tap()
 
-        app.buttons["Channel options"].tap()
+        let alerts = app.buttons["channel-alerts-menu"]
+        alerts.tap()
         let link = app.buttons["proactive-updates-link"]
         XCTAssertTrue(link.waitForExistence(timeout: 8))
         link.tap()
@@ -57,23 +56,25 @@ extension BlotUITests {
         XCTAssertTrue(inBlotOnly.waitForExistence(timeout: 8))
         XCTAssertTrue(whenNeedsMe.exists)
         XCTAssertTrue(whenChanges.exists)
+        XCTAssertTrue(whenNeedsMe.isHittable)
+        whenNeedsMe.tap()
+        XCTAssertTrue(whenNeedsMe.wait(for: \.isSelected, toEqual: true, timeout: 8))
 
         let quiet = app.switches["Quiet hours"]
+        app.revealInReview(quiet)
         quiet.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         XCTAssertEqual(quiet.value as? String, "1")
-        whenNeedsMe.tap()
-        XCTAssertTrue(whenNeedsMe.isSelected)
 
-        // One Alerts row carries the saved value; the other three rows are pages.
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
-        XCTAssertTrue(link.waitForExistence(timeout: 8))
-        XCTAssertTrue(link.label.contains("When it needs me") || link.value as? String == "When it needs me")
-        XCTAssertTrue(app.buttons["channel-connections"].label.contains("Connections"))
-        for name in ["Memory", "Manage"] { XCTAssertTrue(app.buttons[name].exists) }
+        XCTAssertTrue(alerts.waitForExistence(timeout: 8))
+        XCTAssertEqual(alerts.value as? String, "When it needs me")
+        XCTAssertFalse(app.buttons["channel-connections"].exists)
         XCTAssertFalse(app.buttons["sync-settings"].exists)
+        alerts.tap()
         link.tap()
         XCTAssertTrue(whenNeedsMe.waitForExistence(timeout: 8))
         XCTAssertTrue(whenNeedsMe.isSelected)
+        app.revealInReview(quiet)
         XCTAssertEqual(quiet.value as? String, "1")
 
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

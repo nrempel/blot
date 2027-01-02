@@ -24,8 +24,8 @@ struct WorkHistory: View {
         List {
             ChannelResultRows(latestOnly: false, query: query, reuse: reuse, open: open, close: close)
         }
-        .navigationTitle("All results").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search results")
+        .navigationTitle("All recent").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Search answers and files")
     }
 }
 
@@ -85,16 +85,18 @@ struct ChannelResultRows: View {
         let channel = store.channel
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasResults =
-            !channel.turns.isEmpty || channel.savedDrafts?.isEmpty == false
+            !channel.turns.isEmpty || !channel.files.isEmpty || channel.savedDrafts?.isEmpty == false
             || channel.commitChecks?.isEmpty == false
             || channel.comparisonPage != nil
         if hasResults || !latestOnly {
             Group {
                 if latestOnly {
-                    Section("Results") {
+                    Section("Recent") {
                         rows(term)
-                        NavigationLink("All results") { WorkHistory(reuse: reuse, open: open, close: close) }
-                            .accessibilityIdentifier("work-history")
+                        NavigationLink("All recent") {
+                            WorkHistory(reuse: reuse, open: open, close: close)
+                        }
+                        .accessibilityIdentifier("work-history")
                     }
                 } else {
                     rows(term)
@@ -116,7 +118,7 @@ struct ChannelResultRows: View {
             let rows = results(work, term: term)
             if rows.isEmpty && !latestOnly {
                 if term.isEmpty {
-                    ContentUnavailableView("No results yet", systemImage: "tray")
+                    ContentUnavailableView("No answers yet", systemImage: "tray")
                 } else {
                     ContentUnavailableView.search(text: term)
                 }
@@ -124,7 +126,25 @@ struct ChannelResultRows: View {
             ForEach(latestOnly ? Array(rows.prefix(3)) : rows) { row in
                 switch row {
                 case .work(let result):
-                    if let key = result.answerID {
+                    if let worker = result.route.resolve(in: store.channel),
+                        let cause = interruption(worker)
+                    {
+                        VStack(alignment: .leading, spacing: 6) {
+                            summary(
+                                result.title, kind: cause, date: result.date,
+                                preview: result.answerID == nil ? "" : result.preview, search: result.search)
+                            let canRetry =
+                                !store.tour && !store.sourceTour && store.canRequest
+                                && store.pendingReview == nil && worker.canRetry
+                                && store.channel.archived != true
+                            Button(canRetry ? "Review retry" : "Open conversation") {
+                                open(result.route.turn)
+                                if canRetry { store.reviewRetry(worker, in: result.route.turn) }
+                            }
+                            .buttonStyle(.bordered).controlSize(.large)
+                            .accessibilityHint("Review what happened and what you can do next")
+                        }.accessibilityIdentifier("interrupted-answer")
+                    } else if let key = result.answerID {
                         NavigationLink {
                             AnswerReview(
                                 route: result.route, initial: key, open: open, search: result.search,
@@ -166,7 +186,22 @@ struct ChannelResultRows: View {
                 }
             }
         } else {
-            ProgressView("Finding results…")
+            ProgressView("Finding answers…")
+        }
+    }
+
+    private func interruption(_ worker: Worker) -> String? {
+        switch worker.phase {
+        case .stopped:
+            if worker.stoppedOnRequest { return "You stopped this" }
+            if let access = worker.lostAccess { return "Lost access to " + access }
+            return "Blot couldn’t finish"
+        case .paused:
+            if worker.isPlanPaused { return "ChatGPT usage limit reached" }
+            if worker.isNetworkPaused { return "Connection lost" }
+            return "Work was interrupted"
+        default:
+            return nil
         }
     }
 
@@ -206,7 +241,7 @@ struct ChannelResultRows: View {
                 Text(highlighted(preview, matching: search))
                     .lineLimit(typeSize.isAccessibilitySize ? 4 : 2).foregroundStyle(.secondary)
             }
-        }.padding(.vertical, 4).multilineTextAlignment(.leading)
+        }.padding(.vertical, 4).frame(minHeight: 44, alignment: .leading).multilineTextAlignment(.leading)
     }
 }
 
@@ -225,6 +260,7 @@ struct AnswerReview: View {
     @State private var failure = false
     @State private var document: AnswerFile?
     @State private var action: AnswerAction?
+    @State private var shortcutIssue: String?
 
     private enum AnswerAction: Identifiable {
         case capture(AnswerCapture)
@@ -288,7 +324,7 @@ struct AnswerReview: View {
     private var unavailable: some View {
         ContentUnavailableView(
             "Answer unavailable", systemImage: "doc",
-            description: Text("Reopen Results to check the latest version."))
+            description: Text("Reopen Recent to check the latest version."))
     }
 
     private func review(_ worker: Worker, _ versions: [SavedAnswer], _ answer: SavedAnswer) -> some View {
@@ -311,6 +347,22 @@ struct AnswerReview: View {
                         Text(highlighted(output, matching: search)).lineSpacing(3).textSelection(.enabled)
                     }
                 }.accessibilityIdentifier("result-answer")
+                if !store.tour, !store.sourceTour, !store.identityMismatch, store.channel.archived != true,
+                    let prompt = store.channel.turns.first(where: { $0.id == route.turn })?.prompt
+                        .trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty
+                {
+                    if store.channel.routines?.contains(where: { $0.instructions == prompt }) == true {
+                        Label("Saved as shortcut", systemImage: "checkmark").foregroundStyle(.secondary)
+                    } else {
+                        Button("Save this", systemImage: "plus") { saveShortcut(prompt) }
+                            .buttonStyle(.bordered).controlSize(.large)
+                            .accessibilityHint("Saves this request as a shortcut without sending it")
+                            .accessibilityIdentifier("save-answer-shortcut")
+                        if let shortcutIssue {
+                            Text(shortcutIssue).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if !included.isEmpty {
                     Text("Includes earlier parts. Check for gaps or repetition before sharing.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -452,6 +504,28 @@ struct AnswerReview: View {
                     ShareLink(item: output)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.font(.headline).padding().background(.bar).disabled(store.tour || store.sourceTour)
+        }
+    }
+
+    private func saveShortcut(_ prompt: String) {
+        let names = (store.channel.routines ?? []).map(\.name)
+        let title = prompt.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var number = 1
+        var name = String(title.prefix(SavedRoutine.nameLimit))
+        while names.contains(where: { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            number += 1
+            let suffix = " (\(number))"
+            name = String(title.prefix(SavedRoutine.nameLimit - suffix.count)) + suffix
+        }
+        do {
+            try store.editRoutine(
+                SavedRoutine(name: name, instructions: prompt), replacing: nil, in: store.channel.id)
+            shortcutIssue = nil
+        } catch {
+            shortcutIssue =
+                prompt.count > SavedRoutine.instructionLimit
+                ? "This request is too long to save as a shortcut."
+                : error.localizedDescription
         }
     }
 

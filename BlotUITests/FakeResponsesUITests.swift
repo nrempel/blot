@@ -112,9 +112,9 @@ final class FakeResponsesUITests: XCTestCase {
     /// Without a ChatGPT sign-in, a row opens its own page and asks for that first.
     @MainActor func testConnectorRowsAskForChatGPTFirst() throws {
         let app = try launch("streamed-answer", extra: ["--google-test-server", "--microsoft-test-server"])
-        app.buttons["details"].firstMatch.tap()
-        tap(app.buttons["Channel options"], in: app)
-        tap(app.buttons["channel-connections"], in: app)
+        tap(app.buttons["channels"], in: app)
+        tap(app.buttons["settings"], in: app)
+        tap(app.staticTexts["Connections"], in: app)
         for (name, title) in [("google", "Google Calendar"), ("microsoft", "Microsoft 365")] {
             let row = app.buttons["connector-" + name]
             for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
@@ -346,8 +346,7 @@ final class FakeResponsesUITests: XCTestCase {
         send("Describe the tide table", in: app)
         XCTAssertTrue(labelled("First answer started.", in: app.staticTexts).waitForExistence(timeout: 8))
         app.buttons["details"].firstMatch.tap()
-        tap(app.buttons["Channel options"], in: app)
-        tap(app.buttons["Memory"], in: app)
+        openChannelContext(in: app)
         let context = app.buttons["Review recent context"]
         XCTAssertTrue(context.waitForExistence(timeout: 5))
         capture("channel-memory", in: app)

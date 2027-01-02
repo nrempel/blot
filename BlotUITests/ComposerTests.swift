@@ -341,11 +341,8 @@ extension BlotUITests {
             XCTAssertTrue(app.buttons.matching(identifier: "assignment").element(boundBy: 1).isHittable)
 
             app.buttons["details"].tap()
-            let history = app.buttons["All results"]
-            for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
-            XCTAssertTrue(history.waitForExistence(timeout: 8))
-            history.tap()
             let savedAnswer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
+            for _ in 0..<5 where !savedAnswer.isHittable { app.swipeUp() }
             XCTAssertTrue(savedAnswer.waitForExistence(timeout: 8))
             savedAnswer.tap()
             app.buttons["answer-version"].tap()
