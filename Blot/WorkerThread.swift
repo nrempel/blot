@@ -250,7 +250,7 @@ struct WorkerThread: View {
             if stamp?.phase == .running, let started = stamp?.responseStarted {
                 Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
             }
-            ResultText(worker: worker, text: text)
+            ResultText(worker: worker, text: text, reviewed: worker.archivedCitationEvidence(stamp))
         }
     }
 
@@ -365,6 +365,9 @@ struct WorkerThread: View {
     }
 
     @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
+        if let part = store.investigationRecovery(worker) {
+            InvestigationRetryButton(worker: worker, part: part, route: route)
+        }
         let retry = worker.canRetry && store.canRequest && !store.tour
         if retry && worker.canContinueAnswer && draft.wrappedValue.isEmpty
             && store.channel.archived != true && !store.sourceTour
@@ -506,10 +509,12 @@ struct EvidenceSources: View {
 
     var body: some View {
         let cited = tour ? [] : worker.citations(in: worker.answer).destinations
+        let dates = worker.sourceWindow.flatMap(windowLabel)
         VStack(alignment: .leading, spacing: 8) {
-            if let window = worker.sourceWindow, let label = windowLabel(window) {
-                Text(label).foregroundStyle(.secondary)
-            } else if !worker.coverage.isEmpty {
+            if let dates {
+                Text(dates).foregroundStyle(.secondary)
+            }
+            if !worker.coverage.isEmpty && (worker.investigation != nil || dates == nil) {
                 Text(worker.coverage).foregroundStyle(.secondary)
             }
             ForEach(worker.evidence) { item in
@@ -560,6 +565,7 @@ struct WorkProvenance: View {
 struct ResultText: View {
     let worker: Worker
     let text: String
+    var reviewed: [Evidence]? = nil
 
     var body: some View {
         Group {
@@ -568,7 +574,7 @@ struct ResultText: View {
             } else if worker.phase == .running || worker.repo == nil {
                 Text(text)
             } else {
-                let review = worker.citations(in: text)
+                let review = worker.citations(in: text, reviewing: reviewed)
                 Text(review.text)
                 CitationWarning(review: review)
             }
