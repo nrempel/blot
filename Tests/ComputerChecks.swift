@@ -1178,6 +1178,9 @@ private func checkComputerLiveFindings() async {
     store.channel.turns.append(Turn(prompt: "Task when switch on", workers: [onWorker]))
     let onResult = await store.handleContinuedProcessingExpiration(runID: onWorker.id)
     demand(onResult && autoCreates == 1, "switch on hands off once")
+    demand(
+        store.channel.turns.last?.workers.first?.canRetry == false,
+        "handed-off worker is not retryable locally")
     let hostedTask = store.channel.computerTasks?.last
     demand(
         hostedTask?.taskKind == .keepGoing && hostedTask?.state == .working,

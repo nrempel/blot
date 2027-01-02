@@ -1398,7 +1398,7 @@ struct Worker: Codable, Identifiable, Equatable {
 
     var canRetry: Bool {
         guard !isWebSearch, validReferences, !instructions.isEmpty,
-            repo == nil || !coverage.isEmpty
+            repo == nil || !coverage.isEmpty, handoffTask == nil
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
