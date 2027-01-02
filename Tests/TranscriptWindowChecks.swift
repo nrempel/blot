@@ -51,12 +51,15 @@ private func checkDecisionFollowing() {
         TranscriptViewport(
             stream: StreamViewport(
                 assignment: id, bytes: 20, running: !decision, height: height, remaining: remaining),
-            hasDecision: decision, endIsVisible: remaining <= 1)
+            hasDecision: decision, expanded: false, endIsVisible: remaining <= 1)
     }
     let working = sample(turn, decision: false, remaining: 0)
     let reading = sample(turn, decision: false, remaining: 200)
     let decision = sample(turn, decision: true, remaining: 100, height: 900)
+    let expanded = TranscriptViewport(
+        stream: decision.stream, hasDecision: true, expanded: true, endIsVisible: false)
     let firstLayout = sample(turn, decision: true, remaining: 0)
+    assert(!expanded.shouldFollow(from: firstLayout, following: true, scrolling: false, voiceOver: false))
     let other = sample(UUID(), decision: false, remaining: 0)
     assert(decision.shouldFollow(from: working, following: false, scrolling: false, voiceOver: false))
     assert(decision.shouldFollow(from: firstLayout, following: true, scrolling: false, voiceOver: false))

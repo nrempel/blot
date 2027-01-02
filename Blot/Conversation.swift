@@ -1252,7 +1252,8 @@ struct Conversation: View {
                     assignment: latest?.id,
                     bytes: latest?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
                     running: running, height: height, remaining: remaining),
-                hasDecision: hasDecision, endIsVisible: hiddenAfter == 0 && remaining <= 1)
+                hasDecision: hasDecision, expanded: latest.map { expanded.contains($0.id) } ?? false,
+                endIsVisible: hiddenAfter == 0 && remaining <= 1)
         } action: { before, after in
             endIsVisible = after.endIsVisible
             if before.stream.assignment != after.stream.assignment { followingLatest = false }

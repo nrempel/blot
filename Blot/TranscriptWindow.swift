@@ -3,6 +3,7 @@ import Foundation
 struct TranscriptViewport: Equatable {
     let stream: StreamViewport
     let hasDecision: Bool
+    let expanded: Bool
     let endIsVisible: Bool
 
     func shouldFollow(from previous: Self, following: Bool, scrolling: Bool, voiceOver: Bool) -> Bool {
@@ -10,7 +11,7 @@ struct TranscriptViewport: Equatable {
         let sameTurn = stream.assignment == previous.stream.assignment
         // A decision can replace a working card without adding any answer bytes.
         // Its final height can arrive in a separate layout pass.
-        if hasDecision {
+        if hasDecision && !expanded {
             if following && (!previous.hasDecision || !sameTurn) { return true }
             if sameTurn && previous.stream.nearBottom
                 && (!previous.hasDecision || stream.height > previous.stream.height)
