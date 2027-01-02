@@ -327,6 +327,13 @@ extension Conversation {
     }
 
     func reviewComposerProposal(_ turn: Turn) {
+        if turn.proposalKind == .reminder,
+            let target = store.savedReminderTarget(for: turn)
+        {
+            focused = false
+            router.present(.reminder(target))
+            return
+        }
         guard let instruction = store.reopenComposerProposal(turn) else { return }
         focused = false
         switch instruction {
@@ -865,15 +872,21 @@ private struct ComposerProposalCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Label(Turn.composerProposalLabel, systemImage: "iphone").font(.caption)
                     .foregroundStyle(.secondary)
-                Button("Review proposal", action: review).frame(minHeight: 44)
-                    .accessibilityIdentifier("review-local-proposal")
-                    .contextMenu {
-                        if !store.tour {
-                            Button("Delete proposal", systemImage: "trash", role: .destructive) {
-                                _ = store.erase(.request(turn.id), in: store.channel.id)
-                            }
+                Group {
+                    if turn.proposalKind == .reminder {
+                        ReminderProposalAction(turn: turn, key: SavedReminder.key(for: store), review: review)
+                    } else {
+                        Button("Review proposal", action: review).frame(minHeight: 44)
+                            .accessibilityIdentifier("review-local-proposal")
+                    }
+                }
+                .contextMenu {
+                    if !store.tour {
+                        Button("Delete proposal", systemImage: "trash", role: .destructive) {
+                            _ = store.erase(.request(turn.id), in: store.channel.id)
                         }
                     }
+                }
             }
         }
     }

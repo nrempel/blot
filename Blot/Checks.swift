@@ -193,6 +193,7 @@ struct Revisit: Identifiable, Equatable {
 
 /// An explicit local reminder proposal. Its sample never enters the notification.
 struct RecurringRevisit: Identifiable, Equatable {
+    var requiresSubstitution: Bool { RoutineSummary.onlyOnChange(draft) }
     var frequency: ReminderSchedule.Frequency { weekday == nil ? .daily : .weekly }
     let sample: Revisit
     let draft: String
