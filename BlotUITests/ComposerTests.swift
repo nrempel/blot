@@ -232,7 +232,7 @@ extension BlotUITests {
         let proceed = app.buttons["consent-continue"]
         let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(proceed.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["What is sent"].exists)
+        XCTAssertTrue(app.staticTexts["OpenAI · Your eligible ChatGPT plan"].exists)
         let billing = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "Browser tasks are extra")
         ).firstMatch

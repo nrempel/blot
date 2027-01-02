@@ -34,10 +34,9 @@ extension BlotUITests {
         keep("computer-setup")
         let key = app.secureTextFields["computer-key"]
         if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
-            let details = app.descendants(matching: .any).matching(
-                NSPredicate(format: "label == %@", "How it works and what is shared")
-            ).firstMatch
+            let details = app.buttons["computer-details"]
             app.revealInReview(details)
+            XCTAssertTrue(details.exists)
             let permissions = app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"]
             XCTAssertFalse(permissions.exists)
             app.buttons["computer-setup"].tap()
@@ -50,10 +49,12 @@ extension BlotUITests {
             XCTAssertTrue(key.waitForExistence(timeout: 5))
             key.tap()
             key.typeText("sk-test-server-not-a-real-key-0000")
-            app.buttons["computer-connect"].tap()
+            let connect = app.buttons["computer-connect"]
+            app.revealInReview(connect)
+            connect.tap()
         }
         let start = app.buttons["computer-start"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        app.revealInReview(start)
         XCTAssertTrue(app.buttons["computer-account"].exists)
         keep("computer-connected")
         start.tap()
@@ -132,10 +133,12 @@ extension BlotUITests {
             XCTAssertTrue(key.waitForExistence(timeout: 5))
             key.tap()
             key.typeText("sk-test-server-not-a-real-key-0000")
-            app.buttons["computer-connect"].tap()
+            let connect = app.buttons["computer-connect"]
+            app.revealInReview(connect)
+            connect.tap()
         }
         let begin = app.buttons["computer-start"]
-        XCTAssertTrue(begin.waitForExistence(timeout: 10))
+        app.revealInReview(begin)
         begin.tap()
         let alerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
         if alerts.waitForExistence(timeout: 5) { alerts.tap() }
@@ -158,6 +161,7 @@ extension BlotUITests {
         offer.tap()
         let start = app.buttons["schedule-start"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, "Find the opening hours")
         keep("schedule-sheet")
         app.swipeUp()
         XCTAssertTrue(start.waitForExistence(timeout: 5))

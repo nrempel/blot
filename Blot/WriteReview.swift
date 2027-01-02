@@ -114,11 +114,14 @@ struct WriteReview: View {
         switch item.phase {
         case .pending:
             if !desk.sends(item) {
-                Text("This build can’t send it. Publishing needs its own GitHub registration.")
+                Text("Publishing unavailable in this build.")
                     .font(.subheadline).foregroundStyle(ReviewDetailStyle()).fixedSize(
                         horizontal: false, vertical: true
                     )
                     .accessibilityIdentifier("write-unavailable")
+                DisclosureGroup("Details") {
+                    Text("Publishing needs its own GitHub registration.")
+                }.font(.footnote)
             }
             let layout =
                 typeSize.isAccessibilitySize
@@ -209,8 +212,10 @@ private struct WriteEditor: View {
                         LabeledContent(field.label, value: item.target[field.key] ?? "")
                     }
                     LabeledContent("Account", value: "\(item.identity.login) on \(item.identity.provider)")
-                } footer: {
-                    Text("The destination and account are fixed. Decline and ask again to change them.")
+                    Text("Destination and account locked.").foregroundStyle(ReviewDetailStyle())
+                    DisclosureGroup("Details") {
+                        Text("Decline and ask again to change the destination or account.")
+                    }
                 }
                 ForEach(adapter.contentFields) { field in
                     Section(field.label) {

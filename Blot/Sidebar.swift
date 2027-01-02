@@ -134,7 +134,7 @@ struct Channels: View {
     private func channelRows(_ channels: [Channel]) -> some View {
         ForEach(channels) { channel in
             let items = attention.inChannel(channel.id)
-            let lead = items.needsYou.first ?? items.sinceYouLeft.first
+            let lead = items.sinceYouLeft.first
             Button {
                 openChannel(channel.id)
             } label: {
@@ -146,9 +146,13 @@ struct Channels: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(channel.name).font(.headline)
-                        Text(verbatim: lead?.channelPreview ?? store.sidebarPreview(for: channel, now: now))
-                            .font(.inkMeta).foregroundStyle(.secondary)
-                            .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
+                        Text(
+                            verbatim: items.needsYou.isEmpty
+                                ? (lead?.channelPreview ?? store.sidebarPreview(for: channel, now: now))
+                                : String(localized: "Needs review · \(items.needsYou.count)")
+                        )
+                        .font(.inkMeta).foregroundStyle(.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
                         if let confirmation = lastConfirmation(in: channel) {
                             InkWorkingIndicator(lastConfirmed: confirmation)
                         }
@@ -229,16 +233,17 @@ private struct SidebarAnswers: View {
                     .accessibilityIdentifier("sidebar-answer")
                 }
             }
-        } header: {
-            if completed == search && !rows.isEmpty { Text("Answers") }
-        } footer: {
-            if completed == search {
-                if rows.count > limit { Text("Showing the latest 30 matches. Try a longer phrase.") }
-                if !rows.isEmpty || !hasChannelMatch {
+            if completed == search && (!rows.isEmpty || !hasChannelMatch) {
+                DisclosureGroup("Details") {
                     Text(
                         "Only channels with Allow result selection appear here. Muted and archived channels stay out."
                     )
+                    if rows.count > limit { Text("Try a longer phrase for more specific matches.") }
                 }
+            }
+        } header: {
+            if completed == search && !rows.isEmpty {
+                Text(rows.count > limit ? "Latest \(limit) answers" : "Answers · \(rows.count)")
             }
         }
         .task(id: search) {
@@ -270,12 +275,17 @@ struct HomeReview: View {
 
     @State private var newFollowUp: BriefItem?
 
-    private func empty(_ title: String, detail: String, canAdd: Bool = false) -> some View {
+    private func empty(
+        _ title: String, detail: String, canAdd: Bool = false, scope: String? = nil
+    ) -> some View {
         ScrollView {
             VStack(spacing: 16) {
                 InkCompanion(writing: false, upcoming: canAdd)
                 Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Text(detail).foregroundStyle(.secondary)
+                if let scope {
+                    DisclosureGroup("Details") { Text(scope).foregroundStyle(.secondary) }
+                }
                 if canAdd {
                     Button("Add follow-up", systemImage: "plus") {
                         newFollowUp = BriefItem(
@@ -340,7 +350,10 @@ struct HomeReview: View {
                                         ? "Updates are muted in this channel."
                                         : "You’re caught up in " + store.channel.name
                                             + ". Earlier answers are in Work and results.")
-                                    : "No shared answers are waiting. To include a channel, tap its title and turn on Allow result selection. Muted and archived channels stay out."
+                                    : "No shared answers are waiting.",
+                                scope: request.channelOnly
+                                    ? nil
+                                    : "Only channels with Allow result selection appear here. Muted and archived channels stay out."
                             )
                         } else {
                             CatchUpReview(request: request, local: local, actions: actions) { target in
@@ -415,9 +428,7 @@ private struct CatchUpReview: View {
                         }
                     }
                 } header: {
-                    Text("Waiting for you")
-                } footer: {
-                    Text("Open an item in its channel. These items stay out of the summary.")
+                    Text("Waiting for you · \(actions.count)")
                 }
             }
             if !results.isEmpty || stale {
@@ -426,15 +437,22 @@ private struct CatchUpReview: View {
                         row(result)
                     }
                 } header: {
-                    Text("Finished while you were away")
-                } footer: {
-                    Text(
-                        local == nil
-                            ? "From channels with result selection enabled. Muted and archived channels stay out."
-                            : "Only answers from this channel. Preparing a draft keeps your updates unread.")
+                    Text("Finished while you were away · \(results.count)")
                 }
                 if stale {
                     Button("Remove unavailable selections") { chosen.removeAll { !results.contains($0) } }
+                }
+            }
+            DisclosureGroup("Details") {
+                if !actions.isEmpty {
+                    Text("Waiting items open in their channels and stay out of the summary.")
+                }
+                if !results.isEmpty {
+                    Text(
+                        local == nil
+                            ? "Only channels with result selection enabled. Muted and archived channels stay out."
+                            : "Only answers from this channel. Preparing a draft keeps your updates unread.")
+                    Text("Review the draft before sending it to OpenAI.")
                 }
             }
         }
@@ -451,7 +469,7 @@ private struct CatchUpReview: View {
                         )
                         .font(.subheadline)
                     } else {
-                        Text("Pick up to four answers. Review the draft before sending to OpenAI.")
+                        Text("\(chosen.count) of 4 selected · Draft only")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button {
                             do {

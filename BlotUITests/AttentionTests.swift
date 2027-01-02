@@ -88,7 +88,13 @@ extension BlotUITests {
         XCTAssertFalse(app.staticTexts["Since you left"].exists)
         XCTAssertEqual(rows.count, 1)
 
+        let studio = app.buttons["channel-Studio"]
+        for _ in 0..<5 where !studio.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(studio.isHittable)
+        XCTAssertTrue(studio.label.contains("Needs review · 1"))
+        XCTAssertFalse(studio.label.contains("Trial figures are missing"))
         for _ in 0..<4 where !decision.isHittable { app.swipeDown() }
+        keep("PR4-needs-you", after: decision)
         decision.tap()
         let close = app.buttons["Close request"]
         XCTAssertTrue(close.waitForExistence(timeout: 8))
@@ -140,6 +146,7 @@ extension BlotUITests {
             search.typeText("\n")
             XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         }
+        app.revealInReview(decision)
         XCTAssertTrue(decision.isHittable)
         decision.tap()
         XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 8))

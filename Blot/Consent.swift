@@ -19,23 +19,34 @@ struct ConsentSheet: View {
     var body: some View {
         List {
             Section {
-                Text(verbatim: proposal.whatIsSent)
-            } header: {
-                Text("What is sent").foregroundStyle(ReviewDetailStyle())
-            }
-            Section {
-                Text(verbatim: proposal.toWhom)
-                    .accessibilityLabel("Recipient: \(proposal.toWhom)")
-            } header: {
-                Text("To whom").foregroundStyle(ReviewDetailStyle())
-            }
-            Section {
-                Text(verbatim: proposal.whoPays)
-                if let accounts = proposal.accounts {
-                    Text(verbatim: accounts).font(.footnote).foregroundStyle(ReviewDetailStyle())
+                switch proposal {
+                case .chatGPTPlan(let search):
+                    Text("OpenAI · Your eligible ChatGPT plan")
+                    Text("Messages and relevant channel context go to OpenAI when you send.")
+                    if search { Text("Search queries may go to OpenAI’s search providers.") }
+                    Text("Browser tasks are extra, billed to your OpenAI API account.")
+                case .github(let channel, let login):
+                    Text("GitHub · Read-only access · No plan use to connect")
+                    if let login { LabeledContent("Account", value: "@" + login) }
+                    if let channel { LabeledContent("Channel", value: channel) }
+                    Text("OpenAI gets only evidence you select and send, using your ChatGPT plan.")
+                case .webSearch(let account, let model, let query):
+                    Text("OpenAI · Your eligible ChatGPT plan")
+                    LabeledContent("Account", value: account)
+                    LabeledContent("Model", value: model)
+                    Text("Only this query is sent. It may go to OpenAI’s search providers.")
+                    Text(verbatim: query).textSelection(.enabled)
+                        .accessibilityIdentifier("consent-query")
                 }
-            } header: {
-                Text("Who pays").foregroundStyle(ReviewDetailStyle())
+                DisclosureGroup("Details") {
+                    switch proposal {
+                    case .chatGPTPlan, .github:
+                        Text(verbatim: proposal.whatIsSent)
+                    case .webSearch:
+                        Text("No other workspace content is sent for this search.")
+                    }
+                    Text(verbatim: proposal.whoPays)
+                }.foregroundStyle(ReviewDetailStyle())
             }
             if let relatedLink { Link(relatedLink.title, destination: relatedLink.destination) }
             if let extra { Section { Text(extra).foregroundStyle(ReviewDetailStyle()) } }

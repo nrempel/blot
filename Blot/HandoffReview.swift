@@ -18,10 +18,11 @@ struct HandoffEntry: View {
                     Label("Hand off to coding agent", systemImage: "arrow.up.forward.app")
                 }
                 .accessibilityIdentifier("handoff-start")
-            } footer: {
-                Text(
-                    "Gives a task in \(repo) to \(CodingHandoff.agent) as \(identity.login). You review the exact request first. Nothing is sent until you approve it."
-                )
+                Text("\(CodingHandoff.agent) · \(identity.login) · \(repo)")
+                    .font(.footnote).foregroundStyle(ReviewDetailStyle())
+                DisclosureGroup("Details") {
+                    Text("Review the exact request before approving. Nothing is sent before approval.")
+                }.font(.footnote)
             }
         }
     }
@@ -41,15 +42,20 @@ private struct HandoffComposer: View {
         Form {
             Section {
                 LabeledContent("To", value: CodingHandoff.agent)
+                    .accessibilityIdentifier("handoff-recipient")
                 LabeledContent("Repository", value: repo)
+                    .accessibilityIdentifier("handoff-repository")
                 LabeledContent("Account", value: "\(identity.login) on \(identity.provider)")
-                LabeledContent("Branch") {
-                    TextField("Branch", text: $base).multilineTextAlignment(.trailing)
+                LabeledContent("Base branch") {
+                    TextField("Base branch", text: $base).multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("handoff-branch")
                 }
-            } footer: {
-                Text("Copilot starts from this branch and works on a new one.")
+                Text("Copilot works on a new branch.")
+                    .foregroundStyle(ReviewDetailStyle())
+                DisclosureGroup("Details") {
+                    Text("Copilot starts from the base branch above. Review the exact task before approving.")
+                }
             }
             Section("Task") {
                 TextField("What should it do?", text: $task, axis: .vertical).lineLimit(4...14)

@@ -64,10 +64,7 @@ struct ShareReview<Add: View>: View {
                 Section {
                     Text(verbatim: saving.text).privacySensitive()
                 } header: {
-                    Text("Move to Saved Drafts")
-                } footer: {
-                    Text(
-                        "Keep this draft separately in the same channel. Your new question stays unsent.")
+                    Text("Save current draft")
                 }
             } else if let destination, !destination.draft.isEmpty, item.question == nil {
                 Section("Keep this draft") {
@@ -76,12 +73,21 @@ struct ShareReview<Add: View>: View {
             }
             Section {
                 Text(verbatim: item.text).textSelection(.enabled).privacySensitive()
-            } footer: {
+                Text("Draft only · Nothing is sent").foregroundStyle(ReviewDetailStyle())
+                DisclosureGroup("Details") {
+                    switch item.kind {
+                    case .link: Text("Only the link is attached. Blot hasn’t opened the page.")
+                    case .excerpt: Text("Only the excerpt and its address are attached.")
+                    case .text: Text("You can edit the question in the selected channel.")
+                    }
+                    if saving != nil { Text("The old draft stays in Saved Drafts in the same channel.") }
+                    Text("Review your draft in the channel before sending.")
+                }
+            } header: {
                 switch item.kind {
-                case .link: Text("Only the address is attached. Blot hasn’t opened the page.")
-                case .excerpt:
-                    Text("Only this excerpt and address will be attached. Review both before sending.")
-                case .text: Text("You can edit your question in the channel before sending.")
+                case .link: Text("Link")
+                case .excerpt: Text("Excerpt and address")
+                case .text: Text("Shared text")
                 }
             }
             if let problem { Text(problem).foregroundStyle(.red) }

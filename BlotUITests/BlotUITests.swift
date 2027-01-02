@@ -907,8 +907,14 @@ final class BlotUITests: XCTestCase {
         start.tap()
         let task = app.descendants(matching: .any).matching(identifier: "handoff-task").firstMatch
         XCTAssertTrue(task.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["example-studio/checkout"].exists)
-        XCTAssertTrue(app.staticTexts["GitHub Copilot cloud agent"].exists)
+        for (identifier, value) in [
+            ("handoff-repository", "example-studio/checkout"),
+            ("handoff-recipient", "GitHub Copilot cloud agent"),
+        ] {
+            let row = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains(value) || (row.value as? String)?.contains(value) == true)
+        }
         // An empty task is refused before anything is proposed.
         app.buttons["handoff-review"].tap()
         XCTAssertTrue(app.staticTexts["handoff-problem"].waitForExistence(timeout: 5))

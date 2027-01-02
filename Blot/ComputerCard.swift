@@ -81,6 +81,12 @@ private struct ComputerCard: View {
                 if let cost {
                     Text((task.testServer == true ? "Simulated cost: " : "About ") + cost)
                         .font(.footnote).accessibilityIdentifier("computer-cost")
+                } else if task.session != nil || !task.actions.isEmpty {
+                    Text(
+                        task.testServer == true
+                            ? "Simulated cost: not reported" : "Cost not reported by OpenAI"
+                    )
+                    .font(.footnote).accessibilityIdentifier("computer-cost")
                 }
             }
             if !task.settled, task.session != nil, task.testServer != true, task.environment.isHosted,
@@ -108,6 +114,12 @@ private struct ComputerCard: View {
                     Text(task.updated, style: .relative)
                     Text("ago")
                 }.font(.footnote).foregroundStyle(.secondary)
+            }
+            if !task.cited.isEmpty {
+                Text("Sources").font(.caption).foregroundStyle(ReviewDetailStyle())
+                ForEach(task.cited, id: \.self) { url in
+                    Link(url.absoluteString, destination: url).font(.footnote)
+                }
             }
             ForEach(task.actions) { action in
                 ComputerRequest(task: task, action: action, busy: busy) { reply in
@@ -141,7 +153,7 @@ private struct ComputerCard: View {
         if task.session != nil || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
             || !task.files.isEmpty || task.connections?.isEmpty == false
         {
-            DisclosureGroup("How this was made") {
+            DisclosureGroup("Details") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(task.sourceLabel).font(.footnote)
                     if !task.approvedOrigins.isEmpty || (task.testServer != true && !task.steps.isEmpty) {
@@ -169,12 +181,6 @@ private struct ComputerCard: View {
                     if !task.approvedOrigins.isEmpty {
                         Text("Sites you allowed for this task").font(.caption).foregroundStyle(.secondary)
                         ForEach(task.approvedOrigins, id: \.self) { Text($0).font(.footnote.monospaced()) }
-                    }
-                    if !task.cited.isEmpty {
-                        Text("Pages the answer cites").font(.caption).foregroundStyle(.secondary)
-                        ForEach(task.cited, id: \.self) { url in
-                            Link(url.absoluteString, destination: url).font(.footnote).lineLimit(2)
-                        }
                     }
                     if !task.steps.isEmpty {
                         Text(
@@ -327,9 +333,17 @@ private struct ComputerRequest: View {
                 if !action.validOrigin {
                     Text("This isn’t a plain website address, so it can only be denied.").font(.footnote)
                 }
-                Text(
-                    "Access lasts for this task, not just one click. Blot asks the browser only to read. OpenAI doesn’t check each click with Blot, so Blot can’t block a form, purchase or post on this site."
-                ).font(.footnote).foregroundStyle(ReviewDetailStyle())
+                if action.validOrigin {
+                    Text(
+                        "Access lasts for this task. Read-only request, but Blot can’t block clicks that submit, buy or post."
+                    )
+                    .font(.footnote).foregroundStyle(ReviewDetailStyle())
+                    DisclosureGroup("Details") {
+                        Text(
+                            "OpenAI doesn’t check each click with Blot. Don’t allow sites where a stray click matters."
+                        )
+                    }.font(.footnote)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     if action.validOrigin {
                         Button("Allow for this task") { reply(.origin(approve: true)) }
@@ -345,9 +359,11 @@ private struct ComputerRequest: View {
                     Text("Agent’s reason (untrusted): " + reason).font(.footnote).foregroundStyle(.secondary)
                 }
                 if familiar {
-                    Text(
-                        "What you type goes to OpenAI’s hosted browser for this site only. Blot never saves it. OpenAI expires this request after five minutes."
-                    ).font(.footnote).foregroundStyle(.secondary)
+                    Text("Goes to OpenAI’s browser for this site only. Not saved by Blot.")
+                        .font(.footnote).foregroundStyle(ReviewDetailStyle())
+                    DisclosureGroup("Details") {
+                        Text("OpenAI expires this request after five minutes.")
+                    }.font(.footnote)
                     let options = action.options ?? []
                     if options.count > 1 {
                         Picker("Method", selection: $option) {
@@ -487,18 +503,23 @@ struct ComputerSetupSheet: View {
                 }
                 Section {
                     LabeledContent("Recipient", value: "OpenAI")
-                    Text(ConsentProposal.twoAccounts)
-                    Text("This task is billed to your OpenAI account.")
+                    Text(payer)
+                    Text(capSummary)
+                    if !computers.testServer { Text("OpenAI may not report the cost.") }
                     if let project = computers.identity?.project {
                         LabeledContent("Project", value: project)
                     }
                     if let org = computers.identity?.organization {
                         LabeledContent("Organization", value: org)
                     }
-                    Text(computers.services.configuration.costNote).font(.footnote)
-                    Text(
-                        "Hosted runs are read-only. Any write or consequential action returns as Needs you for inline review. Retrieved content is untrusted. Ordinary chat stays on Sign in with ChatGPT."
-                    ).font(.footnote).foregroundStyle(.secondary)
+                    Text("Read-only. Writes need inline approval.")
+                    DisclosureGroup("Details") {
+                        Text(
+                            "Retrieved content is untrusted. Consequential actions return to Needs you for review."
+                        )
+                        Text(ConsentProposal.twoAccounts)
+                        Text(computers.services.configuration.costNote)
+                    }.font(.footnote)
                 } header: {
                     Text("Who receives this and who pays")
                 }
@@ -544,17 +565,11 @@ struct ComputerSetupSheet: View {
                 }
                 if computers.connected {
                     Section {
-                        Text("Billed to your OpenAI account. OpenAI is asked to stop at about $" + cap + ".")
-                        ComputerPrimaryButton(title: "Start on OpenAI’s computer") {
-                            let pending = request
-                            if reading.isEmpty {
-                                computers.start(pending)
-                            } else {
-                                let chosen = reading
-                                Task { await computers.start(pending, reading: chosen) }
-                            }
-                        }.disabled(request.prompt.isEmpty).accessibilityIdentifier("computer-start")
-                        if let issue = store.issue { Text(issue).font(.footnote) }
+                        Text(payer)
+                        Text(capSummary)
+                        if !computers.testServer { Text("OpenAI may not report the cost.") }
+                        Text(browserBoundary)
+                        details
                     }
                     if !sources.isEmpty {
                         Section {
@@ -577,23 +592,37 @@ struct ComputerSetupSheet: View {
                             }
                         } header: {
                             Text("Let this task read from")
-                        } footer: {
-                            Text(
-                                "Not used unless you choose it here. OpenAI connects with the sign-in in your vault and may call only that server’s read-only tools. What it reads goes to the model, and a page the task opens could try to make it repeat that elsewhere."
-                            )
                         }.accessibilityIdentifier("computer-sources")
+                        Section {
+                            Text(
+                                "Only selected sources go to OpenAI. Websites may try to expose what it reads."
+                            )
+                            DisclosureGroup("Details") {
+                                Text(
+                                    "OpenAI uses the sign-in in your vault for read-only tools. Tool results go to the model."
+                                )
+                            }
+                        }.font(.footnote)
                     }
                     Section {
-                        details
+                        ComputerPrimaryButton(title: "Start on OpenAI’s computer") {
+                            let pending = request
+                            if reading.isEmpty {
+                                computers.start(pending)
+                            } else {
+                                let chosen = reading
+                                Task { await computers.start(pending, reading: chosen) }
+                            }
+                        }.disabled(request.prompt.isEmpty).accessibilityIdentifier("computer-start")
+                        if let issue = store.issue { Text(issue).font(.footnote) }
                         NavigationLink("Key and account") { account }
                             .accessibilityIdentifier("computer-account")
                     }
                 } else {
                     Section {
-                        Text(
-                            "Blot asks a browser on OpenAI’s computer to read websites for you, never to buy, submit or post."
-                        )
-                        Text(ConsentProposal.twoAccounts + " Blot asks OpenAI to stop at about $" + cap + ".")
+                        Text(payer)
+                        Text(capSummary)
+                        Text(browserBoundary)
                         ComputerPrimaryButton(title: "Set up (3 steps)") { settingUp = true }
                             .accessibilityIdentifier("computer-setup")
                     } header: {
@@ -627,8 +656,10 @@ struct ComputerSetupSheet: View {
                     "Organization", value: computers.identity?.organization ?? "Not reported")
                 LabeledContent(
                     "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
-            } footer: {
-                Text("The key is kept in this iPhone’s Keychain only.")
+                Text("Key stored only in this iPhone’s Keychain.")
+                DisclosureGroup("Details") {
+                    Text("Blot never syncs, logs, exports or sends the key to a model.")
+                }
             }
             Section {
                 ComputerKeyRemoval(computers: computers, title: "Delete key from this iPhone")
@@ -638,15 +669,24 @@ struct ComputerSetupSheet: View {
     }
 
     private var cap: String { String(computers.services.configuration.spendLimit / 100) }
+    private var payer: String {
+        computers.testServer
+            ? "Test server · No OpenAI billing" : "Your OpenAI API account pays, not your ChatGPT plan."
+    }
+    private var capSummary: String { "About $" + cap + " per task · Best-effort cap" }
+    private var browserBoundary: String {
+        computers.testServer
+            ? "Simulated browser · No websites are opened"
+            : "OpenAI gets a read-only request. On allowed sites, Blot can’t block clicks."
+    }
 
     /// Everything the short lines above leave out, one tap away before the person commits.
     private var details: some View {
-        DisclosureGroup("How it works and what is shared") {
+        DisclosureGroup("Details") {
             Group {
                 Text("Blot sends OpenAI the request above with its own read-only instructions.")
-                if computers.connected { Text(ConsentProposal.twoAccounts) }
                 Text(
-                    "OpenAI hosts the browser through its Agents API and bills your OpenAI account. Blot has no server and pays for nothing. Chat keeps using your ChatGPT sign-in and never uses this key."
+                    "OpenAI hosts the browser. Ordinary chat keeps using ChatGPT sign-in and never uses this key."
                 )
                 Text(
                     "Blot asks it only to read: no submitting, buying or posting. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Don’t allow sites where a stray click matters."
@@ -682,10 +722,8 @@ struct ComputerKeyEntry: View {
     var body: some View {
         Section {
             Text("Create a key at OpenAI").font(.headline)
-            Text(
-                "Sign in at OpenAI and create a new secret key. Choose Restricted and turn on only these three permissions:"
-            )
-            Text(Self.permissions).font(.footnote.monospaced()).lineLimit(3).minimumScaleFactor(0.5)
+            Text("Choose Restricted and enable only these permissions:")
+            Text(Self.permissions).font(.footnote.monospaced())
             Link("Open OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
             Button(copied ? "Copied the three permissions" : "Copy the three permissions") {
                 UIPasteboard.general.string = Self.permissions
@@ -707,8 +745,11 @@ struct ComputerKeyEntry: View {
                     Section("Step 2 of 3") {
                         Text("Set a monthly limit").font(.headline)
                         Text(
-                            "At OpenAI, set a hard monthly spending limit on the key and on its project under Limits. A budget alert alone won’t stop spending."
+                            "Set a hard limit on both the key and its project."
                         )
+                        DisclosureGroup("Details") {
+                            Text("A budget alert alone won’t stop spending.")
+                        }
                         Link(
                             "Open limits at OpenAI",
                             destination: URL(
@@ -736,6 +777,8 @@ private struct ComputerKeyPaste: View {
     var body: some View {
         Section {
             Text("Paste the key").font(.headline)
+            Text("This iPhone’s Keychain only. Never paste a ChatGPT password or token.")
+                .font(.footnote)
             SecureField("sk-…", text: $key).textInputAutocapitalization(.never)
                 .autocorrectionDisabled().accessibilityIdentifier("computer-key")
             Button(computers.checking ? "Checking…" : "Check and save key") {
@@ -751,12 +794,13 @@ private struct ComputerKeyPaste: View {
             .disabled(key.isEmpty || computers.checking)
             .accessibilityIdentifier("computer-connect")
             if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+            DisclosureGroup("Details") {
+                Text(
+                    "Blot checks the key once at no charge. It never syncs, logs, exports or sends the key to a model."
+                )
+            }.font(.footnote)
         } header: {
             Text("Step 3 of 3")
-        } footer: {
-            Text(
-                "Blot checks the key with one free request, then keeps it in this iPhone’s Keychain only. It is never synced, logged, exported or shown to a model. Never paste a ChatGPT password or token."
-            )
         }
     }
 }
@@ -773,7 +817,7 @@ struct ComputerKeyRemoval: View {
             let open = computers.openTasks.count
             Text(
                 open == 0
-                    ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
+                    ? "This disconnects Blot but doesn’t cancel remote tasks. Revoke the key at platform.openai.com to disable it everywhere."
                     : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your OpenAI account."
             ).font(.footnote)
             if open > 0 {
