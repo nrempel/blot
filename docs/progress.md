@@ -2344,3 +2344,15 @@ Verified locally on macOS with Swift 6 and Xcode 26.6:
 Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The fictional sync flow also passed in the simulator at the largest accessibility text size in dark mode, where the turn-off dialog scrolls its message. The sync screens were not checked with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
 
 Remaining: push-triggered and background sync, a per-channel “keep only on this iPhone” option, attachments, scheduling reminders for follow-ups received from another device, expiry of old deletion markers, and syncing more than one workspace.
+
+## Live Simulator pass on main (ca8fa25)
+
+Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`). These results are Simulator-only; none were verified on a physical device.
+
+- **Signed-in session survival:** **Pass** — rebuild and reinstall into `Blot Sign-In` preserved Keychain sign-in (`session-renewed`, `models-loaded`, no browser prompt).
+- **Public page summary (`open_page`, #45):** **Pass** — initially blocked with `Web pages are off in this channel`. After inline consent (`Let Blot open public web pages in Live Pass?`), Blot fetched `https://example.com` (`Status 200 · 577 bytes`) and returned a one-sentence summary with the clickable citation `Opened pages: example.com`.
+- **Calendar and Reminders (#48):** **Pass** — granted separate per-channel access. For Calendar: **Choose calendars** → iOS Full Access → enable **Calendar** → **Allow**. For Reminders: **Choose lists** → iOS Reminders Access → enable **Reminders** → **Allow**. Both read-only tool calls succeeded and showed **Review activity** receipts.
+- **Auto model (#37):** **Pass** — **Model · Auto** was active by default. The worker receipt showed `Answered with GPT-6.3-Astra · low effort (Auto used the discovered default)`.
+- **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
+- **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
+- **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
