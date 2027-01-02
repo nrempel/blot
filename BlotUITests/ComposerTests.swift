@@ -1,7 +1,7 @@
 import XCTest
 
 extension BlotUITests {
-    @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
+    @MainActor func testDraftSurvivesChannelSwitchAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
@@ -67,7 +67,25 @@ extension BlotUITests {
         XCTAssertNotEqual(draft.value as? String, "Review the launch")
     }
 
-    @MainActor func testLocalStopWithoutSignIn() {
+    @MainActor func testSignedOutGateSurvivesConsentCancellationAndRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["--signed-out", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        assertSignedOutGate(app)
+        app.buttons["signin"].tap()
+        let consent = app.alerts["Use your ChatGPT plan?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.buttons["Continue"].exists)
+        consent.buttons["Cancel"].tap()
+        assertSignedOutGate(app)
+        app.terminate()
+        app.launch()
+        assertSignedOutGate(app)
+    }
+
+    @MainActor func testLocalStopWithoutAnActiveTaskPreservesDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
