@@ -695,6 +695,14 @@ Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP
 
 Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
 
+## Microsoft 365 calendar and mail, read-only
+
+Phase 1 of the [connector plan](connectors-plan.md). `Blot/Microsoft.swift` adds public-client sign-in with PKCE, per-account token storage and renewal, and three Graph reads behind the existing `Connector` and `ConnectorEvidence`. `Blot/MicrosoftDevice.swift` adds the Keychain vault, the system sign-in sheet, a **Connections · Microsoft 365** section in channel settings and an inline offer when a draft asks about Outlook mail or calendar. A channel reads only the account chosen for it. The client ID comes from `BLOT_MS_CLIENT_ID`, empty by default, so a fresh build shows **Not configured in this build**. See the [provider notes](providers.md#microsoft-365-calendar-and-mail).
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered PKCE and state, forged and duplicate callbacks, a swapped verifier and nonce, two accounts, wrong-account reconnect, expiry with shared renewal and rotation, `invalid_grant`, throttled renewal, 401, 403, 404, 429 with `Retry-After`, the two-page cap, partial against empty, a next-page link leaving Graph, hostile mail text, rejected arguments, a failed Keychain write, disconnect during a read and a sign-in finishing after disconnect. A worker check covered the model round trip, per-channel binding, receipts and that no token or code reaches a request, the archive or a receipt.
+
+Unverified: a real Entra registration, Microsoft’s sign-in sheet and consent, Keychain storage on a device, any live Graph read and the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in all four states, the consent sheet, the inline offer above the keyboard and the disconnect dialog.
+
 ## Curated remote MCP directory research
 
 Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.
@@ -2157,6 +2165,13 @@ Worked through every row of [Stress cases before expanding the product](experien
 - Kept as designed: plain text attachments keep recording the file name only, with no import time or version. Archive keeps turning off return checks and Docs watches, and the dialog says so.
 - Still open: VoiceOver reading order, announcement behavior and spoken-instruction equivalents need a device. Live sign-out, account switching and delivery timeouts need a signed-in ChatGPT account. The two dialog text changes were not captured in the simulator from this Linux session.
 
+
+## Live Activity and Needs you widget
+
+Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
+
+With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.
+
 ## See who receives the next message
 
 The main composer labels the selected worker and names that worker in the send control’s accessibility label. Same-name workers show their assignment number and available source. Clearing the target restores the Blot draft and parks the unsent reply for reselecting that worker.
@@ -2270,9 +2285,9 @@ Hardened local archive recovery in `Blot/Storage.swift` and optimized large-work
 
 Workstream D1 of the [design plan](design.md#d1-foundation-split-files-add-a-router-change-nothing-visible). `Blot.swift`, `Channels.swift` and `Store.swift` are divided into the files of the ownership table, attention and check types left `Workspace.swift`, and the follow-up editors left `ChannelBrief.swift`. Apart from access levels, the split commit only moves code. Nothing visible is meant to change.
 
-The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover.
+The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover. The Microsoft 365 consent sheet offered above the draft goes through the router too, so changing channel can’t close it during sign-in. That sheet hasn’t been run on a Simulator or device.
 
-`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 34 sheets and covers, 52 alerts, 27 confirmation dialogs and 45 toggles.
+`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 37 sheets and covers, 52 alerts, 29 confirmation dialogs and 46 toggles.
 
 - Verified on Linux: `scripts/test.sh`, including the saved-workspace suites with unchanged bodies and `Tests/RouterChecks.swift`, which walks sheets through opening, closing and waiting while a notification is pending. Strict swift-format lint passes.
 - Unverified: matching tour captures before and after, the UI tests, a real notification tap during each sheet, voice, camera and live sign-in.
@@ -2380,3 +2395,13 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
+
+## Run a saved routine from a Shortcuts automation
+
+Research: [docs/research/event-triggers.md](research/event-triggers.md) compares triggers that work with no Blot server (Shortcuts personal automations, scheduled hosted polling on the Agents API, connector change checks with cursors) and recommends an order. Provider behavior was read in current official documentation on 2027-01-01: Apple App Intents `supportedModes` and `authenticationPolicy`, GitHub conditional requests and `X-Poll-Interval`, Microsoft Graph delta links and `410 Gone`, Google Calendar `syncToken` and `410`, and OpenAI Agents API cron automations.
+
+Built the Apple-side path only. A channel keeps routines (name and instructions) under the channel title → **Routines**. The **Run a Blot Routine** App Intent lets a Shortcuts automation start one. It runs in the foreground with local device authentication, like the other intents. It sends the saved instructions as an ordinary Sign in with ChatGPT request only when the routine has **Let Shortcuts send this** on and Blot can ask; otherwise it fills the composer and reports Needs you. Each run leaves a local record whose status (Working, Needs you, Paused, Ready, Stopped) is read from the saved work. Only a finished answer is Ready. The intent refuses in tour and test workspaces. No API key, hosted job, schedule, polling or background execution is involved.
+
+Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
+
+Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
