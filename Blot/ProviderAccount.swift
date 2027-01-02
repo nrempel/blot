@@ -1,7 +1,6 @@
 import Foundation
 
-/// First-class model and hosted-agent providers on the user's own account.
-/// Self-contained adapter so the shared provider layer can plug in with a thin swap.
+/// First-class model and hosted-agent providers on the user's own account, mapped onto `ModelProvider` routes.
 enum ProviderID: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
     case chatgpt
     case openai
@@ -45,10 +44,11 @@ enum ProviderID: String, CaseIterable, Codable, Hashable, Sendable, Identifiable
 
     var providerCapabilities: ProviderCapabilities {
         switch self {
-        case .chatgpt: [.chat, .functionTools, .webSearch]
-        case .openai: [.chat, .functionTools, .hostedRun, .browser, .background, .schedules]
-        case .claude: [.chat, .functionTools, .hostedRun, .background]
-        case .grok: [.chat, .functionTools, .hostedRun, .browser, .background]
+        case .chatgpt: [.chat, .functionTools, .webSearch, .mcp]
+        case .openai:
+            [.chat, .functionTools, .hostedRun, .browser, .mcp, .hostedMCP, .background, .schedules]
+        case .claude: [.chat, .functionTools, .hostedRun, .mcp, .hostedMCP, .background]
+        case .grok: [.chat, .functionTools, .hostedRun, .browser, .mcp, .background]
         }
     }
 

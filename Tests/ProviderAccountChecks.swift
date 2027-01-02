@@ -10,6 +10,11 @@ enum ProviderAccountChecks {
         assert(ProviderID.browserProviders == [.openai, .grok])
         assert(!ProviderID.claude.supports(.browser))
         assert(ProviderID.claude.supports(.researchComputer))
+        assert(ProviderID.chatgpt.route.accountType == .chatGPTPlan)
+        assert(ProviderID.chatgpt.route.capabilities.contains(.mcp))
+        assert(!ProviderID.chatgpt.route.capabilities.contains(.hostedMCP))
+        assert(ProviderID.openai.route.capabilities.contains(.hostedMCP))
+        assert(ProviderID.claude.route.capabilities.contains(.hostedMCP))
 
         // 2. Key format checks reject empty/malformed/wrong-prefix keys before any network call.
         let openaiSpec = ProviderKeySpec.spec(for: .openai)!
