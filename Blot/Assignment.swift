@@ -282,6 +282,9 @@ struct Assignment: View {
                     Divider()
                     workerRow(worker)
                 }
+                if running && !store.tour && !store.sourceTour {
+                    ResultAlertButton(turn: turn)
+                }
                 LivingDocumentLinks(turn: turn)
                 DisclosureGroup("How this was made") {
                     ForEach(turn.workers) { worker in
@@ -371,9 +374,6 @@ struct Assignment: View {
                     || worker.pendingTool != nil || worker.pageRequest != nil
             {
                 resolveButton(worker)
-            }
-            if running && !store.tour && !store.sourceTour {
-                ResultAlertButton(turn: turn)
             }
             if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
                 Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
