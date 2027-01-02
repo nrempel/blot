@@ -160,7 +160,7 @@ struct ConnectionDirectory: View {
         let unused = ServerDirectory.bundled.listings.map(\.name).formatted(.list(type: .and))
         var text =
             "Connecting only lets Blot read. You see what it reads before you sign in, and the sign-in stays on this iPhone."
-        if !fictional, !unused.isEmpty { text += " Blot doesn’t use \(unused) in conversations yet." }
+        if !fictional, !unused.isEmpty { text += " \(unused) can’t be used in chat yet." }
         #if DEBUG
             if !fictional, !store.googleConfigured || !store.microsoftConfigured || !github.configured {
                 text +=
@@ -259,7 +259,7 @@ struct ConnectionDirectory: View {
         ForEach(accounts, id: \.id) { account in
             ConnectorRow(
                 id: listing.id, name: listing.name, detail: account.label,
-                status: status(channel.reads(from: account.id), connected: account.connected)
+                status: account.connected ? "Connected" : "Sign in again"
             ) { page = .server(account.id) }
         }
     }
@@ -378,7 +378,7 @@ struct CustomServers: View {
                 .task { await reload() }
         } footer: {
             Text(
-                "For a remote MCP server that isn’t on the list. Nobody checked it for you. Blot connects to it straight from this iPhone and uses its read-only tools only."
+                "Blot hasn’t reviewed these servers. This iPhone connects directly and uses only read-only tools. These servers aren’t available in chat."
             )
         }
         BackgroundLeftovers(links: leftovers, access: access, changed: reload)
@@ -398,6 +398,7 @@ struct CustomServers: View {
 
 /// Address, then the consent card, then the system sign-in sheet.
 struct ConnectionSetup: View {
+    @EnvironmentObject private var store: Store
     let reconnecting: OAuthAccount?
     /// The reviewed entry being connected, when the person chose one.
     var listing: ServerListing?
@@ -426,6 +427,12 @@ struct ConnectionSetup: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Text("This server isn’t available in chat.")
+                    if reconnecting == nil, store.computers?.connected == true {
+                        Text("Connect first. Computer tasks need your separate approval.")
+                    }
+                }
                 if let listing, reconnecting == nil { reviewed(listing) }
                 if let plan { consent(plan) } else if listing == nil || reconnecting != nil { entry }
                 if busy {
@@ -544,9 +551,7 @@ struct ConnectionSetup: View {
             }
         }
         Section {
-            Text(
-                "Nothing during sign-in. Blot doesn’t use this server in conversations yet. When it does, only replies to reads you ask for will go to OpenAI with your request. Sign-in tokens never do."
-            )
+            Text("Nothing during this sign-in. Blot never sends this iPhone’s sign-in to OpenAI.")
         } header: {
             Text("What goes to OpenAI")
         }
@@ -674,16 +679,14 @@ struct ConnectionDetail: View {
                 } header: {
                     Text("Channels")
                 } footer: {
-                    Text(
-                        "Only channels you choose here may read from this account. Blot doesn’t read from servers in conversations yet."
-                    )
+                    Text("Blot saves your channel choices. This account isn’t available in chat yet.")
                 }
-                if grant.connected { toolSections(grant) }
                 if let access, store.computers?.connected == true || link != nil {
                     BackgroundSection(
                         account: grant, tools: tools, access: access,
                         keyed: store.computers?.connected == true, link: link, changed: load)
                 }
+                if grant.connected { toolSections(grant) }
                 Section {
                     if ServerDirectory.bundled.listing(at: grant.endpoint) != nil {
                         Button("Connect another account") { setup = .another }

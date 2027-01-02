@@ -92,7 +92,7 @@ struct BackgroundSection: View {
                 Text(notice).foregroundStyle(.secondary).accessibilityIdentifier("background-notice")
             }
         } header: {
-            Text("Background jobs")
+            Text("Computer tasks")
         } footer: {
             Text(footer)
         }
@@ -111,9 +111,10 @@ struct BackgroundSection: View {
     private var footer: String {
         if on {
             return
-                "A hosted task can read from this server only when you choose it for that task. Turning this off deletes the sign-in from OpenAI’s vault."
+                "Choose this account for each computer task that may read from it. Turning this off deletes the sign-in from OpenAI’s vault."
         }
         if link != nil { return "" }
+        if !account.connected { return "Sign in again on this iPhone first." }
         if !keyed {
             return
                 "Off. Hosted jobs run on your own OpenAI API account, so this needs your API key first. Add it from Use a computer…"

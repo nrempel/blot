@@ -255,7 +255,7 @@ Unverified: any real authenticated server, a real OAuth grant, token refresh, re
 
 Connect opens the same consent card as a custom server and runs the same planner, then `ServerListing.narrow` cuts the request to the entry’s scopes plus sign-in plumbing such as `offline_access`. There is no switch to accept write access for a reviewed entry. If the server stops offering the reviewed scopes, Blot refuses rather than asking for more, and a token reply wider than the request is discarded as before. The same narrowing applies when someone types a reviewed address under Advanced, and on sign-in again.
 
-A finished sign-in is bound to no channel. `Channel.connections` holds only the account identifier and endpoint. A channel doesn’t see the account until the person picks it under **Channels** on the account’s page, and no other account stands in for a missing one. Disconnect removes the binding from every channel.
+A finished sign-in is bound to no channel. `Channel.connections` holds only the account identifier and endpoint. A channel doesn’t see the account until the person picks it under **Channels** on the account’s page, and no other account stands in for a missing one. Disconnect removes the binding from every channel. **Connected** describes the on-device sign-in. [Computer tasks](#connected-servers-in-hosted-jobs) require a saved key, separate approval and selection for each task.
 
 Blot does not yet offer these servers inline. `ServerDirectory.offer` can match a draft that names exactly one reviewed server with a local phrase check, but no screen shows it until conversations can read from a connected server.
 
