@@ -59,10 +59,9 @@ On iPhone this is a [NavigationSplitView](https://developer.apple.com/documentat
 
 ### First launch
 
-The user sees the ink companion, "What's on your *mind?*", **Continue with ChatGPT** and the composer with the cursor available. Nothing else. The full flow and copy are in [the first-run research](research/first-run.md).
+Signed out, Blot shows a hard, non-scrolling gate: the ink companion, “What’s on your *mind?*”, and **Continue with ChatGPT**. There’s no composer, **Give Blot a role** prompt, role or responsibility picker, sidebar, channel menu or Settings. The full flow is in [the first-run research](research/first-run.md).
 
-- They can write before signing in. The caption under the button appears only when a draft exists: "Your draft stays here."
-- **Continue with ChatGPT** opens one consent sheet: what OpenAI receives, whose plan pays, **Continue with ChatGPT** and **Not now**. The same sheet covers web search once it is available. This replaces a 50-word alert.
+- **Continue with ChatGPT** opens the plan-consent step before the sign-in browser. Canceling either step returns to the same gate.
 - Starters appear only after sign-in, in an empty General, three at most, and only ones that work. **Read a document** leads until web search is verified. A starter fills the composer and never sends. They hide while there is a draft and do not return after the first finished answer.
 - No role prompt in General, no tour, no connection list and no notification request.
 
@@ -151,7 +150,7 @@ The screens people see most, using the audit's control counts:
 
 | Screen | Before | After | What goes |
 | --- | --- | --- | --- |
-| First launch | 7 | 5 | The role button and **…** |
+| First launch, signed out | 7 | 1 | Everything except **Continue with ChatGPT** |
 | Conversation with a blocked task | 10 | 6 | **…**, the band's two icons, the jump arrow |
 | Expanded card, two workers | 12 | 8 or fewer | Separate **Reply** and chevron targets. The row opens the thread. |
 | Repeating follow-up | 10 | 3, plus Cancel and Save | Everything except what, when and repeat |
@@ -213,7 +212,7 @@ Nothing else vibrates. Copy loses its haptic. Each has a visible equivalent, per
 
 | Moment | What happens | What it tells you |
 | --- | --- | --- |
-| The listener | The companion leans toward the composer as you type (exists) | You can start before signing in |
+| The listener | The companion leans toward the composer as you type after sign-in (exists) | You can start with a question, without setup |
 | The seal | Creating a channel presses its seal onto the page once | This channel now has its own identity |
 | Wet ink | Beads move only while work is confirmed. When the last confirmation is over a minute old they settle and the age appears. | Ink that has dried is not working |
 | The stamp | The mark stamps once when an answer finishes (exists) | Done, and only when it is |
@@ -427,7 +426,7 @@ Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspec
 - A recognized instruction (a role change, schedule, reminder or format) posts as the user's message, and Blot answers with an inline proposal labelled "On this iPhone". It uses no plan request. D7 supplies the routine card; until then the existing review opens from the proposal.
 - Replace the **+** menu with one add sheet, and the shared-item review with the same sheet. A pasted GitHub link goes straight to the list of changes, with the date range on that screen and the destination named on the button that starts the read. *Audit 7, 11.*
 
-*Accept:* the arrow's icon never changes except for a local Stop, and its label still names the reply target; never more than one line above the field at any text size; draft, attachment and reply target survive relaunch; no local instruction reaches OpenAI without a tap. *Tests:* priority order; each recognized phrase produces a proposal and no request; keep `testComposerTargetAndDraftContinuity` passing; update `testDraftSurvivesConsentCancellationAndRelaunch`, `testLocalStopWithoutSignIn`, `testPublicReviewTour` and `testSelectByTitleBeforeAttaching`.
+*Accept:* the arrow's icon never changes except for a local Stop, and its label still names the reply target; never more than one line above the field at any text size; draft, attachment and reply target survive relaunch; no local instruction reaches OpenAI without a tap. *Tests:* priority order; each recognized phrase produces a proposal and no request; keep `testComposerTargetAndDraftContinuity` passing; update `testDraftSurvivesChannelSwitchAndRelaunch`, `testPublicReviewTour` and `testSelectByTitleBeforeAttaching`.
 
 ### D7. The chief: routines, receipts and change-only alerts
 

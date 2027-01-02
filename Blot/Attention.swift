@@ -120,7 +120,72 @@ struct ReturnReview: Identifiable {
     }
 }
 
-/// A local projection for the sidebar. Only identifiers survive navigation.
+struct Attention {
+    let needsYou: [AttentionItem]
+    let sinceYouLeft: [AttentionItem]
+
+    init(_ workspace: Workspace, at now: Date) {
+        var needsYou = [AttentionItem]()
+        var sinceYouLeft = [AttentionItem]()
+        for channel in workspace.channels {
+            let showsUpdates = channel.muteResults != true && channel.archived != true
+            for item in channel.sourceAttention(owner: workspace.owner, now: now, includingNotices: true) {
+                if channel.isAttentionNotice(item) {
+                    if showsUpdates { sinceYouLeft.append(item) }
+                } else if item.date <= now {
+                    needsYou.append(item)
+                }
+            }
+            for turn in channel.liveTurns {
+                for worker in turn.workers {
+                    if let item = channel.workerAttention(worker, in: turn), item.date <= now {
+                        needsYou.append(item)
+                    }
+                }
+            }
+            for proposal in channel.writes ?? []
+            where proposal.channel == channel.id && proposal.needsDecision && proposal.created <= now {
+                needsYou.append(
+                    AttentionItem(
+                        id: .write(channel: channel.id, proposal: proposal.id, revision: proposal.revision),
+                        channel: channel.name, archived: channel.archived == true,
+                        title: proposal.phase == .unconfirmed
+                            ? "Check an unconfirmed action" : "Review an action",
+                        detail: "", kind: .blocked, date: proposal.created))
+            }
+            for entry in channel.brief where !entry.done {
+                if let due = entry.due, due <= now {
+                    needsYou.append(channel.followUpAttention(entry, due: due, kind: .overdue))
+                }
+            }
+            if showsUpdates { sinceYouLeft.append(contentsOf: channel.unseenAnswers) }
+        }
+        self.needsYou = needsYou.sorted { $0.date < $1.date }
+        self.sinceYouLeft = sinceYouLeft.sorted { $0.date > $1.date }
+    }
+
+    private init(needsYou: [AttentionItem], sinceYouLeft: [AttentionItem]) {
+        self.needsYou = needsYou
+        self.sinceYouLeft = sinceYouLeft
+    }
+
+    var isEmpty: Bool { needsYou.isEmpty && sinceYouLeft.isEmpty }
+
+    func inChannel(_ id: UUID) -> Self {
+        Self(
+            needsYou: needsYou.filter { $0.id.channelID == id },
+            sinceYouLeft: sinceYouLeft.filter { $0.id.channelID == id })
+    }
+
+    func matching(_ query: String) -> Self {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self(
+            needsYou: needsYou.filter { $0.matches(term) },
+            sinceYouLeft: sinceYouLeft.filter { $0.matches(term) })
+    }
+}
+
+/// Only identifiers survive navigation.
 struct AttentionItem: Identifiable {
     enum Target: Hashable {
         case task(WorkerRoute, generation: UUID)
@@ -135,6 +200,7 @@ struct AttentionItem: Identifiable {
         case docs(channel: UUID, watch: UUID, attempted: Date)
         case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage, permission: UUID?)
         case followUp(channel: UUID, item: UUID, due: Date)
+        case write(channel: UUID, proposal: UUID, revision: UUID)
 
         var channelID: UUID {
             switch self {
@@ -144,6 +210,7 @@ struct AttentionItem: Identifiable {
             case .browser(let channel, _), .reconnect(let channel, _, _): return channel
             case .page(let channel, _, _), .followUp(let channel, _, _): return channel
             case .repository(let channel, _, _, _), .docs(let channel, _, _): return channel
+            case .write(let channel, _, _): return channel
             }
         }
 
@@ -169,7 +236,7 @@ struct AttentionItem: Identifiable {
             case .page:
                 return channel.pageAttention(owner: workspace.owner)?.id == self
             case .docs:
-                return channel.docsAttention(owner: workspace.owner)?.id == self
+                return channel.docsAttention(owner: workspace.owner, includingNotices: true)?.id == self
             case .repository:
                 return channel.repositoryAttention(owner: workspace.owner)?.id == self
             case .found(let link, let owner):
@@ -201,6 +268,10 @@ struct AttentionItem: Identifiable {
                     && channel.brief.contains {
                         $0.id == id && !$0.done && $0.due == due
                     }
+            case .write(_, let id, let revision):
+                return channel.writes?.contains {
+                    $0.id == id && $0.channel == channel.id && $0.revision == revision && $0.needsDecision
+                } == true
             }
         }
     }
@@ -250,6 +321,7 @@ struct AttentionItem: Identifiable {
         case .repository: action = "Review public check"
         case .page: action = "Review saved page"
         case .browser, .reconnect: action = "Open browser status"
+        case .write: action = "Open decision"
         default: action = "Open update"
         }
         return [action + " in " + channel, kind.label, title].joined(separator: ", ")
@@ -260,6 +332,14 @@ struct AttentionItem: Identifiable {
         if case .task = id, kind == .blocked, !detail.isEmpty { return (detail, title) }
         return (title, detail)
     }
+
+    fileprivate func matches(_ term: String) -> Bool {
+        term.isEmpty || channel.localizedCaseInsensitiveContains(term)
+            || title.localizedCaseInsensitiveContains(term)
+            || detail.localizedCaseInsensitiveContains(term)
+            || kind.label.localizedCaseInsensitiveContains(term)
+            || (archived && "Archived".localizedCaseInsensitiveContains(term))
+    }
 }
 
 struct AttentionList {
@@ -269,13 +349,7 @@ struct AttentionList {
     init(_ items: [AttentionItem], matching query: String = "") {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         for item in items {
-            guard
-                term.isEmpty || item.channel.localizedCaseInsensitiveContains(term)
-                    || item.title.localizedCaseInsensitiveContains(term)
-                    || item.detail.localizedCaseInsensitiveContains(term)
-                    || item.kind.label.localizedCaseInsensitiveContains(term)
-                    || (item.archived && "Archived".localizedCaseInsensitiveContains(term))
-            else { continue }
+            guard item.matches(term) else { continue }
             if item.kind == .ready {
                 ready.append(item)
             } else {
@@ -395,14 +469,23 @@ extension Channel {
             detail: snapshotQuestion?.text ?? job.address, kind: .ready, date: progress.confirmed)
     }
 
-    func docsAttention(owner: UUID?) -> AttentionItem? {
+    func docsAttention(owner: UUID?, includingNotices: Bool = false) -> AttentionItem? {
         guard muteResults != true, archived != true, let watch = docsWatch,
-            watch.owner == owner, watch.channel == id, let pending = watch.pending,
-            let link = watch.baseline.documentation?.link, pending.documentation?.link == link
+            watch.owner == owner, watch.channel == id,
+            let link = watch.baseline.documentation?.link
         else { return nil }
+        let title: String
+        switch watch.outcome {
+        case .changed(let pending) where pending.documentation?.link == link:
+            title = "OpenAI Docs excerpt changed"
+        case .failed, .missing:
+            guard includingNotices, let notice = watch.notice else { return nil }
+            title = notice
+        default: return nil
+        }
         return AttentionItem(
             id: .docs(channel: id, watch: watch.id, attempted: watch.attempted),
-            channel: name, archived: false, title: "OpenAI Docs excerpt changed",
+            channel: name, archived: false, title: title,
             detail: watch.baseline.name, kind: .ready, date: watch.attempted)
     }
 
@@ -435,6 +518,87 @@ extension Channel {
             channel: name, archived: archived == true, title: check.summary,
             detail: kind == .ready ? check.repo + " · " + check.range : check.message ?? check.range,
             kind: kind, date: check.window.end)
+    }
+
+    fileprivate func sourceAttention(owner: UUID?, now: Date, includingNotices: Bool = false)
+        -> [AttentionItem]
+    {
+        var items = [AttentionItem]()
+        if let recovery = browserRecovery(owner: owner, now: now) { items.append(recovery) }
+        if let job = pausedBrowser(owner: owner), let progress = snapshotProgress,
+            let screen = progress.screen
+        {
+            items.append(
+                AttentionItem(
+                    id: .browser(channel: id, job: job.id), channel: name, archived: archived == true,
+                    title: screen.allows(.finish, now: now)
+                        ? "Choose a browser screen" : "Check browser status",
+                    detail: job.address, kind: .blocked, date: progress.confirmed))
+        }
+        if let failure = browserIssue(owner: owner) {
+            items.append(
+                AttentionItem(
+                    id: .browser(channel: id, job: failure.job.id), channel: name, archived: archived == true,
+                    title: failure.reason.message, detail: failure.job.address, kind: .blocked,
+                    date: failure.confirmed ?? failure.job.scheduledDate ?? .distantPast))
+        }
+        if let docs = docsAttention(owner: owner, includingNotices: includingNotices) { items.append(docs) }
+        if let page = pageAttention(owner: owner) { items.append(page) }
+        if let review = repositoryAttention(owner: owner) {
+            if includingNotices {
+                guard let check = repositoryCheck,
+                    check.permission == nil || permitsReadDisplay(owner: owner),
+                    review.kind != .ready || check.rows?.isEmpty == false
+                else { return items }
+            }
+            items.append(review)
+        }
+        return items
+    }
+
+    fileprivate func isAttentionNotice(_ item: AttentionItem) -> Bool {
+        switch item.id {
+        case .browser:
+            guard let failure = snapshotFailure, snapshotJob == nil else { return false }
+            return savedDrafts?.contains { $0.id == failure.questionID } != true
+        case .repository:
+            return item.kind == .ready || repositoryCheck?.permission != nil
+        default:
+            return item.kind == .ready
+        }
+    }
+
+    fileprivate func workerAttention(_ worker: Worker, in turn: Turn) -> AttentionItem? {
+        guard worker.phase == .blocked || worker.phase == .paused else { return nil }
+        let route = WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
+        let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
+        return AttentionItem(
+            id: .task(route, generation: worker.generation), channel: name,
+            archived: archived == true, title: String(title.prefix(160)),
+            detail: worker.note, kind: worker.phase == .blocked ? .blocked : .paused,
+            date: worker.updated ?? turn.date)
+    }
+
+    fileprivate func followUpAttention(
+        _ entry: BriefItem, due: Date, kind: AttentionItem.Kind
+    ) -> AttentionItem {
+        AttentionItem(
+            id: .followUp(channel: id, item: entry.id, due: due), channel: name,
+            archived: archived == true, title: entry.text,
+            detail: due.formatted(date: .abbreviated, time: .shortened),
+            kind: kind, date: due, followUp: entry)
+    }
+
+    fileprivate var unseenAnswers: [AttentionItem] {
+        guard updates?.isEmpty == false else { return [] }
+        let dates = Dictionary(turns.map { ($0.id, $0.date) }, uniquingKeysWith: { first, _ in first })
+        return changes.compactMap { change in
+            guard change.phase == .finished || change.phase == .partial else { return nil }
+            return AttentionItem(
+                id: .active(change.route, generation: change.generation), channel: name,
+                archived: false, title: change.prompt, detail: change.summary, kind: .ready,
+                date: change.updated ?? dates[change.route.turn] ?? .distantPast)
+        }
     }
 }
 
@@ -471,51 +635,19 @@ extension Workspace {
         var active: [ActiveAssignment] = []
         for channel in channels {
             channel.appendReads(to: &reads, owner: owner, now: now)
-            if let recovery = channel.browserRecovery(owner: owner, now: now) {
-                result.append(recovery)
-            }
-            if let job = channel.pausedBrowser(owner: owner), let progress = channel.snapshotProgress,
-                let screen = progress.screen
-            {
-                result.append(
-                    AttentionItem(
-                        id: .browser(channel: channel.id, job: job.id),
-                        channel: channel.name, archived: channel.archived == true,
-                        title: screen.allows(.finish, now: now)
-                            ? "Choose a browser screen" : "Check browser status",
-                        detail: job.address, kind: .blocked, date: progress.confirmed))
-            }
-            if let failure = channel.browserIssue(owner: owner) {
-                result.append(
-                    AttentionItem(
-                        id: .browser(channel: channel.id, job: failure.job.id),
-                        channel: channel.name, archived: channel.archived == true,
-                        title: failure.reason.message, detail: failure.job.address,
-                        kind: .blocked, date: failure.confirmed ?? failure.job.scheduledDate ?? .distantPast))
-            }
-            if let docs = channel.docsAttention(owner: owner) { result.append(docs) }
-            if let page = channel.pageAttention(owner: owner) { result.append(page) }
-            if let review = channel.repositoryAttention(owner: owner) { result.append(review) }
+            result.append(contentsOf: channel.sourceAttention(owner: owner, now: now))
             for (index, turn) in channel.liveTurns.enumerated() {
                 var tasks: [ActiveAssignment.TaskRow] = []
                 for worker in turn.workers {
-                    guard worker.phase == .running || worker.phase == .blocked || worker.phase == .paused
-                    else { continue }
-                    let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)
                     if worker.phase == .running {
+                        let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)
                         tasks.append(
                             .init(
                                 id: .active(route, generation: worker.generation),
                                 name: turn.workers.count > 1 ? worker.title : nil, status: worker.note))
-                        continue
+                    } else if let item = channel.workerAttention(worker, in: turn) {
+                        result.append(item)
                     }
-                    let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
-                    result.append(
-                        AttentionItem(
-                            id: .task(route, generation: worker.generation), channel: channel.name,
-                            archived: channel.archived == true, title: String(title.prefix(160)),
-                            detail: worker.note, kind: worker.phase == .blocked ? .blocked : .paused,
-                            date: worker.updated ?? turn.date))
                 }
                 if !tasks.isEmpty {
                     active.append(
@@ -529,11 +661,7 @@ extension Workspace {
             for item in channel.brief where !item.done {
                 guard let due = item.due, due <= FollowUpWindow.horizon(from: now) else { continue }
                 result.append(
-                    AttentionItem(
-                        id: .followUp(channel: channel.id, item: item.id, due: due), channel: channel.name,
-                        archived: channel.archived == true, title: item.text,
-                        detail: due.formatted(date: .abbreviated, time: .shortened),
-                        kind: due < now ? .overdue : .upcoming, date: due, followUp: item))
+                    channel.followUpAttention(item, due: due, kind: due < now ? .overdue : .upcoming))
             }
         }
         result.sort {

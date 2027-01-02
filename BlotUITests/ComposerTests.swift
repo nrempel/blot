@@ -1,7 +1,7 @@
 import XCTest
 
 extension BlotUITests {
-    @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
+    @MainActor func testDraftSurvivesChannelSwitchAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
@@ -18,12 +18,6 @@ extension BlotUITests {
         XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Review the launch")
         XCTAssertFalse(app.alerts.firstMatch.exists)
-        draft.tap()
-        app.buttons["signin"].tap()
-        let cancel = app.alerts.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        cancel.tap()
-        XCTAssertEqual(draft.value as? String, "Review the launch")
         app.buttons["channels"].tap()
         let general = app.buttons["channel-General"]
         XCTAssertTrue(general.waitForExistence(timeout: 5))
@@ -50,7 +44,6 @@ extension BlotUITests {
         XCTAssertTrue(name.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["details"].label.contains("Launch"))
         XCTAssertEqual(draft.value as? String, "Review the launch")
-        XCTAssertTrue(app.buttons["signin"].exists)
         app.buttons["channels"].tap()
         XCTAssertTrue(general.waitForExistence(timeout: 8))
         general.tap()
@@ -58,25 +51,22 @@ extension BlotUITests {
         XCTAssertNotEqual(draft.value as? String, "Review the launch")
     }
 
-    @MainActor func testLocalStopWithoutSignIn() {
+    @MainActor func testSignedOutGateSurvivesConsentCancellationAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["--signed-out", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        draft.tap()
-        draft.typeText("Stop")
-        let stop = app.buttons["send"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 5))
-        XCTAssertEqual(stop.label, "Stop task")
-        stop.tap()
-        XCTAssertTrue(
-            app.alerts.staticTexts["Nothing is running in this channel."].waitForExistence(timeout: 5))
-        app.alerts.buttons["OK"].tap()
-        XCTAssertEqual(draft.value as? String, "Stop")
-        XCTAssertTrue(app.buttons["signin"].exists)
+        assertSignedOutGate(app)
+        app.buttons["signin"].tap()
+        let consent = app.alerts["Use your ChatGPT plan?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.buttons["Continue"].exists)
+        consent.buttons["Cancel"].tap()
+        assertSignedOutGate(app)
+        app.terminate()
+        app.launch()
+        assertSignedOutGate(app)
     }
 
     @MainActor private func checkComposerStop(

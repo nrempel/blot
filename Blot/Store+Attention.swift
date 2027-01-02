@@ -8,6 +8,11 @@ extension Store {
         {
             return handoff
         }
+        if channel.blocked == nil, channel.repositoryCheck == nil,
+            let upcoming = FollowUpWindow(channel, at: now).first, let due = upcoming.due, due > now
+        {
+            return due.formatted(.relative(presentation: .named)) + " · " + upcoming.text
+        }
         guard channel.muteResults != true, channel.repositoryCheck == nil, channel.blocked == nil,
             let page = pageReview(in: channel)?.file, let source = page.source, !channel.quietPageMatch
         else { return channel.preview }
@@ -26,7 +31,7 @@ extension Store {
         reading = nil
         guard let route, route.resolve(in: channel) != nil else { return }
         reading = route
-        if let change = channel.changes.first(where: { $0.route == route }) {
+        if let change = channel.changes.first(where: { $0.route == route && !$0.needsAttention }) {
             acknowledge([change])
         }
     }
@@ -34,6 +39,23 @@ extension Store {
     func acknowledge(_ displayed: [ChannelChange]) {
         channel.acknowledge(displayed)
         save()
+    }
+
+    func markAllSeen(_ displayed: Attention, at now: Date = .now) {
+        guard !locked, !identityMismatch else { return }
+        let current = Set(Attention(state, at: now).sinceYouLeft.map(\.id))
+        let seen = Set(displayed.sinceYouLeft.map(\.id)).intersection(current)
+        guard !seen.isEmpty else { return }
+        var next = state
+        for index in next.channels.indices {
+            let channel = next.channels[index]
+            guard seen.contains(where: { $0.channelID == channel.id }) else { continue }
+            let answers = channel.changes.filter { change in
+                !change.needsAttention && seen.contains(.active(change.route, generation: change.generation))
+            }
+            next.channels[index].acknowledge(answers)
+        }
+        if checkpointState(next) { state = next }
     }
 
     func open(_ id: UUID) {

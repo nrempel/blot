@@ -39,6 +39,9 @@ import Foundation
     assert(IntentRouting.spotlightDonations(for: workspace, allowed: false).isEmpty)
 
     assert(IntentRouting.needsMeSummary(for: workspace, at: now) == "Nothing needs you right now.")
+    let future = BriefItem(kind: .commitment, text: "Not due", due: now.addingTimeInterval(1))
+    workspace.channels[1].savedItems?.append(future)
+    assert(IntentRouting.needsMeSummary(for: workspace, at: now) == "Nothing needs you right now.")
     let brief = BriefItem(kind: .commitment, text: "Private follow-up", due: now)
     workspace.channels[1].savedItems?.append(brief)
     assert(IntentRouting.needsMeSummary(for: workspace, at: now) == "1 item needs you.")
@@ -52,6 +55,9 @@ import Foundation
     assert(
         IntentRouting.needsMeSummary(for: workspace, at: now) == "1 item needs you and 1 is ready for review."
     )
+    workspace.channels[1].muteResults = true
+    assert(IntentRouting.needsMeSummary(for: workspace, at: now) == "1 item needs you.")
+    workspace.channels[1].muteResults = nil
     workspace.channels[1].savedItems = nil
     assert(IntentRouting.needsMeSummary(for: workspace, at: now) == "1 item is ready for review.")
 

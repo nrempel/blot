@@ -76,11 +76,11 @@ enum IntentRouting {
     }
 
     static func needsMeSummary(for workspace: Workspace, at now: Date = .now) -> String {
-        let list = AttentionList(workspace.attention(at: now))
-        let pending = list.pending.count
-        let ready = list.ready.count
+        let attention = Attention(workspace, at: now)
+        let pending = attention.needsYou.count
+        let ready = attention.sinceYouLeft.count
         let needs = pending == 1 ? "1 item needs you" : "\(pending) items need you"
-        if list.isEmpty { return "Nothing needs you right now." }
+        if attention.isEmpty { return "Nothing needs you right now." }
         if ready == 0 { return needs + "." }
         if pending == 0 {
             return ready == 1 ? "1 item is ready for review." : "\(ready) items are ready for review."

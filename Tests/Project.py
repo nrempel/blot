@@ -157,9 +157,9 @@ print("Portable file list and test suite registration order passed")
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 34),
-    "alerts": (r"\.alert\(", 52),
+    "alerts": (r"\.alert\(", 50),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
-    "toggles": (r"\bToggle\(", 45),
+    "toggles": (r"\bToggle\(", 44),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -250,9 +250,9 @@ assert output.getvalue().splitlines() == [
     "Error in BlotUITests.swift at line 17",
 ]
 with redirect_stdout(StringIO()):
-    assert milestones(["BlotCheck draft-restored", "BlotCheck login-page", "BlotCheck browser-dismissed",
+    assert milestones(["BlotCheck gate-restored", "BlotCheck login-page", "BlotCheck browser-dismissed",
                        "Executed 1 test, with 0 failures"])
-    assert not milestones(["BlotCheck draft-restored", "BlotCheck browser-dismissed",
+    assert not milestones(["BlotCheck gate-restored", "BlotCheck browser-dismissed",
                            "Executed 1 test, with 0 failures"])
 print("Signed-out test logs suppress browser output and require restoration, login, dismissal and a pass")
 
