@@ -2958,6 +2958,12 @@ Compared Settings, Advanced, custom setup, Linear setup, pre-browser consent and
 
 The signed XCUITests passed on iOS 26.5 and 27.0. They checked the shared setup sheet before and after saving a test key against the local server, then removed the key. Portable tests, project checks and strict lint passed. No live provider sign-in, new grant, hosted task, physical device or VoiceOver check.
 
+## Readable server setup fields
+
+**Simulator-only.** Reproduced the small, dim placeholders on iPhone 17 Simulators running iOS 26.5 and 27.0. Compared **Add a server** and a fictional **Linear** setup before and after in light mode at default size and dark mode at the largest accessibility size. Both labels stay visible as you type. The examples scale with text size and the example URL wraps in full.
+
+With the software keyboard, **Next** moved focus from the address to the optional account name above the keyboard. **Done** closed the keyboard and kept the entries. Scrolled to **Continue** and **Continue in browser** without pressing them. The reviewed setup used a local fixture. No live discovery, sign-in, new grant, physical iPhone or spoken VoiceOver check.
+
 ## Full Simulator end-to-end pass (a6310da)
 
 Retested `main` at `a6310da` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). No live OpenAI API call was made in this pass and no credentials were entered. No app code changed. File and line references are as of `a6310da`.
