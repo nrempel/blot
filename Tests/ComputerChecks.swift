@@ -298,9 +298,12 @@ private func demand(_ condition: Bool, _ message: String) {
     let keys = MemoryKeys()
     let files = MemoryFiles()
     let notices = Notices()
+    let permitMark = UUID()
     func services() -> ComputerCenter.Services {
         ComputerCenter.Services(
-            keys: keys, transport: agents, files: files, notify: { notices.add($0) },
+            keys: keys, transport: agents, files: files,
+            permit: { notices.add(ComputerNotice(task: permitMark, state: .working)) },
+            notify: { notices.add($0) },
             pause: { _ in try? await Task.sleep(for: .milliseconds(5)) })
     }
     let store = Store(localFolder: root)
@@ -371,6 +374,7 @@ private func demand(_ condition: Bool, _ message: String) {
     let id = store.channel.computerTasks!.first!.id
     await wait { computers.task(id)?.state == .paused }
     demand(creates == 1, "creation sent once")
+    demand(!notices.all.contains { $0.task == permitMark }, "In Blot only never asks to send alerts")
     demand(computers.task(id)?.creationUnknown == true, "outcome unknown, not failed and not ready")
     demand(computers.task(id)?.note.contains("not sent again") == true, "honest note")
     let created = agents.sent.first { $0.method == "POST" }!
@@ -378,6 +382,7 @@ private func demand(_ condition: Bool, _ message: String) {
         (created.body["metadata"] as? [String: Any])?["request_id"] as? String == id.uuidString, "metadata")
 
     // Relaunch: a new store reads the saved task and looks it up without creating.
+    store.channel.alerts = .whenItNeedsMe
     store.save()
     let relaunched = Store(localFolder: root)
     relaunched.computerServices = services()
@@ -395,9 +400,39 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(creates == 1 && found.session == "asess_1", "session recovered by metadata")
     demand(found.state == .needsYou && found.actions.first?.origin == "https://example.com", "origin request")
     // The alert is sent from its own task, after the state is saved.
-    await wait { notices.all.last == ComputerNotice(task: id, state: .needsYou) }
-    demand(notices.all.last == ComputerNotice(task: id, state: .needsYou), "needs-you notice")
-    demand(!notices.all.last!.message.contains("example.com"), "notice carries no site")
+    let asks = ComputerNotice(task: id, state: .needsYou, alerts: .whenItNeedsMe)
+    await wait { notices.all.last == asks }
+    demand(notices.all.last == asks, "needs-you notice carries the channel's alerts choice")
+    // The alert uses the shared fixed text and is held back during quiet hours.
+    let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!
+    let night = Calendar.current.date(bySettingHour: 23, minute: 0, second: 0, of: .now)!
+    let hours = QuietHours(enabled: true)
+    let alert = asks.notification(quietHours: hours, at: noon)
+    demand(alert?.identifier == "computer." + id.uuidString, "alert names only the task")
+    demand(alert?.body == "A channel needs you." && alert?.interruptionLevel == .active, "shared alert text")
+    // The channel's alerts choice decides what is posted.
+    for state in [ComputerTask.State.needsYou, .ready] {
+        let posts: [ChannelAlerts] = ChannelAlerts.allCases.filter {
+            ComputerNotice(task: id, state: state, alerts: $0).notification(quietHours: hours, at: noon)
+                != nil
+        }
+        demand(
+            posts == (state == .ready ? [.whenSomethingChanges] : [.whenItNeedsMe, .whenSomethingChanges]),
+            "alerts choice for \(state)")
+        demand(
+            !ChannelAlerts.allCases.contains {
+                ComputerNotice(task: id, state: state, alerts: $0).notification(quietHours: hours, at: night)
+                    != nil
+            }, "no alert in quiet hours for \(state)")
+    }
+    demand(
+        ComputerNotice(task: id, state: .ready).notification(quietHours: QuietHours(), at: noon) == nil,
+        "In Blot only is the default")
+    let result = ComputerNotice(task: id, state: .ready, alerts: .whenSomethingChanges)
+        .notification(quietHours: hours, at: noon)
+    demand(
+        result?.body == "A result is ready in Blot." && result?.interruptionLevel == .passive,
+        "shared result text")
 
     // Origin approval round trip.
     await second.respond(id, action: found.actions[0], reply: .origin(approve: true))
@@ -446,8 +481,20 @@ private func demand(_ condition: Bool, _ message: String) {
         ready.steps.first?.title == "Opened example.com" && ready.steps.first?.shot != nil, "step evidence")
     demand(ready.files.first?.name == "hours.csv", "artifact listed")
     // The alert is sent from its own task, after the state is saved.
-    await wait { notices.all.last == ComputerNotice(task: id, state: .ready) }
-    demand(notices.all.last == ComputerNotice(task: id, state: .ready), "ready notice")
+    let done = ComputerNotice(task: id, state: .ready, alerts: .whenItNeedsMe)
+    await wait { notices.all.last == done }
+    demand(notices.all.last == done, "ready notice")
+    demand(done.notification(quietHours: hours, at: noon) == nil, "ready posts nothing on When it needs me")
+    // Tapping the alert finds the task's own channel, and no other.
+    let tap = ReminderTap(identifier: notices.all.last!.identifier)
+    demand(tap?.computerTask == true && tap?.id == id, "alert names the task")
+    let home = relaunched.state.channels.first { $0.computerTasks?.contains { $0.id == id } == true }!.id
+    demand(
+        relaunched.state.reminderDestination(id) == .request(channel: home)
+            && relaunched.state.computerDestination(id) == home, "alert opens the task's channel")
+    let other = ReminderTap(identifier: ComputerNotice(task: UUID(), state: .ready).identifier)!
+    demand(relaunched.state.reminderDestination(other.id) == .unavailable, "unknown task opens nothing")
+    demand(ReminderTap(identifier: "computer.not-a-task") == nil, "malformed alert ignored")
     await second.download(id, file: "art_1")
     demand(second.task(id)?.files.first?.saved != nil && files.names.count == 2, "file and screenshot saved")
 
@@ -608,11 +655,14 @@ private final class TaskBox: @unchecked Sendable {
     defer { try? FileManager.default.removeItem(at: root) }
     let agents = ScriptedAgents()
     let keys = MemoryKeys()
+    let asks = Notices()
     try keys.save(ComputerCredential(key: testKey, identity: KeyIdentity()))
     let store = Store(localFolder: root)
     store.computerServices = ComputerCenter.Services(
         keys: keys, transport: agents, files: MemoryFiles(),
+        permit: { asks.add(ComputerNotice(task: UUID(), state: .working)) },
         pause: { _ in try? await Task.sleep(for: .milliseconds(1)) })
+    store.channel.alerts = .whenItNeedsMe
     let computers = store.computers!
     var calls = [String]()
     var deleted = false
@@ -644,6 +694,8 @@ private final class TaskBox: @unchecked Sendable {
     demand(store.channel.computerTasks?.count == 1, "a second start adds no task")
     let id = store.channel.computerTasks![0].id
     await wait { agents.sent.contains { $0.method == "POST" } }
+    await wait { asks.all.count == 1 }
+    demand(asks.all.count == 1, "a channel with alerts on asks once to send them")
     let stopping = Task { await computers.stop(id) }
     await wait { computers.task(id)?.stopRequested == true }
     let held = computers.task(id)!
@@ -1149,10 +1201,12 @@ private func checkComputerLiveFindings() async {
 
     // 5. Generic alert carries no content and routes to the owning channel.
     let noticeTaskID = store.channel.computerTasks!.first!.id
-    let readyNotice = ComputerNotice(task: noticeTaskID, state: .ready)
+    let readyNotice = ComputerNotice(task: noticeTaskID, state: .ready, alerts: .whenSomethingChanges)
     demand(readyNotice.identifier == "computer." + noticeTaskID.uuidString, "computer alert identifier")
+    let midday = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!
+    let posted = readyNotice.notification(quietHours: QuietHours(), at: midday)
     demand(
-        !readyNotice.message.contains("Check status page") && !readyNotice.message.contains("Private prior"),
+        posted?.title == "Blot" && posted?.body == "A result is ready in Blot.",
         "alert carries no prompt or transcript content")
     let tap = ReminderTap(identifier: readyNotice.identifier)
     demand(tap?.computerTask == true && tap?.id == noticeTaskID, "ReminderTap recognizes computer alert")

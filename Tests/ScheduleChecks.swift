@@ -371,12 +371,20 @@ private func checkScheduleModel() {
 
     // Alert text carries no content.
     for state in [ComputerTask.State.ready, .needsYou] {
-        let notice = ComputerNotice(task: id, state: state, job: id)
+        let notice = ComputerNotice(task: id, state: state, job: id, alerts: .whenSomethingChanges)
         demand(notice.identifier == "schedule." + id.uuidString, "one notice per job")
-        demand(!notice.message.contains("p") || notice.message.contains("job"), "fixed wording")
+        let posted = notice.notification(quietHours: QuietHours(), at: .now)
         demand(
-            ["A scheduled job has something new in Blot.", "A scheduled job needs you in Blot."].contains(
-                notice.message), "fixed alert text")
+            posted?.identifier == notice.identifier
+                && posted?.body == (state == .ready ? "Something changed in Blot." : "A channel needs you."),
+            "the fixed alert text every routine shares")
+        // The channel’s choice decides: In Blot only posts nothing, When it needs me skips a change.
+        demand(
+            ComputerNotice(task: id, state: state, job: id).notification(quietHours: QuietHours(), at: .now)
+                == nil
+                && (ComputerNotice(task: id, state: state, job: id, alerts: .whenItNeedsMe)
+                    .notification(quietHours: QuietHours(), at: .now) == nil) == (state == .ready),
+            "alerts follow the channel’s setting")
     }
 }
 
@@ -541,7 +549,9 @@ private func checkScheduleModel() {
     await wait { notices.value.count == 1 && computers.jobs[0].baselinePending == nil }
     job = computers.jobs[0]
     demand(job.receipts.map(\.outcome) == [.unchanged, .changed], "changed receipt")
-    demand(notices.value.map(\.message) == ["A scheduled job has something new in Blot."], "one alert")
+    demand(
+        notices.value.map(\.state) == [.ready] && notices.value[0].job == job.id
+            && notices.value[0].alerts == .whenSomethingChanges, "one alert, with the channel’s setting")
     demand(store.state.channels[0].unread, "channel marked unread")
     demand(store.state.channels[0].shownComputerTasks.count == 2, "changed run gets a card")
     let update = agents.log.value.last { $0.method == "POST" && $0.path == "/v1/agents/automations/auto_1" }

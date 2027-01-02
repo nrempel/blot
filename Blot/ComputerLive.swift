@@ -169,10 +169,16 @@ extension Store {
                     settings.authorizationStatus == .authorized
                         || settings.authorizationStatus == .provisional
                 else { return }
-                let content = UNMutableNotificationContent()
-                content.body = notice.message
+                let hours = await ReminderDelegate.quietHours
+                guard let alert = notice.notification(quietHours: hours, at: .now) else {
+                    // An earlier alert for this task no longer describes it.
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(
+                        withIdentifiers: [notice.identifier])
+                    return
+                }
                 try? await UNUserNotificationCenter.current().add(
-                    UNNotificationRequest(identifier: notice.identifier, content: content, trigger: nil))
+                    UNNotificationRequest(
+                        identifier: alert.identifier, content: ReminderDelegate.content(alert), trigger: nil))
             })
     }
 }

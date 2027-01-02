@@ -485,6 +485,8 @@ After the file split (D1), the setup sheet is the router’s `Sheet.computer`, w
 
 Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
 
+Follow-up to #63 and #113: a computer-task alert keeps #113’s single route (`ReminderTap.computerTask`, then `Workspace.reminderDestination`), which opens the channel that holds the task. What this adds is when the alert is posted. It now uses the shared fixed text ("A channel needs you." or "A result is ready in Blot.") and follows the Alerts choice of the channel that holds the task: In Blot only (the default) posts nothing, When it needs me posts only when the task needs you, and When something changes posts both. It is not posted during quiet hours, a channel on In Blot only does not trigger the notification permission prompt when a task starts, and a task’s earlier alert is cleared when its next one is not posted. An alert tap also waits while a routine editor is open, so unsaved text is kept. Covered by portable tests on the identifier, route, text, the three Alerts choices, quiet hours and the permission request; the tap and the posted alert were not tried on a Simulator or iPhone.
+
 Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
 
 - 1: the task stays one card in the conversation. No Browser tab.
@@ -515,7 +517,7 @@ How a run is judged:
 - A change posts the result as a card, marks the channel unread and sends one alert.
 - A failed run, a failed or skipped delivery, a status Blot does not know and a scheduled time with no record are logged as “Couldn’t check”. The job then reads **Stopped**, never Ready.
 - A run waiting on a site approval or a limit is **Needs you** or **Paused** and alerts once per cause.
-- Alert text is fixed: “A scheduled job has something new in Blot.” or “A scheduled job needs you in Blot.” One notification per job replaces the earlier one.
+- Alert text is fixed and shared with every routine: “Something changed in Blot.” or “A channel needs you.” One notification per job replaces the earlier one.
 - Blot keeps no dollar total for a job, because OpenAI reported none. Every run’s target carries a spend limit of about $5 for OpenAI to apply, and a job starts at most three runs a day, counting **Run now**. The sheet says to set a project spend limit at platform.openai.com.
 
 Jobs are reconciled on launch, on return to the foreground, on **Check now** and in Background App Refresh, which is requested for shortly after the next expected run. Instant push needs a webhook server, which Blot does not have, so alerts may be late. The sheet, the card, the guide and the README say so.
@@ -581,7 +583,7 @@ Portable tests only.
 
 - A scheduled job is one of its channel’s routines: the trigger is `remoteSchedule` with OpenAI’s automation ID and the runner is `openAIAgent`. `ComputerSchedule` stays as the saved record, the way a public check and a docs check keep theirs.
 - Settled runs appear as routine receipts in the channel’s **Recent runs**. A failed, skipped or missed run is a failed receipt, never an unchanged one.
-- Job alerts follow the channel’s alert setting and quiet hours. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
+- Job alerts follow the channel’s alert setting and quiet hours, through the same `ComputerNotice.notification` plan as computer tasks (#105), with the shared fixed text. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
 - Starting a job switches a channel with no chosen setting from In Blot only to When something changes, and the sheet says so. A setting the person chose is left alone.
 - Unverified: the Simulator interface for any of this.
 

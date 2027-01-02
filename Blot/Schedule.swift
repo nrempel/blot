@@ -807,12 +807,10 @@ extension ComputerCenter {
             store.state.channels[place.channel].unread = true
             store.saveSoon()
         }
-        // The channel’s alert setting and quiet hours decide, as for every routine. The log keeps the run.
-        let channel = store.state.channels[place.channel].id
-        guard store.channelAlerts(for: channel).allows(kind: kind == .changed ? .changeDetected : .needsYou),
-            !store.quietHours.isQuiet(at: .now)
-        else { return }
-        let notice = ComputerNotice(task: id, state: kind == .changed ? .ready : .needsYou, job: id)
+        // The channel’s alert setting and quiet hours decide when it is posted. The log keeps the run.
+        let notice = ComputerNotice(
+            task: id, state: kind == .changed ? .ready : .needsYou, job: id,
+            alerts: store.channelAlerts(for: store.state.channels[place.channel].id))
         let notify = services.notify
         Task { await notify(notice) }
     }

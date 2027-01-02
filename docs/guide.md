@@ -379,7 +379,7 @@ This is optional, unverified against OpenAI, and needs the API key from [Use a c
 OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
 
 - **Nothing changed.** No alert and no card. The log gets a dated line: “No changes reported.” That is the agent’s own statement.
-- **Something changed.** One alert, “A scheduled job has something new in Blot”, and the result as a card in the channel.
+- **Something changed.** One alert, “Something changed in Blot”, if the channel’s alert setting allows it and it isn’t quiet hours, and the result as a card in the channel.
 - **Couldn’t check.** A failed, skipped or missing run is logged as “Couldn’t check” and the job reads **Stopped** until a later run works. It is never logged as no change.
 - **Needs you.** A run that opens a website waits for you to allow it, like any computer task.
 

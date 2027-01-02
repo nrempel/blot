@@ -218,7 +218,7 @@ Blot saves on your iPhone a dated receipt for each run: when it started and ende
 
 Deleting a job deletes the schedule at OpenAI. Deleting the key does not: Blot offers to delete every job first, and otherwise says each job may still run and cost money until you delete it in your API account.
 
-A local notification says only that a scheduled job has something new or needs you. Blot checks when you open it and when iOS grants a background refresh, so a notification can arrive well after the run.
+A local notification says only that something changed or that a channel needs you. Blot checks when you open it and when iOS grants a background refresh, so a notification can arrive well after the run.
 
 Not verified against OpenAI. No live session or automation has been run.
 
