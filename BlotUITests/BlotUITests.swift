@@ -170,9 +170,9 @@ final class BlotUITests: XCTestCase {
         app.buttons["settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Signed out"].exists)
-        XCTAssertTrue(app.staticTexts["Connections"].exists)
-        XCTAssertTrue(app.staticTexts["Privacy"].exists)
         screenshot("settings")
+        app.revealInReview(app.staticTexts["Data and privacy"])
+        app.revealInReview(app.staticTexts["Connections"])
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
 
         app.buttons["channel-Home"].tap()
@@ -234,10 +234,10 @@ final class BlotUITests: XCTestCase {
             app.buttons["End"].tap()
             XCTAssertTrue(
                 app.staticTexts["Test transcript: What should I review today?"].waitForExistence(timeout: 5))
-            app.buttons["voice-mode"].tap()
+            app.buttons["header-voice-mode"].tap()
             XCTAssertEqual(status.label, "Listening")
             app.buttons["voice-show-chat"].tap()
-            XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["header-voice-mode"].waitForExistence(timeout: 5))
         }
 
         @MainActor func testVoiceReviewPausesListening() {
@@ -256,7 +256,7 @@ final class BlotUITests: XCTestCase {
             XCTAssertLessThanOrEqual(review.frame.maxY, captions.frame.minY)
             keep("voice-review", after: app.buttons["Review in chat"])
             app.buttons["Review in chat"].tap()
-            XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["header-voice-mode"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["assignment"].waitForExistence(timeout: 5))
         }
 
@@ -322,7 +322,7 @@ final class BlotUITests: XCTestCase {
                     XCTAssertEqual(status.label, "Listening")
                 }
                 app.buttons["End"].tap()
-                XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["header-voice-mode"].waitForExistence(timeout: 5))
                 app.terminate()
             }
         }
@@ -334,7 +334,7 @@ final class BlotUITests: XCTestCase {
                     "--tour", "--voice-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                 ] + extra
             app.launch()
-            let voice = app.buttons["voice-mode"]
+            let voice = app.buttons["header-voice-mode"]
             XCTAssertTrue(voice.waitForExistence(timeout: 10))
             voice.tap()
             XCTAssertTrue(app.staticTexts["voice-status"].waitForExistence(timeout: 5))
@@ -589,21 +589,24 @@ final class BlotUITests: XCTestCase {
         let assignment = app.buttons["assignment"]
         XCTAssertTrue(assignment.waitForExistence(timeout: 12))
         assignment.tap()
+        let menu = app.buttons["assignment-menu"]
+        app.revealInReview(menu)
+        menu.tap()
         let reply = app.buttons["reply-Checkout review"]
-        if !reply.isHittable { app.swipeUp() }
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
         reply.tap()
         let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         let status = app.descendants(matching: .any).matching(identifier: "dictation-status").firstMatch
         XCTAssertFalse(status.exists)
         let key = app.buttons["dictate"]
-        XCTAssertTrue(app.buttons["voice-mode"].exists)
+        XCTAssertTrue(app.buttons["header-voice-mode"].exists)
         key.tap()
         app.buttons["enable-dictation"].tap()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertFalse(target.exists)
         XCTAssertFalse(app.buttons["clear-reply"].exists)
-        XCTAssertFalse(app.buttons["voice-mode"].exists)
+        XCTAssertFalse(app.buttons["header-voice-mode"].exists)
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         let words = "Only compare the iPhone numbers"
         let heard = expectation(for: NSPredicate(format: "value == %@", words), evaluatedWith: draft)
@@ -613,7 +616,7 @@ final class BlotUITests: XCTestCase {
         key.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         XCTAssertFalse(status.exists)
-        XCTAssertTrue(app.buttons["voice-mode"].exists)
+        XCTAssertTrue(app.buttons["header-voice-mode"].exists)
         XCTAssertEqual(target.label, "Reply to Checkout review")
         XCTAssertEqual(draft.value as? String, words)
         keep("dictation-target-restored")
@@ -984,6 +987,9 @@ final class BlotUITests: XCTestCase {
         app.buttons["channels"].tap()
         XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 8))
         app.buttons["settings"].tap()
+        let privacy = app.buttons["Data and privacy"]
+        reach(privacy)
+        privacy.tap()
         let row = app.buttons["sync-settings"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.label.contains("Off"))
@@ -1018,6 +1024,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Settings"].buttons.firstMatch.tap()
         // Back in the sidebar, the same channels are still here.
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
         reach(app.buttons["channel-Travel"])

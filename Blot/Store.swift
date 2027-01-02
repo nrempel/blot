@@ -649,6 +649,9 @@ final class Store: ObservableObject {
                 if arguments.contains("--plan-limit-tour") || arguments.contains("--plan-access-tour") {
                     // Synthetic pause for visual checks. No account or request exists.
                     state.planPause = arguments.contains("--plan-access-tour") ? .ineligible : .limit
+                    if state.planPause == .limit, arguments.contains("--plan-retry-after-tour") {
+                        state.planRetryAfter = Date.now.addingTimeInterval(3600)
+                    }
                     accountStatus = .enabled("Tour")
                 }
                 return

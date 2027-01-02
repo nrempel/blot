@@ -169,6 +169,7 @@ struct RoutineReceiptsSection: View {
 
 extension ReminderDelegate {
     static func postProactive(_ notice: ScheduledProactiveNotification, owner: UUID? = nil) async throws {
+        guard notice.kind == .dueReminder || WorkNotifications.enabled else { return }
         let content = Self.content(notice.payload)
         var info = notice.userInfo
         if let owner { info["owner"] = owner.uuidString }

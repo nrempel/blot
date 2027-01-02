@@ -1,70 +1,248 @@
 import SwiftUI
 
+enum BlotAppearance: String, CaseIterable {
+    static let key = "blot.appearance"
+    case system, light, dark
+
+    var title: String { rawValue.capitalized }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+enum WorkNotifications {
+    static let key = "blot.notifications.enabled"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var sync: SyncController
+    @AppStorage(BlotAppearance.key) private var appearance = BlotAppearance.system
+    @AppStorage(WorkNotifications.key) private var notifications = true
+    @AppStorage(InkHaptics.key) private var haptics = true
+    @AppStorage(AssistantAvatar.nameKey) private var assistantName = AssistantAvatar.defaultName
 
     var body: some View {
         List {
-            NavigationLink {
-                AccountPicker(embedded: true)
-            } label: {
-                LabeledContent {
-                    Text(store.label ?? store.accountStatus.summary).privacySensitive()
+            you
+            general
+            Section("Apps") {
+                NavigationLink {
+                    ConnectionDirectory()
                 } label: {
-                    Label("ChatGPT account", systemImage: "person.crop.circle")
+                    row("Connections", subtitle: "Calendars, reminders, and apps")
                 }
             }
-            PlanModelMenu()
-            if store.label != nil && !store.testServerMode {
-                Link(destination: PlanPause.usage) {
-                    Label("Using ChatGPT plan · Manage usage", systemImage: "chart.bar")
-                }
-            } else {
-                Link(destination: PlanPause.usage) {
-                    Label("Manage usage", systemImage: "chart.bar")
-                }
+            assistant
+            Section("Computer") {
+                NavigationLink("Blot’s computer") { AdvancedConnections() }
             }
-            NavigationLink {
-                ConnectionDirectory()
-            } label: {
-                Label("Connections", systemImage: "point.3.connected.trianglepath.dotted")
-            }
-            NavigationLink {
-                SyncSettings()
-            } label: {
-                LabeledContent {
-                    Text(sync.summary)
-                } label: {
-                    Label("iCloud sync", systemImage: "icloud")
-                }
-            }
-            .accessibilityIdentifier("sync-settings")
-            NavigationLink {
-                List {
-                    Text(
-                        "ChatGPT and GitHub credentials stay in this iPhone’s Keychain. Blot doesn’t store them on a server."
-                    )
-                    Text(ConsentProposal.everythingSent(includesWebSearch: store.searchEnabled))
-                    Text("OpenAI is Blot’s only model provider.")
-                }.navigationTitle("Privacy")
-            } label: {
-                Label("Privacy", systemImage: "lock")
-            }
-            NavigationLink {
-                List {
-                    Text("Blot is free and open source under the MIT license.")
-                    if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
-                        LabeledContent("Version", value: version)
-                    }
-                    Link("Source code", destination: URL(string: "https://github.com/nrempel/blot")!)
-                }.navigationTitle("About Blot")
-            } label: {
-                Label("About", systemImage: "info.circle")
-            }
+            support
+            footer
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var you: some View {
+        Section("You") {
+            NavigationLink {
+                AccountPicker(embedded: true)
+            } label: {
+                HStack(spacing: 12) {
+                    AccountInitials(name: store.label)
+                    row("ChatGPT account", subtitle: store.label ?? store.accountStatus.summary)
+                        .privacySensitive()
+                }
+            }
+            Link(destination: PlanPause.usage) {
+                row(
+                    "Usage",
+                    subtitle: store.label != nil && !store.testServerMode
+                        ? "Using ChatGPT plan · Manage usage" : "Manage usage")
+            }
+            NavigationLink {
+                List {
+                    PlanModelMenu()
+                    NavigationLink("ChatGPT account") { AccountPicker(embedded: true) }
+                }
+                .navigationTitle("Accounts")
+                .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                row("Accounts", subtitle: "Models and providers")
+            }
+        }
+    }
+
+    private var general: some View {
+        Section("General") {
+            SettingsToggleRow("Notifications", isOn: $notifications, subtitle: "Work updates")
+            NavigationLink {
+                Form {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(BlotAppearance.allCases, id: \.self) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+                .navigationTitle("Appearance")
+                .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                row("Appearance", subtitle: appearance.title)
+            }
+            SettingsToggleRow("Haptics", isOn: $haptics)
+            NavigationLink("Data and privacy") { dataAndPrivacy }
+        }
+    }
+
+    private var assistant: some View {
+        Section("Assistant") {
+            NavigationLink {
+                AvatarPickerView()
+            } label: {
+                HStack(spacing: 12) {
+                    AssistantAvatarView(size: 34)
+                    row(
+                        "Name and avatar",
+                        subtitle: assistantName.isEmpty ? AssistantAvatar.defaultName : assistantName
+                    )
+                }
+            }
+            NavigationLink("Memory") {
+                List {
+                    Text("Review saved context in each channel’s details.")
+                    Text("Blot doesn’t import your ChatGPT memory.")
+                }
+                .navigationTitle("Memory")
+            }
+            NavigationLink("Permissions") {
+                List {
+                    NavigationLink("Connections") { ConnectionDirectory() }
+                    if let systemSettings = URL(string: UIApplication.openSettingsURLString) {
+                        Link("iPhone permissions", destination: systemSettings)
+                    }
+                }
+                .navigationTitle("Permissions")
+            }
+            row("Time zone", subtitle: TimeZone.current.identifier)
+        }
+    }
+
+    private var support: some View {
+        Section("Support") {
+            Link("What’s new", destination: Self.repository.appendingPathComponent("releases"))
+            Link("Help", destination: Self.repository.appendingPathComponent("blob/main/README.md"))
+            Link("Feedback", destination: Self.repository.appendingPathComponent("issues"))
+            NavigationLink("Legal") {
+                List {
+                    Text("Blot is free and open source.")
+                    Link(
+                        "MIT license",
+                        destination: Self.repository.appendingPathComponent("blob/main/LICENSE"))
+                    Link("Source code", destination: Self.repository)
+                }
+                .navigationTitle("Legal")
+            }
+        }
+    }
+
+    private var dataAndPrivacy: some View {
+        List {
+            NavigationLink {
+                SyncSettings()
+            } label: {
+                row("iCloud sync", subtitle: sync.summary)
+            }
+            .accessibilityIdentifier("sync-settings")
+            Section("Privacy") {
+                Text("Credentials stay in this iPhone’s Keychain.")
+                Text(ConsentProposal.everythingSent(includesWebSearch: store.searchEnabled))
+            }
+        }
+        .navigationTitle("Data and privacy")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var footer: some View {
+        Section {
+            VStack(spacing: 5) {
+                AssistantAvatarView(size: 42)
+                Text("Blot").font(.headline)
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+                    as? String
+                {
+                    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+                    Text(build.map { "\(version) (\($0))" } ?? version)
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private func row(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+            Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(minHeight: 44, alignment: .leading)
+    }
+
+    private static let repository = URL(string: "https://github.com/nrempel/blot")!
+}
+
+struct AccountInitials: View {
+    let name: String?
+
+    var body: some View {
+        Group {
+            if let name, let first = name.split(whereSeparator: \.isWhitespace).first {
+                let parts = name.split(whereSeparator: \.isWhitespace)
+                let last = parts.count > 1 ? parts.last?.prefix(1) ?? "" : ""
+                Text((String(first.prefix(1)) + String(last)).uppercased())
+            } else {
+                Image(systemName: "person.fill")
+            }
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .frame(width: 34, height: 34)
+        .background(.primary.opacity(0.08), in: Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsToggleRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    @Binding var isOn: Bool
+    var subtitle: String? = nil
+
+    init(_ title: String, isOn: Binding<Bool>, subtitle: String? = nil) {
+        self.title = title
+        self._isOn = isOn
+        self.subtitle = subtitle
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                if let subtitle {
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .tint(colorScheme == .dark ? Color(uiColor: .systemGray) : .primary)
     }
 }
 
@@ -120,7 +298,7 @@ private struct APIKeySettings: View {
                 Text("Saved on this iPhone")
                 LabeledContent("Use a computer", value: "In the composer’s add menu")
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle(
+                    SettingsToggleRow(
                         "Always keep going",
                         isOn: Binding(
                             get: { store.state.keepGoingAutomatically },
@@ -282,7 +460,7 @@ struct AccountPicker: View {
             loading = false
         }
         .confirmationDialog(
-            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. To remove it, open Settings → Connections → Advanced before signing out.",
+            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. To remove it, open Settings → Blot’s computer before signing out.",
             isPresented: $signingOutCurrent, titleVisibility: .visible
         ) {
             Button("Sign out", role: .destructive) {

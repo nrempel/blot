@@ -1,12 +1,16 @@
 import SwiftUI
 
 struct Channels: View {
-    enum Destination: Hashable { case settings, savedWorkers, newChannel }
+    enum Destination: Hashable { case settings, connections, savedWorkers, newChannel }
 
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var showArchive = false
+    @State private var searching = false
+    @State private var hasServer = false
+    @FocusState private var searchFocused: Bool
     @Binding var path: [Destination]
 
     let attention: Attention
@@ -22,10 +26,10 @@ struct Channels: View {
             term.isEmpty || $0.name.localizedCaseInsensitiveContains(term)
         }.sorted { $0.visited > $1.visited }
         let home = store.state.channels.first?.id
-        let general = visible.filter { $0.id == home }
-        let active = visible.filter { $0.archived != true && $0.id != home }
+        let active = visible.filter { $0.archived != true }
         let pinned = active.filter(\.pinned)
-        let recent = active.filter { !$0.pinned }
+        let general = active.filter { $0.id == home && !$0.pinned }
+        let recent = active.filter { $0.id != home && !$0.pinned }
         let archived = visible.filter { $0.archived == true && $0.id != home }
         List {
             if store.tour {
@@ -42,17 +46,9 @@ struct Channels: View {
                     Button("Mark all seen") { store.markAllSeen(matches, at: now) }
                 }
             }
-            if !general.isEmpty || (!active.isEmpty && (pinned.isEmpty || recent.isEmpty)) {
-                Section("Channels") {
-                    channelRows(general)
-                    if pinned.isEmpty || recent.isEmpty {
-                        channelRows(active)
-                    }
-                }
-            }
-            if !pinned.isEmpty && !recent.isEmpty {
-                Section("Pinned") { channelRows(pinned) }
-                Section("Recent") { channelRows(recent) }
+            if !pinned.isEmpty { Section("Pinned") { channelRows(pinned) } }
+            if !general.isEmpty || !recent.isEmpty {
+                Section("Channels") { channelRows(general + recent) }
             }
             if !archived.isEmpty {
                 if !term.isEmpty || showArchive {
@@ -79,9 +75,34 @@ struct Channels: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Channels")
-        .searchable(
-            text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find in Blot"
-        )
+        .navigationBarTitleDisplayMode(searching ? .inline : .automatic)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if searching {
+                TextField("Find in Blot", text: $query)
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                    .onSubmit { searchFocused = false }
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(InkColor.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 20).padding(.vertical, 6)
+                    .background(InkColor.paper)
+                    .accessibilityIdentifier("sidebar-search-field")
+                    .onAppear { searchFocused = true }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !searchFocused { footer }
+        }
+        .task(id: path.isEmpty) {
+            guard path.isEmpty, !store.tour, !store.sourceTour, !store.usesFictionalIntentWorkspace else {
+                return
+            }
+            await store.refreshGoogle()
+            await store.refreshMicrosoft()
+            let accounts = try? await OAuthConnections.device.accounts()
+            guard !Task.isCancelled else { return }
+            hasServer = accounts?.contains(where: \.connected) == true
+        }
         .onChange(of: query) { _, value in
             if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 store.ensureChannelsLoaded(where: \.allowsSidebarSearch)
@@ -89,20 +110,30 @@ struct Channels: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                // Push on the Channels stack, not the split view's detail column.
                 Button {
-                    path = [.settings]
+                    searching.toggle()
+                    if !searching { query = "" }
                 } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }.accessibilityIdentifier("settings")
+                    glassCircle(searching ? "xmark" : "magnifyingglass")
+                }
+                .accessibilityLabel(searching ? "Close search" : "Search")
+                .accessibilityIdentifier("sidebar-search")
             }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
-                Button("New channel", systemImage: "square.and.pencil") { path.append(.newChannel) }
+                Button {
+                    path.append(.newChannel)
+                } label: {
+                    glassCircle("square.and.pencil")
+                }
+                .accessibilityLabel("New channel")
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .navigationDestination(for: Destination.self) { destination in
             switch destination {
             case .settings: SettingsView()
+            case .connections: ConnectionDirectory()
             case .savedWorkers: SavedWorkers(open: openAttention)
             case .newChannel:
                 NewChannel {
@@ -111,6 +142,77 @@ struct Channels: View {
                 }
             }
         }
+    }
+
+    private func glassCircle(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+            .frame(width: 44, height: 44)
+            .inkGlass(in: Circle())
+            .contentShape(Circle())
+    }
+
+    private var footer: some View {
+        let name = store.accountStatus.identity
+        let connectors = connectorSymbols
+        return HStack(spacing: 12) {
+            Button {
+                path.append(.settings)
+            } label: {
+                HStack(spacing: 8) {
+                    AccountInitials(name: name)
+                    Text(name ?? "Settings").fontWeight(.medium).lineLimit(1)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .privacySensitive()
+            .accessibilityLabel("Settings")
+            .accessibilityValue(name ?? "")
+            .accessibilityIdentifier("settings")
+            Spacer(minLength: 0)
+            Button {
+                path.append(.connections)
+            } label: {
+                HStack(spacing: 6) {
+                    HStack(spacing: -5) {
+                        ForEach(connectors.prefix(3), id: \.self) { symbol in
+                            Image(systemName: symbol)
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 24, height: 24)
+                                .background(InkColor.surface, in: Circle())
+                        }
+                    }
+                    Image(systemName: "plus").font(.system(size: 14, weight: .medium))
+                }
+                .padding(.horizontal, 12)
+                .frame(minWidth: 44, minHeight: 44)
+                .inkGlass(in: Capsule())
+                .contentShape(Capsule())
+            }
+            .accessibilityLabel("Connections")
+            .accessibilityIdentifier("sidebar-connections")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 6)
+        .background(InkColor.paper)
+    }
+
+    private var connectorSymbols: [String] {
+        guard !store.identityMismatch else { return [] }
+        var symbols = [String]()
+        if github.accounts.contains(where: { $0.needsReconnect != true && $0.removing != true }) {
+            symbols.append("chevron.left.forwardslash.chevron.right")
+        }
+        if store.googleAccounts.contains(where: { $0.connected && $0.mail }) {
+            symbols.append("envelope")
+        }
+        if store.googleAccounts.contains(where: { $0.connected && $0.calendar }) {
+            symbols.append("calendar")
+        }
+        if store.microsoftAccounts.contains(where: \.connected) { symbols.append("square.grid.2x2") }
+        if hasServer { symbols.append("point.3.connected.trianglepath.dotted") }
+        return symbols
     }
 
     private func attentionRows(_ items: [AttentionItem]) -> some View {

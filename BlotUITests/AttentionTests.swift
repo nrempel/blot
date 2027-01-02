@@ -127,10 +127,11 @@ extension BlotUITests {
         XCTAssertFalse(app.buttons["review-channel-updates"].exists)
 
         channels.tap()
-        let search = app.searchFields.firstMatch
+        app.buttons["sidebar-search"].tap()
+        let search = app.textFields["sidebar-search-field"]
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap()
-        search.typeText("Trial figures")
+        search.typeText("Trial figures\n")
         let decision = app.buttons["attention-item"].firstMatch
         XCTAssertTrue(decision.waitForExistence(timeout: 8))
         XCTAssertEqual(app.buttons.matching(identifier: "attention-item").count, 1)
@@ -140,6 +141,7 @@ extension BlotUITests {
             search.typeText("\n")
             XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         }
+        app.revealInReview(decision)
         XCTAssertTrue(decision.isHittable)
         decision.tap()
         XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 8))

@@ -161,6 +161,7 @@ extension Store {
             // The Debug test server never sees a real sign-in.
             connections: configuration.testServer ? nil : .device,
             permit: {
+                guard WorkNotifications.enabled else { return }
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
             },
             notify: { notice in
@@ -177,6 +178,7 @@ extension Store {
                     }
                     return
                 }
+                guard WorkNotifications.enabled else { return }
                 try? await UNUserNotificationCenter.current().add(
                     UNNotificationRequest(
                         identifier: alert.identifier, content: ReminderDelegate.content(alert), trigger: nil))

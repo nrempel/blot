@@ -124,6 +124,60 @@ struct RenewalNotice: View {
     }
 #endif
 
+struct UsageLimitCard: View {
+    let retryAfter: Date?
+    let testServer: Bool
+    let resume: () -> Void
+
+    var body: some View {
+        let now = Date.now
+        TimelineView(.explicit([now] + (retryAfter.map { [$0] } ?? []))) { context in
+            let reset = retryAfter.flatMap { $0 > max(now, context.date) ? $0 : nil }
+            VStack(alignment: .leading, spacing: 4) {
+                Label(
+                    PlanPause.limit.noticeTitle(testServer: testServer),
+                    systemImage: "gauge.with.dots.needle.67percent"
+                )
+                .font(.subheadline.weight(.semibold))
+                if let reset {
+                    let time = reset.formatted(
+                        date: Calendar.current.isDateInToday(reset) ? .omitted : .abbreviated,
+                        time: .shortened)
+                    Text("Try again after " + time)
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("plan-retry-wait")
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { actions(waiting: reset != nil) }
+                    VStack(alignment: .trailing, spacing: 0) { actions(waiting: reset != nil) }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .inkGlass(in: RoundedRectangle(cornerRadius: 20))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("usage-limit-card")
+        }
+    }
+
+    @ViewBuilder private func actions(waiting: Bool) -> some View {
+        if !testServer {
+            Link("Manage usage", destination: PlanPause.usage)
+                .frame(minHeight: 44)
+        }
+        Button(action: resume) {
+            Text("Resume").fontWeight(.semibold)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .disabled(waiting)
+        .accessibilityIdentifier("resume-plan")
+    }
+}
+
 struct PlanNotice: View {
     let reason: PlanPause
     let retryAfter: Date?
@@ -131,7 +185,7 @@ struct PlanNotice: View {
     let resume: () -> Void
     var body: some View {
         VStack(spacing: 6) {
-            Text(title)
+            Text(reason.noticeTitle(testServer: testServer))
                 .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if reason == .limit {
@@ -172,23 +226,6 @@ struct PlanNotice: View {
             }
         }.frame(maxWidth: .infinity)
     }
-    private var title: String {
-        #if DEBUG
-            if testServer {
-                switch reason {
-                case .access, .ineligible: return "Check test server access"
-                case .limit: return "Test server usage limit reached"
-                case .unavailable: return "Test server availability unknown"
-                }
-            }
-        #endif
-        return switch reason {
-        case .access: "Check your ChatGPT account"
-        case .ineligible: "This workspace isn’t eligible for ChatGPT plan use"
-        case .limit: "Usage limit reached"
-        case .unavailable: "ChatGPT plan availability unknown"
-        }
-    }
     private var controls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 24) { actions }
@@ -209,6 +246,26 @@ struct PlanNotice: View {
             Button(action: resume) {
                 Text("Resume requests…").frame(minHeight: 44).contentShape(Rectangle())
             }
+        }
+    }
+}
+
+extension PlanPause {
+    func noticeTitle(testServer: Bool) -> String {
+        #if DEBUG
+            if testServer {
+                switch self {
+                case .access, .ineligible: return "Check test server access"
+                case .limit: return "Test server usage limit reached"
+                case .unavailable: return "Test server availability unknown"
+                }
+            }
+        #endif
+        return switch self {
+        case .access: "Check your ChatGPT account"
+        case .ineligible: "This workspace isn’t eligible for ChatGPT plan use"
+        case .limit: "Usage limit reached"
+        case .unavailable: "ChatGPT plan availability unknown"
         }
     }
 }

@@ -69,11 +69,13 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     }
 
     static func canPostCheck() async -> Bool {
+        guard WorkNotifications.enabled else { return false }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         return settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
     }
 
     static func post(_ notice: CheckAlert.Notice) async throws {
+        guard WorkNotifications.enabled else { return }
         let center = UNUserNotificationCenter.current()
         try Task.checkCancellation()
         guard
@@ -89,6 +91,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     }
 
     static func post(_ notice: ResultAlert.Notice) async throws {
+        guard WorkNotifications.enabled else { return }
         guard
             let notification = ProactiveNotification.plan(
                 kind: notice.needsReview ? .needsYou : .resultReady,
