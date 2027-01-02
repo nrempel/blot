@@ -18,6 +18,7 @@ private final class AuthWorld: @unchecked Sendable {
         "resource": "https://mcp.example.com/mcp", "authorization_servers": [AuthWorld.issuer],
         "scopes_supported": ["notes.read", "notes.write"],
     ]
+    var protectedBody: Data?
     var metadata: Object = [
         "issuer": AuthWorld.issuer, "authorization_endpoint": "https://login.example.com/tenant/authorize",
         "token_endpoint": "https://login.example.com/tenant/token",
@@ -169,6 +170,7 @@ private final class AuthWorld: @unchecked Sendable {
             }
             return reply(url, ["jsonrpc": "2.0", "id": body["id"] as Any, "result": result], 200, headers)
         case "https://mcp.example.com/.well-known/oauth-protected-resource/mcp":
+            if let protectedBody { return (protectedBody, reply(url, nil).1) }
             return reply(url, protected)
         case "https://login.example.com" + served:
             return reply(url, metadata)
@@ -256,6 +258,18 @@ enum OAuthChecks {
         } catch { fatalError("Unexpected \(error)") }
     }
 
+    static func checkInvalidProtectedResource(_ body: Data) async {
+        let world = AuthWorld()
+        world.protectedBody = body
+        let connections = OAuthConnections(vault: MemoryVault(), send: world.send)
+        await fails(.invalid) { _ = try await connections.plan(for: AuthWorld.endpoint) }
+        check(
+            world.fetched == [
+                "POST https://mcp.example.com/mcp",
+                "GET https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+            ])
+    }
+
     private static func connect(_ world: AuthWorld, _ connections: OAuthConnections) async throws
         -> OAuthGrant
     {
@@ -290,6 +304,7 @@ enum OAuthChecks {
         // The challenge’s scope wins over everything the resource supports.
         check(plan.scopes == ["notes.read", "offline_access"] && plan.registration == .dynamic)
         check(plan.server == "mcp.example.com" && plan.signIn == "login.example.com")
+        check(plan.issuer.issuer == AuthWorld.issuer)
         check(vault.items.isEmpty && world.registrations.isEmpty, "Nothing is registered before consent")
 
         // OIDC discovery in both path forms, and well-known fallback without a header.
@@ -357,6 +372,12 @@ enum OAuthChecks {
             await fails(expected) { _ = try await connections.plan(for: AuthWorld.endpoint) }
             check(world.registrations.isEmpty)
         }
+        await checkInvalidProtectedResource(Data("[]".utf8))
+        let nested = String(repeating: "[", count: 64) + "null" + String(repeating: "]", count: 64)
+        await checkInvalidProtectedResource(
+            Data(
+                #"{"resource":"\#(AuthWorld.endpoint.absoluteString)","authorization_servers":["\#(AuthWorld.issuer)"],"extension":\#(nested)}"#
+                    .utf8))
         check(
             OAuthFailure.needsRegistration.errorDescription!.hasPrefix(
                 "This server needs its own app registration"))
