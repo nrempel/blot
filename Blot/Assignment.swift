@@ -40,29 +40,7 @@ struct Assignment: View {
             if !expanded {
                 ForEach(turn.workers) { worker in
                     if worker.instructions.count > 1 {
-                        let latest = worker.latestCorrection ?? "Continue from here"
-                        NavigationLink(
-                            value: Route.worker(
-                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
-                        ) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    if turn.workers.count > 1 {
-                                        Text(worker.title).font(.caption.weight(.semibold))
-                                    }
-                                    Text(verbatim: latest).lineLimit(2)
-                                }
-                            }
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.leading)
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Latest reply to " + worker.title + ". " + latest)
-                        .accessibilityHint("Open worker thread")
-                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 34)
-                        .padding(.top, -12)
+                        latestReplyLink(worker)
                     }
                 }
             }
@@ -174,6 +152,29 @@ struct Assignment: View {
         } message: {
             Text("Friday · iOS checkout now selects a plan on the first tap. Trial counts unavailable.")
         }
+    }
+
+    private func latestReplyLink(_ worker: Worker) -> some View {
+        let latest = worker.latestCorrection ?? "Continue from here"
+        return NavigationLink(value: Route.worker(route(for: worker))) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if turn.workers.count > 1 {
+                        Text(worker.title).font(.caption.weight(.semibold))
+                    }
+                    Text(verbatim: latest).lineLimit(2)
+                }
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Latest reply to " + worker.title + ". " + latest)
+        .accessibilityHint("Open worker thread")
+        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 34)
+        .padding(.top, -12)
     }
 
     private enum Presentation: Identifiable {
