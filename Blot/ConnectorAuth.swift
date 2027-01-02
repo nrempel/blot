@@ -505,6 +505,7 @@ actor OAuthConnections {
         var described: [String: Any]?
         for place in places {
             guard let data = try await fetch(place) else { continue }
+            guard data.count <= 65_536, Untrusted.withinDepth(data) else { throw OAuthFailure.invalid }
             described = OAuthText.object(data)
             break
         }

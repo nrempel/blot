@@ -365,6 +365,11 @@ enum OAuthChecks {
             check(world.registrations.isEmpty)
         }
         await checkInvalidProtectedResource(Data("[]".utf8))
+        let nested = String(repeating: "[", count: 64) + "null" + String(repeating: "]", count: 64)
+        await checkInvalidProtectedResource(
+            Data(
+                #"{"resource":"\#(AuthWorld.endpoint.absoluteString)","authorization_servers":["\#(AuthWorld.issuer)"],"extension":\#(nested)}"#
+                    .utf8))
         check(
             OAuthFailure.needsRegistration.errorDescription!.hasPrefix(
                 "This server needs its own app registration"))
