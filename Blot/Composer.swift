@@ -102,6 +102,11 @@ extension Conversation {
             }
         }
         Section("More") {
+            if let computers = store.computers {
+                KeepGoingComposerButton(computers: computers) {
+                    add { computers.requestKeepGoing(channel.draft, in: channel.id) }
+                }
+            }
             draftActions(perform: add)
             if channel.parallelReview == true {
                 Button("Remove independent review", systemImage: "person.2") {
