@@ -7,6 +7,14 @@ def milestones(lines):
     passed = False
     seen = set()
     for line in lines:
+        if line.strip().startswith("BlotProbe"):
+            probe = re.fullmatch(
+                r"BlotProbe (app|safari) (page|page-gone|label-match|no-field|field-with-continue|field-without-continue) "
+                r"(under-15s|15-30s|30-60s|60s-plus)", line.strip()
+            )
+            if probe:
+                print("BlotProbe", *probe.groups(), flush=True)
+            continue
         match = re.fullmatch(r"BlotCheck ([a-z-]+)", line.strip())
         if match and match[1] in {
             "gate-restored", "browser-presented", "login-page", "browser-dismissed",
