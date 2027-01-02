@@ -363,6 +363,10 @@ OpenAI starts each run, whether or not Blot is open. Blot finds out when you ope
 
 A job starts at most three runs a day, counting **Run now**. OpenAI is asked to stop each run at about $5, on a best-effort basis. OpenAI may not report what a run cost. The log then says **Cost not reported by OpenAI**, and Blot can’t add up a total for the job. Set a spend limit for your project at platform.openai.com. Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first.
 
+If OpenAI refuses a schedule, no job is created. The sheet says why and stays open so you can change it and try again. Blot never creates a job without a spend limit on each run.
+
+If you delete a job’s channel on another device, the job moves to your first channel as **Needs you**. Blot deletes its schedule on OpenAI, or pauses it if that fails, and the job says which. Delete the job to dismiss it.
+
 ## Return to a decision
 
 **Since you left** shows what finished while you were in another channel or reading a different thread. Tap a single update to open its thread. When several updates are waiting, tap the summary to see them grouped by request, with each task’s status and time. Tap a follow-up to open that entry in the brief.

@@ -588,26 +588,12 @@ private func checkScheduleModel() {
     // seen is found while the schedule is deleted, then stopped before the key goes.
     lose.value = false
     let script = agents.handler.value
-    agents.handler.value = { sent in
-        // A service that refuses the limit on a target still gets the schedule, without it.
-        if sent.path == "/v1/agents/automations", sent.method == "POST",
-            (sent.body["target"] as? [String: Any])?["spend_control"] != nil
-        {
-            return json(["error": ["code": "invalid_request"]], status: 400)
-        }
-        return try script(sent)
-    }
     var repeated = finished("A repeated request")
     repeated.id = UUID()
     relaunched.state.channels[0].computerTasks?.append(repeated)
     again.offer(repeated.id)
-    let sends = agents.count("POST", "/v1/agents/automations")
     await again.start(again.scheduling!, time: time)
-    demand(
-        again.jobs.count == 1 && again.jobs[0].automation == "auto_1"
-            && agents.count("POST", "/v1/agents/automations") == sends + 2,
-        "a refused limit is dropped, not the schedule")
-    demand(again.jobs[0].unlimited == true, "and the job says its runs carry no limit")
+    demand(again.jobs.count == 1 && again.jobs[0].automation == "auto_1", "scheduled again")
     turns.value["asess_unseen"] = "working"
     records.value = [
         [
@@ -622,14 +608,83 @@ private func checkScheduleModel() {
     agents.handler.value = { _ in json(["data": [Any](), "has_more": false]) }
     demand(await again.connect(testKey) == nil, "key accepted again")
 
-    // A refusal leaves no job behind.
-    agents.handler.value = { _ in json(["error": ["code": "invalid_request"]], status: 400) }
+    // A refused spend limit leaves no job, is never sent without the limit, and keeps the draft open.
+    records.value = []
+    agents.handler.value = { sent in
+        if sent.path == "/v1/agents/automations", sent.method == "POST",
+            (sent.body["target"] as? [String: Any])?["spend_control"] != nil
+        {
+            return json(["error": ["code": "invalid_request"]], status: 400)
+        }
+        return try script(sent)
+    }
     var other = finished("Another request")
     other.id = UUID()
     relaunched.state.channels[0].computerTasks?.append(other)
     again.offer(other.id)
-    await again.start(again.scheduling!, time: time)
-    demand(again.jobs.isEmpty && relaunched.issue?.contains("didn’t save the schedule") == true, "refused")
+    let pending = again.scheduling!
+    let sends = agents.count("POST", "/v1/agents/automations")
+    let refusal = await again.start(pending, time: time)
+    demand(again.jobs.isEmpty && saved.value.isEmpty, "a refused limit creates no job")
+    demand(agents.count("POST", "/v1/agents/automations") == sends + 1, "and is not sent again without it")
+    demand(refusal?.contains("spend limit") == true && relaunched.issue == nil, "the reason is said plainly")
+    demand(again.scheduling == pending, "the pending stays open to change")
+    agents.handler.value = script
+    demand(await again.start(pending, time: time) == nil, "the same pending can be sent again")
+    demand(again.jobs.count == 1 && again.scheduling == nil, "and then it is saved")
+
+    // Another device deletes the channel that holds this iPhone’s job.
+    let doomed = relaunched.state.channels[0].id
+    relaunched.state.channels.append(Channel(name: "Other"))
+    let stranded = again.jobs[0].id
+    var journal = SyncJournal()
+    journal.note(relaunched.state)
+    var removal = SyncRecord(
+        kind: .channel, id: doomed, channel: doomed,
+        stamp: SyncStamp(time: Int64.max / 2, device: UUID()))
+    removal.deleted = true
+    let merged = journal.merge([removal], into: relaunched.state)
+    demand(!merged.state.channels.contains { $0.id == doomed }, "the channel is gone")
+    demand(merged.strandedJobs == [stranded], "its job is reported")
+    demand(
+        merged.state.channels[0].computerSchedules?.first?.stranded == .pending
+            && merged.state.channels[0].computerSchedules?.first?.status.word == .needsYou,
+        "and kept in a surviving channel as Needs you")
+    relaunched.state = merged.state
+    let automation = again.jobs[0].automation!
+    let path = "/v1/agents/automations/" + automation
+    agents.handler.value = { sent in
+        sent.method == "DELETE" ? json(["error": ["code": "server_error"]], status: 500) : try script(sent)
+    }
+    let pauses = agents.count("POST", path + "/pause")
+    await again.retire(merged.strandedJobs)
+    demand(
+        again.jobs[0].stranded == .paused && agents.count("POST", path + "/pause") == pauses + 1,
+        "a failed deletion pauses the schedule")
+    demand(again.jobs[0].status.word == .needsYou, "paused after a failed deletion still needs you")
+    agents.handler.value = { sent in
+        sent.method == "DELETE" || sent.path.hasSuffix("/pause")
+            ? json(["error": ["code": "server_error"]], status: 500) : try script(sent)
+    }
+    again.updateJob(stranded) { $0.stranded = .pending }
+    await again.retire([stranded])
+    demand(
+        again.jobs[0].stranded == .running && again.jobs[0].status.fact.contains("may still run"),
+        "neither confirmed says it may still run")
+    agents.handler.value = script
+    let deletes = agents.count("DELETE", path)
+    await again.checkJob(stranded)
+    demand(
+        again.jobs[0].stranded == .deleted && agents.count("DELETE", path) == deletes + 1
+            && saved.value.isEmpty,
+        "the next check deletes it at OpenAI")
+    demand(
+        again.jobs.count == 1 && again.jobs[0].status.word == .needsYou,
+        "the job stays as a Needs you receipt")
+    await again.deleteJob(stranded)
+    demand(
+        again.jobs.isEmpty && agents.count("DELETE", path) == deletes + 1, "dismissed without another request"
+    )
 }
 
 /// The same flow over real HTTP against `scripts/agents-test-server.py`.

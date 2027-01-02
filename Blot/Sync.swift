@@ -522,6 +522,8 @@ struct SyncJournal: Codable {
         var changed = false
         /// Reminder identifiers whose entries were removed by another device.
         var removedReminders = [UUID]()
+        /// Scheduled jobs whose channel another device deleted. OpenAI still runs them.
+        var strandedJobs = [UUID]()
         var keptDrafts = 0
         /// The result would not reopen. Nothing was applied.
         var refused = false
@@ -558,6 +560,7 @@ struct SyncJournal: Codable {
                 outcome.state = result.state
                 outcome.changed = outcome.changed || result.changed
                 outcome.removedReminders += result.removedReminders
+                outcome.strandedJobs += result.strandedJobs
                 outcome.keptDrafts += result.keptDrafts
             }
         }
@@ -795,6 +798,26 @@ struct SyncJournal: Codable {
                     if let i = index(record.id) {
                         outcome.removedReminders +=
                             state.channels[i].brief.map(\.reminderID) + state.channels[i].turns.map(\.id)
+                        // A job on this iPhone keeps billing, so it outlives its channel.
+                        let jobs = (state.channels[i].computerSchedules ?? []).map { job in
+                            var job = job
+                            job.stranded = job.stranded ?? .pending
+                            return job
+                        }
+                        let runs = (state.channels[i].computerTasks ?? []).filter { task in
+                            jobs.contains { $0.id == task.schedule }
+                        }
+                        defer {
+                            if !jobs.isEmpty {
+                                state.channels[0].computerSchedules =
+                                    (state.channels[0].computerSchedules ?? []) + jobs
+                                if !runs.isEmpty {
+                                    state.channels[0].computerTasks =
+                                        (state.channels[0].computerTasks ?? []) + runs
+                                }
+                                outcome.strandedJobs += jobs.map(\.id)
+                            }
+                        }
                         if state.channels.count == 1 {
                             let home = Channel(name: "General")
                             state.channels = [home]

@@ -46,10 +46,14 @@ private struct JobCard: View {
         }
     }
 
-    private var unreachable: Bool { job.unknown || job.hold == .key || job.hold == .missing }
+    private var unreachable: Bool {
+        job.unknown || job.hold == .key || job.hold == .missing || job.stranded != nil
+    }
 
     private var next: String? {
-        guard job.hold == nil, !job.unknown, let next = job.time.next(after: .now) else { return nil }
+        guard job.hold == nil, job.stranded == nil, !job.unknown, let next = job.time.next(after: .now) else {
+            return nil
+        }
         return "Next run about " + next.formatted(.dateTime.weekday().month().day().hour().minute())
             + ". Blot checks when you open it and sometimes in the background, so alerts may be late."
     }
@@ -58,9 +62,7 @@ private struct JobCard: View {
         let limit = String(computers.runLimit / 100)
         var text =
             "Up to \(ComputerSchedule.dailyRuns) runs a day. "
-            + (job.unlimited == true
-                ? "OpenAI refused a spend limit on each run. Blot asks for one only on a run it sees in progress."
-                : "OpenAI is asked to stop each run at about $" + limit + ".")
+            + "OpenAI is asked to stop each run at about $" + limit + "."
         if job.spent > 0 {
             text += " About $" + String(format: "%.2f", Double(job.spent) / 100) + " reported so far."
         } else if job.receipts.contains(where: { $0.settled && $0.session != nil }) {
@@ -208,6 +210,7 @@ struct ScheduleSheet: View {
     @State private var pattern = Repeat.daily
     @State private var day = Calendar.current.component(.weekday, from: .now) - 1
     @State private var starting = false
+    @State private var refusal: String?
 
     private var chosen: ScheduleTime? {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
@@ -264,13 +267,15 @@ struct ScheduleSheet: View {
                         guard let chosen else { return }
                         starting = true
                         Task {
-                            await computers.start(draft, time: chosen)
+                            refusal = await computers.start(draft, time: chosen)
                             starting = false
-                            dismiss()
+                            if refusal == nil { dismiss() }
                         }
                     }
                     .disabled(starting || chosen == nil)
                     .accessibilityIdentifier("schedule-start")
+                } footer: {
+                    if let refusal { Text(refusal).accessibilityIdentifier("schedule-refusal") }
                 }
             }
             .navigationTitle("Do this every…")

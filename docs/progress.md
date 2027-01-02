@@ -509,7 +509,8 @@ Checked with portable tests (`Tests/ScheduleChecks.swift`, run by `scripts/test.
 - One creation with a lost response, adopted by identifier and never sent twice. A refusal leaves no job.
 - Run now with an unchanged, a changed and a failed run. The unchanged run produced a receipt, no alert and no card, and its session was deleted.
 - Failed, skipped, unknown and missing runs never read as no change. A failure is never Ready.
-- The limit in every run’s target, and the same schedule sent once without it after a `400`.
+- The limit in every run’s target. A `400` creates no job, is not sent again without the limit, and leaves the draft open.
+- A channel deleted on another device: sync keeps its job in a surviving channel as Needs you, and Blot deletes the schedule, pauses it when deletion fails, and says it may still run when neither is confirmed.
 - Three runs a day in the job’s time zone: failed runs count, skipped ones do not, the day’s scheduled run always holds one place whether or not Blot has seen it, Run now reads OpenAI’s log first, and a fourth Run now starts nothing.
 - A run with no reported cost reads “Cost not reported by OpenAI”.
 - **Stop tasks, then delete key** deletes schedules first, so a run found at that moment is stopped before the key goes.
@@ -527,7 +528,7 @@ Live probe (2027-01-01, by the maintainer’s session, not this one): `curl` on 
 Unverified:
 
 - Runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
-- `spend_control` inside a target. It is not in the documentation and was added after the probe. A `400` falls back to the schedule without it, and the job card says so.
+- `spend_control` inside a target. It is not in the documentation and was added after the probe. If OpenAI answers `400`, no job can be created until that is resolved, because Blot never schedules runs without the limit.
 - Token usage on receipts. The probe saw it, but this session did not see where OpenAI reports it, so Blot does not read it.
 - Whether a restricted key with the three listed permissions may create automations. The probe’s run used Blot’s body with `web_search` beside `computer_use` and completed.
 - Whether the agent reliably writes the `Changed:` line, and how often its “no” is wrong.

@@ -163,7 +163,7 @@ A job reuses the key, client and environment of [Use a computer](#use-a-computer
 | Pause and resume | `POST …/pause` and `POST …/resume`. | Change or stop a schedule |
 | Delete | `DELETE /v1/agents/automations/{id}`. | Change or stop a schedule |
 | Carry the last result forward | `POST /v1/agents/automations/{id}` with the whole `target`, after a run reports a change. | Change or stop a schedule |
-| Limit one run | `target.spend_control.limit` in US cents (500 by default, the same as a single task) when the schedule is created or its target is updated. The documentation lists no such field on a target, so a `400` is answered by sending the same request once without it. The job card then says OpenAI refused a limit on each run. For a run still in progress when Blot sees it, also `POST /v1/agents/sessions/{id}` with `spend_control.limit`. | Set a session budget (the target field is undocumented) |
+| Limit one run | `target.spend_control.limit` in US cents (500 by default, the same as a single task) when the schedule is created or its target is updated. The documentation lists no such field on a target and it has not been sent to OpenAI. Blot never sends a schedule without it: after a `400` no job is created, the sheet says why and stays open to change and send again. For a run still in progress when Blot sees it, also `POST /v1/agents/sessions/{id}` with `spend_control.limit`. | Set a session budget (the target field is undocumented) |
 
 What the documentation means for the design:
 
@@ -177,6 +177,8 @@ What the documentation means for the design:
 - **Alerts may be late.** Instant delivery needs [webhooks](https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks), which need a server. Blot has none, so it learns about a run only when it is open or when iOS grants a background refresh. iOS decides when that happens.
 - **Finished runs are deleted from OpenAI.** After a run settles, Blot reads when the turn ended, saves any published files and deletes the session, so runs do not pile up on the API account. The receipt and the answer stay on the iPhone.
 - **Deleting a job does not stop a run in progress.** OpenAI documents that pause and delete leave accepted work running. A run in progress keeps its own card and **Stop**.
+
+When iCloud sync removes a channel that another device deleted, a job this iPhone holds there moves to the first remaining channel as Needs you. Blot then sends `DELETE /v1/agents/automations/{id}`, or `POST …/pause` if that fails, and the job says which happened until it is deleted.
 
 Not built: changing the time of a saved job (delete and create again), one-time jobs, schedules created by the agent with the `automations` tool, a job that continues one session, and a per-channel choice of which alerts to receive.
 

@@ -77,6 +77,9 @@ enum ScheduleAlert: Equatable, Sendable { case changed, needsYou }
 /// One recurring job on OpenAI’s Agents API automations, paid by the
 /// person’s own API account. Each run is a new session, logged as a receipt.
 struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
+    /// What became of the schedule after its channel was deleted elsewhere.
+    enum Stranded: String, Codable, Sendable { case pending, deleted, paused, running }
+
     enum Hold: String, Codable, Sendable {
         case user, openai
         /// OpenAI can’t find the schedule with this key.
@@ -160,8 +163,8 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     var hold: Hold?
     /// Set while the last check could not reach OpenAI.
     var stale: String?
-    /// True when OpenAI refused the limit on each run, so only runs Blot sees in progress get one.
-    var unlimited: Bool?
+    /// Set when another device deleted this job’s channel.
+    var stranded: Stranded?
     /// Cost of receipts already dropped from the log, where OpenAI reported one.
     var spentEarlier = 0
     /// The last result the person was shown. Model output, sent back only as data.
@@ -214,6 +217,29 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
 
     /// One of the five words, then one fact. A failure is never Ready.
     var status: (word: ComputerTask.State, fact: String) {
+        let orphan = "Another device deleted this job’s channel. "
+        switch stranded {
+        case .pending: return (.needsYou, orphan + "Blot hasn’t deleted the schedule on OpenAI yet.")
+        case .deleted:
+            return (
+                .needsYou,
+                orphan
+                    + "Blot deleted the schedule on OpenAI, so no more runs start. Delete this job to dismiss it."
+            )
+        case .paused:
+            return (
+                .needsYou,
+                orphan
+                    + "OpenAI didn’t confirm deleting the schedule, so Blot paused it. Delete this job to try again."
+            )
+        case .running:
+            return (
+                .needsYou,
+                orphan
+                    + "Blot couldn’t delete or pause the schedule, so it may still run on OpenAI. Delete this job to try again."
+            )
+        case nil: break
+        }
         if unknown { return (.paused, Self.unknownCreation) }
         switch hold {
         case .key: return (.needsYou, "Connect your API key. This job may still run on OpenAI.")
@@ -464,7 +490,7 @@ extension ComputerConfiguration {
 
     /// Each run is a new session. OpenAI documents no spend limit on this
     /// target, so Blot applies the job’s limit itself when it checks.
-    func target(_ job: ComputerSchedule, limited: Bool = true) -> [String: Any] {
+    func target(_ job: ComputerSchedule) -> [String: Any] {
         var body: [String: Any] = [
             "type": "new_session",
             "agent": [
@@ -481,17 +507,17 @@ extension ComputerConfiguration {
             "metadata": ["schedule_id": job.id.uuidString],
         ]
         // Asks OpenAI to apply the limit to each run’s session. It reports no cost Blot could add up.
-        if limited { body["spend_control"] = ["limit": spendLimit] }
+        body["spend_control"] = ["limit": spendLimit]
         if !vaults.isEmpty { body["vault_ids"] = vaults }
         return body
     }
 
-    func automation(_ job: ComputerSchedule, limited: Bool = true) -> [String: Any] {
+    func automation(_ job: ComputerSchedule) -> [String: Any] {
         [
             "type": "periodic", "name": "Blot scheduled job",
             "expression": job.time.expression, "timezone": job.time.timezone,
             "metadata": ["request_id": job.id.uuidString],
-            "target": target(job, limited: limited),
+            "target": target(job),
         ]
     }
 }
@@ -507,28 +533,11 @@ extension AgentsAPI {
     }
 
     /// Sent once. The caller never repeats this after an unknown outcome.
-    /// `limited` is false when OpenAI refused the limit on each run.
-    func schedule(_ job: ComputerSchedule) async throws -> (id: String, limited: Bool) {
-        do {
-            return (
-                try automation(
-                    try await perform(
-                        request("POST", "agents/automations", body: configuration.automation(job)))
-                ).id, true
-            )
-        } catch ComputerFailure.refused(400, _) {
-            // The documentation lists no spend limit on a target. A refusal saved
-            // nothing, so the schedule is sent without it and each run is limited
-            // when Blot next sees it.
-            return (
-                try automation(
-                    try await perform(
-                        request(
-                            "POST", "agents/automations",
-                            body: configuration.automation(job, limited: false)))
-                ).id, false
-            )
-        }
+    /// Every run’s target carries the spend limit. A refusal is never retried without it.
+    func schedule(_ job: ComputerSchedule) async throws -> String {
+        try automation(
+            try await perform(request("POST", "agents/automations", body: configuration.automation(job)))
+        ).id
     }
 
     /// Schedules carrying this job’s metadata. OpenAI documents no filter
@@ -582,15 +591,8 @@ extension AgentsAPI {
 
     /// Replaces the whole target, as OpenAI documents, to carry the new previous result.
     func retarget(_ id: String, job: ComputerSchedule) async throws {
-        do {
-            _ = try await perform(
-                request("POST", "agents/automations/" + id, body: ["target": configuration.target(job)]))
-        } catch ComputerFailure.refused(400, _) {
-            _ = try await perform(
-                request(
-                    "POST", "agents/automations/" + id,
-                    body: ["target": configuration.target(job, limited: false)]))
-        }
+        _ = try await perform(
+            request("POST", "agents/automations/" + id, body: ["target": configuration.target(job)]))
     }
 
     /// OpenAI applies a session limit on a best-effort basis.
@@ -754,25 +756,27 @@ extension ComputerCenter {
     }
 
     /// Saves the job as sent, then sends it once. The first success came
-    /// before this: the result the person chose to repeat.
-    func start(_ draft: ScheduleDraft, time: ScheduleTime) async {
-        guard let store else { return }
+    /// before this: the result the person chose to repeat. Returns why OpenAI
+    /// refused, and then the draft stays open to change and send again.
+    @discardableResult func start(_ draft: ScheduleDraft, time: ScheduleTime) async -> String? {
+        guard let store else { return nil }
         guard let runner = runner(), let task = task(draft.task), canRepeat(task),
             let index = store.state.channels.firstIndex(where: { $0.id == draft.channel })
         else {
+            scheduling = nil
             store.issue = "That result can’t be repeated. Run it once more first."
-            return
+            return nil
         }
         var job = ComputerSchedule(
             prompt: task.prompt, time: time, baseline: task.answer, environment: task.environment)
         job.testServer = task.testServer
         store.state.channels[index].computerSchedules =
             (store.state.channels[index].computerSchedules ?? []) + [job]
-        scheduling = nil
         guard store.save() else {
             store.state.channels[index].computerSchedules?.removeAll { $0.id == job.id }
+            scheduling = nil
             store.issue = "Couldn’t save the job, so nothing was sent to OpenAI."
-            return
+            return nil
         }
         let permit = services.permit
         Task { await permit() }
@@ -780,8 +784,7 @@ extension ComputerCenter {
         do {
             let saved = try await runner.api.schedule(job)
             updateJob(id) {
-                $0.automation = saved.id
-                if !saved.limited { $0.unlimited = true }
+                $0.automation = saved
                 $0.creation = .confirmed
                 $0.checked = .now
             }
@@ -791,9 +794,56 @@ extension ComputerCenter {
                 store.state.channels[place.channel].computerSchedules?.remove(at: place.job)
                 store.save()
             }
-            store.issue = "OpenAI didn’t save the schedule. " + failure.message
+            if case .refused(400, _) = failure {
+                // The request may have been refused for its spend limit. It is never sent without one.
+                return
+                    "OpenAI refused this schedule, so no job was created. Blot sends every schedule with a spend limit on each run and never creates one without it. "
+                    + failure.message
+            }
+            return "OpenAI didn’t save the schedule, so no job was created. " + failure.message
         } catch {
             // The job stays saved as sent. Its status says the outcome is unknown.
+        }
+        scheduling = nil
+        return nil
+    }
+
+    /// Jobs whose channel another device deleted. The schedule is deleted at
+    /// OpenAI, or paused when that fails, and the job stays to say which.
+    func retire(_ ids: [UUID]) async {
+        for id in ids {
+            guard let job = job(id), let state = job.stranded, state != .deleted else { continue }
+            guard let automation = job.automation else {
+                // Never confirmed by OpenAI. An unknown creation keeps its own warning.
+                if job.creation != .sent { updateJob(id) { $0.stranded = .deleted } }
+                continue
+            }
+            guard let runner = runner() else {
+                updateJob(id) { $0.stranded = .running }
+                continue
+            }
+            // A run OpenAI already accepted outlives the schedule, so find it first.
+            if let page = try? await runner.api.invocations(automation) {
+                updateJob(id) { job in
+                    let audited = job.audited
+                    _ = job.merge(page.list, complete: page.complete, paused: true)
+                    job.audited = audited
+                }
+            }
+            adopt(id)
+            var end = ComputerSchedule.Stranded.running
+            do {
+                try await runner.api.unschedule(automation)
+                end = .deleted
+            } catch {
+                if state == .paused {
+                    end = .paused
+                } else if (try? await runner.api.hold(automation, paused: true)) != nil {
+                    end = .paused
+                }
+            }
+            updateJob(id) { $0.stranded = end }
+            if state == .pending { alert(.needsYou, job: id) }
         }
     }
 
@@ -871,7 +921,7 @@ extension ComputerCenter {
     /// can no longer reach, after the person was told it may still run.
     func deleteJob(_ id: UUID, force: Bool = false) async {
         guard let store, let job = job(id) else { return }
-        var gone = force || (job.automation == nil && job.creation != .sent)
+        var gone = force || job.stranded == .deleted || (job.automation == nil && job.creation != .sent)
         if !gone, let runner = runner(), let automation = job.automation {
             // A run OpenAI already accepted outlives the schedule, so find it first.
             if let page = try? await runner.api.invocations(automation) {
@@ -971,6 +1021,11 @@ extension ComputerCenter {
         else { return }
         checkingJobs.insert(id)
         defer { checkingJobs.remove(id) }
+        if job.stranded != nil {
+            // Only the deletion is left to settle.
+            await retire([id])
+            return
+        }
         guard let runner = runner() else {
             if job.automation != nil { updateJob(id) { $0.hold = .key } }
             return
