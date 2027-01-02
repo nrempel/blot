@@ -108,8 +108,7 @@ struct InferenceChecks {
                     assert(input.last?["type"] as? String == "function_call_output")
                     assert(input.last?["call_id"] as? String == "c1")
                     assert(readings.count == 1)
-                    assert(
-                        ISO8601DateFormatter().string(from: readings[0]) == input.last!["output"] as? String)
+                    assert(DeviceCall.clock(readings[0], in: .current) == input.last!["output"] as? String)
                 }
                 let feed = feed(
                     request,

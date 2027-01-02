@@ -298,6 +298,8 @@ final class Store: ObservableObject {
     @Published var loading = false
     let account: Account
     let tour: Bool
+    /// Calendar and Reminders. Replaced by fictional records in checks and Debug tours.
+    var deviceData: any DeviceDataSource = Store.systemDeviceData
     #if DEBUG
         private let testServer: FakeResponses?
         private let testFolderID: UUID?
@@ -500,6 +502,9 @@ final class Store: ObservableObject {
                 tour = true
                 archive = nil
                 state = .example
+                if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
+                    deviceData = StaticDeviceData.fictional
+                }
                 if ProcessInfo.processInfo.arguments.contains("--plan-limit-tour") {
                     // Synthetic pause for visual checks. No account or request exists.
                     state.planPause = .limit
@@ -3520,13 +3525,94 @@ final class Store: ObservableObject {
         save()
     }
 
+    private var deviceTour: Bool {
+        #if DEBUG
+            return tour && ProcessInfo.processInfo.arguments.contains("--device-data-tour")
+        #else
+            return false
+        #endif
+    }
+
+    /// Calendars or lists offered on the consent card. This is the only place
+    /// that may show the iOS permission prompt.
+    func deviceContainers(_ kind: DeviceDataKind) async throws -> [DeviceContainer] {
+        do {
+            return try await deviceData.containers(kind, asking: true)
+                .sorted { ($0.title, $0.account) < ($1.title, $1.account) }
+        } catch is DeviceDataProblem {
+            throw Problem(
+                "Allow Full Access for Blot in Settings under Privacy & Security → " + kind.name
+                    + ". Blot only reads.")
+        }
+    }
+
+    /// Save the person's choice for the open channel. An empty choice turns the kind off.
+    @discardableResult
+    func setDeviceData(_ kind: DeviceDataKind, containers: [String], owner: UUID?) -> Bool {
+        guard canChangeDraft || deviceTour, state.owner == owner, channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == channel.id })
+        else { return false }
+        var next = state
+        var grant = next.channels[index].deviceData ?? DeviceDataGrant()
+        grant.set(containers, for: kind)
+        next.channels[index].deviceData = grant.isEmpty ? nil : grant
+        guard checkpointState(next) else {
+            scheduleSave()
+            issue = "Couldn’t save this choice. Nothing was read."
+            return false
+        }
+        state = next
+        return true
+    }
+
+    /// Change a worker that is no longer running, such as one waiting for consent.
+    private func edit(_ route: WorkerRoute, _ worker: Worker, _ change: (inout Worker) -> Void) -> Bool {
+        guard let index = state.channels.firstIndex(where: { $0.id == route.channel }),
+            let turn = state.channels[index].turns.firstIndex(where: { $0.id == route.turn }),
+            let position = state.channels[index].turns[turn].workers.firstIndex(of: worker)
+        else { return false }
+        change(&state.channels[index].turns[turn].workers[position])
+        return true
+    }
+
+    /// The person answered the consent card. Nothing is read here: the waiting
+    /// request becomes retryable and the retry review opens.
+    func allowDeviceData(
+        _ route: WorkerRoute, worker: Worker, containers: [String], owner: UUID?, now: Date = .now
+    ) {
+        guard !containers.isEmpty, route.channel == channel.id, route.resolve(in: channel) == worker,
+            worker.phase == .blocked, let query = worker.pendingTool?.query,
+            setDeviceData(query.kind, containers: containers, owner: owner)
+        else { return }
+        #if DEBUG
+            if tour {
+                Task { await finishDeviceExample(route, worker, query: query, now: now) }
+                return
+            }
+        #endif
+        guard
+            edit(
+                route, worker,
+                {
+                    $0.pendingTool = nil
+                    $0.retryable = true
+                    $0.updated = now
+                    $0.note =
+                        query.kind.name
+                        + " is on for this channel. Nothing was read yet. Review a retry to ask again."
+                })
+        else { return }
+        if !save() { scheduleSave() }
+        if let updated = route.resolve(in: channel) { reviewRetry(updated, in: route.turn) }
+    }
+
     func prepareDeviceReply(
         _ route: WorkerRoute, worker: Worker, owner: UUID?, now: Date = .now
     ) throws {
         guard canChangeDraft, !away, state.owner == owner, channel.archived != true,
             let index = state.channels.firstIndex(where: { $0.id == route.channel }),
             route.resolve(in: channel) == worker, worker.phase == .blocked,
-            let tool = worker.pendingTool,
+            let tool = worker.pendingTool, tool.query == nil,
             worker.currentReading == nil || worker.currentReading?.followUpStarted != nil,
             channel.reply(to: worker.id).isEmpty,
             let turn = channel.turns.firstIndex(where: { $0.id == route.turn }),
@@ -4320,6 +4406,13 @@ final class Store: ObservableObject {
                     guard let self else { throw CancellationError() }
                     try Task.checkCancellation()
                     try check()
+                    // Turning Calendar or Reminders off also holds a result already read.
+                    let home = self.state.channels.first { $0.id == next.id }
+                    let held = home?.liveTurns.lazy.flatMap(\.workers).first { $0.id == worker.id }
+                    if let kind = held?.currentReading?.data?.kind, home?.deviceData?.allowed(kind) == nil {
+                        throw Problem(
+                            kind.name + " was turned off for this channel. Blot did not send what it read.")
+                    }
                     var sending = self.state
                     guard
                         sending.update(
@@ -4423,6 +4516,50 @@ final class Store: ObservableObject {
                             }
                             return calculation
                         },
+                        readData: { query, date in
+                            try Task.checkCancellation()
+                            guard !self.away else {
+                                throw Problem(
+                                    "ChatGPT requested " + query.kind.name
+                                        + " while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
+                                    recovery: .toolNeedsForeground)
+                            }
+                            try check()
+                            // Consent is checked here, outside the model, and again after the read.
+                            @MainActor func allowed() -> [String]? {
+                                guard let current = self.state.channels.first(where: { $0.id == next.id }),
+                                    current.archived != true
+                                else { return nil }
+                                return current.deviceData?.allowed(query.kind)
+                            }
+                            guard let chosen = allowed() else { throw PendingDeviceTool.data(query) }
+                            let reading: DeviceDataReading
+                            do {
+                                reading = try await DeviceDataReader.read(
+                                    query, allowed: chosen, from: self.deviceData, now: date)
+                            } catch is DeviceDataProblem {
+                                throw PendingDeviceTool.data(query)
+                            }
+                            try Task.checkCancellation()
+                            guard !self.away, allowed() == chosen else { throw PendingDeviceTool.data(query) }
+                            try check()
+                            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+                            guard
+                                self.state.update(
+                                    worker.id, generation: worker.generation,
+                                    { current in
+                                        current.recordTool(date, data: reading.receipt)
+                                        if let index = current.readings?.indices.last {
+                                            current.readings?[index].followUpWithheld = true
+                                        }
+                                    })
+                            else { throw CancellationError() }
+                            guard self.save() else {
+                                throw Problem(
+                                    "Couldn’t save the tool result. No follow-up request was sent.")
+                            }
+                            return reading
+                        },
                         deliver: { text in
                             change { $0.appendStreamText(text) }
                         })
@@ -4446,9 +4583,15 @@ final class Store: ObservableObject {
                     if let pending = error as? PendingDeviceTool {
                         $0.pendingTool = pending
                         $0.retryable = true
-                        let name = pending == .clock ? "device clock" : "calculator"
+                        if let query = pending.query {
+                            $0.retryable = false
+                            $0.note =
+                                "ChatGPT asked to read " + query.kind.name
+                                + ". Nothing was read. Choose what this channel may read."
+                            return
+                        }
                         $0.note =
-                            "ChatGPT requested the " + name
+                            "ChatGPT requested the " + pending.name
                             + " while you were away. Open the thread to prepare a reply."
                         return
                     }
@@ -4558,6 +4701,22 @@ final class Store: ObservableObject {
                     ])
             ]
             var result = Workspace()
+            if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
+                let question = "What’s on my week?"
+                let start = Date(timeIntervalSince1970: 1_790_000_000)
+                var waiting = Worker(
+                    title: "Week ahead", instructions: [question], phase: .blocked,
+                    note:
+                        "ChatGPT asked to read Calendar. Nothing was read. Choose what this channel may read."
+                )
+                waiting.pendingTool = .data(
+                    .events(start: start, end: start + 7 * 86400, capped: false, calendars: nil))
+                personal.turns.append(Turn(prompt: question, workers: [waiting]))
+                personal.unread = false
+                result.channels += [personal]
+                result.open(personal.id)
+                return result
+            }
             result.channels += [studio, personal, Channel(name: "Travel", draft: "Book the early train")]
             if ProcessInfo.processInfo.arguments.contains("--review-updates") {
                 result.update(review.id, generation: review.generation) {
@@ -4645,6 +4804,27 @@ final class Store: ObservableObject {
     }
 
     extension Store {
+        /// Fictional Debug tour only. Reads the seeded records through the real
+        /// reader and shows its receipt. No model request is made.
+        func finishDeviceExample(
+            _ route: WorkerRoute, _ worker: Worker, query: DeviceDataQuery, now: Date
+        ) async {
+            guard let allowed = channel.deviceData?.allowed(query.kind),
+                let reading = try? await DeviceDataReader.read(
+                    query, allowed: allowed, from: deviceData, now: now)
+            else { return }
+            _ = edit(route, worker) {
+                $0.pendingTool = nil
+                $0.recordTool(now, data: reading.receipt)
+                $0.completeToolResponse()
+                $0.phase = .finished
+                $0.note = "Fictional example"
+                $0.answer =
+                    "Fictional example. You have " + reading.receipt.summary
+                    + ". The harbour shorebird survey at North pier is the first one."
+            }
+        }
+
         private func streamExample(_ worker: Worker) {
             jobs[worker.id] = Task {
                 for line in 1...240 {
@@ -5029,6 +5209,15 @@ final class Store: ObservableObject {
                 }
             #endif
             return result
+        }
+    }
+#endif
+
+#if !os(iOS)
+    extension Store {
+        /// Portable builds have no EventKit. Checks inject their own records.
+        static var systemDeviceData: any DeviceDataSource {
+            StaticDeviceData(denied: [.calendar, .reminders])
         }
     }
 #endif
