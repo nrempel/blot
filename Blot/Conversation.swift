@@ -188,6 +188,7 @@ struct Conversation: View {
     /// Reviews the store raises by itself go through the router too, so they wait their turn.
     private var presentations: some View {
         conversationNavigation
+            .computerSetup(store.computers, router: router)
             .sheet(
                 item: Binding(get: { router.sheet }, set: { if $0 == nil { closeSheet() } }),
                 onDismiss: finishSheet
@@ -261,6 +262,7 @@ struct Conversation: View {
 
     private func closeSheet() {
         switch router.sheet {
+        case .computer: store.computers?.setup = nil
         case .draftReview: store.dismissDraftReview()
         case .replyReview: store.dismissReview()
         default: break
@@ -312,6 +314,8 @@ struct Conversation: View {
         case .brief(let item): ChannelBrief(destination: $destination, reminderItem: item).id(channel.id)
         case .briefEntry(let entry):
             BriefEditor(channelID: entry.channel, item: entry.item, draft: entry.draft)
+        case .computer(let setup):
+            if let computers = store.computers { ComputerSetupSheet(computers: computers, setup: setup) }
         case .channels:
             Channels(needs: $channelsNeeds, selection: $attentionTarget, pageDestination: $pageDestination)
                 .id(channelsPresentation)
@@ -1015,7 +1019,9 @@ struct Conversation: View {
         let running = latest?.workers.contains { $0.phase == .running } == true
         return Group {
             ScrollView {
-                if channel.turns.isEmpty && (channel.writes ?? []).isEmpty {
+                if channel.turns.isEmpty && (channel.writes ?? []).isEmpty
+                    && channel.computerTasks?.isEmpty != false
+                {
                     TimelineView(.everyMinute) { time in
                         opening(at: time.date)
                     }.padding(.vertical, 16).id(channel.id)
@@ -1070,6 +1076,7 @@ struct Conversation: View {
                             focused = true
                         }, reviewLocal: reviewComposerProposal
                     ).equatable()
+                    ComputerTasks(channel: channel).padding(.horizontal, 20).padding(.bottom, 16)
                 }
             }
             .accessibilityIdentifier("conversation-transcript")
