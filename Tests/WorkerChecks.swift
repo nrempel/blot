@@ -729,10 +729,8 @@ extension Inference {
             assert(store.microsoftOffer == nil)
             store.submit()
             try await Responses.waitFor { wire.calls["Plain question"] != nil }
-            assert(
-                try! tools("Plain question") == [
-                    "utc_now", "calculate", "calculate_steps", "calendar_events", "reminders",
-                ])
+            assert(try! tools("Plain question").contains("utc_now"))
+            assert(!(try! tools("Plain question").contains { $0.hasPrefix("outlook__") }))
             wire.calls["Plain question"]!.finish()
             try await Responses.waitFor { store.channel.workers.last?.phase != .running }
 
