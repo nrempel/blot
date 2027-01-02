@@ -72,8 +72,9 @@ extension GitHubEvidenceSource {
 
 struct PublicGitHubSource: GitHubEvidenceSource {
     typealias Read = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    static let scope = "github-public"
     let accountScope = "Public GitHub (no account)"
-    let scopeID = "github-public"
+    let scopeID = Self.scope
     var read: Read = { try await NoRedirect.session.data(for: $0) }
 
     func readCommits(repo: String, window: DateInterval, after first: [Evidence]) async throws

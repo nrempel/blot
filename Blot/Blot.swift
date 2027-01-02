@@ -7,19 +7,21 @@ import UniformTypeIdentifiers
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = IntentCoordinator.shared.hub
+    @StateObject private var github = GitHubConnections.app()
+    @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
     var body: some Scene {
         let workspace = hub
+        let connections = github
         return WindowGroup {
             let store = hub.current
             Group {
                 if store.historyAvailable {
                     Conversation().id(store.account.slot)
-                        .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
-                            .primary
-                        )
+                        .environmentObject(hub).environmentObject(store).environmentObject(reminders)
+                        .environmentObject(github).tint(.primary)
                         .preferredColorScheme(
                             store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
                                 ? .dark : nil
@@ -43,6 +45,9 @@ struct BlotApp: App {
                         .onChange(of: store.state.selected) { _, _ in
                             if phase == .active { store.checkOnReturn() }
                         }
+                        .onChange(of: GitHubConnections.scope(store), initial: true) { _, _ in
+                            github.follow(store)
+                        }
                         .onReceive(
                             NotificationCenter.default.publisher(
                                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
@@ -52,9 +57,14 @@ struct BlotApp: App {
                         }
                         .onChange(of: phase, initial: true) { _, value in
                             if value == .active {
+                                // Retry an unreadable list or an unfinished disconnect after unlock.
+                                github.reload()
+                                github.tidy()
+                                github.follow(store)
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
+                                if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }
                                 presented = true
                             }
@@ -70,9 +80,10 @@ struct BlotApp: App {
                 }
             }
             .modifier(IntentScene(store: store))
+            .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
-            await PublicRefresh.run(workspace)
+            await PublicRefresh.run(workspace, github: connections)
         }
     }
 }
@@ -152,9 +163,11 @@ private struct IntentScene: ViewModifier {
         } catch { store.issue = error.localizedDescription }
     }
 
-    static func run(_ workspace: WorkspaceHub) async {
+    static func run(_ workspace: WorkspaceHub, github: GitHubConnections) async {
         let store = workspace.current
         guard store.historyAvailable else { return }
+        // A cold background wake has no view yet. Bound channels must still be skipped.
+        github.follow(store)
         defer { if workspace.current === store { schedule(store) } }
         await store.refreshPublicHistory(available: {
             workspace.current === store && UIApplication.shared.isProtectedDataAvailable
@@ -189,6 +202,7 @@ private struct HistoryRecovery: View {
 
 struct Conversation: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @ObservedObject private var intents = IntentCoordinator.shared
@@ -214,6 +228,7 @@ struct Conversation: View {
     @State private var answerCapture: AnswerCapture?
     @State private var planReview: FollowUpReview?
     @State private var timing: CheckTiming?
+    @State private var checkRefusal: Store.TimingOffer?
     @State private var questionReview: PublicQuestion?
     @State private var addingToCheck: SavedQuestionChoice?
     @State private var separateQuestions = [QuestionAddition]()
@@ -630,7 +645,7 @@ struct Conversation: View {
             .sheet(item: $recurringReview) { proposal in
                 ReminderSheet(
                     id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
-                    previewOnly: false, proposal: proposal)
+                    previewOnly: store.tour, proposal: proposal)
             }
             .sheet(item: $reminderRequest) { request in
                 ReminderSheet(
@@ -1449,7 +1464,8 @@ struct Conversation: View {
     }
 
     private var composer: some View {
-        let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
+        let proposal =
+            declined[channel.id] == nil && github.account(for: channel.id) == nil ? store.publicQuestion : nil
         let request = store.formatRequest()
         let format = request == skippedFormat ? nil : request
         let additions = store.questionAdditions
@@ -1457,8 +1473,8 @@ struct Conversation: View {
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
-        let reminder = store.recurringRevisit
-        let schedule = channel.timingProposal()
+        let reminder = store.recurringRevisit ?? store.tourRoutine
+        let schedule = store.timingOffer(channel.timingProposal())
         let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
         let plan = channel.followUpReview
@@ -1486,7 +1502,10 @@ struct Conversation: View {
                 )
             }
             if let schedule {
-                if case .once = schedule.action {
+                if case .unavailable = schedule {
+                    return ("calendar.badge.exclamationmark", "See why this check can’t run here")
+                }
+                if case .once = schedule.proposal.action {
                     return ("calendar.badge.clock", "Review one-time public check")
                 }
                 return ("calendar.badge.clock", "Review automatic checks")
@@ -1857,9 +1876,13 @@ struct Conversation: View {
                     } else if let proposal = reminder {
                         focused = false
                         recurringReview = proposal
-                    } else if let proposal = schedule {
+                    } else if let offer = schedule {
                         focused = false
-                        timing = proposal
+                        switch offer {
+                        case .review(let proposal): timing = proposal
+                        // Explain it here. The draft is never sent to ChatGPT as a question.
+                        case .unavailable: checkRefusal = offer
+                        }
                     } else if let proposal {
                         focused = false
                         questionReview = proposal
@@ -1898,6 +1921,23 @@ struct Conversation: View {
                     Text(
                         verbatim: store.canInvestigate(review)
                             ? review.investigationExplanation : review.explanation)
+                }
+                .alert(
+                    "This check can’t run here",
+                    isPresented: Binding(
+                        get: { checkRefusal != nil }, set: { if !$0 { checkRefusal = nil } }
+                    ), presenting: checkRefusal
+                ) { offer in
+                    Button("Change source or dates") {
+                        // Keep the unchecked dates of the refused check, however old.
+                        freshRepo = offer.continuing
+                        reviewSource = true
+                    }
+                    Button("Dismiss check", role: .cancel) {}
+                } message: { offer in
+                    if case .unavailable(_, let reason) = offer {
+                        Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
+                    }
                 }
                 .alert(
                     timing?.prompt ?? "Automatic checks",

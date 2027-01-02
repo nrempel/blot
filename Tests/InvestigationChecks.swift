@@ -178,6 +178,7 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await keepArchivedCitations()
             try await emptyAndUnavailable()
             try await connectedSource()
+            try await privateBindingBlocksAnonymousReads()
         }
         print(
             "Read-only GitHub worker, cited synthesis, steering, channel return and targeted recovery passed")
@@ -709,6 +710,41 @@ private struct ConnectedInvestigationGitHub: GitHubEvidenceSource {
             try await store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
                 .value
             assert(route.resolve(in: store.channel)?.phase == .finished)
+        }
+    }
+
+    private static func privateBindingBlocksAnonymousReads() async throws {
+        try await fixture { store, question, _ in
+            let channel = store.channel.id
+            var bound = true
+            store.usesPrivateGitHub = { $0 == channel && bound }
+            let github = InvestigationGitHub(1, held: true)
+            let source = PublicGitHubSource(read: { try await github.read($0) })
+            let model = InvestigationModel()
+            assert(!store.canInvestigate(question))
+            do {
+                _ = try store.investigate(question, source: source, synthesis: model.stream)
+                assertionFailure("A bound channel must not start an anonymous investigation")
+            } catch is Problem {}
+            assert(store.publicQuestion?.question == question.question && store.channel.turns.isEmpty)
+
+            bound = false
+            let task = try store.investigate(question, source: source, synthesis: model.stream)
+            let route = route(store.channel)
+            await github.waitForRead()
+            bound = true
+            await github.release()
+            await task.value
+
+            let partial = route.resolve(in: store.channel)!
+            assert(partial.phase == .partial && partial.investigation?.failedPart == .pullRequests)
+            assert(store.investigationRecovery(partial) == nil)
+            do {
+                _ = try store.retryInvestigation(partial, at: route, source: source, synthesis: model.stream)
+                assertionFailure("A bound channel must not retry an anonymous investigation read")
+            } catch is Problem {}
+            let calls = await github.calls
+            assert(calls.count == 1 && model.inputs.count == 1)
         }
     }
 }
