@@ -5,7 +5,7 @@ import Foundation
 #endif
 
 /// An in-process resource server and authorization server. Fictional.
-private final class AuthWorld: @unchecked Sendable {
+final class AuthWorld: @unchecked Sendable {
     typealias Object = [String: Any]
     static let endpoint = URL(string: "https://mcp.example.com/mcp")!
     static let issuer = "https://login.example.com/tenant"
@@ -222,7 +222,7 @@ private final class AuthWorld: @unchecked Sendable {
     }
 }
 
-private final class MemoryVault: OAuthVault {
+final class MemoryVault: OAuthVault {
     var items = [String: Data]()
     func read(_ key: String) throws -> Data? { items[key] }
     func write(_ key: String, _ value: Data) throws { items[key] = value }

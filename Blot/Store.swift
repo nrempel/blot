@@ -2297,6 +2297,7 @@ final class Store: ObservableObject {
                 return result
             }
             if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }
+            if ProcessInfo.processInfo.arguments.contains("--handoff-tour") { return .handoffExample }
             if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
                 var plan = Workspace()
                 plan.channels[0].draft = "Where do these plans overlap?"

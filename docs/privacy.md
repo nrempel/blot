@@ -190,6 +190,12 @@ A local notification says only that a computer task needs you or is ready. It ca
 
 Not verified against OpenAI. No live session has been run.
 
+### Connected servers in computer tasks
+
+Off until you turn on **Use in background jobs** for one account under **Your servers**, review what it does and sign in again in the browser. That second sign-in is sent to OpenAI and stored in a vault in your own OpenAI API project. OpenAI refreshes it and uses it to connect to that server. The sign-in already on your iPhone is not sent. Blot keeps a copy of what it handed over in this iPhone’s Keychain, only to ask the server to revoke it.
+
+A task reads from that server only if you choose it for that task. OpenAI then connects to the server directly, may call the read-only tools you saw listed, and gives what they return to the model. Blot does not see those calls. Turning the switch off, disconnecting the account or deleting your API key deletes the vault. A task that is already running keeps its access until it ends. This has not been checked against OpenAI’s live service.
+
 ## Result alerts
 
 **Alert me to changes** is a separate, persistent choice for one channel with automatic public checks enabled across the workspace. The optional title phrase stays in the protected workspace. Blot compares it locally and sends neither the rule nor the phrase to GitHub or OpenAI. After a complete matching check outside the open channel, iOS can display “New changes are ready to review in Blot.” The notification contains random identifiers for the check and alert rule. It contains no titles, repository, channel or account details.

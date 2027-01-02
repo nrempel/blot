@@ -548,6 +548,76 @@ final class BlotUITests: XCTestCase {
         snap("off")
     }
 
+    @MainActor func testCodingHandoff() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--handoff-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        let start = app.buttons["handoff-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !start.isHittable { app.swipeUp() }
+        start.tap()
+        let task = app.descendants(matching: .any).matching(identifier: "handoff-task").firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["example-studio/checkout"].exists)
+        XCTAssertTrue(app.staticTexts["GitHub Copilot cloud agent"].exists)
+        // An empty task is refused before anything is proposed.
+        app.buttons["handoff-review"].tap()
+        XCTAssertTrue(app.staticTexts["handoff-problem"].waitForExistence(timeout: 5))
+        task.tap()
+        task.typeText("Restore the one-tap trial label.")
+        snap("handoff-compose")
+        app.buttons["handoff-review"].tap()
+
+        // The card shows the exact destination, branch, account and task. Nothing has been sent.
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertEqual(approve.label, "Hand off")
+        XCTAssertTrue(app.staticTexts["write-status"].firstMatch.label.contains("Nothing has been sent"))
+        let card = app.descendants(matching: .any).matching(identifier: "write-review").firstMatch
+        for text in [
+            "GitHub Copilot cloud agent", "example-studio/checkout", "main", "finn-example on GitHub",
+            "Restore the one-tap trial label.", "Blot merges nothing",
+        ] {
+            XCTAssertTrue(
+                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
+                text)
+        }
+        snap("handoff-review")
+        approve.tap()
+
+        // Sent is Working. Ready appears only with the pull request as evidence.
+        let status = app.descendants(matching: .any).matching(identifier: "handoff-status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertTrue(status.label.contains("Working"))
+        let ready = NSPredicate(format: "label CONTAINS 'Ready'")
+        wait(for: [expectation(for: ready, evaluatedWith: status)], timeout: 20)
+        XCTAssertTrue(
+            app.staticTexts["handoff-evidence"].firstMatch.label.contains("No pull request exists"))
+        XCTAssertFalse(app.buttons["handoff-check"].exists)
+        snap("handoff-ready")
+    }
+
+    @MainActor func testCodingHandoffIsOffWithoutConnection() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--handoff-tour", "--write-off", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        let options = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "Channel options")
+        ).firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        for _ in 0..<4 { app.swipeUp() }
+        XCTAssertFalse(app.buttons["handoff-start"].exists)
+    }
+
     /// The fictional demo syncs to memory only. Not part of the screenshot tour.
     @MainActor func testOptionalSyncStartsOffAndKeepsHistory() {
         continueAfterFailure = false
