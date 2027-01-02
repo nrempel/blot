@@ -17,6 +17,9 @@ struct Workspace: Codable {
     var planEligibilityDenied: Bool?
     var requestPause: PlanPause? { planEligibilityDenied == true ? .ineligible : planPause }
     var preferredModel: String?
+    /// Opt-in: hand unfinished backgrounded tasks to OpenAI when iOS is about to stop them.
+    var alwaysKeepGoing: Bool?
+    var keepGoingAutomatically: Bool { alwaysKeepGoing == true }
     var channels: [Channel]
     var selected: UUID
 
@@ -1279,6 +1282,8 @@ struct Worker: Codable, Identifiable, Equatable {
     var requestEffort: ReasoningEffort?
     var effortUnsupported: Bool?
     var autoModelFallback: Bool?
+    /// Hosted task that took over this worker when handed off to OpenAI.
+    var handoffTask: UUID?
     var currentReading: ToolReading? {
         guard let last = readings?.last, last.instruction == instructions.count - 1 else { return nil }
         return last
@@ -1362,10 +1367,19 @@ struct Worker: Codable, Identifiable, Equatable {
 
     var canRetry: Bool {
         guard investigation == nil, !isWebSearch, validReferences, !instructions.isEmpty,
-            repo == nil || !coverage.isEmpty
+            repo == nil || !coverage.isEmpty, handoffTask == nil
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
+
+    /// Only plain-text tasks without local attachments, passages, or repo context can be handed off.
+    func canHandOffToOpenAI(allowPaused: Bool) -> Bool {
+        let phaseOK = phase == .running || (allowPaused && phase == .paused)
+        return phaseOK && handoffTask == nil && passage == nil && reference == nil
+            && (additionalReferences?.isEmpty ?? true) && repo == nil && pendingTool == nil
+    }
+
+    var canHandOffToOpenAI: Bool { canHandOffToOpenAI(allowPaused: false) }
 
     mutating func recordResponseStart(_ date: Date) {
         if let reading = currentReading, let index = readings?.indices.last {
@@ -2405,6 +2419,7 @@ extension Worker {
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
+    private(set) var computerTask = false
     private(set) var proactiveKind: ScheduledProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
@@ -2443,6 +2458,13 @@ struct ReminderTap: Equatable, Sendable {
             scheduled = false
             self.attempt = rule
             publicCheck = true
+        } else if identifier.hasPrefix("computer."),
+            let task = UUID(uuidString: String(identifier.dropFirst(9)))
+        {
+            id = task
+            scheduled = false
+            self.attempt = nil
+            computerTask = true
         } else if let turn = ResultAlert.Notice.target(identifier) {
             id = turn
             scheduled = false
@@ -2493,8 +2515,15 @@ extension Workspace {
             if channel.turns.contains(where: { $0.id == id }) {
                 return .request(channel: channel.id)
             }
+            if channel.computerTasks?.contains(where: { $0.id == id }) == true {
+                return .request(channel: channel.id)
+            }
         }
         return .unavailable
+    }
+
+    func computerDestination(_ taskID: UUID) -> UUID? {
+        channels.first { $0.computerTasks?.contains { $0.id == taskID } == true }?.id
     }
 }
 

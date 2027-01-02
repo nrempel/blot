@@ -43,7 +43,7 @@
 | Authorization | Who pays | What it powers |
 | --- | --- | --- |
 | **Sign in with ChatGPT** *(required)* | Your eligible ChatGPT plan | Ordinary chat, the on-phone agent loop, local tools, phone-side MCP and GitHub connectors, Siri and Shortcuts. |
-| **OpenAI API key** *(optional, in progress)* | Your own OpenAI API account *(Pro and Business include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits))* | The agent’s own hosted VM and browser, jobs that run with the phone off and scheduled jobs — **in progress**. |
+| **OpenAI API key** *(optional, in progress)* | Your own OpenAI API account *(Pro and Business include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits))* | The agent’s own hosted VM and browser, opt-in per-task **Keep going when I close Blot** (and optional **Always keep going** on iOS background expiration), and scheduled jobs *(in progress)*. |
 
 Chat never switches to the API key silently, and keys and tokens stay in the iPhone Keychain.
 

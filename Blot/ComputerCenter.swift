@@ -15,12 +15,21 @@ struct ComputerNotice: Equatable, Sendable {
     }
 }
 
-/// A request waiting for the optional key. Nothing is sent until the user
-/// connects and confirms.
+/// A request waiting for the optional key or per-task consent. Nothing is sent
+/// until the user connects and confirms.
 struct ComputerSetup: Identifiable, Equatable {
+    enum Mode: Equatable {
+        case computer
+        case keepGoingNew
+        case keepGoingHandoff(turn: UUID, worker: UUID)
+    }
     let id = UUID()
     let prompt: String
     let channel: UUID
+    var mode: Mode = .computer
+    var transcript: String? = nil
+
+    var isKeepGoing: Bool { mode != .computer }
 }
 
 /// Owns hosted computer work for one local account. Chat never reads the
@@ -50,13 +59,20 @@ struct ComputerSetup: Identifiable, Equatable {
     private var loaded = false
     private var following = [UUID: Task<Void, Never>]()
     private var creating = [UUID: Task<Void, Never>]()
+    private var handingOff = Set<UUID>()
+    private var handoffTargets = [UUID: UUID]()
     private var active = true
 
     var testServer: Bool { services.configuration.testServer }
+    var hasSavedKey: Bool {
+        if !loaded { load() }
+        return connected
+    }
 
     init(store: Store, services: Services) {
         self.store = store
         self.services = services
+        load()
     }
 
     func load() {
@@ -159,6 +175,67 @@ struct ComputerSetup: Identifiable, Equatable {
         setup = ComputerSetup(prompt: text, channel: channel)
     }
 
+    /// Opt-in per-task handoff for a new task. Hidden and ignored without a saved API key.
+    func requestKeepGoing(_ prompt: String, in channel: UUID) {
+        guard let store, hasSavedKey else { return }
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            store.issue = "Write a task first."
+            return
+        }
+        setup = ComputerSetup(
+            prompt: text, channel: channel, mode: .keepGoingNew,
+            transcript: channelTranscript(for: channel))
+    }
+
+    /// Opt-in per-task handoff for a running local worker. Hidden and ignored without a saved API key.
+    func requestHandoff(worker workerID: UUID, in channel: UUID) {
+        guard let store, hasSavedKey else { return }
+        guard let channelItem = store.state.channels.first(where: { $0.id == channel }) else { return }
+        for turn in channelItem.turns {
+            if let worker = turn.workers.first(where: { $0.id == workerID }),
+                worker.canHandOffToOpenAI
+            {
+                let prompt = worker.instructions.joined(separator: "\n\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let taskText = prompt.isEmpty ? turn.prompt : prompt
+                guard !taskText.isEmpty else { return }
+                setup = ComputerSetup(
+                    prompt: taskText, channel: channel,
+                    mode: .keepGoingHandoff(turn: turn.id, worker: worker.id),
+                    transcript: channelTranscript(for: channel, partialAnswer: worker.answer))
+                return
+            }
+        }
+    }
+
+    private func channelTranscript(for channelID: UUID, partialAnswer: String? = nil) -> String? {
+        guard let store, let channel = store.state.channels.first(where: { $0.id == channelID }) else {
+            return nil
+        }
+        var lines = [String]()
+        for turn in channel.turns.suffix(8) {
+            let ask = turn.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !ask.isEmpty { lines.append("User: " + ask) }
+            for worker in turn.workers {
+                let reply = worker.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !reply.isEmpty { lines.append("Assistant: " + reply) }
+            }
+        }
+        if let partial = partialAnswer?.trimmingCharacters(in: .whitespacesAndNewlines), !partial.isEmpty,
+            lines.last != "Assistant: " + partial
+        {
+            lines.append("Partial progress: " + partial)
+        }
+        guard !lines.isEmpty else { return nil }
+        return String(lines.joined(separator: "\n\n").prefix(6000))
+    }
+
+    private func combinedInput(prompt: String, transcript: String?) -> String? {
+        guard let transcript, !transcript.isEmpty else { return nil }
+        return "Transcript so far:\n\n\(transcript)\n\nTask:\n\(prompt)"
+    }
+
     /// One cheap authenticated read. The key is saved only after OpenAI accepts it.
     func connect(_ entered: String) async -> String? {
         let candidate = entered.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -214,6 +291,7 @@ struct ComputerSetup: Identifiable, Equatable {
         identity = nil
         connected = false
         loaded = true
+        store?.setAlwaysKeepGoing(false)
         for task in openTasks {
             _ = update(task.id) {
                 // Finished work keeps its final status and evidence. Only its owed deletion is named.
@@ -245,15 +323,31 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     /// Saves the task as sent, then sends it once.
-    func start(_ pending: ComputerSetup, connections: [ComputerConnection] = []) {
+    func start(
+        _ pending: ComputerSetup, includeTranscript: Bool = false, connections: [ComputerConnection] = []
+    ) {
         guard let store else { return }
         // A second tap on the same sheet must not start a second session.
         guard setup?.id == pending.id else { return }
+        let sentTranscript = pending.isKeepGoing && includeTranscript && pending.transcript != nil
+        let input =
+            sentTranscript ? combinedInput(prompt: pending.prompt, transcript: pending.transcript) : nil
+        if case .keepGoingHandoff(_, let workerID) = pending.mode {
+            setup = nil
+            Task { [weak self] in
+                _ = await self?.handoffWorker(
+                    workerID, in: pending.channel, prompt: pending.prompt, input: input,
+                    sentTranscript: sentTranscript)
+            }
+            return
+        }
         guard let runner = runner(), !store.usesFictionalIntentWorkspace || testServer,
             let index = store.state.channels.firstIndex(where: { $0.id == pending.channel })
         else { return }
         var made = ComputerTask(
-            prompt: pending.prompt, environment: services.configuration.environment, testServer: testServer)
+            prompt: pending.prompt, environment: services.configuration.environment,
+            testServer: testServer, kind: pending.isKeepGoing ? .keepGoing : .computer,
+            sentTranscript: sentTranscript)
         if !connections.isEmpty { made.connections = connections }
         let task = made
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
@@ -270,7 +364,7 @@ struct ComputerSetup: Identifiable, Equatable {
             return
         }
         let id = task.id
-        let create = Task { _ = await runner.create(id) }
+        let create = Task { _ = await runner.create(id, input: input) }
         creating[id] = create
         following[id] = Task { [weak self] in
             await create.value
@@ -278,6 +372,110 @@ struct ComputerSetup: Identifiable, Equatable {
             if self?.task(id)?.stopRequested != true { await runner.follow(id) }
             self?.following[id] = nil
         }
+    }
+
+    /// Stops a running local worker first, waits for confirmed hosted session creation,
+    /// then marks the hosted task active. Restores the local worker as Paused on failure
+    /// without creating a duplicate remote run.
+    @discardableResult
+    func handoffWorker(
+        _ workerID: UUID, in channelID: UUID, prompt: String? = nil, input: String? = nil,
+        sentTranscript: Bool = false, allowPaused: Bool = false
+    ) async -> Bool {
+        guard let store, let runner = runner(), !store.usesFictionalIntentWorkspace || testServer else {
+            return false
+        }
+        // Never automatically or manually fall back on a ChatGPT plan pause or limit.
+        guard store.state.requestPause == nil else { return false }
+        guard !handingOff.contains(workerID) else { return false }
+        guard let channelIndex = store.state.channels.firstIndex(where: { $0.id == channelID }) else {
+            return false
+        }
+        var foundTurn: UUID?
+        var foundGeneration: UUID?
+        var foundPrompt: String?
+        for turn in store.state.channels[channelIndex].turns {
+            if let worker = turn.workers.first(where: { $0.id == workerID }),
+                worker.canHandOffToOpenAI(allowPaused: allowPaused)
+            {
+                foundTurn = turn.id
+                foundGeneration = worker.generation
+                let joined = worker.instructions.joined(separator: "\n\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                foundPrompt = prompt ?? (joined.isEmpty ? turn.prompt : joined)
+                break
+            }
+        }
+        guard let turnID = foundTurn, let workerGeneration = foundGeneration,
+            let taskPrompt = foundPrompt, !taskPrompt.isEmpty
+        else { return false }
+        handingOff.insert(workerID)
+        defer { handingOff.remove(workerID) }
+
+        // 1. Stop the local stream first.
+        store.stopWorkerForHandoff(workerID)
+
+        // 2. Persist the hosted task before sending, then wait for confirmed creation.
+        let task = ComputerTask(
+            prompt: taskPrompt, environment: services.configuration.environment, testServer: testServer,
+            kind: .keepGoing, handoffTurn: turnID, sentTranscript: sentTranscript)
+        guard let currentChannelIndex = store.state.channels.firstIndex(where: { $0.id == channelID }) else {
+            store.restoreWorkerPaused(workerID, note: "Paused. Couldn’t hand off to OpenAI.")
+            return false
+        }
+        store.state.channels[currentChannelIndex].computerTasks =
+            (store.state.channels[currentChannelIndex].computerTasks ?? []) + [task]
+        guard store.save() else {
+            store.state.channels[currentChannelIndex].computerTasks?.removeAll { $0.id == task.id }
+            store.restoreWorkerPaused(
+                workerID, note: "Paused. Couldn’t save the handoff, so nothing was sent to OpenAI.")
+            return false
+        }
+
+        let id = task.id
+        handoffTargets[workerID] = id
+        defer { handoffTargets[workerID] = nil }
+        let create = Task { await runner.create(id, input: input) }
+        creating[id] = Task { _ = await create.value }
+        let created = await create.value
+        creating[id] = nil
+
+        // If the user stopped or retried the original worker while creation was in flight, stop the hosted session too.
+        let workerSuperseded = store.isWorkerStopped(workerID, generation: workerGeneration)
+        if workerSuperseded || self.task(id)?.stopRequested == true {
+            if let created, created.creation == .confirmed, created.session != nil,
+                self.task(id)?.settled != true
+            {
+                await stop(id)
+            }
+            return false
+        }
+
+        // 3. Confirmed creation -> mark handed off and follow. Otherwise restore local task as Paused.
+        if let created, created.creation == .confirmed, created.session != nil {
+            store.markWorkerHandedOff(workerID, generation: workerGeneration, taskID: id)
+            let permit = services.permit
+            Task { await permit() }
+            if self.task(id)?.stopRequested != true { follow(id) }
+            return true
+        }
+
+        if created == nil || created?.creation == .refused {
+            if let place = locate(id) {
+                store.state.channels[place.channel].computerTasks?.remove(at: place.task)
+                if store.state.channels[place.channel].computerTasks?.isEmpty == true {
+                    store.state.channels[place.channel].computerTasks = nil
+                }
+            }
+            store.restoreWorkerPaused(
+                workerID, generation: workerGeneration, note: "Paused. Couldn’t hand off to OpenAI.")
+        } else {
+            // Creation outcome is unknown: keep the record for reconciliation and block duplicate handoff.
+            store.restoreWorkerPaused(
+                workerID, generation: workerGeneration,
+                note: "Paused. OpenAI didn’t confirm the handoff yet.", handoffTask: id)
+        }
+        return false
     }
 
     private func follow(_ id: UUID) {
@@ -347,6 +545,16 @@ struct ComputerSetup: Identifiable, Equatable {
         if task(id)?.needsReconcile == true { follow(id) }
     }
 
+    func stopHandoff(for workerID: UUID) {
+        guard let taskID = handoffTargets[workerID] else { return }
+        _ = update(taskID) {
+            $0.stopRequested = true
+            $0.actions = []
+            $0.note = "Stopping. Waiting for OpenAI to answer the start request."
+        }
+        Task { [weak self] in await self?.stop(taskID) }
+    }
+
     func stop(_ id: UUID) async {
         if let create = creating[id] {
             // The session may be about to exist. Wait for the answer, then cancel it.
@@ -392,6 +600,10 @@ struct ComputerSetup: Identifiable, Equatable {
         store.state.channels[place.channel].computerTasks?.remove(at: place.task)
         if store.state.channels[place.channel].computerTasks?.isEmpty == true {
             store.state.channels[place.channel].computerTasks = nil
+        }
+        if task.answer.isEmpty && (task.remote == .deleted || (task.session == nil && task.creation != .sent))
+        {
+            store.clearWorkerHandoff(for: id)
         }
         store.save()
         services.files.remove(task: id)
