@@ -1,6 +1,19 @@
 import XCTest
 
 final class FakeResponsesUITests: XCTestCase {
+    private func fixture(_ scenario: String, action: String) async throws {
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["BLOT_FAKE_RESPONSES_URL"])
+        let url = try XCTUnwrap(URL(string: base + "/s/" + scenario + "/" + action))
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    @MainActor private func status(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        labelled(text, in: app.buttons.matching(identifier: "assignment"))
+    }
+
     @MainActor private func launch(_ scenario: String) throws -> XCUIApplication {
         continueAfterFailure = false
         let baseURL = try XCTUnwrap(
@@ -75,18 +88,23 @@ final class FakeResponsesUITests: XCTestCase {
 
     @MainActor private func assertOverlappingWorkers(_ app: XCUIApplication) {
         XCTAssertTrue(labelled("Main worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
-        XCTAssertTrue(labelled("Review worker started.", in: app.buttons).waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["assignment"].label.contains("2 tasks working"))
+        let assignment = status(", Working,", in: app)
+        XCTAssertTrue(assignment.waitForExistence(timeout: 12))
+        if assignment.value as? String != "Expanded" { tap(assignment, in: app) }
+        XCTAssertTrue(labelled("Review worker started.", in: app.staticTexts).waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Stop Main answer"].exists)
+        XCTAssertTrue(app.buttons["Stop Independent review"].exists)
     }
 
-    @MainActor func testStreamedAnswer() throws {
+    @MainActor func testStreamedAnswer() async throws {
         let app = try launch("streamed-answer")
         send("Show a streamed answer", in: app)
         let partial = labelled("A streamed", in: app.staticTexts)
         let complete = app.staticTexts["A streamed answer from the test server."]
         XCTAssertTrue(partial.waitForExistence(timeout: 8))
         XCTAssertFalse(complete.exists, "Expected to see the answer before it completed")
-        XCTAssertTrue(complete.waitForExistence(timeout: 12))
+        try await fixture("streamed-answer", action: "__release/finish")
+        XCTAssertTrue(complete.waitForExistence(timeout: 35))
         capture("streamed-answer", in: app)
         app.buttons["details"].tap()
         assertBadge(in: app.collectionViews.staticTexts)
@@ -100,29 +118,34 @@ final class FakeResponsesUITests: XCTestCase {
             app.staticTexts["The device clock returned a UTC reading."].waitForExistence(timeout: 12))
         let assignment = app.buttons["assignment"]
         XCTAssertTrue(assignment.waitForExistence(timeout: 8))
-        tap(assignment, in: app)
+        if assignment.value as? String != "Expanded" { tap(assignment, in: app) }
+        tap(app.buttons["thread-Check the clock"], in: app)
+        tap(app.buttons["How this was made"], in: app)
         XCTAssertTrue(app.staticTexts["Read device clock"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Follow-up response received"].exists)
         capture("clock-tool", in: app)
     }
 
-    @MainActor func testTwoConcurrentWorkers() throws {
+    @MainActor func testTwoConcurrentWorkers() async throws {
         let app = try launch("two-workers")
         startPair(app)
         assertOverlappingWorkers(app)
         capture("two-workers", in: app)
+        try await fixture("two-workers", action: "__release/finish")
         XCTAssertTrue(
             app.staticTexts["Main worker started. Main worker finished."].waitForExistence(timeout: 20))
-        XCTAssertTrue(labelled("Review worker finished.", in: app.buttons).waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["assignment"].label.contains("2 answers"))
+        XCTAssertTrue(labelled("Review worker finished.", in: app.staticTexts).waitForExistence(timeout: 10))
+        XCTAssertTrue(status(", Ready,", in: app).exists)
     }
 
-    @MainActor func testSteersOnlyOneWorker() throws {
+    @MainActor func testSteersOnlyOneWorker() async throws {
         let app = try launch("steer-worker")
         startPair(app)
         assertOverlappingWorkers(app)
-        tap(app.buttons["assignment"], in: app)
-        tap(app.buttons["reply-Main answer"], in: app)
+        tap(app.buttons["assignment-menu"], in: app)
+        let reply = app.buttons["Reply to Main answer"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 30))
+        reply.tap()
         let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 8))
         XCTAssertEqual(target.label, "Reply to Main answer")
@@ -130,9 +153,10 @@ final class FakeResponsesUITests: XCTestCase {
         send("Focus on timing", in: app)
         XCTAssertTrue(target.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Main worker revised the timing check."].waitForExistence(timeout: 12))
+        try await fixture("steer-worker", action: "__release/finish")
         XCTAssertTrue(
             labelled("Independent review finished.", in: app.staticTexts).waitForExistence(timeout: 35))
-        XCTAssertTrue(app.buttons["assignment"].label.contains("2 answers"))
+        XCTAssertTrue(status(", Ready,", in: app).exists)
         XCTAssertFalse(labelled("Original main answer.", in: app.staticTexts).exists)
         capture("steer-worker", in: app)
     }
@@ -143,7 +167,7 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(labelled("Slow worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
         let assignment = app.buttons["assignment"]
         type("Keep this unsent draft", in: draft(app))
-        tap(assignment, in: app)
+        if assignment.value as? String != "Expanded" { tap(assignment, in: app) }
         tap(app.buttons["Stop Start a slow response"], in: app)
         XCTAssertEqual(draft(app).value as? String, "Keep this unsent draft")
         XCTAssertTrue(
@@ -158,11 +182,32 @@ final class FakeResponsesUITests: XCTestCase {
         capture("cancel-draft", in: app)
     }
 
+    @MainActor func testKillReconcilesWorkingTaskAndPreservesDraft() async throws {
+        try await fixture("cancel-draft", action: "__reset")
+        let app = try launch("cancel-draft")
+        send("Start a slow response", in: app)
+        let partial = labelled("Slow worker started.", in: app.staticTexts)
+        XCTAssertTrue(partial.waitForExistence(timeout: 12))
+        type("Keep this follow-up draft", in: draft(app))
+        XCTAssertEqual(draft(app).value as? String, "Keep this follow-up draft")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(status(", Working,", in: app).exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(
+            status("Interrupted on this iPhone. No automatic retry.", in: app)
+                .waitForExistence(timeout: 20))
+        XCTAssertTrue(partial.exists)
+        XCTAssertEqual(draft(app).value as? String, "Keep this follow-up draft")
+        capture("kill-relaunch", in: app)
+    }
+
     @MainActor func testUsageLimitPausesAndResumesWithoutReplay() throws {
         let app = try launch("usage-limit")
         send("Check plan allowance", in: app)
         let limit = app.staticTexts["Test server usage limit reached"]
         XCTAssertTrue(limit.waitForExistence(timeout: 12))
+        XCTAssertTrue(status(", Paused,", in: app).exists)
         XCTAssertFalse(app.buttons["send"].exists)
         capture("usage-limit", in: app)
         app.buttons["Resume requests…"].tap()
@@ -180,7 +225,9 @@ final class FakeResponsesUITests: XCTestCase {
         let app = try launch("revocation")
         send("Check revoked access", in: app)
         XCTAssertTrue(app.buttons["Reconnect test server"].waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["Test server access was revoked."].waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            status(", Needs you, Test server access was revoked.", in: app)
+                .waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["send"].exists)
         capture("revocation", in: app)
         app.buttons["details"].tap()
@@ -192,8 +239,9 @@ final class FakeResponsesUITests: XCTestCase {
         let app = try launch("review-retry")
         send("Check retry behavior", in: app)
         XCTAssertTrue(app.staticTexts["Partial answer before disconnect."].waitForExistence(timeout: 12))
+        XCTAssertTrue(status(", Paused, Connection", in: app).waitForExistence(timeout: 45))
         let retry = app.buttons["Review retry"].firstMatch
-        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertTrue(retry.waitForExistence(timeout: 15))
         tap(retry, in: app)
         XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Read partial answer"].exists)
@@ -202,5 +250,28 @@ final class FakeResponsesUITests: XCTestCase {
         capture("review-retry", in: app)
         confirm.tap()
         XCTAssertTrue(app.staticTexts["The reviewed retry completed."].waitForExistence(timeout: 12))
+    }
+
+    @MainActor func testStopsRedirectAfterDisconnectWithoutStaleOutput() async throws {
+        let app = try launch("offline-stop")
+        send("Check the report", in: app)
+        XCTAssertTrue(
+            labelled("Original partial finding.", in: app.staticTexts).waitForExistence(timeout: 15))
+        tap(app.buttons["assignment-menu"], in: app)
+        tap(app.buttons["reply-Check the report"], in: app)
+        send("Focus on the totals", in: app)
+        XCTAssertTrue(app.staticTexts["Redirected partial finding."].waitForExistence(timeout: 15))
+        try await fixture("offline-stop", action: "__release/disconnect")
+        let paused = status(", Paused, Connection", in: app)
+        XCTAssertTrue(paused.waitForExistence(timeout: 45))
+        if paused.value as? String != "Expanded" { tap(paused, in: app) }
+        tap(app.buttons["Stop Check the report"], in: app)
+        XCTAssertTrue(status(", Stopped,", in: app).waitForExistence(timeout: 15))
+        try await fixture("offline-stop", action: "__release/finish")
+        send("Check connection recovery", in: app)
+        XCTAssertTrue(app.staticTexts["Connection recovered."].waitForExistence(timeout: 15))
+        XCTAssertTrue(status("Check the report, Stopped,", in: app).exists)
+        XCTAssertFalse(labelled("Stale original output.", in: app.staticTexts).exists)
+        capture("offline-stop", in: app)
     }
 }

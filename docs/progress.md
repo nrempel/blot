@@ -2836,6 +2836,17 @@ Bugs:
 
 Still unverified: everything listed under the earlier passes, plus a Live Activity driven by real work, a widget showing live signed-in state, and any real GitHub write authorization, publish or check.
 
+## Failure and recovery verification — Simulator-only
+
+Used the iPhone 17 Simulator on iOS 27.0 (E0224A22-F874-4B8C-83FB-EB084492C493), the local fake Responses server, and Debug launch arguments. No real accounts or physical devices were used.
+
+- **Mid-stream disconnect:** The reviewed retry test passed: the assignment showed Paused, offered **Review retry**, and completed only after confirmation. The synthetic network case showed Paused, preserved the partial answer after relaunch, and showed Stopped after **Keep partial work**.
+- **Usage limit:** The fake 429 test passed: the assignment showed Paused, explicit resume did not replay the failed request, and a new send succeeded.
+- **Revocation:** The fake 401 test passed: the assignment showed the revocation reason and offered **Reconnect test server**. Renewal-failure copy is covered by portable mocks, not a real account or token refresh on Simulator.
+- **Relaunch:** Terminating with a fixture worker still Working reconciled it to Paused and preserved the unsent draft. Stop followed by relaunch also preserved an unsent draft. Portable checks cover submitted follow-ups and parked drafts.
+- **Redirect and Stop:** The fake-server disconnect test passed: the redirected worker showed Paused, then Stopped, and stale output did not return after connection recovery. This simulated a dropped stream, not device-wide airplane mode.
+- **Archive write failure:** Portable checks inject write failures on an existing archive and verify that retry persists the latest work and the archive reopens. No disk-full condition was induced on the Simulator.
+
 ## Live Simulator regression pass — redesign batch 1 (261861a)
 
 Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.

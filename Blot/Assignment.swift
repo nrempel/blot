@@ -373,7 +373,7 @@ struct Assignment: View {
             .buttonStyle(.plain)
             .accessibilityHint("Open worker thread")
             .accessibilityIdentifier("thread-" + worker.title)
-            if worker.phase == .running {
+            if worker.canStop {
                 Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
                     stoppingWorkers.insert(worker.generation)
                     store.stop(worker)

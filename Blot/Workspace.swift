@@ -115,13 +115,15 @@ struct Workspace: Codable {
     @discardableResult
     mutating func update(
         _ id: UUID, generation: UUID, reading: WorkerRoute? = nil, reviewingUpdates: UUID? = nil,
+        allowPaused: Bool = false,
         _ change: (inout Worker) -> Void
     ) -> Bool {
         for i in channels.indices where !channels[i].turnsDeferred {
             for j in channels[i].turns.indices {
                 guard
                     let k = channels[i].turns[j].workers.firstIndex(where: {
-                        $0.id == id && $0.generation == generation && $0.phase == .running
+                        $0.id == id && $0.generation == generation
+                            && ($0.phase == .running || (allowPaused && $0.phase == .paused))
                     })
                 else { continue }
                 change(&channels[i].turns[j].workers[k])
@@ -430,7 +432,7 @@ struct Channel: Codable, Identifiable {
     }
 
     var stopOptions: [RunningTask] {
-        requestsStop ? runningTasks : []
+        requestsStop ? stoppableTasks : []
     }
 
     /// Conservative local cues only open a choice. Never infer a destination.
@@ -448,9 +450,17 @@ struct Channel: Codable, Identifiable {
     }
 
     var runningTasks: [RunningTask] {
+        tasks { $0.phase == .running }
+    }
+
+    var stoppableTasks: [RunningTask] {
+        tasks { $0.canStop }
+    }
+
+    private func tasks(where include: (Worker) -> Bool) -> [RunningTask] {
         return turns.enumerated().reversed().flatMap { index, turn in
             turn.workers.enumerated().compactMap { slot, worker -> RunningTask? in
-                guard worker.phase == .running, target == nil || worker.id == target else { return nil }
+                guard include(worker), target == nil || worker.id == target else { return nil }
                 let number = "#\(index + 1)"
                 let label = turn.workers.count > 1 ? number + ".\(slot + 1) · " + worker.title : number
                 let source = [worker.repo, worker.passage?.source?.link?.host ?? worker.passage?.name]
@@ -558,6 +568,7 @@ struct Channel: Codable, Identifiable {
         let empty = turns[i].workers[j].answer.isEmpty
         turns[i].workers[j].pendingTool = nil
         turns[i].workers[j].phase = empty ? .closed : .partial
+        if !empty { turns[i].workers[j].keptPartial = true }
         turns[i].workers[j].updated = Date()
         updates?.removeAll { $0 == worker.id }
         return true
@@ -691,6 +702,8 @@ struct Channel: Codable, Identifiable {
         revised.updated = Date()
         revised.phase = .running
         revised.networkPaused = nil
+        revised.planPaused = nil
+        revised.keptPartial = nil
         revised.retryable = nil
         revised.requestWithheld = nil
         revised.note = "Revising with your instruction"
@@ -736,6 +749,7 @@ struct Channel: Codable, Identifiable {
         worker.responseStarted = nil
         worker.phase = .running
         worker.networkPaused = nil
+        worker.planPaused = nil
         worker.updated = Date()
         worker.answer = ""
         worker.note = "Preparing another attempt"
@@ -973,7 +987,7 @@ struct AssignmentStop {
     let attempts: [UUID: UUID]
 
     init?(channel: UUID, turn: Turn) {
-        let running = turn.workers.filter { $0.phase == .running }
+        let running = turn.workers.filter(\.canStop)
         guard running.count > 1 else { return nil }
         self.channel = channel
         self.turn = turn.id
@@ -986,7 +1000,7 @@ struct AssignmentStop {
         guard current.id == channel, let assignment = current.turns.first(where: { $0.id == turn }) else {
             return nil
         }
-        let active = assignment.workers.filter { $0.phase == .running }
+        let active = assignment.workers.filter(\.canStop)
         guard active.allSatisfy({ attempts[$0.id] == $0.generation }) else { return nil }
         return active
     }
@@ -1273,6 +1287,10 @@ struct Worker: Codable, Identifiable, Equatable {
     var retryable: Bool?
     var networkPaused: Bool?
     var isNetworkPaused: Bool { phase == .paused && networkPaused == true }
+    var planPaused: Bool?
+    var isPlanPaused: Bool { phase == .paused && planPaused == true }
+    var keptPartial: Bool?
+    var canStop: Bool { phase == .running || phase == .paused }
     var requestWithheld: Bool?
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
@@ -1356,16 +1374,15 @@ struct Worker: Codable, Identifiable, Equatable {
         let stamp = time.formatted(date: .omitted, time: .shortened)
         let title = reason + " at " + stamp
         if currentReading != nil { return title + " — " + toolInterruption }
-        if canContinueAnswer { return title + " — tap to continue" }
         if responseStarted != nil && answer.isEmpty {
             return title + " — OpenAI started responding. No text saved."
         }
-        return canRetry ? title + " — review retry" : title
+        return title
     }
 
     var canRetry: Bool {
         guard investigation == nil, !isWebSearch, validReferences, !instructions.isEmpty,
-            repo == nil || !coverage.isEmpty, handoffTask == nil
+            retryable != false, repo == nil || !coverage.isEmpty, handoffTask == nil
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
@@ -2543,6 +2560,7 @@ extension Channel {
         guard let attempt = tap.attempt, let turn = turns.first(where: { $0.id == tap.id }),
             let worker = turn.workers.first(where: { $0.generation == attempt }),
             [.finished, .partial, .blocked].contains(worker.phase) || worker.isNetworkPaused
+                || worker.isPlanPaused
         else { return nil }
         return WorkerRoute(channel: id, turn: turn.id, worker: worker.id)
     }
@@ -2634,11 +2652,13 @@ struct ResultAlert: Identifiable, Equatable {
         let workers = turn.workers.filter { attempts[$0.id] == $0.generation }
         guard workers.count == attempts.count,
             !workers.contains(where: {
-                $0.phase == .stopped || $0.phase == .closed || ($0.phase == .paused && !$0.isNetworkPaused)
+                $0.phase == .stopped || $0.phase == .closed
+                    || ($0.phase == .paused && !$0.isNetworkPaused && !$0.isPlanPaused)
             })
         else { return .quiet }
         let problem =
             workers.first(where: { $0.phase == .blocked })
+            ?? workers.first(where: \.isPlanPaused)
             ?? workers.first(where: \.isNetworkPaused)
             ?? workers.first(where: { $0.phase == .partial })
         // A decision can arrive while a sibling keeps working. Consume the

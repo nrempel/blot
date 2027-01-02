@@ -140,6 +140,7 @@ struct Problem: LocalizedError {
     var retryDenied = false
     var planRetryAfter: Date?
     var streamInterruption: StreamInterruption?
+    var renewalFailed = false
 
     func received(_ response: URLResponse, now: Date = .now) -> Self {
         var problem = self
@@ -198,6 +199,11 @@ struct Problem: LocalizedError {
         return Problem(
             "OpenAI asked Blot to wait before renewing this session. Try again after " + time + ".",
             recovery: .renewalDelayed(date))
+    }
+    static func renewalFailure(_ message: String) -> Problem {
+        var problem = Problem(message, recovery: .interrupted)
+        problem.renewalFailed = true
+        return problem
     }
     static let uncertainRenewal = Problem(
         "Blot couldn’t confirm the renewed session. Sign in again with the same ChatGPT account.",
