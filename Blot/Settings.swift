@@ -58,14 +58,19 @@ struct SettingsView: View {
 }
 
 private struct ConnectionsSettingsView: View {
+    @EnvironmentObject private var store: Store
     @State private var connecting = false
 
     var body: some View {
         List {
             GitHubAccountsSection(connecting: $connecting, showsChannelBinding: false)
             Section {
-                NavigationLink("Your servers") { ConnectionList() }
-                    .accessibilityIdentifier("your-servers")
+                if store.tour {
+                    Text("Real server connections aren’t available in the fictional tour.")
+                } else {
+                    NavigationLink("Your servers") { ConnectionList() }
+                        .accessibilityIdentifier("your-servers")
+                }
             } header: {
                 Text("Connectors")
             } footer: {
@@ -144,7 +149,22 @@ struct AccountPicker: View {
     @State private var profilesUnavailable = false
 
     var body: some View {
-        if embedded { profiles } else { NavigationStack { profiles } }
+        if embedded { content } else { NavigationStack { content } }
+    }
+
+    @ViewBuilder private var content: some View {
+        if store.tour {
+            List {
+                Text("Real ChatGPT accounts aren’t available in the fictional tour.")
+            }
+            .navigationTitle("ChatGPT accounts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !embedded { Button("Done") { dismiss() } }
+            }
+        } else {
+            profiles
+        }
     }
 
     private var profiles: some View {
@@ -279,7 +299,7 @@ struct AccountPicker: View {
     }
 
     private func reloadProfiles() async {
-        guard !store.testServerMode else { return }
+        guard !store.tour, !store.testServerMode else { return }
         do {
             saved = try await store.account.profiles()
             profilesUnavailable = false
@@ -302,7 +322,7 @@ struct AccountPicker: View {
     }
 
     private func disconnect(_ profile: SavedAccount) {
-        guard !store.testServerMode, !loading, !login.busy else { return }
+        guard !store.tour, !store.testServerMode, !loading, !login.busy else { return }
         if profile.id == store.account.slot {
             guard canClearInterrupted(profile), store.interrupt() else { return }
         }
@@ -320,7 +340,7 @@ struct AccountPicker: View {
     }
 
     private func start(_ slot: AccountSlot) {
-        guard !store.testServerMode, !login.busy, !loading else { return }
+        guard !store.tour, !store.testServerMode, !login.busy, !loading else { return }
         problem = nil
         guard store.save() else {
             problem = "Couldn’t save the workspace before sign-in. Check available storage."

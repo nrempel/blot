@@ -21,10 +21,18 @@ extension BlotUITests {
         XCTAssertTrue(app.staticTexts["Using ChatGPT plan · Manage usage"].isHittable)
         XCTAssertTrue(app.staticTexts["Privacy"].isHittable)
         XCTAssertTrue(app.staticTexts["About"].isHittable)
+        app.staticTexts["ChatGPT account"].tap()
+        XCTAssertTrue(
+            app.staticTexts["Real ChatGPT accounts aren’t available in the fictional tour."]
+                .waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Sign out"].exists)
+        app.navigationBars["ChatGPT accounts"].buttons["Settings"].tap()
         app.staticTexts["Connections"].tap()
         XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["connect-github"].exists)
-        XCTAssertTrue(app.buttons["your-servers"].exists)
+        XCTAssertFalse(app.buttons["your-servers"].exists)
+        XCTAssertTrue(
+            app.staticTexts["Real server connections aren’t available in the fictional tour."].exists)
         XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
     }
 
