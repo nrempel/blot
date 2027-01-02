@@ -181,6 +181,10 @@ struct AccountPicker: View {
                     }
                 }
             }
+            if case .planOff = store.accountStatus {
+                Button("Enable ChatGPT plan") { pending = store.account.slot }
+                    .disabled(login.busy || loading || store.loading || profilesUnavailable)
+            }
             if !saved.isEmpty {
                 Section("On this iPhone") {
                     ForEach(saved) { profile in accountRow(profile) }
@@ -249,8 +253,9 @@ struct AccountPicker: View {
             if let slot = pending {
                 ConsentSheet(
                     proposal: .chatGPTPlan(includesWebSearch: store.searchEnabled),
-                    extra:
-                        "Switching accounts pauses local tasks and opens a separate workspace. Nothing in this workspace will be sent to the other account.",
+                    extra: slot == store.account.slot
+                        ? "Authorize plan use for this same ChatGPT account. Your draft stays in this workspace."
+                        : "Switching accounts pauses local tasks and opens a separate workspace. Nothing in this workspace will be sent to the other account.",
                     proceed: {
                         pending = nil
                         start(slot)
@@ -340,7 +345,10 @@ struct AccountPicker: View {
     }
 
     private func start(_ slot: AccountSlot) {
-        guard !store.tour, !store.testServerMode, !login.busy, !loading else { return }
+        guard !store.tour, !store.testServerMode, !login.busy, !loading, !store.loading else { return }
+        if slot == store.account.slot {
+            guard case .planOff = store.accountStatus else { return }
+        }
         problem = nil
         guard store.save() else {
             problem = "Couldn’t save the workspace before sign-in. Check available storage."
@@ -353,7 +361,13 @@ struct AccountPicker: View {
                 defer { loading = false }
                 do {
                     _ = try result.get()
-                    try await hub.activate(candidate, afterSignIn: true)
+                    if slot == store.account.slot {
+                        guard hub.current === store else { return }
+                        await store.loadAccount(afterSignIn: true)
+                        await reloadProfiles()
+                    } else {
+                        try await hub.activate(candidate, afterSignIn: true)
+                    }
                 } catch {
                     if !(error is CancellationError) {
                         problem =
