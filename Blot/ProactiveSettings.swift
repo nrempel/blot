@@ -20,7 +20,6 @@ struct ChannelAlertsSection: View {
     @EnvironmentObject private var store: Store
     let channel: UUID
     @State private var requesting = false
-    @State private var hours = QuietHours()
     @State private var notice: String?
 
     private var alerts: ChannelAlerts { store.channelAlerts(for: channel) }
@@ -53,30 +52,7 @@ struct ChannelAlertsSection: View {
         }
         .disabled(requesting || store.identityMismatch || store.locked)
         .deferReminderNavigation(while: requesting)
-        Section {
-            Toggle(
-                "Quiet hours",
-                isOn: Binding(
-                    get: { hours.enabled },
-                    set: { enabled in
-                        hours.enabled = enabled
-                        saveQuietHours()
-                    }))
-            if hours.enabled {
-                DatePicker("Start", selection: time(start: true), displayedComponents: .hourAndMinute)
-                DatePicker("End", selection: time(start: false), displayedComponents: .hourAndMinute)
-            }
-        } footer: {
-            if hours.enabled {
-                Text(
-                    "Reminders due during quiet hours move to the end. Some repeats resume when you reopen Blot."
-                )
-            }
-        }
-        .disabled(store.identityMismatch || store.locked)
-        .onAppear {
-            hours = store.quietHours
-        }
+        QuietHoursSection()
     }
 
     private func row(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -115,13 +91,35 @@ struct ChannelAlertsSection: View {
         case .whenSomethingChanges: "alerts-when-changes"
         }
     }
+}
 
-    private func saveQuietHours() {
-        store.quietHours = hours
-        guard !store.usesFictionalIntentWorkspace else { return }
-        Task {
-            await ReminderDelegate.enforceQuietHours()
-            await store.reconcileProactiveUpdates()
+struct QuietHoursSection: View {
+    @EnvironmentObject private var store: Store
+    @State private var hours = QuietHours()
+
+    var body: some View {
+        Section {
+            QuietHoursToggle(
+                enabled: Binding(
+                    get: { hours.enabled },
+                    set: { enabled in
+                        hours.enabled = enabled
+                        store.updateQuietHours(hours)
+                    }))
+            if hours.enabled {
+                DatePicker("Start", selection: time(start: true), displayedComponents: .hourAndMinute)
+                DatePicker("End", selection: time(start: false), displayedComponents: .hourAndMinute)
+            }
+        } footer: {
+            if hours.enabled {
+                Text(
+                    "Reminders due during quiet hours move to the end. Some repeats resume when you reopen Blot."
+                )
+            }
+        }
+        .disabled(store.identityMismatch || store.locked)
+        .onAppear {
+            hours = store.quietHours
         }
     }
 
@@ -141,8 +139,25 @@ struct ChannelAlertsSection: View {
                     hours.endHour = hour
                     hours.endMinute = minute
                 }
-                saveQuietHours()
+                store.updateQuietHours(hours)
             })
+    }
+}
+
+struct QuietHoursToggle: View {
+    @Binding var enabled: Bool
+
+    var body: some View { Toggle("Quiet hours", isOn: $enabled) }
+}
+
+extension Store {
+    func updateQuietHours(_ hours: QuietHours) {
+        quietHours = hours
+        guard !usesFictionalIntentWorkspace, !sourceTour else { return }
+        Task {
+            await ReminderDelegate.enforceQuietHours()
+            await reconcileProactiveUpdates()
+        }
     }
 }
 
@@ -231,6 +246,7 @@ extension ReminderDelegate {
     }
 
     private static let originalScheduleKey = "originalSchedule"
+    private static let snoozedUntilKey = "snoozedUntil"
     private static let deferredRemindersKey = "Blot.Reminders.Deferred"
     @MainActor private static var reconcilingReminders = false
     @MainActor private static var reconcileAgain = false
@@ -270,9 +286,29 @@ extension ReminderDelegate {
         let original = ReminderSchedule(
             date: next, frequency: .init(repeats: trigger.repeats, components: trigger.dateComponents),
             zone: trigger.repeats ? trigger.dateComponents.timeZone ?? .current : .current)
+        try await addReminder(id, schedule: original, version: version)
+    }
+
+    @MainActor static func addReminder(
+        _ id: UUID, schedule: ReminderSchedule, version: String?, snoozedUntil: Date? = nil
+    ) async throws {
         let center = UNUserNotificationCenter.current()
         let hours = quietHours
-        try await scheduleReminder(id, original: original, version: version, hours: hours, center: center)
+        let snoozeID = ReminderNotificationID.snooze(id)
+        if let snoozedUntil,
+            schedule.canDeliverSnoozeSeparately(until: snoozedUntil, after: .now, hours: hours)
+        {
+            try await scheduleReminder(id, original: schedule, version: version, hours: hours, center: center)
+            let snooze = ReminderSchedule(date: snoozedUntil, frequency: .once, zone: schedule.zone)
+            try await scheduleReminder(
+                id, original: snooze, version: version, hours: hours, center: center, identifier: snoozeID)
+        } else {
+            try await scheduleReminder(
+                id, original: schedule, version: version, hours: hours, center: center,
+                snoozedUntil: snoozedUntil)
+            center.removePendingNotificationRequests(withIdentifiers: [snoozeID])
+            center.removeDeliveredNotifications(withIdentifiers: [snoozeID])
+        }
         center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
         if hours != quietHours { await enforceQuietHours() }
     }
@@ -293,16 +329,30 @@ extension ReminderDelegate {
     @MainActor private static func reconcileReminders() async {
         let center = UNUserNotificationCenter.current()
         let requests = await center.pendingNotificationRequests()
+        let separate = Dictionary(
+            requests.filter { ReminderNotificationID.isSnooze($0.identifier) }.map { ($0.identifier, $0) },
+            uniquingKeysWith: { first, _ in first })
+        var mergedSnoozes = Set<String>()
         var deferred = deferredReminders
-        for request in requests {
+        for request in requests where !ReminderNotificationID.isSnooze(request.identifier) {
             guard let id = reminderID(request.identifier), let original = originalSchedule(of: request)
             else { continue }
             deferred[id.uuidString] = nil
             let hours = quietHours
+            let sibling = ReminderNotificationID.snooze(id)
+            let snooze = separate[sibling].flatMap { originalSchedule(of: $0)?.date }
+            let merge =
+                snooze.map { !original.canDeliverSnoozeSeparately(until: $0, after: .now, hours: hours) }
+                ?? false
             do {
                 try await scheduleReminder(
                     id, original: original, version: request.content.userInfo["version"] as? String,
-                    hours: hours, center: center, replacing: request)
+                    hours: hours, center: center, replacing: request,
+                    snoozedUntil: merge ? snooze : request.content.userInfo[snoozedUntilKey] as? Date)
+                if merge {
+                    center.removePendingNotificationRequests(withIdentifiers: [sibling])
+                    mergedSnoozes.insert(sibling)
+                }
             } catch {
                 if let trigger = request.trigger as? UNCalendarNotificationTrigger,
                     let date = trigger.nextTriggerDate(), quietHours.isQuiet(at: date)
@@ -311,20 +361,39 @@ extension ReminderDelegate {
                 }
             }
         }
+        for (identifier, request) in separate where !mergedSnoozes.contains(identifier) {
+            guard let id = reminderID(identifier), let schedule = originalSchedule(of: request) else {
+                continue
+            }
+            try? await scheduleReminder(
+                id, original: schedule, version: request.content.userInfo["version"] as? String,
+                hours: quietHours, center: center, replacing: request)
+        }
         for (key, info) in deferred where deferredReminders[key] != nil {
             guard let id = UUID(uuidString: key), let original = originalSchedule(in: info) else { continue }
             try? await scheduleReminder(
-                id, original: original, version: info["version"] as? String, hours: quietHours, center: center
+                id, original: original, version: info["version"] as? String, hours: quietHours,
+                center: center,
+                snoozedUntil: info[snoozedUntilKey] as? Date
             )
         }
     }
 
     @MainActor private static func scheduleReminder(
         _ id: UUID, original: ReminderSchedule, version: String?, hours: QuietHours,
-        center: UNUserNotificationCenter, replacing request: UNNotificationRequest? = nil
+        center: UNUserNotificationCenter, replacing request: UNNotificationRequest? = nil,
+        snoozedUntil: Date? = nil, identifier override: String? = nil
     ) async throws {
         let pending = (request?.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
-        guard let (due, delivery) = hours.reminderDelivery(for: original, after: .now, pending: pending),
+        let now = Date.now
+        let snooze = snoozedUntil.flatMap { hours.reminderDelivery(after: $0) }.map { $0 > now } == true
+        let effective =
+            if snooze, let snoozedUntil {
+                ReminderSchedule(date: snoozedUntil, frequency: .once, zone: original.zone)
+            } else {
+                original
+            }
+        guard let (due, delivery) = hours.reminderDelivery(for: effective, after: now, pending: pending),
             let notification = ProactiveNotification.reminder(id: id, quietHours: hours, at: delivery)
         else {
             if let request {
@@ -334,9 +403,9 @@ extension ReminderDelegate {
             throw Problem("Blot couldn’t move this alert outside quiet hours.")
         }
         let zone = delivery == due ? original.zone : .current
-        let shifted = ReminderSchedule(date: delivery, frequency: original.frequency, zone: zone)
+        let shifted = ReminderSchedule(date: delivery, frequency: effective.frequency, zone: zone)
         let recurring = UNCalendarNotificationTrigger(
-            dateMatching: shifted.components, repeats: original.frequency != .once)
+            dateMatching: shifted.components, repeats: effective.frequency != .once)
         let trigger: UNCalendarNotificationTrigger
         if recurring.nextTriggerDate() == delivery {
             trigger = recurring
@@ -348,18 +417,22 @@ extension ReminderDelegate {
         let content = Self.content(notification, version: version)
         let data = try JSONEncoder().encode(original)
         content.userInfo[originalScheduleKey] = data
-        let identifier = request?.identifier ?? notification.identifier
+        if snooze { content.userInfo[snoozedUntilKey] = snoozedUntil }
+        let identifier = override ?? request?.identifier ?? notification.identifier
         if let old = request?.trigger as? UNCalendarNotificationTrigger,
             old.repeats == trigger.repeats, old.dateComponents == trigger.dateComponents,
-            request?.content.userInfo[originalScheduleKey] != nil
+            request.flatMap({ originalSchedule(in: $0.content.userInfo) }) == original,
+            request?.content.userInfo[snoozedUntilKey] as? Date == (snooze ? snoozedUntil : nil)
         {
             return
         }
         try await center.add(
             UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+        guard !ReminderNotificationID.isSnooze(identifier) else { return }
         let key = id.uuidString
         var info: [String: Any] = [originalScheduleKey: data]
         info["version"] = version
+        if snooze { info[snoozedUntilKey] = snoozedUntil }
         deferredReminders[key] = original.frequency != .once && !trigger.repeats ? info : nil
     }
 }

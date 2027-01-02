@@ -5,9 +5,15 @@ struct SavedReminder: Codable {
     let schedule: ReminderSchedule
     let version: String?
     var proposalID: UUID?
+    var createdInReminders: Bool?
+    var snoozedUntil: Date?
 
     @MainActor static func key(for store: Store) -> String {
-        "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(store.channel.id)"
+        key(for: store, channel: store.channel.id)
+    }
+
+    @MainActor static func key(for store: Store, channel: UUID) -> String {
+        "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(channel)"
     }
 
     static func load(_ key: String) -> [UUID: Self] {
@@ -26,11 +32,84 @@ struct SavedReminder: Codable {
             UserDefaults.standard.set(data, forKey: key)
         }
     }
+
+    func successor(for item: BriefItem) -> Self? {
+        guard createdInReminders == true, let due = item.due, let recurrence = item.recurrence,
+            let zone = recurrence.zone, !item.done
+        else { return nil }
+        return Self(
+            what: item.text,
+            schedule: ReminderSchedule(date: due, frequency: schedule.frequency, zone: zone),
+            version: version, proposalID: proposalID, createdInReminders: true)
+    }
+
+}
+
+enum ReminderNotificationID {
+    private static let snoozePrefix = "reminder.snooze."
+
+    static func snooze(_ id: UUID) -> String { snoozePrefix + id.uuidString }
+
+    static func isSnooze(_ identifier: String) -> Bool { identifier.hasPrefix(snoozePrefix) }
+
+    static func target(_ identifier: String) -> UUID? {
+        if isSnooze(identifier) { return UUID(uuidString: String(identifier.dropFirst(snoozePrefix.count))) }
+        if identifier.hasPrefix("reminder.") { return UUID(uuidString: String(identifier.dropFirst(9))) }
+        return UUID(uuidString: identifier)
+    }
+}
+
+extension SavedReminder {
+    func editSchedule(after now: Date) -> ReminderSchedule {
+        ReminderSchedule(
+            date: schedule.nextDate(after: now), frequency: schedule.frequency, zone: schedule.zone)
+    }
+
+    func applyingEdit(title: String, schedule edited: ReminderSchedule, from initial: ReminderSchedule)
+        -> Self
+    {
+        let rescheduled = edited != initial
+        return Self(
+            what: title, schedule: rescheduled ? edited : schedule, version: version, proposalID: proposalID,
+            createdInReminders: createdInReminders, snoozedUntil: rescheduled ? nil : snoozedUntil)
+    }
 }
 
 extension ReminderSchedule {
     var nextDate: Date {
-        frequency == .once ? date : occurrence(from: .now, direction: .forward) ?? date
+        nextDate(after: .now)
+    }
+
+    func nextDate(after now: Date) -> Date {
+        guard frequency != .once, date <= now else { return date }
+        return occurrence(from: now, direction: .forward) ?? date
+    }
+
+    func nextAfterCompletion(at now: Date) -> Date? {
+        guard frequency != .once else { return nil }
+        return occurrence(from: max(date, now), direction: .forward)
+    }
+
+    func canDeliverSnoozeSeparately(
+        until date: Date, after now: Date, hours: QuietHours, calendar: Calendar = .current
+    ) -> Bool {
+        guard frequency != .once, let snoozed = hours.reminderDelivery(after: date, calendar: calendar),
+            let next = hours.reminderDelivery(for: self, after: now, calendar: calendar)
+        else { return false }
+        return now < snoozed && snoozed < next.delivery
+    }
+
+    func applyToFollowUp(_ item: inout BriefItem) {
+        item.due = date
+        switch frequency {
+        case .once:
+            item.recurrence = nil
+            item.alertOnRepeat = nil
+        case .daily, .weekly:
+            item.recurrence = FollowUpRecurrence(
+                frequency == .daily ? .daily : .weekly, starting: date, in: zone)
+            item.alertOnRepeat = true
+        }
     }
 
     var summary: String {

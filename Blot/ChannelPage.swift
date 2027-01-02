@@ -231,7 +231,7 @@ struct ChannelPage: View {
                     }
                 }
                 if !store.tour && !store.sourceTour {
-                    NavigationLink("Reminders") { ChannelReminders { returningToConversation = true } }
+                    NavigationLink("Reminders") { ChannelReminders() }
                 }
                 if !store.sourceTour {
                     NavigationLink("Saved requests") {
