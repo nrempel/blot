@@ -2347,6 +2347,14 @@ On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, a
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
 
+## App Store listing material
+
+Added the [App Store listing](app-store.md): name, subtitle, promotional text, description, keywords, URLs, age rating answers, privacy answers by destination, export compliance, review notes, TestFlight text and a shot list mapped to the UI test tour. Nothing was entered in App Store Connect or published.
+
+Reading the source for the privacy answers found two gaps. Camera photos attached to a message reach OpenAI, so the privacy manifest and the answers now declare Photos or Videos. The Release camera text mentioned the Debug-only invitation scanner and no longer does. The microphone, Calendar and Reminders texts were accurate. Speech recognition, Photos and local network need no text: Blot uses on-device transcribers, the system photo picker and a `127.0.0.1` listener. The listing covers the default build; it marks what to change when a build enables Microsoft 365 or publishing to GitHub, and holds the Use a computer text back until that feature is verified against OpenAI.
+
+`python3 Tests/Project.py` passed on Linux. No Swift source changed. Still unverified: the changed camera prompt in a Release build on a device, that the on-device transcribers never raise a speech recognition prompt on a physical iPhone, and every listing claim against a live sign-in. The Pages URLs in the listing return 404 until Pages is enabled.
+
 ## Review a write before it is sent (gated, stubbed only)
 
 Added a generic decision record for actions outside Blot, an inline card and two GitHub adapters: open a pull request and post an issue or pull request comment. The capability is off in every build. No write-capable connection, registration or credential exists, nothing in the app creates a decision, and investigations remain read-only. A Debug-only stand-in behind `--tour --write-tour` answers from memory for review. Its completed card says nothing was created and offers no link.
