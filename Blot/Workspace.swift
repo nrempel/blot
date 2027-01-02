@@ -282,6 +282,8 @@ struct Channel: Codable, Identifiable {
     var repositoryCheck: RepositoryCheck?
     var commitChecks: [CommitCheck]?
     var docsWatch: DocsWatch?
+    /// Kept briefs the person asked Blot to keep updated. See LivingDocument.swift.
+    var documents: [LivingDocument]?
     var onReturn: ReturnCheck?
     var includeSource: Bool { selection != nil }
     struct ReviewContinuation: Equatable {
