@@ -741,20 +741,6 @@ struct RevisitSheet: View {
     }
 }
 
-/// Keep authorization separate from permission to fetch public history.
-struct CheckAlertSettings: View {
-    let channel: UUID
-    let permission: ReturnCheck
-
-    var body: some View {
-        NavigationLink {
-            ProactiveSettingsView(channel: channel)
-        } label: {
-            Label("Alerts", systemImage: "bell")
-        }
-    }
-}
-
 extension WeeklyCheck {
     var summary: String {
         let days = Calendar(identifier: .gregorian).weekdaySymbols
@@ -1113,14 +1099,10 @@ struct ReturnCheckSettings: View {
                             : "Check public commits when you open this channel or return to Blot here. At most once every 24 hours. Blot must be open."
                     )
                 }
-                if let permission = store.channel.onReturn {
-                    CheckAlertSettings(channel: channel, permission: permission)
-                } else {
-                    NavigationLink {
-                        ProactiveSettingsView(channel: channel)
-                    } label: {
-                        Label("Alerts", systemImage: "bell")
-                    }
+                NavigationLink {
+                    ProactiveSettingsView(channel: channel)
+                } label: {
+                    Label("Alerts", systemImage: "bell")
                 }
                 if let permission = store.channel.onReturn, permission.onAppReturn == true {
                     Section {
