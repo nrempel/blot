@@ -612,6 +612,11 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
         case refused
     }
     enum Remote: String, Codable, Sendable { case active, deleted, uncertain }
+    struct HostedSource: Codable, Equatable, Sendable {
+        var provider: String
+        var payer: String
+        var channel: UUID
+    }
     struct Message: Codable, Equatable, Sendable {
         var id: String
         var text: String
@@ -652,6 +657,7 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var updated = Date()
     var prompt: String
     var environment = ComputerEnvironment.hosted
+    var hostedSource: HostedSource?
     var testServer: Bool?
     var creation = Creation.sent
     var session: String?
@@ -687,7 +693,9 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var taskKind: Kind { kind ?? .computer }
 
     var sourceLabel: String {
+        if let hostedSource, testServer == true { return "Test server · not " + hostedSource.provider }
         if testServer == true { return "Test server on this Mac · not OpenAI" }
+        if let hostedSource { return hostedSource.provider + " · billed to " + hostedSource.payer }
         let source = taskKind == .keepGoing ? "Keep going" : environment.label
         if creation == .confirmed { return source + " · billed to your OpenAI account" }
         return source + " · your OpenAI account"
@@ -1295,7 +1303,9 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
     /// The saved task already says the request was sent, so a crash or a lost
     /// response leaves an honest unknown instead of a second session.
     @discardableResult func create(_ id: UUID, input: String? = nil) async -> ComputerTask? {
-        guard let task = await update(id, { _ in }), task.creationUnknown, task.stopRequested != true else {
+        guard let task = await update(id, { _ in }), task.hostedSource == nil,
+            task.creationUnknown, task.stopRequested != true
+        else {
             return nil
         }
         do {
@@ -1367,7 +1377,7 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
     }
 
     private func read(_ id: UUID) async -> ComputerTask? {
-        guard var task = await update(id, { _ in }) else { return nil }
+        guard var task = await update(id, { _ in }), task.hostedSource == nil else { return nil }
         if task.creationUnknown {
             guard let found = try? await api.find(request: id) else {
                 return await update(id) {
@@ -1462,7 +1472,9 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
     func follow(_ id: UUID) async {
         var quiet = 0
         while !Task.isCancelled {
-            guard let task = await update(id, { _ in }), task.needsReconcile else { return }
+            guard let task = await update(id, { _ in }), task.hostedSource == nil, task.needsReconcile else {
+                return
+            }
             var events: (any AsyncSequence<AgentEvent, Error> & Sendable)?
             if let session = task.session { events = try? await api.agentEvents(session) }
             guard let now = await reconcile(id), now.needsReconcile, !Task.isCancelled else { return }
@@ -1519,7 +1531,7 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
     /// never by sending again.
     @discardableResult func respond(_ id: UUID, action: ComputerAction, reply: ComputerReply) async -> String?
     {
-        guard let task = await update(id, { _ in }), let session = task.session,
+        guard let task = await update(id, { _ in }), task.hostedSource == nil, let session = task.session,
             task.actions.contains(where: { $0.id == action.id })
         else { return "That request is no longer waiting." }
         if case .tool(approve: true) = reply, action.kind == .tool, !task.permits(action) {
@@ -1554,7 +1566,8 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
 
     /// Save published files to this iPhone. Returns how many could not be saved.
     @discardableResult func download(_ id: UUID, only: String? = nil) async -> Int {
-        guard let task = await update(id, { _ in }), let session = task.session else { return 0 }
+        guard let task = await update(id, { _ in }), task.hostedSource == nil, let session = task.session
+        else { return 0 }
         var missed = 0
         for file in task.files where file.saved == nil && (only == nil || only == file.id) {
             guard file.bytes <= Self.fileLimit, let data = try? await api.content(file, in: session),
@@ -1584,6 +1597,7 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
             let task = await update(
                 id,
                 {
+                    guard $0.hostedSource == nil else { return }
                     $0.stopRequested = true
                     $0.actions = []
                     if $0.session == nil && $0.creation != .sent {
@@ -1596,6 +1610,7 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
                     }
                 })
         else { return nil }
+        guard task.hostedSource == nil else { return nil }
         var known = task.session
         if known == nil, task.creation == .sent, let found = try? await api.find(request: id),
             found.count == 1
