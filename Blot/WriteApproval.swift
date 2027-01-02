@@ -314,8 +314,6 @@ struct WriteProblem: LocalizedError, Equatable {
         (capability?.adapters ?? GitHubWrite.registry)[proposal.adapter]
     }
 
-    func isBusy(_ id: UUID) -> Bool { busy.contains(id) }
-
     func edit(_ id: UUID, content: [String: String]) throws {
         guard let proposal = proposal(id), let adapter = adapter(for: proposal) else { return }
         try adapter.validate(target: proposal.target, content: content)

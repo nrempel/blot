@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import simulator
+from jobs import PAGES
 
 
 class SimulatorLaunch(unittest.TestCase):
@@ -17,7 +18,7 @@ class SimulatorLaunch(unittest.TestCase):
                 (root / "tmp").mkdir()
                 handoff = root / "tmp/browser-grant.json"
                 key = str(uuid4())
-                url = simulator.PAGES[0]
+                url = PAGES[0]
                 if resume:
                     folder = root / ".blot-jobs" / key
                     folder.mkdir(parents=True)

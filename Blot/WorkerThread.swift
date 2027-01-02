@@ -1043,22 +1043,6 @@ struct DraftReviewSheet: View {
     }
 }
 
-struct TaskChoice: Identifiable {
-    enum Action {
-        case newQuestion, reviewNewAnswers, browserControls
-        case task(RunningTask)
-        case moveDraft(RunningTask)
-        case combine(ThreadDraftPair)
-        case savedQuestion(QuestionAddition)
-    }
-    let id = UUID()
-    let direction: UUID?
-    let options: [RunningTask]
-    let message: String
-    var reads: ReadStops? = nil
-    var questions: [QuestionAddition] = []
-}
-
 struct RunningTaskPicker: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss

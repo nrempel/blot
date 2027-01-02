@@ -6,6 +6,7 @@ import plistlib
 from pathlib import Path
 import re
 import runpy
+import subprocess
 from xml.etree import ElementTree
 
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
@@ -112,7 +113,8 @@ for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
         assert (catalog.parent / image["filename"]).is_file(), catalog
 
 steps = runpy.run_path("scripts/tour.py")["STEPS"]
-tour = Path("BlotUITests/BlotUITests.swift").read_text()
+tour = "\n".join(source.read_text() for source in sorted(Path("BlotUITests").glob("*.swift"))
+                 if re.search(r"(?:class|extension) BlotUITests\b", source.read_text()))
 assert tuple(sorted(re.findall(r'capture\("([^"]+)"', tour))) == steps, "Tour and exporter disagree"
 for document in [*Path().glob("*.md"), *Path("docs").glob("*.md"), *Path("Design").glob("*.md")]:
     content = document.read_text()
@@ -150,19 +152,42 @@ for workflow in ["simulator", "tour", "sign-in"]:
 assert "secrets." not in Path(".github/workflows/portable.yml").read_text()
 print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
-portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
-assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
-for entry in portable_list:
-    assert re.fullmatch(r"Blot/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), (
-        f"Invalid portable file {entry}"
-    )
-assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
+portable_list = subprocess.check_output(["scripts/portable-files.sh"], text=True).splitlines()
+assert portable_list == sorted(set(portable_list)), "The portable file list must be sorted and unique"
+assert {"Blot/Router.swift", "Blot/Storage.swift", "Blot/Store.swift", "Blot/Workspace.swift"} <= set(portable_list)
+assert not {"Blot/Account.swift", "Blot/Conversation.swift", "Blot/Intents.swift"} & set(portable_list)
+assert "scripts/portable-files.sh" in Path("scripts/test.sh").read_text()
 suite_block = Path("Tests/main.swift").read_text().split(
     "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
 )[1].split("\n\n", 1)[0].splitlines()
 suite_symbols = [re.sub(r"^(?:try\s+)?(?:await\s+)?", "", line) for line in suite_block]
 assert suite_symbols and suite_symbols == sorted(set(suite_symbols)), "Tests/main.swift suite block must stay sorted"
 print("Portable file list and test suite registration order passed")
+
+# The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
+surface = {
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 36),
+    "alerts": (r"\.alert\(", 52),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 29),
+    "toggles": (r"\bToggle\(", 46),
+}
+app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
+for surface_name, (pattern, budget) in surface.items():
+    found = sum(len(re.findall(pattern, source)) for source in app.values())
+    assert found <= budget, f"{found} {surface_name} exceed the surface budget of {budget}. See docs/design.md."
+    assert found == budget, f"Lower the {surface_name} budget to {found} in Tests/Project.py."
+conversation = "".join(text for source, text in app.items()
+                       if re.search(r"(?:struct|extension) Conversation\b", text))
+assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
+assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+# The stack only opens Route values. SwiftUI ignores a link to anything else without an error.
+assert not [source for source, text in app.items() if re.search(r"NavigationLink\(\s*value:\s*WorkerRoute\b", text)], \
+    "Link to worker threads with Route.worker"
+assert len(app[Path("Blot/Blot.swift")].splitlines()) < 200, "Keep Blot.swift to the app and its lifecycle"
+for view in ("Conversation", "Composer", "Sidebar", "ChannelPage", "NewChannel", "FollowUp", "Settings", "Consent",
+             "AccountNotices", "BrowserLab", "Reminders"):
+    assert len(app[Path(f"Blot/{view}.swift")].splitlines()) <= 1300, f"Split Blot/{view}.swift"
+print("Surface budget and file sizes passed")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
@@ -214,11 +239,12 @@ assert re.findall(r"-only-testing:(\S+)", handoff) == ["BlotUITests/BlotUITests/
 probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[1].split("#endif", 1)[0]
 assert "testSignedOutHandoff" in probe and "capture(" not in probe
 assert ".typeText(" not in probe.split("proceed.tap()", 1)[1]
-assert "browser.dismissButtonStyle = .close" in Path("Blot/Browser.swift").read_text()
-dismissal = probe.split("func closeControl()", 1)[1].split("close.tap()", 1)[0]
-assert "root.navigationBars" in dismissal and "root.toolbars" in dismissal
-assert '"Close"' in dismissal and '"Done"' not in dismissal and '"Cancel"' not in dismissal
-assert "root.webViews" in dismissal and "root.keyboards" in dismissal and "root.alerts" in dismissal
+assert "session.prefersEphemeralWebBrowserSession = false" in Path("Blot/Browser.swift").read_text()
+assert 'XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")' in probe
+assert "let close = safari.coordinate(" in probe
+dismissal = probe.split("close.tap()", 1)[1].split('print("BlotCheck browser-dismissed")', 1)[0]
+assert "signIn.wait(for: \\.isHittable" in dismissal
+assert 'XCTAssertEqual(draft.value as? String, "Save this draft")' in dismissal
 print("Signed-out handoff uses a fresh simulator, one isolated test and no uploaded artifacts")
 
 from contextlib import redirect_stdout

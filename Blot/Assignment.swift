@@ -41,7 +41,8 @@ struct Assignment: View {
                     if worker.instructions.count > 1 {
                         let latest = worker.latestCorrection ?? "Continue from here"
                         NavigationLink(
-                            value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            value: Route.worker(
+                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
                         ) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
@@ -186,7 +187,7 @@ struct Assignment: View {
             !store.identityMismatch
         {
             NavigationLink(
-                value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                value: Route.worker(WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
             ) {
                 Label("Open thread", systemImage: "arrow.turn.down.right")
             }.accessibilityHint("Review the device request from " + worker.title)
@@ -263,7 +264,8 @@ struct Assignment: View {
                 ForEach(Array(turn.workers.dropFirst())) { worker in
                     if !worker.answer.isEmpty {
                         NavigationLink(
-                            value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            value: Route.worker(
+                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
                         ) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(worker.title).font(.subheadline.weight(.semibold))
@@ -292,8 +294,9 @@ struct Assignment: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 7) {
                         NavigationLink(
-                            value: WorkerRoute(
-                                channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            value: Route.worker(
+                                WorkerRoute(
+                                    channel: store.channel.id, turn: turn.id, worker: worker.id))
                         ) {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -475,7 +478,6 @@ struct Assignment: View {
 
 struct InvestigationRetryButton: View {
     @EnvironmentObject private var store: Store
-    @State private var reviewing = false
     let worker: Worker
     let part: InvestigationRecovery
     let route: WorkerRoute
@@ -485,22 +487,20 @@ struct InvestigationRetryButton: View {
     }
 
     var body: some View {
-        Button(action, systemImage: "arrow.clockwise") { reviewing = true }
-            .buttonStyle(.bordered)
-            .confirmationDialog(action + "?", isPresented: $reviewing, titleVisibility: .visible) {
-                Button(action) {
-                    do { try store.retryInvestigation(worker, at: route) } catch {
-                        store.issue = error.localizedDescription
-                    }
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action, systemImage: "arrow.clockwise") {
+                do { try store.retryInvestigation(worker, at: route) } catch {
+                    store.issue = error.localizedDescription
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(
-                    part == .modelSynthesis
-                        ? "Send the saved question and findings to ChatGPT again. Blot won’t contact GitHub."
-                        : "Blot retries only the missing GitHub read. Nothing is sent to ChatGPT."
-                )
             }
+            .buttonStyle(.bordered)
+            Text(
+                part == .modelSynthesis
+                    ? "Sends the saved question and findings to ChatGPT again. Blot won’t contact GitHub."
+                    : "Retries only the missing GitHub read. Nothing is sent to ChatGPT."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -1586,11 +1586,6 @@ private struct MoveConversation: View {
             }.padding(.vertical, 4)
         }
     }
-}
-
-struct SavedQuestionChoice: Identifiable {
-    let id = UUID()
-    let options: [QuestionAddition]
 }
 
 struct SavedQuestionReview: View {
