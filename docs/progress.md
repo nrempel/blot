@@ -563,6 +563,32 @@ Fixed and covered by portable tests only; none of this has run against OpenAI.
 - Run now waits for an in-flight check and allows one start per job at a time, so the three-a-day limit reads a fresh log.
 - Receipt links are shown only for public hosts.
 
+## Let a hosted job read from a connected server through an OpenAI vault
+
+Stacked on the browser task above. Each account under **Your servers** has a **Background jobs** section with one row, **Use in background jobs**, off by default. It appears once an API key is connected. Opening it pushes a consent screen that names the server, the account, where the sign-in is stored, who refreshes it, the exact read-only tools a job may call, and what Blot cannot check. Then the browser opens for a second sign-in. That sign-in goes to a new [vault](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) in the person’s own OpenAI API project as one `mcp_oauth` credential (`static_bearer` when the server issues a token with no refresh and no expiry). Nothing is used until the person switches the server on for one task in the **Use a computer** sheet, which is also off by default. The session then carries `vault_ids` and one `mcp` tool with `allowed_tools`, `credential_id`, `connection_origin: "service"` and `required: true`. It never carries a token.
+
+One deliberate difference from the brief, which said the login is copied. Blot signs in a second time instead of copying the tokens already on the iPhone. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) has public clients’ refresh tokens rotated, so two holders of one refresh token would cancel each other the first time either refreshed. Two sign-ins also let **Turn off** revoke OpenAI’s copy without signing the iPhone out.
+
+- **Create:** `POST /v1/vaults`, then `POST /v1/vaults/{id}/credentials`. The reply must name the same server and type or Blot removes it.
+- **Update:** **Sign in again for background jobs** sends `POST /v1/vaults/{id}/credentials/{id}` with the new tokens when the type, token endpoint and client are unchanged, then revokes the sign-in it replaced. Otherwise the vault is deleted and made again.
+- **Delete and revoke:** turning it off, disconnecting the account or deleting the API key sends `DELETE /v1/vaults/{id}`, then asks the server to revoke the sign-in Blot handed over (RFC 7009). If OpenAI does not confirm, the vault stays listed under **Your servers** with **Try removing again** and **Forget on this iPhone**, and a key deletion is refused.
+- **Where a sign-in may go:** only to `https://api.openai.com/v1/vaults/…`. Any other endpoint, including the Debug test server, is refused before a request is built. The transport follows no redirects.
+- **MCP approval requests** (`mcp_approval_request`) show the server, tool and arguments. **Allow once** is offered only for a tool on the list the person saw for a server chosen for that task.
+- Also fixed two timing races in `Tests/ComputerChecks.swift` from the browser task (“step evidence” and “ready notice”), which failed some runs on Linux.
+
+Checked with portable tests over a scripted transport and an in-memory authorization server (`Tests/VaultChecks.swift`): the exact create, update and delete requests; that the iPhone’s own tokens never appear in any request to OpenAI; that no token appears in the link, the task, the archive or the session request; refusal without a key, without tools, for another endpoint and for the test server; a refused, a lost and a wrongly bound credential; recovery of a vault whose creation reply was lost; removal without a key; replacement by a different kind of sign-in; per-task choice; a server turned off between the sheet and the start; key deletion; MCP approval parsing and replies; ownership that fails closed for an unknown organization, another project, another key and another local account slot; a lost creation reply with an empty lookup kept as a leftover and deleted on a later try; a disconnect during setup. `scripts/test.sh` and strict `swift format lint` passed on Linux. The unsigned iOS build and lint run on the pull request in GitHub Actions.
+
+Unverified, all of it needing a real API key and a real server:
+
+- Every live vault call, including whether `api.vaults.read` and `api.vaults.write` are the only extra permissions and whether attaching a vault to a session needs one of them.
+- That OpenAI refreshes the `mcp_oauth` credential with `token_endpoint_auth: none` and a `resource` parameter, and that `allowed_tools`, `credential_id` and `required` behave as documented.
+- Whether a given server keeps the iPhone’s sign-in valid after a second one for the same client. If one does not, the account will show **Sign in again**.
+- When OpenAI sends an MCP approval request. The documentation defines its shape but not when it is raised. The `mcp` tool has no documented `require_approval` field, so none is sent and the default is unknown.
+- Whether OpenAI reports a project for a key. Without one, a vault is used only with the very key that made it, so replacing the key leaves the old vault listed to forget.
+- The new screens. They compile in CI but were never run in a simulator, because the local test server is refused on purpose and no live key was available. Still to check on a phone: the consent screen at large Dynamic Type and in dark mode, the **Background jobs** section states, the leftover rows and the per-task choices. The consent screen is pushed, turning off is confirmed inline and the choices are checkmark rows, so the PR adds no sheet, dialog or toggle to the [surface budget](design.md#the-count).
+
+Known limits: OpenAI connects to the server itself, so Blot sees neither the calls nor the server’s own tool descriptions, and cannot recheck a tool’s inputs as it does on the phone. After OpenAI refreshes the sign-in, the server’s answer to a revocation covers only what Blot still holds. Deleting a vault does not stop a session that is already running. Other keys in the same OpenAI project can attach the vault. A hosted task that can both read a connected server and browse could be tricked by a page into repeating what it read, which is why the per-task switch is off by default.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.
@@ -2419,6 +2445,14 @@ Local scripts/test.sh passed. The unsigned Debug simulator and Release device bu
 On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
+
+## App Store listing material
+
+Added the [App Store listing](app-store.md): name, subtitle, promotional text, description, keywords, URLs, age rating answers, privacy answers by destination, export compliance, review notes, TestFlight text and a shot list mapped to the UI test tour. Nothing was entered in App Store Connect or published.
+
+Reading the source for the privacy answers found two gaps. Camera photos attached to a message reach OpenAI, so the privacy manifest and the answers now declare Photos or Videos. The Release camera text mentioned the Debug-only invitation scanner and no longer does. The microphone, Calendar and Reminders texts were accurate. Speech recognition, Photos and local network need no text: Blot uses on-device transcribers, the system photo picker and a `127.0.0.1` listener. The listing covers the default build; it marks what to change when a build enables Microsoft 365 or publishing to GitHub, and holds the Use a computer text back until that feature is verified against OpenAI.
+
+`python3 Tests/Project.py` passed on Linux. No Swift source changed. Still unverified: the changed camera prompt in a Release build on a device, that the on-device transcribers never raise a speech recognition prompt on a physical iPhone, and every listing claim against a live sign-in. The Pages URLs in the listing return 404 until Pages is enabled.
 
 ## Review a write before it is sent (gated, stubbed only)
 

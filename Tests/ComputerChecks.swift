@@ -7,9 +7,10 @@ import Foundation
 private let testKey = "sk-test-" + String(repeating: "k", count: 40)
 
 /// A scripted stand-in for the Agents API. It records every request.
-private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
+final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
     struct Sent {
         let method: String
+        let host: String
         let path: String
         let query: String
         let body: [String: Any]
@@ -33,7 +34,7 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
         let body =
             request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let entry = Sent(
-            method: request.httpMethod ?? "GET", path: request.url?.path ?? "",
+            method: request.httpMethod ?? "GET", host: request.url?.host ?? "", path: request.url?.path ?? "",
             query: request.url?.query ?? "",
             body: body,
             // Linux Foundation rewrites header name case.
@@ -67,7 +68,7 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
     }
 }
 
-private final class MemoryKeys: ComputerKeys, @unchecked Sendable {
+final class MemoryKeys: ComputerKeys, @unchecked Sendable {
     private let lock = NSLock()
     private var saved: ComputerCredential?
     var locked = false
@@ -80,7 +81,7 @@ private final class MemoryKeys: ComputerKeys, @unchecked Sendable {
     func delete() throws { lock.withLock { saved = nil } }
 }
 
-private final class MemoryFiles: ComputerFiles, @unchecked Sendable {
+final class MemoryFiles: ComputerFiles, @unchecked Sendable {
     private let lock = NSLock()
     private var saved = [String: Data]()
     var names: [String] { lock.withLock { saved.keys.sorted() } }

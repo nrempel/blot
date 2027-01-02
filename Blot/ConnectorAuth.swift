@@ -906,6 +906,74 @@ actor OAuthConnections {
         return await revoke(grant)
     }
 
+    // MARK: Background copies
+
+    /// A second, separate sign-in for the same server and issuer as the
+    /// account `id`. It is returned and never saved as an account, so the
+    /// copy OpenAI refreshes and the one on this iPhone never share a
+    /// refresh token. Rotation would otherwise let one cancel the other.
+    func issue(_ attempt: OAuthAttempt, callback: String, for id: UUID, now: Date = .now) async throws
+        -> OAuthGrant
+    {
+        guard let began = pending.removeValue(forKey: attempt.state),
+            now.timeIntervalSince(began) < Self.patience
+        else { throw OAuthFailure.stateMismatch }
+        let code = try attempt.code(from: callback)
+        let plan = attempt.plan
+        let account = try grant(id)
+        try same(plan, as: account)
+        var grant = OAuthGrant(
+            id: UUID(), label: account?.label ?? "Account", endpoint: plan.endpoint, resource: plan.resource,
+            issuer: plan.issuer, client: attempt.client, scopes: plan.scopes, added: now)
+        do {
+            try await exchange(
+                &grant,
+                [
+                    ("grant_type", "authorization_code"), ("code", code),
+                    ("redirect_uri", plan.redirect), ("code_verifier", attempt.verifier),
+                ], now: now)
+        } catch OAuthFailure.reconnect {
+            throw OAuthFailure.denied
+        }
+        if Task.isCancelled {
+            let dropped = grant
+            _ = await Task { await self.revoke(dropped) }.value
+            throw CancellationError()
+        }
+        return grant
+    }
+
+    /// Asks the server to revoke a sign-in that was never saved as an account.
+    func release(_ grant: OAuthGrant) async -> Bool { await revoke(grant) }
+
+    private func backgroundKey(_ id: UUID, _ scope: String) -> String {
+        "background " + id.uuidString + " " + scope
+    }
+
+    /// One Keychain item per account and `scope` (the local account slot and
+    /// workspace whose API key made the vault) for what OpenAI holds for it.
+    func background(_ id: UUID, scope: String) throws -> Data? { try stored(backgroundKey(id, scope)) }
+    func keepBackground(_ id: UUID, scope: String, _ value: Data) throws {
+        try store(backgroundKey(id, scope), value)
+    }
+    func dropBackground(_ id: UUID, scope: String) throws {
+        do { try vault.remove(backgroundKey(id, scope)) } catch { throw OAuthFailure.storage }
+    }
+    /// Every record as its account and scope.
+    func backgrounds() throws -> [(account: UUID, scope: String)] {
+        do {
+            return try vault.keys().compactMap { key in
+                guard key.hasPrefix("background "), key.count > 47 else { return nil }
+                let rest = key.dropFirst(11)
+                guard let id = UUID(uuidString: String(rest.prefix(36))) else { return nil }
+                return (id, String(rest.dropFirst(37)))
+            }
+        } catch { throw OAuthFailure.storage }
+    }
+    func backgrounds(scope: String) throws -> [UUID] {
+        try backgrounds().filter { $0.scope == scope }.map(\.account)
+    }
+
     /// Whether the server confirmed revoking every token this grant held.
     private func revoke(_ grant: OAuthGrant) async -> Bool {
         guard let endpoint = grant.issuer.revocation else { return false }
