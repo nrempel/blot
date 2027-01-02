@@ -28,6 +28,11 @@ enum IntentRoute: Equatable, Sendable {
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
     case runRoutine(channelID: UUID, routineID: UUID)
+    case newTask
+
+    /// A new task takes over the screen: an open voice conversation ends and the composer gets focus.
+    /// The other routes leave voice paused in its own channel.
+    var startsComposing: Bool { self == .newTask }
 }
 
 enum IntentRouting {
@@ -49,6 +54,11 @@ enum IntentRouting {
                 $0.name.range(of: term, options: [.caseInsensitive, .anchored], locale: .current) != nil
             }
             ?? available.first { $0.name.localizedCaseInsensitiveContains(term) }
+    }
+
+    /// A new task starts where the person last was. It never picks a different channel for them.
+    static func newTaskChannel(in workspace: Workspace) -> IntentChannel? {
+        resolveChannel(id: workspace.selected, name: nil, in: workspace)
     }
 
     static func suggestedChannels(in workspace: Workspace, matching query: String = "") -> [IntentChannel] {
@@ -114,6 +124,8 @@ enum IntentRouting {
             return true
         case .runRoutine(let channelID, let routineID):
             return store.startRoutine(routineID, in: channelID, trigger: .shortcuts) != nil
+        case .newTask:
+            return newTaskChannel(in: store.state) != nil
         }
     }
 }
