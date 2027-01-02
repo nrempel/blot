@@ -1,0 +1,144 @@
+import Foundation
+
+/// A notification waits for everything a person could be in the middle of.
+enum RouterChecks {
+    @MainActor static func run() throws {
+        let id = UUID()
+        let item = BriefItem(kind: .remit, text: "Look after Studio")
+        let page = try Passage(name: "notes.txt", bytes: Data("Fictional notes".utf8))
+        let sheets: [Sheet] = [
+            .accounts, .attachment, .brief(item: id), .briefEntry(.init(channel: id, draft: nil, item: item)),
+            .channels, .details, .documentation, .drafts, .results, .signIn(id), .voice(id),
+            .document(
+                DocumentChoice(id: id, url: URL(fileURLWithPath: "/notes.pdf"), channel: id, owner: nil)),
+            .newChannel(ChannelDraft(id: id, text: "Plan a trip")),
+            .page(PageReview(id: id, owner: nil, job: nil, file: page)),
+            .photo(PhotoChoice(id: id, channel: id, owner: nil)),
+            .picker(TaskChoice(direction: nil, options: [], message: "Stop")),
+            .returnReview(ReturnReview(channel: Channel(name: "Studio"), owner: nil, now: .now)),
+            .savedQuestion(SavedQuestionChoice(options: [])), .source(continuing: "example/studio"),
+        ]
+        assert(Set(sheets.map(\.id)).count == sheets.count)
+        for sheet in sheets { notificationWaits(for: sheet) }
+        waitsInOrder()
+        withdraws()
+        closesBeforeAppearing()
+        outsideRoutes()
+        print("Router keeps one sheet up, in order, and notifications wait for unfinished work")
+    }
+
+    @MainActor private static func notificationWaits(for sheet: Sheet) {
+        let router = Router()
+        var navigation = ReminderNavigation()
+        let tap = ReminderTap(identifier: UUID().uuidString)!
+        var ready: ReminderTap? { router.busy ? nil : navigation.ready }
+
+        router.present(sheet)
+        navigation.receive(tap)
+        assert(ready == nil && router.sheet?.id == sheet.id)
+        router.appeared(sheet.id)
+        assert(ready == nil)
+        router.dismiss()
+        assert(router.sheet == nil && ready == nil, "Still closing")
+        assert(router.closed()?.id == sheet.id)
+        router.advance()
+        assert(ready == tap && navigation.consume(tap) && ready == nil)
+
+        // The handler of a closing sheet can open another before the notification gets a turn.
+        navigation.receive(tap)
+        router.present(sheet)
+        router.appeared(sheet.id)
+        router.dismiss()
+        _ = router.closed()
+        router.present(.results)
+        router.advance()
+        assert(ready == nil && router.sheet?.id == Sheet.results.id)
+    }
+
+    @MainActor private static func waitsInOrder() {
+        let router = Router()
+        let item = UUID()
+        router.present(.details)
+        router.appeared(Sheet.details.id)
+        router.present(.brief())
+        router.present(.attachment)
+        router.present(.brief(item: item))
+        assert(router.sheet?.id == Sheet.details.id, "A later sheet never replaces the one in use")
+        for id in [Sheet.brief().id, Sheet.attachment.id] {
+            router.dismiss()
+            _ = router.closed()
+            router.advance()
+            assert(router.sheet?.id == id)
+            if case .brief(let shown) = router.sheet { assert(shown == item) }
+            router.appeared(id)
+        }
+        router.dismiss()
+        router.present(.results)
+        assert(router.sheet == nil, "Wait for the closing animation")
+        _ = router.closed()
+        router.advance()
+        assert(router.sheet?.id == Sheet.results.id)
+
+        let camera = Router()
+        camera.camera = true
+        assert(camera.busy)
+        camera.camera = false
+        assert(!camera.busy)
+    }
+
+    @MainActor private static func withdraws() {
+        let router = Router()
+        router.present(.details)
+        router.appeared(Sheet.details.id)
+        let browser = Sheet.signIn(UUID())
+        let isBrowser: (Sheet) -> Bool = { if case .signIn = $0 { true } else { false } }
+        router.present(browser)
+        assert(router.dismiss(where: isBrowser).map(\.id) == [browser.id], "Never seen, so never dismissed")
+        assert(router.sheet?.id == Sheet.details.id)
+        router.dismiss()
+        assert(router.closed()?.id == Sheet.details.id)
+        router.advance()
+        assert(router.sheet == nil && !router.busy)
+
+        router.present(browser)
+        assert(router.dismiss(where: isBrowser).map(\.id) == [browser.id] && !router.busy)
+        router.present(browser)
+        router.appeared(browser.id)
+        assert(router.dismiss(where: isBrowser).isEmpty, "SwiftUI reports this one")
+        assert(router.closed()?.id == browser.id)
+    }
+
+    @MainActor private static func closesBeforeAppearing() {
+        let router = Router()
+        router.present(.details)
+        router.present(.results)
+        router.dismiss()
+        assert(router.sheet?.id == Sheet.results.id, "Nothing on screen to wait for")
+        router.appeared(Sheet.results.id)
+        assert(router.closed()?.id == Sheet.details.id, "A late callback still reports its own sheet")
+        router.advance()
+        assert(router.sheet?.id == Sheet.results.id && router.busy)
+    }
+
+    @MainActor private static func outsideRoutes() {
+        for kept in [Sheet.accounts, .microsoft(UUID()), .signIn(UUID()), .voice(UUID())] {
+            let router = Router()
+            router.present(kept)
+            router.appeared(kept.id)
+            router.present(.results)
+            router.clear(keepingChannels: false)
+            router.present(.channels)
+            assert(router.sheet?.id == kept.id)
+            router.dismiss()
+            _ = router.closed()
+            router.advance()
+            assert(router.sheet?.id == Sheet.channels.id)
+            router.appeared(Sheet.channels.id)
+            router.clear(keepingChannels: true)
+            router.present(.channels)
+            assert(router.sheet?.id == Sheet.channels.id)
+            router.clear(keepingChannels: false)
+            assert(router.sheet == nil)
+        }
+    }
+}

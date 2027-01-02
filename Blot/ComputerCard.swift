@@ -102,19 +102,6 @@ private struct ComputerCard: View {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("computer-card")
-        .confirmationDialog(
-            "Stop this task?", isPresented: $confirmingStop, titleVisibility: .visible
-        ) {
-            Button("Stop and delete OpenAI’s session", role: .destructive) {
-                stopping = true
-                run {
-                    await computers.stop(task.id)
-                    stopping = false
-                }
-            }
-        } message: {
-            Text("Blot keeps the partial result and any files it can save, then deletes the session.")
-        }
     }
 
     @ViewBuilder private var evidence: some View {
@@ -202,6 +189,30 @@ private struct ComputerCard: View {
     }
 
     @ViewBuilder private var controls: some View {
+        if confirmingStop {
+            // Asked in the card itself, so the question stays next to the task it is about.
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Blot keeps the partial result and any files it can save, then deletes the session.")
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    Button("Stop and delete OpenAI’s session", role: .destructive) {
+                        confirmingStop = false
+                        stopping = true
+                        run {
+                            await computers.stop(task.id)
+                            stopping = false
+                        }
+                    }.accessibilityIdentifier("computer-stop-confirm")
+                    Button("Cancel") { confirmingStop = false }
+                }
+            }
+            .font(.subheadline).buttonStyle(.borderless)
+        } else {
+            choices
+        }
+    }
+
+    private var choices: some View {
         HStack(spacing: 16) {
             if task.state == .paused || task.state == .working {
                 Button("Check again") { run { await computers.check(task.id) } }
@@ -397,7 +408,31 @@ struct ComputerSetupSheet: View {
                             "Organization", value: computers.identity?.organization ?? "Not reported")
                         LabeledContent(
                             "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
-                        Button("Delete key from this iPhone", role: .destructive) { confirmingDelete = true }
+                        if confirmingDelete {
+                            let open = computers.openTasks.count
+                            Text(
+                                open == 0
+                                    ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
+                                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
+                            ).font(.footnote)
+                            if open > 0 {
+                                Button(
+                                    "Stop " + String(open) + " task(s), then delete key", role: .destructive
+                                ) {
+                                    confirmingDelete = false
+                                    Task { problem = await computers.disconnect(stopping: true) }
+                                }
+                            }
+                            Button(open > 0 ? "Delete key only" : "Delete key", role: .destructive) {
+                                confirmingDelete = false
+                                Task { problem = await computers.disconnect(stopping: false) }
+                            }.accessibilityIdentifier("computer-delete-confirm")
+                            Button("Keep key") { confirmingDelete = false }
+                        } else {
+                            Button("Delete key from this iPhone", role: .destructive) {
+                                confirmingDelete = true
+                            }
+                        }
                         if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
                     }
                     if !sources.isEmpty {
@@ -479,43 +514,28 @@ struct ComputerSetupSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
-            .confirmationDialog(
-                "Delete the API key?", isPresented: $confirmingDelete, titleVisibility: .visible
-            ) {
-                let open = computers.openTasks.count
-                if open > 0 {
-                    Button("Stop " + String(open) + " task(s), then delete key", role: .destructive) {
-                        Task { problem = await computers.disconnect(stopping: true) }
-                    }
-                    Button("Delete key only", role: .destructive) {
-                        Task { problem = await computers.disconnect(stopping: false) }
-                    }
-                } else {
-                    Button("Delete key", role: .destructive) {
-                        Task { problem = await computers.disconnect(stopping: false) }
-                    }
-                }
-            } message: {
-                Text(
-                    computers.openTasks.isEmpty
-                        ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
-                        : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
-                )
-            }
         }
     }
 }
 
 private struct ComputerSetupPresenter: ViewModifier {
     @ObservedObject var computers: ComputerCenter
+    let router: Router
 
     func body(content: Content) -> some View {
-        content.sheet(item: $computers.setup) { ComputerSetupSheet(computers: computers, setup: $0) }
+        content.onChange(of: computers.setup, initial: true) { _, setup in
+            router.dismiss { if case .computer(let shown) = $0 { shown != setup } else { false } }
+            if let setup { router.present(.computer(setup)) }
+        }
     }
 }
 
 extension View {
-    @ViewBuilder func computerSetup(_ computers: ComputerCenter?) -> some View {
-        if let computers { modifier(ComputerSetupPresenter(computers: computers)) } else { self }
+    @ViewBuilder func computerSetup(_ computers: ComputerCenter?, router: Router) -> some View {
+        if let computers {
+            modifier(ComputerSetupPresenter(computers: computers, router: router))
+        } else {
+            self
+        }
     }
 }

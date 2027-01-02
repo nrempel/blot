@@ -469,8 +469,32 @@ private func demand(_ condition: Bool, _ message: String) {
     running.session = "asess_9"
     running.creation = .confirmed
     relaunched.state.channels[0].computerTasks?.append(running)
+    // Finished work that still owes a deletion is open for rechecking, but it is not unfinished.
+    var halted = ComputerTask(prompt: "Stopped late")
+    halted.session = "asess_8"
+    halted.creation = .confirmed
+    halted.apply(.delta(item: "item_8", text: "Kept"))
+    halted.state = .stopped
+    halted.stopUnconfirmed = true
+    var broken = halted
+    broken.id = UUID()
+    broken.failed = true
+    relaunched.state.channels[0].computerTasks?.append(contentsOf: [halted, broken])
     let calls = agents.sent.count
     let problem = await second.disconnect(stopping: false)
+    for kept in [halted, broken] {
+        let after = second.task(kept.id)!
+        demand(after.owesDeletion, "a settled task owing a deletion was covered")
+        demand(
+            after.state == .stopped && after.failed == kept.failed && after.answer == kept.answer
+                && after.steps == kept.steps,
+            "settled work keeps its final status and evidence without the key")
+        demand(after.note.contains("isn’t deleted yet"), "and still says its session remains")
+    }
+    second.resume()
+    demand(
+        second.task(halted.id)?.state == .stopped && second.task(broken.id)?.failed == true,
+        "and a return to the foreground without the key leaves it settled")
     demand(problem == nil && keys.current == nil && !second.connected, "key deleted")
     demand(agents.sent.count == calls, "disconnect alone cancels nothing")
     let left = second.task(running.id)!
