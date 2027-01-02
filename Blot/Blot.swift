@@ -355,10 +355,6 @@ struct Conversation: View {
                                 }
                             } else if store.testServerMode && !store.models.isEmpty {
                                 PlanModelMenu()
-                            } else if !store.models.isEmpty {
-                                Picker("Model", selection: $store.model) {
-                                    ForEach(store.models) { Text($0.displayName).tag($0.slug) }
-                                }
                             }
                         } label: {
                             Label("Options", systemImage: "ellipsis")
@@ -535,7 +531,7 @@ struct Conversation: View {
             } message: { consent in
                 Text(
                     "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                        + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+                        + consent.account + " · " + consent.model.label + "\n\n" + consent.draft.text)
             }
     }
 
@@ -2063,11 +2059,20 @@ struct PlanModelMenu: View {
             if store.needsModelChoice {
                 Text("Your saved model isn’t listed for this account.")
             }
+            Button {
+                store.chooseModel(nil)
+            } label: {
+                if store.channel.selectedModel == nil {
+                    Label("Auto", systemImage: "checkmark")
+                } else {
+                    Text("Auto")
+                }
+            }
             ForEach(store.models) { choice in
                 Button {
                     store.chooseModel(choice.slug)
                 } label: {
-                    if choice.slug == store.model {
+                    if choice.slug == store.channel.selectedModel {
                         Label(choice.displayName, systemImage: "checkmark")
                     } else {
                         Text(choice.displayName)
@@ -2079,7 +2084,8 @@ struct PlanModelMenu: View {
                 Label("Choose another model", systemImage: "arrow.triangle.2.circlepath")
                     .frame(minHeight: 44)
             } else {
-                let name = store.models.first { $0.slug == store.model }?.displayName ?? store.model
+                let name =
+                    store.models.first { $0.slug == store.channel.selectedModel }?.displayName ?? "Auto"
                 Label("Model · " + name, systemImage: "cpu")
             }
         }
