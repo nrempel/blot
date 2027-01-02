@@ -91,12 +91,12 @@ struct DeviceCoverage {
         guard Self.combined(question) else { return nil }
         // Only a shared day directly following the pair can narrow both queries.
         let day = question.firstMatch(
-            of: #/\b(calendars?|events|reminders)\s+(?:for\s+)?(today|tomorrow)(?=\s*[.?!]|$)/#)
+            of: #/\b(calendars?|events|reminders)\s+(?:for\s+)?(today|tomorrow)\b/#)
         if let day,
             question[..<day.range.lowerBound].firstMatch(
                 of: #/\b(today|tomorrow|yesterday|overdue|days|weeks?|months?|years?)\b/#) == nil,
-            question[day.range.upperBound...].firstMatch(
-                of: #/\b(calendar|events|reminders|today|tomorrow|yesterday|overdue)\b/#) == nil
+            question[day.range.upperBound...].wholeMatch(
+                of: #/(?:[\s.?!,;]|check both|please|briefly|(?:in )?one (?:line|sentence))*/#) != nil
         {
             dayOffset = day.2 == "today" ? 0 : 1
         } else {
