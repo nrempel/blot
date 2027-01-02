@@ -24,4 +24,16 @@ func checkTranscriptWindow() {
     let appended = turns + [Turn(prompt: "Newest", workers: [])]
     window.update(from: turns.count, in: appended)
     assert(window.range(in: appended) == 461..<501)
+
+    window = TranscriptWindow(turns)
+    window.expandEarlier()
+    var shortened = turns
+    shortened.remove(at: 480)
+    window.update(from: turns.count, in: shortened)
+    let visible = shortened[window.range(in: shortened)]
+    assert(visible.count == 80)
+    assert(visible.contains { $0.id == turns[420].id })
+    assert(visible.last?.id == turns.last?.id)
+    window.update(from: shortened.count, in: [])
+    assert(window.range(in: []) == 0..<0)
 }
