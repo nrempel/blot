@@ -70,6 +70,7 @@ class Scenario:
                 if "tool_call_id" in rule and not any(
                     output.get("call_id") == rule["tool_call_id"]
                     and isinstance(output.get("output"), str) and output["output"]
+                    and rule.get("output_contains", "") in output["output"]
                     for output in outputs
                 ):
                     continue

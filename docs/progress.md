@@ -3115,6 +3115,12 @@ The reminder fallback asks for explicit acceptance and links the saved date and 
 
 Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.
 
+## Combined Calendar and Reminders checks
+
+**Simulator-only.** The [combined question in the second product pass](research/product-pass-live-r2-2027-01-02.md) could spend its last device check on Calendar after reading the clock. The answer card then treated any text as a complete answer. A direct question about both sources can now read each once. Completed device receipts distinguish zero matches from missing or limited coverage. **Check Reminders** or **Check Calendar** retries the missing part without resending the earlier answer.
+
+On an iPhone 17 Simulator (iOS 26.5), `testCombinedDeviceReads` passed in light, dark and the largest accessibility text size with a local test server and fictional records only. It chose Field notes, received a partial answer, checked Reminders through a separate Errands grant, then asked again with both grants. Portable tests cover the read budget, denied access, date bounds, empty and truncated results, saved receipts and retry isolation. No live credentials, physical iPhone or real EventKit stores were tested.
+
 ## 2027-01-02 · One citation per opened page
 
 The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.

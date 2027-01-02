@@ -427,6 +427,26 @@ import Foundation
         assert(turn.workers[0].id == running.id && turn.workers[0].generation != running.generation)
         assert(b.channel("Studio")!.unread)
 
+        let both = a.ask("Check my calendar and reminders today.", in: studioIndex, answer: nil)
+        assert(
+            a.state.update(both.id, generation: both.generation) { worker in
+                worker.recordResponseStart(start)
+                for kind in DeviceDataKind.allCases {
+                    worker.recordTool(
+                        start, data: .init(kind: kind, containers: ["Private"], count: 0, truncated: false))
+                    worker.completeToolResponse()
+                }
+                worker.answer = "Nothing due."
+                worker.phase = .finished
+            })
+        await settle(a, b)
+        let received = b.channel("Studio")!.turns.first { $0.workers.first?.id == both.id }!.workers[0]
+        assert(received.readings == nil && received.responseStarted == nil)
+        assert(received.deviceGaps.isEmpty && WorkStatus(worker: received).word == .ready)
+        var incomplete = received
+        incomplete.phase = .partial
+        assert(incomplete.deviceGaps.isEmpty && WorkStatus(worker: incomplete).word == .needsYou)
+
         // Applying a received change is not an edit. Nothing echoes back.
         let before = await backend.saves
         await settle(a, b)

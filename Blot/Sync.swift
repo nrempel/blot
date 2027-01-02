@@ -748,6 +748,8 @@ struct SyncJournal: Codable {
             guard changed else { return worker }
             // Another device ran this. Nothing here may resume or repeat it.
             worker.generation = UUID()
+            worker.responseStarted = nil
+            worker.deviceRetry = nil
             worker.pendingTool = nil
             worker.retryable = nil
             worker.requestWithheld = nil

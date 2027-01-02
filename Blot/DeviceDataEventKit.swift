@@ -30,7 +30,7 @@ actor EventKitDeviceData: DeviceDataSource {
     func events(from start: Date, to end: Date, in containers: [String]) async throws -> [DeviceEvent] {
         try check(.calendar)
         let calendars = store.calendars(for: .event).filter { containers.contains($0.calendarIdentifier) }
-        guard !calendars.isEmpty else { return [] }
+        guard !calendars.isEmpty else { throw DeviceDataProblem.unavailable(.calendar) }
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
         return store.events(matching: predicate).compactMap { event in
             // A canceled appointment is not on the person's schedule.
@@ -46,12 +46,16 @@ actor EventKitDeviceData: DeviceDataSource {
     func reminders(in containers: [String]) async throws -> [DeviceReminder] {
         try check(.reminders)
         let calendars = store.calendars(for: .reminder).filter { containers.contains($0.calendarIdentifier) }
-        guard !calendars.isEmpty else { return [] }
+        guard !calendars.isEmpty else { throw DeviceDataProblem.unavailable(.reminders) }
         let predicate = store.predicateForReminders(in: calendars)
-        return await withCheckedContinuation { continuation in
+        return try await withCheckedThrowingContinuation { continuation in
             store.fetchReminders(matching: predicate) { found in
+                guard let found else {
+                    continuation.resume(throwing: DeviceDataProblem.unavailable(.reminders))
+                    return
+                }
                 let zone = Calendar.current
-                let rows = (found ?? []).compactMap { item -> DeviceReminder? in
+                let rows = found.compactMap { item -> DeviceReminder? in
                     guard let id = item.calendar?.calendarIdentifier, containers.contains(id) else {
                         return nil
                     }

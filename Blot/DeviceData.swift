@@ -7,6 +7,7 @@ enum DeviceDataKind: String, Codable, Sendable, CaseIterable {
     case reminders
 
     var name: String { self == .calendar ? "Calendar" : "Reminders" }
+    var tool: String { self == .calendar ? "calendar_events" : "reminders" }
     var containers: String { self == .calendar ? "calendars" : "lists" }
     var symbol: String { self == .calendar ? "calendar" : "checklist" }
 
@@ -22,6 +23,217 @@ enum DeviceDataKind: String, Codable, Sendable, CaseIterable {
 
     var fields: String {
         self == .calendar ? "Titles, times and locations only" : "Titles, due dates and completion only"
+    }
+}
+
+/// Only the person's own question can expand the read budget. This is never a grant.
+struct DeviceCoverage {
+    struct Retry: Codable, Equatable {
+        let original: Int
+        let instruction: Int
+        let kind: DeviceDataKind
+    }
+
+    let original: Int
+    let requested: Set<DeviceDataKind>
+    let checked: Set<DeviceDataKind>
+    let limited: Set<DeviceDataKind>
+    private let dayOffset: Int?
+    private let firstRead: Date?
+
+    var missing: [DeviceDataKind] { DeviceDataKind.allCases.filter { !checked.contains($0) } }
+    var summary: String {
+        DeviceDataKind.allCases.map { kind in
+            if checked.contains(kind) { return kind.name + " checked" }
+            return kind.name + (limited.contains(kind) ? " partly checked" : " not checked")
+        }.joined(separator: " · ")
+    }
+
+    private static func combined(_ text: String) -> Bool {
+        guard text.contains("reminders"),
+            text.firstMatch(of: #/\b(not|never|without|skip|ignore|don['’]t|avoid|no)\b/#) == nil,
+            text.firstMatch(
+                of:
+                    #/\b(google|outlook|microsoft|create|delete|explain|difference|sync|enable|disable|settings)\b/#
+            ) == nil
+        else { return false }
+        let join =
+            #"(?:\s+(?:for\s+)?(?:today|tomorrow))?,?\s*(?:\band\b|[+&])\s*"#
+            + #"(?:(?:check|read|list|show|review|look at)\s+)?(?:my\s+)?"#
+        let events = #"(?:calendars?(?: events)?|events)"#
+        guard
+            let pair = text.range(
+                of: #"\b(?:"# + events + join + "reminders|reminders" + join + events + #")\b"#,
+                options: .regularExpression)
+        else { return false }
+        let lead = text[..<pair.lowerBound]
+        var tail = text[pair.upperBound...]
+        let period =
+            #/
+            \s+(?:today|tonight|tomorrow|yesterday|(?:right\s+)?now|later
+              | (?:(?:next|last|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)
+              | (?:the\s+)?(?:this|next|last|past|coming|upcoming)\s+(?:\w+\s+){0,2}(?:morning|afternoon|evening|weekend|hour|day|week|month|year)s?
+              | (?:january|february|march|april|may|june|july|august|september|october|november|december)
+              | \d{4}-\d\d-\d\d
+            )(?:['’]s)?\b
+            /#
+        if let apps = tail.prefixMatch(of: #/\s+apps?\b/#) {
+            tail = tail[apps.range.upperBound...]
+            // Reading records needs a time or data qualifier; “my apps” can mean the apps themselves.
+            let scope = tail.prefix { !".?!;".contains($0) }
+            let qualified =
+                scope.prefixMatch(
+                    of: #/\s+(?:for|on|from|during|over|between|through|by|until)\b/#) != nil
+                && (scope.firstMatch(of: period) != nil
+                    || scope.firstMatch(
+                        of: #/\b(events|tasks|reminders|appointments|meetings|due|overdue|scheduled)\b/#)
+                        != nil)
+            guard lead.firstMatch(of: #/\bare there\b/#) == nil,
+                scope.prefixMatch(of: period) != nil || qualified
+            else { return false }
+        } else {
+            // The pair must be the object, not a modifier of a noun like “alternatives”.
+            let boundary =
+                #/
+                \s*(?: $ | [?.!,:;] |
+                    (?: for|from|in|on|at|by|between|before|after|until|through|over|during|starting|since|within
+                      | do|are|have|due|scheduled|and|both|together|first|please
+                    )\b
+                )
+                /#
+            guard tail.prefixMatch(of: period) != nil || tail.prefixMatch(of: boundary) != nil else {
+                return false
+            }
+        }
+        // Match the whole request, not an embedded infinitive like “what do I need to read…”.
+        let request = lead.replacing(
+            #/^\s*(?:(?:please|(?:can|could|would|will) you|today|tomorrow|tell me|for me|just|quickly|briefly|kindly),?\s+)*/#,
+            with: "")
+        if request.wholeMatch(of: #/how many\s+(?:of my\s+)?/#) != nil {
+            return tail.firstMatch(of: #/^\s+(do i have|are (due|scheduled|there)|have i got)\b/#) != nil
+        }
+        let read =
+            #/(check|read|list|show(?: me)?|look at|review|what(?:['’]s| is| do i have)(?: scheduled)? (?:on|in)|do i have|are there)\s+(?:both\s+)?(?:(?:my|the|any|all|upcoming)\s+)*/#
+        if request.wholeMatch(of: read) != nil { return true }
+        guard request.wholeMatch(of: #/(?:(?:what|which|my|upcoming)\s+)*/#) != nil else { return false }
+        return tail.firstMatch(of: #/\b(today|tomorrow|week|do i have|are due|are scheduled)\b/#) != nil
+    }
+
+    init?(_ worker: Worker) {
+        // Sync brings finished answers, not the local response start or tool receipts.
+        if worker.phase == .finished, worker.responseStarted == nil { return nil }
+        guard let index = worker.instructions.indices.last, worker.repo == nil, worker.webGeneration == nil,
+            worker.investigation == nil, worker.passage == nil, worker.references.isEmpty,
+            worker.specialist == nil, worker.role == nil
+        else { return nil }
+        if let retry = worker.activeDeviceRetry {
+            original = retry.original
+            requested = [retry.kind]
+        } else {
+            original = index
+            requested = Set(DeviceDataKind.allCases)
+        }
+        let question = worker.instructions[original].lowercased()
+        guard Self.combined(question) else { return nil }
+        // Only a shared day directly following the pair can narrow both queries.
+        let day = question.firstMatch(
+            of:
+                #/
+                \b(?:calendars?|events|reminders)(?:\s+apps?)?\s+(?:for\s+)?(today|tomorrow)
+                (?:['’]s\s+(?:events|tasks|appointments|reminders)(?:\s+and\s+(?:events|tasks|appointments|reminders))?)?\b
+                /#)
+        if let day,
+            question[..<day.range.lowerBound].firstMatch(
+                of: #/\b(today|tomorrow|yesterday|overdue|days|weeks?|months?|years?)\b/#) == nil,
+            question[day.range.upperBound...].wholeMatch(
+                of:
+                    #/
+                    (?: [\s.?!,;] | check\s+both | please | briefly | (?:in\s+)?one\s+(?:line|sentence)
+                      | keep\s+(?:it|this|the\s+answer)\s+(?:short|brief|concise)
+                      | ask(?:\s+me)?(?:\s+first)?\s+(?:for|if\s+you\s+need)\s+permission
+                    )*
+                    /#
+            ) != nil
+        {
+            dayOffset = day.1 == "today" ? 0 : 1
+        } else {
+            dayOffset = nil
+        }
+        let start = original
+        firstRead = worker.readings?.first(where: { $0.instruction >= start })?.date
+        var complete = Set<DeviceDataKind>()
+        var partial = Set<DeviceDataKind>()
+        for reading in worker.readings ?? [] where (original...index).contains(reading.instruction) {
+            guard reading.responseCompleted, reading.followUpWithheld != true,
+                let receipt = reading.data, !receipt.containers.isEmpty
+            else { continue }
+            if receipt.truncated || receipt.capped == true || receipt.missingContainers == true {
+                partial.insert(receipt.kind)
+            } else {
+                complete.insert(receipt.kind)
+            }
+        }
+        checked = complete
+        limited = partial
+    }
+
+    struct OutsideDay: Error {}
+
+    func retryInstruction(_ instruction: String) -> String {
+        guard let firstRead else { return instruction }
+        let localDate = DeviceCall.stamp(firstRead, in: .current).prefix(10)
+        return instruction + " Resolve relative dates as of \(localDate), the original local date."
+    }
+
+    /// Narrow a single-day question, never widen a more specific tool request.
+    func scoped(_ query: DeviceDataQuery, now: Date, calendar: Calendar = .current) throws -> DeviceDataQuery
+    {
+        guard let dayOffset,
+            let date = calendar.date(byAdding: .day, value: dayOffset, to: firstRead ?? now),
+            let day = calendar.dateInterval(of: .day, for: date)
+        else { return query }
+        switch query {
+        case .events(let start, let end, _, let calendars):
+            guard start < day.end, end > day.start else { throw OutsideDay() }
+            return .events(
+                start: max(day.start, start), end: min(day.end, end), capped: false, calendars: calendars)
+        case .reminders(let list, let before, let completed, let from):
+            let start = max(day.start, from ?? day.start)
+            let end = min(day.end, before ?? day.end)
+            guard start < end else { throw OutsideDay() }
+            return .reminders(list: list, dueBefore: end, includeCompleted: completed, dueFrom: start)
+        }
+    }
+}
+
+extension Worker {
+    var deviceGaps: [DeviceDataKind] {
+        guard phase == .partial || phase == .finished, keptPartial != true, responseStarted != nil
+        else { return [] }
+        return DeviceCoverage(self)?.missing ?? []
+    }
+
+    var activeDeviceRetry: DeviceCoverage.Retry? {
+        guard let deviceRetry, deviceRetry.instruction == instructions.indices.last,
+            instructions.indices.contains(deviceRetry.original),
+            deviceRetry.original < deviceRetry.instruction
+        else { return nil }
+        return deviceRetry
+    }
+}
+
+extension Channel {
+    mutating func checkMissing(_ kind: DeviceDataKind, for worker: Worker, in turn: UUID) -> Worker? {
+        guard archived != true, reply(to: worker.id).isEmpty, worker.deviceGaps.contains(kind),
+            let coverage = DeviceCoverage(worker),
+            let i = turns.firstIndex(where: { $0.id == turn }),
+            let j = turns[i].workers.firstIndex(of: worker)
+        else { return nil }
+        setReply("Check only " + kind.name + " for that question.", for: worker.id)
+        guard let revised = revise(worker.id) else { return nil }
+        turns[i].workers[j].deviceRetry = .init(
+            original: coverage.original, instruction: revised.instructions.count - 1, kind: kind)
+        return turns[i].workers[j]
     }
 }
 
@@ -46,7 +258,7 @@ struct DeviceDataGrant: Codable, Equatable, Sendable {
 /// A validated model request. Parsing reads nothing from the device.
 enum DeviceDataQuery: Codable, Equatable, Sendable {
     case events(start: Date, end: Date, capped: Bool, calendars: [String]?)
-    case reminders(list: String?, dueBefore: Date?, includeCompleted: Bool)
+    case reminders(list: String?, dueBefore: Date?, includeCompleted: Bool, dueFrom: Date? = nil)
 
     static let maxDays = 31
     static let maxItems = 50
@@ -108,7 +320,8 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
             self = .events(
                 start: start, end: min(requested, limit), capped: requested > limit, calendars: calendars)
         case "reminders":
-            guard Set(arguments.keys).isSubset(of: ["list", "due_before", "include_completed"]) else {
+            guard Set(arguments.keys).isSubset(of: ["list", "due_from", "due_before", "include_completed"])
+            else {
                 return nil
             }
             var list: String?
@@ -121,12 +334,19 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
                 guard let date = Self.date(value, zone: zone) else { return nil }
                 due = date
             }
+            var from: Date?
+            if let value = fields["due_from"] {
+                guard let date = Self.date(value, zone: zone), due.map({ date < $0 }) ?? true else {
+                    return nil
+                }
+                from = date
+            }
             var completed = false
             if let value = fields["include_completed"] {
                 guard let flag = value as? Bool else { return nil }
                 completed = flag
             }
-            self = .reminders(list: list, dueBefore: due, includeCompleted: completed)
+            self = .reminders(list: list, dueBefore: due, includeCompleted: completed, dueFrom: from)
         default: return nil
         }
     }
@@ -138,10 +358,11 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
         case .events(let start, let end, _, let calendars):
             let names = calendars.map { " in " + $0.map(Untrusted.line).joined(separator: ", ") } ?? ""
             return "Events from " + start.formatted(style) + " to " + end.formatted(style) + names + "."
-        case .reminders(let list, let due, let completed):
+        case .reminders(let list, let due, let completed, let from):
             var text = completed ? "Open and completed reminders" : "Open reminders"
             if let list { text += " in " + Untrusted.line(list) }
-            if let due { text += " due before " + due.formatted(style) }
+            if let from { text += " from " + from.formatted(style) }
+            if let due { text += " before " + due.formatted(style) }
             return text + "."
         }
     }
@@ -182,6 +403,11 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
                 "type": "object",
                 "properties": [
                     "list": ["type": ["string", "null"], "description": "One list name, or null for all."],
+                    "due_from": [
+                        "type": ["string", "null"],
+                        "description":
+                            "Inclusive local date or date-time. For a day use its start; null if no lower bound.",
+                    ],
                     "due_before": [
                         "type": ["string", "null"],
                         "description":
@@ -189,7 +415,8 @@ enum DeviceDataQuery: Codable, Equatable, Sendable {
                     ],
                     "include_completed": ["type": "boolean", "description": "Normally false."],
                 ],
-                "required": ["list", "due_before", "include_completed"], "additionalProperties": false,
+                "required": ["list", "due_from", "due_before", "include_completed"],
+                "additionalProperties": false,
             ],
         ],
     ]
@@ -262,9 +489,12 @@ struct DeviceDataReceipt: Codable, Equatable, Sendable {
     let containers: [String]
     let count: Int
     let truncated: Bool
+    var capped: Bool?
+    var missingContainers: Bool?
     var start: Date?
     var end: Date?
     var dueBefore: Date?
+    var dueFrom: Date?
     var includeCompleted: Bool?
 
     var summary: String {
@@ -279,6 +509,7 @@ struct DeviceDataReceipt: Codable, Equatable, Sendable {
         let style = Date.FormatStyle.dateTime.month().day().hour().minute()
         if let start, let end { return start.formatted(style) + " – " + end.formatted(style) }
         var parts = [String]()
+        if let dueFrom { parts.append("Due from " + dueFrom.formatted(style)) }
         if let dueBefore { parts.append("Due before " + dueBefore.formatted(style)) }
         if includeCompleted == true { parts.append("Completed included") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -317,12 +548,16 @@ enum DeviceDataReader {
         let wanted: [String]?
         switch query {
         case .events(_, _, _, let calendars): wanted = calendars
-        case .reminders(let list, _, _): wanted = list.map { [$0] }
+        case .reminders(let list, _, _, _): wanted = list.map { [$0] }
         }
         var chosen = present
+        let missingContainers: Bool
         if let wanted {
             let keys = Set(wanted.map { Untrusted.line($0).lowercased() })
             chosen = present.filter { keys.contains(Untrusted.line($0.title).lowercased()) }
+            missingContainers = !keys.isSubset(of: chosen.map { Untrusted.line($0.title).lowercased() })
+        } else {
+            missingContainers = !Set(allowed).isSubset(of: present.map(\.id))
         }
         let ids = Set(chosen.map(\.id))
         let titles = Dictionary(present.map { ($0.id, text(Untrusted.line($0.title))) }) { first, _ in first }
@@ -360,14 +595,16 @@ enum DeviceDataReader {
             body["truncated"] = found.count > rows.count
             receipt = DeviceDataReceipt(
                 kind: kind, containers: chosen.map { titles[$0.id] ?? "" }, count: rows.count,
-                truncated: found.count > rows.count, start: start, end: end)
-        case .reminders(_, let dueBefore, let includeCompleted):
+                truncated: found.count > rows.count, capped: capped ? true : nil, start: start, end: end)
+        case .reminders(_, let dueBefore, let includeCompleted, let dueFrom):
             let found =
                 chosen.isEmpty
                 ? []
                 : try await source.reminders(in: Array(ids))
                     .filter { ids.contains($0.container) && (includeCompleted || !$0.completed) }
-                    .filter { item in dueBefore.map { limit in item.due.map { $0 < limit } ?? false } ?? true
+                    .filter { item in
+                        guard let due = item.due else { return dueFrom == nil && dueBefore == nil }
+                        return due >= (dueFrom ?? .distantPast) && due < (dueBefore ?? .distantFuture)
                     }
                     .sorted {
                         ($0.due ?? .distantFuture, $0.title) < ($1.due ?? .distantFuture, $1.title)
@@ -391,8 +628,12 @@ enum DeviceDataReader {
             body["truncated"] = found.count > rows.count
             receipt = DeviceDataReceipt(
                 kind: kind, containers: chosen.map { titles[$0.id] ?? "" }, count: rows.count,
-                truncated: found.count > rows.count, dueBefore: dueBefore,
+                truncated: found.count > rows.count, dueBefore: dueBefore, dueFrom: dueFrom,
                 includeCompleted: includeCompleted)
+        }
+        if missingContainers {
+            receipt.missingContainers = true
+            body["missing_containers"] = true
         }
         let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return DeviceDataReading(output: String(decoding: data, as: UTF8.self), receipt: receipt)
