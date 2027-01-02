@@ -445,7 +445,7 @@ Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspec
 - Supply account and limit notices for the composer's one line, with a reset time only when one is known. D6 places them.
 - Give the locked Keychain state a **Try again** button. *Audit 9, 15.*
 
-*Accept:* Settings fits one screen at the default text size; cancelling consent preserves the draft; identity never implies plan access; nothing provider-specific leaves the account layer. *Tests:* consent cancellation, ineligible and paused states, two accounts; keep `testSafariLoopbackDenial` and `testSignedOutHandoff` passing.
+*Accept:* Settings fits one screen at the default text size; cancelling consent preserves the draft; identity never implies plan access; nothing provider-specific leaves the account layer. *Tests:* consent cancellation, ineligible and paused states, two accounts; keep `testAuthenticationSessionLoopbackDenial` and `testSignedOutHandoff` passing.
 
 ### D9. Cut and polish
 

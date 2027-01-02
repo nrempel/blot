@@ -12,8 +12,8 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from loopback import session, PAGES
-from jobs import cancel_missing
+from loopback import session
+from jobs import PAGES, cancel_missing
 from live_client import CHECK, client
 
 

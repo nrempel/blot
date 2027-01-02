@@ -202,12 +202,6 @@ struct Conversation: View {
                 router.dismiss { if case .replyReview = $0 { true } else { false } }
                 if let review = store.pendingReview { router.present(.replyReview(review)) }
             }
-            .onChange(of: login.browser?.id, initial: true) { _, id in
-                // Login holds its result until the browser is gone, even one that never appeared.
-                let unseen = router.dismiss { if case .signIn = $0 { true } else { false } }
-                if !unseen.isEmpty { login.dismissed() }
-                if let id { router.present(.signIn(id)) }
-            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in
                 guard let id = selectionID else { return }
                 selectionID = nil
@@ -269,7 +263,6 @@ struct Conversation: View {
         switch router.sheet {
         case .draftReview: store.dismissDraftReview()
         case .replyReview: store.dismissReview()
-        case .signIn: login.browser = nil
         default: break
         }
         router.dismiss()
@@ -290,7 +283,6 @@ struct Conversation: View {
                 freshRepo = nil
                 router.present(.source(continuing: repo))
             }
-        case .signIn: login.dismissed()
         case .shared(nil): finishAdd()
         default: break
         }
@@ -360,7 +352,6 @@ struct Conversation: View {
         case .savedQuestion(let choice):
             SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
         case .shared(let item): ShareReview(item: item) { addActions }
-        case .signIn: SignInSheet(browser: login.browser)
         case .source(let repo, let alert): sourceReview(continuing: repo, alert: alert)
         case .voice(let id): VoiceConversationSheet(channelID: id)
         case .weekly(let proposal): WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }

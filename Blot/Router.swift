@@ -85,7 +85,6 @@ enum Sheet: Identifiable {
     case role(RoleChange)
     case savedQuestion(SavedQuestionChoice)
     case shared(SharedItem?)
-    case signIn(UUID)
     case source(continuing: String? = nil, alert: ReminderTap? = nil)
     case voice(UUID)
     case weekly(WeeklyStart)
@@ -121,7 +120,6 @@ enum Sheet: Identifiable {
         case .role(let change): "role-" + change.id.uuidString
         case .savedQuestion(let choice): "savedQuestion-" + choice.id.uuidString
         case .shared(let item): item.map { "shared-" + $0.id.uuidString } ?? "add"
-        case .signIn(let id): "signIn-" + id.uuidString
         case .source: "source"
         case .voice: "voice"
         case .weekly(let proposal): "weekly-" + proposal.id.uuidString
@@ -131,7 +129,7 @@ enum Sheet: Identifiable {
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .microsoft, .signIn, .voice: true
+        case .accounts, .microsoft, .voice: true
         default: false
         }
     }
