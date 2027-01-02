@@ -72,7 +72,7 @@ struct DeviceCoverage {
             #/
             \s+(?:today|tonight|tomorrow|yesterday|(?:right\s+)?now|later
               | (?:(?:next|last|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)
-              | (?:the\s+)?(?:this|next|last|past)\s+(?:\d+\s+)?(?:morning|afternoon|evening|weekend|hour|day|week|month|year)s?
+              | (?:the\s+)?(?:this|next|last|past|coming|upcoming)\s+(?:\w+\s+){0,2}(?:morning|afternoon|evening|weekend|hour|day|week|month|year)s?
               | (?:january|february|march|april|may|june|july|august|september|october|november|december)
               | \d{4}-\d\d-\d\d
             )(?:['’]s)?\b
@@ -80,14 +80,16 @@ struct DeviceCoverage {
         if let apps = tail.prefixMatch(of: #/\s+apps?\b/#) {
             tail = tail[apps.range.upperBound...]
             // Reading records needs a time or data qualifier; “my apps” can mean the apps themselves.
-            let scope = tail.replacing(
-                #/^\s+(?:for|on|from|during|over|between|through|by|until)\b/#, with: "")
+            let scope = tail.prefix { !".?!;".contains($0) }
+            let qualified =
+                scope.prefixMatch(
+                    of: #/\s+(?:for|on|from|during|over|between|through|by|until)\b/#) != nil
+                && (scope.firstMatch(of: period) != nil
+                    || scope.firstMatch(
+                        of: #/\b(events|tasks|reminders|appointments|meetings|due|overdue|scheduled)\b/#)
+                        != nil)
             guard lead.firstMatch(of: #/\bare there\b/#) == nil,
-                scope.prefixMatch(of: period) != nil
-                    || tail.prefixMatch(
-                        of:
-                            #/\s+for\s+(?:(?:my|any|all|upcoming|due|overdue|open|scheduled)\s+)*(?:events|tasks|reminders|appointments|meetings)\b/#
-                    ) != nil
+                scope.prefixMatch(of: period) != nil || qualified
             else { return false }
         } else {
             // The pair must be the object, not a modifier of a noun like “alternatives”.

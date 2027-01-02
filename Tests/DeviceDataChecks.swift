@@ -361,6 +361,8 @@ enum DeviceDataChecks {
             "Check my Calendar and Reminders apps for January 15.",
             "What’s on my Calendar and Reminders right now?",
             "Check Calendar and Reminders apps for events and tasks.",
+            "What’s on my Calendar and Reminders this coming week?",
+            "Check my Calendar and Reminders apps for anything due today.",
         ] {
             let checks = DeviceCoverage(Worker(title: "Both", instructions: [question]))
             assert(checks?.requested == [.calendar, .reminders])
