@@ -140,4 +140,93 @@ extension View {
     fileprivate func inkPress(trigger: Int, motion: InkMotion = .stamp) -> some View {
         modifier(InkPress(trigger: trigger, motion: motion))
     }
+
+    func inkMessageLift(active: Bool, consume: @escaping () -> Bool) -> some View {
+        modifier(InkEntrance(active: active, rise: 8, motion: .standard, consume: consume))
+    }
+
+    func inkEmptyState(active: Bool = true) -> some View {
+        modifier(InkEntrance(active: active, rise: 6, motion: .gentle, consume: { true }))
+    }
+
+    func inkFirstTokenAppear(hasContent: Bool) -> some View {
+        modifier(
+            InkSettle(trigger: hasContent, start: 0.86, scale: 0.99, motion: .standard) { _, new in new })
+    }
+
+    func inkChannelFade<Trigger: Equatable>(trigger: Trigger) -> some View {
+        modifier(InkSettle(trigger: trigger, start: 0.86, scale: 1, motion: .quick) { _, _ in true })
+    }
+}
+
+extension Image {
+    func inkSymbolBounce<Trigger: Equatable>(trigger: Trigger) -> some View {
+        InkSymbolBounce(symbol: self, trigger: trigger)
+    }
+}
+
+private struct InkSymbolBounce<Trigger: Equatable>: View {
+    let symbol: Image
+    let trigger: Trigger
+    @Environment(\.inkReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if reduceMotion {
+            symbol
+        } else {
+            symbol.symbolEffect(.bounce, options: .speed(2), value: trigger)
+        }
+    }
+}
+
+private struct InkEntrance: ViewModifier {
+    let active: Bool
+    let rise: CGFloat
+    let motion: InkMotion
+    let consume: () -> Bool
+    @Environment(\.inkReduceMotion) private var reduceMotion
+    @State private var appeared = false
+    @State private var animate = true
+
+    func body(content: Content) -> some View {
+        let settled = appeared || !active || reduceMotion
+        content.animation(
+            InkMotion.animation(motion, reduceMotion: reduceMotion || !animate)
+        ) { view in
+            view.opacity(settled ? 1 : 0.84).offset(y: settled ? 0 : rise)
+        }
+        .onAppear {
+            guard !appeared else { return }
+            if active { animate = consume() }
+            appeared = true
+        }
+    }
+}
+
+private struct InkSettle<Trigger: Equatable>: ViewModifier {
+    let trigger: Trigger
+    let start: Double
+    let scale: CGFloat
+    let motion: InkMotion
+    let shouldPlay: (Trigger, Trigger) -> Bool
+    @Environment(\.inkReduceMotion) private var reduceMotion
+    @State private var pulse = 0
+
+    func body(content: Content) -> some View {
+        if !reduceMotion {
+            content.keyframeAnimator(initialValue: 1.0, trigger: pulse) { view, progress in
+                view.opacity(start + (1 - start) * progress)
+                    .scaleEffect(scale + (1 - scale) * progress, anchor: .topLeading)
+            } keyframes: { _ in
+                MoveKeyframe(0)
+                LinearKeyframe(1, duration: motion.duration)
+            }
+            .onChange(of: trigger) { previous, current in
+                if shouldPlay(previous, current) { pulse += 1 }
+            }
+        } else {
+            content
+        }
+    }
+
 }

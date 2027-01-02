@@ -18,6 +18,38 @@ import Foundation
     assert(store.attention(at: now).isEmpty)
 }
 
+@MainActor func checkDecisionFeedback() {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    let first = Worker(title: "Restored", instructions: ["Restored"], phase: .paused)
+    let inactive = Worker(title: "Inactive", instructions: ["Inactive"])
+    let active = Worker(title: "Active", instructions: ["Active"])
+    store.channel.turns = [Turn(prompt: "Review", workers: [first, inactive, active])]
+    let channel = store.channel.id
+
+    store.decisionFeedbackActive = true
+    store.recordDecisionArrival(first, in: channel)
+    assert(store.attention(at: .now).needsYou.count == 1 && store.decisionFeedback == 0)
+
+    store.decisionFeedbackActive = false
+    store.channel.turns[0].workers[1].phase = .blocked
+    store.recordDecisionArrival(inactive, in: channel)
+    assert(store.attention(at: .now).needsYou.count == 2 && store.decisionFeedback == 0)
+    store.decisionFeedbackActive = true
+    store.recordDecisionArrival(inactive, in: channel)
+    assert(store.decisionFeedback == 0)
+
+    store.recordDecisionArrival(active, in: channel)
+    assert(store.decisionFeedback == 0)
+    store.channel.turns[0].workers[2].phase = .blocked
+    store.recordDecisionArrival(active, in: channel)
+    assert(store.attention(at: .now).needsYou.count == 3 && store.decisionFeedback == 1)
+    store.recordDecisionArrival(active, in: channel)
+    assert(store.attention(at: .now).needsYou.count == 3 && store.decisionFeedback == 1)
+    print("Decision feedback: restored and inactive decisions stay quiet; foreground arrivals warn once")
+}
+
 func checkAttention() throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     var work = Channel(name: "Any name", archived: true, draft: "Unrelated draft")

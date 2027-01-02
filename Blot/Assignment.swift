@@ -13,8 +13,10 @@ extension EnvironmentValues {
 struct Assignment: View {
     @EnvironmentObject private var store: Store
     @Environment(\.workStatusTick) private var tick
+    @Environment(\.inkFeedbackVisible) private var feedbackVisible
     @Environment(\.dynamicTypeSize) private var typeSize
     var turn: Turn
+    var liftMessage = false
     let keep: (BriefItem) -> Void
     let followUp: (AnswerCapture) -> Void
     let remind: () -> Void
@@ -24,6 +26,7 @@ struct Assignment: View {
     let showAnswer: (AttentionItem.Target, Bool) -> Void
     let reply: (Worker) -> Void
     @State private var example = false
+    @State private var presented = false
     @State private var copying: Worker?
     @State private var deleting = false
     @State private var moving: ConversationMove?
@@ -34,7 +37,7 @@ struct Assignment: View {
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.needsDecision != nil }
 
-    var body: some View {
+    private var assignmentContent: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(turn.prompt).textSelection(.enabled).padding(.horizontal, 16).padding(.vertical, 12)
                 .background(
@@ -46,6 +49,7 @@ struct Assignment: View {
                     }
                 }
                 .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .trailing)
+                .inkMessageLift(active: liftMessage) { store.takeMessageLift(turn.id) }
             if !expanded {
                 ForEach(turn.workers) { worker in
                     if worker.instructions.count > 1 {
@@ -172,6 +176,24 @@ struct Assignment: View {
         }
     }
 
+    var body: some View {
+        assignmentContent
+            .onAppear { presented = true }
+            .inkHaptic(.answerFinished, trigger: finishedGenerations) { old, new in
+                feedbackVisible && turn.ordinaryAnswer != nil && !new.subtracting(old).isEmpty
+            }
+            .inkHaptic(.taskResolved, trigger: finishedGenerations) { old, new in
+                feedbackVisible && turn.ordinaryAnswer == nil && !new.subtracting(old).isEmpty
+            }
+            .inkHaptic(.taskResolved, trigger: turn.needsDecision?.id) { old, new in
+                feedbackVisible && old != nil && new == nil
+                    && turn.workers.contains {
+                        $0.id == old
+                            && ($0.phase == .closed || $0.keptPartial == true || $0.phase == .running)
+                    }
+            }
+    }
+
     private func latestReplyLink(_ worker: Worker) -> some View {
         let latest = worker.latestCorrection ?? "Continue from here"
         return NavigationLink(value: Route.worker(route(for: worker))) {
@@ -242,6 +264,10 @@ struct Assignment: View {
             .id(target)
     }
 
+    private var finishedGenerations: Set<UUID> {
+        Set(turn.workers.filter { $0.phase == .finished }.map(\.generation))
+    }
+
     private func answer(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
@@ -249,7 +275,7 @@ struct Assignment: View {
                     SpecialistInk(id: profile.id)
                     Text(profile.name).bold()
                 } else {
-                    Ink(finished: worker.phase == .finished)
+                    Ink(finished: worker.phase == .finished, stampOnAppear: presented)
                     Text(worker.role == nil ? "Blot" : worker.title).bold()
                 }
             }.font(.subheadline).accessibilityAddTraits(.isHeader)
@@ -311,36 +337,40 @@ struct Assignment: View {
                     actionsMenu
                 }
             }
-            ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
-                worker in
+            let firstAnswer = turn.workers.first { !$0.answer.isEmpty }?.id
+            ForEach(turn.workers) { worker in
                 let pair = worker.completedDeviceRetry
-                if let pair {
+                let visible = expanded || worker.id == firstAnswer
+                if visible, let pair {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(pair.earlier.name + " · Earlier").font(.subheadline.bold())
                             .accessibilityAddTraits(.isHeader)
                         Text(verbatim: pair.text).lineSpacing(3).textSelection(.enabled)
                     }
-                } else if worker.activeDeviceRetry != nil, let earlier = worker.previous.last {
+                } else if visible, worker.activeDeviceRetry != nil, let earlier = worker.previous.last {
                     DisclosureGroup("Earlier answer") { Text(earlier).textSelection(.enabled) }
                         .font(.subheadline)
                 }
-                if !worker.answer.isEmpty {
-                    if expanded && turn.workers.count > 1 {
-                        Text(worker.title).font(.subheadline.weight(.semibold))
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let pair {
-                            Text(pair.latest.name + " · Now checked").font(.subheadline.bold())
-                                .accessibilityAddTraits(.isHeader)
+                Group {
+                    if visible && !worker.answer.isEmpty {
+                        if expanded && turn.workers.count > 1 {
+                            Text(worker.title).font(.subheadline.weight(.semibold))
                         }
-                        trackedAnswer(worker) {
-                            EvidenceFinding(
-                                worker: worker, linked: expanded && !store.tour,
-                                compact: !expanded && worker.phase != .running
-                                    && DeviceCoverage(worker) == nil)
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let pair {
+                                Text(pair.latest.name + " · Now checked").font(.subheadline.bold())
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            trackedAnswer(worker) {
+                                EvidenceFinding(
+                                    worker: worker, linked: expanded && !store.tour,
+                                    compact: !expanded && worker.phase != .running
+                                        && DeviceCoverage(worker) == nil)
+                            }
                         }
                     }
                 }
+                .inkFirstTokenAppear(hasContent: !worker.answer.isEmpty)
                 if expanded {
                     EvidenceSources(worker: worker, tour: store.tour, showExample: { example = true })
                 }

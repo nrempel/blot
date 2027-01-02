@@ -357,6 +357,7 @@ private struct GitHubWriteDraft: View {
                 problem = "Blot couldn’t save this. Free some storage and try again."
                 return
             }
+            store.recordWriteDecision(id)
             dismiss()
             created()
         } catch {

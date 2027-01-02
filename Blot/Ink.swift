@@ -3,18 +3,23 @@ import SwiftUI
 /// Keep the original mark at text sizes. Stamp once when a real answer finishes.
 struct Ink: View {
     let finished: Bool
-    init(finished: Bool = false) { self.finished = finished }
+    let stampOnAppear: Bool
+    init(finished: Bool = false, stampOnAppear: Bool = false) {
+        self.finished = finished
+        self.stampOnAppear = stampOnAppear
+    }
     @State private var stamp = 0
     @ScaledMetric private var height: CGFloat = 17
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.inkReduceMotion) private var reduceMotion
 
     var body: some View {
         Image("Ink").resizable().scaledToFit().frame(height: height)
             .phaseAnimator([1.0, 1.32, 0.94], trigger: stamp) { mark, size in
                 mark.scaleEffect(size).rotationEffect(.degrees((size - 1) * 30))
             } animation: { _ in
-                .spring(duration: 0.24, bounce: 0.3)
+                InkMotion.animation(.quick, reduceMotion: reduceMotion)
             }
+            .onAppear { if stampOnAppear && finished && !reduceMotion { stamp += 1 } }
             .onChange(of: finished) { _, done in if done && !reduceMotion { stamp += 1 } }
             .accessibilityHidden(true)
     }

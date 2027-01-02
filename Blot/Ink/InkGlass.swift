@@ -26,6 +26,25 @@ extension View {
     func inkGlass<S: InsettableShape>(in shape: S) -> some View {
         modifier(InkGlassSurface(shape: shape))
     }
+
+    func inkGlassID<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        modifier(InkGlassIdentity(id: id, namespace: namespace))
+    }
+}
+
+private struct InkGlassIdentity<ID: Hashable>: ViewModifier {
+    let id: ID
+    let namespace: Namespace.ID
+    @Environment(\.inkReduceTransparency) private var reduceTransparency
+    @Environment(\.inkReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceTransparency || reduceMotion {
+            content
+        } else {
+            content.glassEffectID(id, in: namespace)
+        }
+    }
 }
 
 struct InkGlassContainer<Content: View>: View {
@@ -39,6 +58,24 @@ struct InkGlassContainer<Content: View>: View {
         } else {
             content()
         }
+    }
+}
+
+struct InkGlassAction<Label: View, S: InsettableShape>: View {
+    let id: String
+    let namespace: Namespace.ID
+    let shape: S
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            label().frame(minWidth: 44, minHeight: 44)
+                .inkGlass(in: shape).inkGlassID(id, in: namespace)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 }
 

@@ -345,6 +345,7 @@ extension Store {
                 saved = save()
             }
             jobs[worker.id] = nil
+            if saved { recordDecisionArrival(worker, in: route.channel) }
             await checkAlert(after: worker, saved: saved)
         }
         jobs[worker.id] = task

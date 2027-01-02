@@ -96,12 +96,15 @@ extension Store {
             } else {
                 followUps = nil
             }
-            next.channels[index].turns.append(
-                Turn(
-                    prompt: channel.draft, omitFromContext: true, proposalKind: instruction.kind,
-                    proposalFollowUps: followUps, workers: []))
+            let turn = Turn(
+                prompt: channel.draft, omitFromContext: true, proposalKind: instruction.kind,
+                proposalFollowUps: followUps, workers: [])
+            next.channels[index].turns.append(turn)
             next.channels[index].draft = ""
-            if checkpointState(next) { state = next }
+            if checkpointState(next) {
+                state = next
+                acceptedTurn = turn.id
+            }
         } else if canRequest && !sourceTour {
             if channel.target == nil {
                 sendDraft()

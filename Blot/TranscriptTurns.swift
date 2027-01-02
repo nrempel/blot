@@ -3,6 +3,7 @@ import SwiftUI
 struct TranscriptTurns: View, Equatable {
     let channelID: UUID
     let turns: ArraySlice<Turn>
+    let acceptedTurn: UUID?
     let hiddenBefore: Int
     let hiddenAfter: Int
     let writes: [WriteProposal]
@@ -25,6 +26,7 @@ struct TranscriptTurns: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
+            lhs.acceptedTurn == rhs.acceptedTurn,
             lhs.writes == rhs.writes, lhs.unplacedWrites == rhs.unplacedWrites,
             lhs.turns.count == rhs.turns.count,
             lhs.hiddenBefore == rhs.hiddenBefore, lhs.hiddenAfter == rhs.hiddenAfter,
@@ -77,6 +79,7 @@ struct TranscriptTurns: View, Equatable {
                 }
                 Assignment(
                     turn: turn,
+                    liftMessage: acceptedTurn == turn.id,
                     keep: keep,
                     followUp: followUp,
                     remind: { remind(turn) },

@@ -48,10 +48,12 @@ struct Conversation: View {
     @State private var scrolling = false
     @State private var dragStart: CGFloat?
     @State private var followingLatest = false
+    @Namespace private var glassNamespace
     @FocusState var focused: Bool
     @Environment(\.dynamicTypeSize) var typeSize: DynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.inkReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var channel: Channel { store.channel }
@@ -102,13 +104,14 @@ struct Conversation: View {
                             // Keep the transcript and its path observer mounted behind Channels.
                             let browsing = compactColumn == .sidebar
                             conversationNavigation(attention)
+                                .environment(\.inkFeedbackVisible, !browsing)
                                 .allowsHitTesting(!browsing)
                                 .accessibilityHidden(browsing)
                                 .overlay { if browsing { sidebar } }
                         }
                     }
                     .environment(\.workStatusTick, now)
-                    .sensoryFeedback(trigger: landedChannel) { _, landed in landed == nil ? nil : .success }
+                    .inkHaptic(.created, trigger: landedChannel) { _, landed in landed != nil }
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }
@@ -129,7 +132,9 @@ struct Conversation: View {
                     if store.testServerMode { TestServerBadge().dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
                 #endif
                 attentionPill(attention.inChannel(channel.id))
-                timeline(attention.inChannel(channel.id)).clipped()
+                timeline(attention.inChannel(channel.id))
+                    .inkChannelFade(trigger: channel.id)
+                    .clipped()
             }
             content.modifier(DocumentRoutine(visible: conversationVisible))
                 .navigationDestination(for: Route.self) { route in
@@ -460,7 +465,17 @@ struct Conversation: View {
     }
 
     var body: some View {
-        presentations
+        let content = presentations.inkConversationFeedback(
+            sent: store.acceptedTurn, created: store.creationFeedback,
+            channel: signedOut ? nil : store.state.selected, landed: landedChannel
+        )
+        .inkHaptic(.needsYou, trigger: store.decisionFeedback) { _, _ in scenePhase == .active }
+        .inkHaptic(.stopConfirmed, trigger: store.voiceStopFeedback)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            store.decisionFeedbackActive = phase == .active
+        }
+        return
+            content
             .onChange(of: needsYouRequested, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
@@ -911,24 +926,16 @@ struct Conversation: View {
         let items = needs.isEmpty ? updates : needs
         return InkGlassContainer {
             if let first = items.first {
-                Button {
+                let title =
+                    needs.isEmpty
+                    ? "\(items.count) since you left"
+                    : (needs.count == 1 ? "1 needs you" : "\(needs.count) need you")
+                InkGlassAction(id: "attention-pill", namespace: glassNamespace, shape: Capsule()) {
                     focused = false
                     resolveScroll(to: first.id.cardID)
                 } label: {
-                    Text(
-                        needs.isEmpty
-                            ? "\(items.count) since you left"
-                            : (needs.count == 1 ? "1 needs you" : "\(needs.count) need you")
-                    )
-                    .font(.inkStatus)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 44)
-                    .inkGlass(in: Capsule())
-                    .contentShape(Rectangle())
+                    Text(title).font(.inkStatus).multilineTextAlignment(.center).padding(.horizontal, 18)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("attention-pill")
                 .padding(.vertical, 4)
             }
         }
@@ -1001,6 +1008,7 @@ struct Conversation: View {
             TranscriptTurns(
                 channelID: channel.id,
                 turns: visibleTurns,
+                acceptedTurn: store.acceptedTurn,
                 hiddenBefore: range.lowerBound,
                 hiddenAfter: hiddenAfter,
                 writes: writes,
@@ -1227,24 +1235,23 @@ struct Conversation: View {
             if !running { followingLatest = false }
         }
         .overlay(alignment: .bottomTrailing) {
-            if !endIsVisible || hiddenAfter > 0 {
-                Button {
-                    pausedFollowing.remove(channelID)
-                    followingLatest = running && !voiceOver
-                    if hiddenAfter > 0, let latest {
-                        scrollToTranscript(latest.id, anchor: .bottom, animation: running ? nil : .snappy)
-                    } else {
-                        withAnimation(running || reduceMotion ? nil : .snappy) {
-                            position.scrollTo(edge: .bottom)
+            InkGlassContainer {
+                if !endIsVisible || hiddenAfter > 0 {
+                    InkGlassAction(id: "jump-latest", namespace: glassNamespace, shape: Circle()) {
+                        pausedFollowing.remove(channelID)
+                        followingLatest = running && !voiceOver
+                        if hiddenAfter > 0, let latest {
+                            scrollToTranscript(latest.id, anchor: .bottom, animation: running ? nil : .snappy)
+                        } else {
+                            withAnimation(running || reduceMotion ? nil : .snappy) {
+                                position.scrollTo(edge: .bottom)
+                            }
                         }
+                    } label: {
+                        Image(systemName: "arrow.down")
                     }
-                } label: {
-                    Image(systemName: "arrow.down").frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel("Jump to latest").padding(.trailing).padding(.bottom, 8)
                 }
-                .buttonStyle(.glass).buttonBorderShape(.circle)
-                .accessibilityLabel("Jump to latest")
-                .accessibilityIdentifier("jump-latest")
-                .padding(.trailing).padding(.bottom, 8)
             }
         }
     }

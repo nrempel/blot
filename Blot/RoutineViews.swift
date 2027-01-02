@@ -18,7 +18,7 @@
                         description: Text(
                             "Save something you ask often, like “What’s on this week?” Tap it to ask again."
                         )
-                    ).listRowBackground(Color.clear)
+                    ).inkEmptyState().listRowBackground(Color.clear)
                 } else {
                     Section {
                         ForEach(routines) { routine in
@@ -181,6 +181,7 @@
         private func save() {
             do {
                 try store.editRoutine(edited, replacing: routine?.id, in: channel)
+                if routine == nil { store.creationFeedback += 1 }
                 dismiss()
             } catch { problem = error.localizedDescription }
         }

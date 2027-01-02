@@ -7,6 +7,7 @@ struct Channels: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var showArchive = false
+    @State private var clearedNeedsYou = false
     @Binding var path: [Destination]
 
     let attention: Attention
@@ -35,6 +36,8 @@ struct Channels: View {
                 Section("Needs you") {
                     attentionRows(matches.needsYou)
                 }
+            } else if term.isEmpty && clearedNeedsYou {
+                InkNap(trigger: 0).inkEmptyState()
             }
             if !matches.sinceYouLeft.isEmpty {
                 Section("Since you left") {
@@ -85,6 +88,9 @@ struct Channels: View {
             if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 store.ensureChannelsLoaded(where: \.allowsSidebarSearch)
             }
+        }
+        .onChange(of: attention.needsYou.isEmpty) { _, empty in
+            clearedNeedsYou = empty
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -284,6 +290,7 @@ struct HomeReview: View {
             }
             .multilineTextAlignment(.center).frame(maxWidth: 360).padding(24)
             .frame(maxWidth: .infinity)
+            .inkEmptyState()
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
