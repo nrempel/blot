@@ -30,6 +30,7 @@
 - **Delegate to several workers at once.** Keep talking while work runs, redirect a specific worker from the composer or stop it without losing your draft.
 - **Answers with sources.** Link claims to exact commits, excerpts, PDF pages or camera photos (downscaled with location metadata removed; Simulator/device unverified) and distinguish partial results from empty ones.
 - **“Needs you” approvals before anything consequential.** Decisions and blocked tasks surface in one place so nothing acts behind your back.
+- **Corrections that stick, routines that wait for you.** Keep a correction as a [writing format](docs/guide.md#send-and-steer) for one channel (it never grants permission to act), or turn a finished answer into a [reminder routine](docs/guide.md#return-to-a-decision) that still needs your tap. Saved checks tell “Checked, no changes” apart from “Couldn’t check”.
 - **Siri and Shortcuts.** Jump into a channel, prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
 - **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
 - **Connectors via MCP.** Public GitHub commit and pull request reads work today; phone-side MCP OAuth sign-in is merged in code (device unverified) and the Outlook read-only connector is in progress.
@@ -75,6 +76,8 @@ Blot can read your Outlook calendar and mail, read-only, straight from your iPho
 In Blot, open a channel’s settings and choose **Connect Microsoft account…**, or ask about your Outlook mail or calendar and accept the inline offer. Some work or school tenants require an administrator to approve the app first. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone; Microsoft gives public clients no way to revoke a token, so also remove the app under [My Apps](https://myapps.microsoft.com) (work or school) or [account consent](https://account.live.com/consent/Manage) (personal) to end access there. See [provider notes](docs/providers.md#microsoft-365-calendar-and-mail).
 
 To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
+
+Optional iCloud sync is compiled out of the default build. To try it, set **BLOT_ICLOUD_SYNC** to `YES` and create an iCloud container for your own bundle identifier. This needs a paid Apple Developer membership. See [sync setup](docs/sync.md#enable-sync-in-your-own-build). Sync between two devices has not been verified yet.
 
 ## Run locally
 
@@ -136,7 +139,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. [iCloud sync](docs/sync.md) of history is optional, off by default and never includes sign-in. |
 | **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
@@ -153,7 +156,7 @@ Blot doesn’t ship a hosted computer, scheduled investigations while closed, a 
 
 </details>
 
-[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
+[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Optional iCloud sync](docs/sync.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Contribute
 

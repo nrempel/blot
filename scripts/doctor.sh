@@ -63,7 +63,7 @@ case "$mode" in
     YES|NO) ;;
     *) fail "Set BLOT_FREE_TEAM to YES for a Personal Team, or omit it/use NO for a build with App Groups." ;;
 esac
-if setting 'BLOT_(ENTITLEMENTS|FREE_TEAM_FLAGS)(_[A-Z]+)?' >/dev/null; then
+if setting 'BLOT_(ENTITLEMENTS|APP_ENTITLEMENTS|FREE_TEAM_FLAGS)(_[A-Z]+)?' >/dev/null; then
     fail "Remove entitlement or flag overrides from $config; BLOT_FREE_TEAM controls both."
 fi
 
