@@ -369,6 +369,7 @@ struct ChannelPage: View {
             if !store.tour {
                 MicrosoftConnection()
                 GoogleConnection()
+                if store.gmailConfigured { GmailConnection() }
             }
             if !store.tour && !store.sourceTour {
                 if channel.archived != true { DeviceDataSettings() }

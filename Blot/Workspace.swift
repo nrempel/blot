@@ -187,6 +187,9 @@ struct Channel: Codable, Identifiable {
     /// The Google account whose calendar this channel may read. A local identifier, never a token.
     var google: UUID?
     var googleDeclined: Bool?
+    /// The Google account whose Gmail this channel may read, chosen apart from its calendar.
+    var gmail: UUID?
+    var gmailDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
