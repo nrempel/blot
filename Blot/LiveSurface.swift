@@ -142,10 +142,10 @@ struct WidgetSnapshot: Codable, Equatable {
 
     extension WidgetSnapshot {
         init(workspace: Workspace, now: Date = .now) {
-            let section = AttentionList(workspace.attention(at: now))
-            let lead = section.pending.first
-            needsYouCount = section.pending.count
-            needsYouHeadline = lead?.title
+            let needsYou = Attention(workspace, at: now).needsYou
+            let lead = needsYou.first
+            needsYouCount = needsYou.count
+            needsYouHeadline = lead?.displayText.primary
             needsYouChannel = lead?.channel
             needsYouLink = lead.map { BlotLink.forTarget($0.id) }?.url ?? BlotLink.needsYou.url
             lastAnswer = Self.latestAnswer(in: workspace)
@@ -154,15 +154,13 @@ struct WidgetSnapshot: Codable, Equatable {
         }
 
         private static func nextFollowUp(in workspace: Workspace, now: Date) -> UpcomingFollowUp? {
-            let horizon = FollowUpWindow.horizon(from: now)
             var earliest: UpcomingFollowUp?
             for channel in workspace.channels {
                 for item in channel.brief where !item.done {
-                    guard let due = item.due, due > horizon else { continue }
-                    let activationDate = due.addingTimeInterval(-horizon.timeIntervalSince(now))
-                    if let earliest, earliest.activationDate <= activationDate { continue }
+                    guard let due = item.due, due > now else { continue }
+                    if let earliest, earliest.activationDate <= due { continue }
                     earliest = UpcomingFollowUp(
-                        activationDate: activationDate, title: item.text, channel: channel.name,
+                        activationDate: due, title: item.text, channel: channel.name,
                         link: BlotLink.followUp(channel: channel.id, item: item.id).url)
                 }
             }

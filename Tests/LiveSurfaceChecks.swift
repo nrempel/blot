@@ -122,7 +122,8 @@ enum LiveSurfaceChecks {
             title: "Prior", instructions: ["Check"], updated: now.addingTimeInterval(-20),
             phase: .finished, answer: "Earlier result")
         let blocked = Worker(
-            title: "Access", instructions: ["Read the notes"], phase: .blocked, answer: "Incomplete")
+            title: "Access", instructions: ["Read the notes"], updated: now - 1, phase: .blocked,
+            answer: "Incomplete")
         let whitespace = Worker(
             title: "Empty", instructions: ["Check"], updated: now, phase: .finished, answer: "  \n\t")
         let archivedWorker = Worker(
@@ -185,26 +186,30 @@ enum LiveSurfaceChecks {
     }
 
     private static func checkUpcomingFollowUp() {
-        let horizon = FollowUpWindow.horizon(from: now)
-        let later = BriefItem(kind: .commitment, text: "Send notes", due: horizon.addingTimeInterval(120))
-        let next = BriefItem(kind: .commitment, text: "Review draft", due: horizon.addingTimeInterval(60))
+        let activation = now.addingTimeInterval(60)
+        let later = BriefItem(kind: .commitment, text: "Send notes", due: now.addingTimeInterval(120))
+        let next = BriefItem(kind: .commitment, text: "Review draft", due: activation)
         let done = BriefItem(
-            kind: .commitment, text: "Done", due: horizon.addingTimeInterval(30), done: true)
+            kind: .commitment, text: "Done", due: now.addingTimeInterval(30), done: true)
         var workspace = Workspace(Channel(name: "Studio"))
         assert(WidgetSnapshot(workspace: workspace, now: now).upcomingFollowUp == nil)
         workspace.channels[0].savedItems = [later, next, done]
+        let answer = Worker(
+            title: "Notes", instructions: ["Summarize"], updated: now, phase: .finished, answer: "Notes")
+        workspace.channels[0].turns = [Turn(date: now, prompt: "Notes", workers: [answer])]
         let snapshot = WidgetSnapshot(workspace: workspace, now: now)
-        let activation = now.addingTimeInterval(60)
         let link = BlotLink.followUp(channel: workspace.selected, item: next.id).url
         assert(snapshot.needsYouCount == 0 && snapshot.upcomingFollowUp?.activationDate == activation)
+        assert(snapshot.lastAnswer?.excerpt == answer.answer)
         assert(snapshot.includingDueFollowUp(at: now) == snapshot)
+        assert(snapshot.includingDueFollowUp(at: activation - 1) == snapshot)
         let activated = snapshot.includingDueFollowUp(at: activation)
         assert(activated.needsYouCount == 1 && activated.needsYouHeadline == next.text)
         assert(activated.needsYouChannel == "Studio" && activated.needsYouLink == link)
         assert(
             activated.upcomingFollowUp == nil && activated.includingDueFollowUp(at: activation) == activated)
 
-        let due = BriefItem(kind: .commitment, text: "Check the notes", due: horizon)
+        let due = BriefItem(kind: .commitment, text: "Check the notes", due: now)
         workspace.channels[0].savedItems?.append(due)
         let pending = WidgetSnapshot(workspace: workspace, now: now)
         let both = pending.includingDueFollowUp(at: activation)
