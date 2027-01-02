@@ -2553,6 +2553,8 @@ A grant is one account and one repository, kept in its own Keychain service apar
 
 ## Living documents (first slice)
 
+**What changed** now clears when you edit a section or restore an earlier version. A later update from Blot compares against the version you were reading. The earlier versions still have their own change lists. Simulator recheck: open a document with an unseen update, restore v1, go back to the document and confirm the previous update is gone without reopening the page.
+
 A channel can keep a document made from a finished answer ([design](living-documents.md)). New code is in `Blot/LivingDocument.swift` (Foundation only) and `Blot/LivingDocumentView.swift`. Existing files change by one stored property on `Channel`, one request method and one settle call in `Store`, and four lines that place the views. Documents are stored as an optional `Channel.documents` array in the existing JSON archive, so an archive written before this change loads unchanged and needs no version bump. The design's SwiftData model is not used.
 
 An update is one ordinary request in the open channel on the Sign in with ChatGPT route. It is never sent when `canRequest` is false, never uses the optional API key, and is not available in the tour. The on-open routine starts at most one due document, only while Blot is active. The reply is untrusted text: only `http` and `https` links become links, and a reply cannot replace text the person edited or restore a section they removed without their choice.
