@@ -104,10 +104,15 @@ struct ChannelPage: View {
         .navigationDestination(item: $reference) { page in
             switch page {
             case .calendar: CalendarImport(channelID: channel.id)
-            case .reuseBrief: ReuseBrief(channelID: channel.id, owner: store.state.owner, close: close)
+            case .reuseBrief:
+                ReuseBrief(channelID: channel.id, owner: store.state.owner, close: close)
+                    .deferReminderNavigation(while: true)
             }
         }
-        .deferReminderNavigation(while: connectGitHub || newEntry != nil || rename || confirmation != nil)
+        .deferReminderNavigation(
+            while: reference == .reuseBrief || connectGitHub || newEntry != nil || rename
+                || confirmation != nil
+        )
         .navigationDestination(isPresented: $connectGitHub) {
             GitHubConnect(channel: nil, reconnecting: nil)
         }
