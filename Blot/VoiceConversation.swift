@@ -13,8 +13,6 @@ enum VoicePauseReason: Equatable {
 }
 
 enum VoiceSafetyPolicy {
-    static let allowsVoiceApproval = false
-
     static func requiresOnScreenReview(in channel: Channel) -> Bool {
         channel.turns.contains { $0.needsDecision != nil }
     }
