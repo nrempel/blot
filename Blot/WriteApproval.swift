@@ -1018,34 +1018,53 @@ enum GitHubWrite {
     }
 
     /// Answers from memory. Nothing leaves the simulator.
-    private struct TourWriteWire: WriteTransport {
-        /// Leave the first request unanswered to show an unknown outcome.
-        let silent: Bool
+    private actor TourWriteWire: WriteTransport {
+        private let silent: Bool
+        private var rows: [String: [[String: Any]]] = [:]
+
+        init(silent: Bool) {
+            self.silent = silent
+        }
 
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             try await Task.sleep(for: .milliseconds(600))
-            let path = request.url?.path ?? ""
-            let comment = path.hasSuffix("/comments")
-            let link =
-                comment
-                ? "https://github.com/example-studio/checkout/issues/12#issuecomment-1"
-                : "https://github.com/example-studio/checkout/pull/7"
-            let created = ISO8601DateFormatter().string(from: .now)
-            let found =
-                #"{"html_url":""# + link + #"","created_at":""# + created
-                + #"","user":{"login":"finn-example"},"head":{"ref":"fix/trial-label"},"base":{"ref":"main"},"#
-                + #""body":"Confirmed on iOS 26. The trial label fix covers it."}"#
-            let body: String
+            guard let url = request.url else { throw URLError(.badURL) }
+            let body: Data
             let status: Int
-            if request.httpMethod == "POST" {
+            switch request.httpMethod {
+            case "POST":
+                let fields = try JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data())
+                var row: [String: Any] = fields
+                row["created_at"] = ISO8601DateFormatter().string(from: .now)
+                row["user"] = ["login": "finn-example"]
+                if url.path.hasSuffix("/comments") {
+                    row["html_url"] = "https://github.com/example-studio/checkout/issues/12#issuecomment-1"
+                } else if url.path.hasSuffix("/pulls"), let head = fields["head"], let base = fields["base"] {
+                    row["html_url"] = "https://github.com/example-studio/checkout/pull/7"
+                    row["head"] = ["ref": head]
+                    row["base"] = ["ref": base]
+                } else {
+                    throw URLError(.badURL)
+                }
+                // Lose the reply, not the approved revision that a later read should find.
+                rows[url.path, default: []].append(row)
                 if silent { throw URLError(.timedOut) }
-                (body, status) = (found, 201)
-            } else {
-                (body, status) = ("[" + found + "]", 200)
+                body = try JSONSerialization.data(withJSONObject: row)
+                status = 201
+            case "GET":
+                body = try JSONSerialization.data(withJSONObject: rows[url.path] ?? [])
+                status = 200
+            default: throw URLError(.unsupportedURL)
             }
+            let clock = DateFormatter()
+            clock.locale = Locale(identifier: "en_US_POSIX")
+            clock.timeZone = TimeZone(identifier: "GMT")
+            clock.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
             return (
-                Data(body.utf8),
-                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                body,
+                HTTPURLResponse(
+                    url: url, statusCode: status, httpVersion: nil,
+                    headerFields: ["Date": clock.string(from: .now)])!
             )
         }
     }
