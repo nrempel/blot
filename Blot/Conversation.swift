@@ -524,7 +524,7 @@ struct Conversation: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(resumeMessage)
+                if let resumeMessage { Text(resumeMessage) }
             }
             .onChange(of: canWelcome, initial: true) { _, ready in
                 if ready && planWelcome.needed(for: store.accountStatus) { welcomingPlan = true }
@@ -1006,6 +1006,7 @@ struct Conversation: View {
                 writes: writes,
                 unplacedWrites: writes.filter { write in !turns.contains { $0.id == write.origin } },
                 expanded: expanded,
+                composerStopWorker: draftStopAnswer?.id,
                 unreadStart: visibleTurns.first { unreadTurns.contains($0.id) }?.id,
                 sourceItems: sources,
                 openAttention: openAttention,

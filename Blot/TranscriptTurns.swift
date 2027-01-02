@@ -8,6 +8,7 @@ struct TranscriptTurns: View, Equatable {
     let writes: [WriteProposal]
     let unplacedWrites: [WriteProposal]
     let expanded: Set<UUID>
+    let composerStopWorker: UUID?
     let unreadStart: UUID?
     let sourceItems: [AttentionItem]
     let openAttention: (AttentionItem.Target) -> Void
@@ -25,6 +26,7 @@ struct TranscriptTurns: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
+            lhs.composerStopWorker == rhs.composerStopWorker,
             lhs.writes == rhs.writes, lhs.unplacedWrites == rhs.unplacedWrites,
             lhs.turns.count == rhs.turns.count,
             lhs.hiddenBefore == rhs.hiddenBefore, lhs.hiddenAfter == rhs.hiddenAfter,
@@ -77,6 +79,7 @@ struct TranscriptTurns: View, Equatable {
                 }
                 Assignment(
                     turn: turn,
+                    composerStopWorker: composerStopWorker,
                     keep: keep,
                     followUp: followUp,
                     remind: { remind(turn) },

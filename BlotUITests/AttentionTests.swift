@@ -135,6 +135,11 @@ extension BlotUITests {
         XCTAssertTrue(decision.waitForExistence(timeout: 8))
         XCTAssertEqual(app.buttons.matching(identifier: "attention-item").count, 1)
         XCTAssertTrue(decision.label.contains("Trial figures are missing"))
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            search.typeText("\n")
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
         XCTAssertTrue(decision.isHittable)
         decision.tap()
         XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 8))

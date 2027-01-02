@@ -68,12 +68,15 @@ extension Channel {
     }
 
     /// The composer key stops a writing answer only while the draft is empty.
-    /// With text in the draft it sends, and Stop stays on the Working row.
     var composerStopAnswer: Worker? {
         guard target == nil, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
-        return turns.reversed().lazy.compactMap { $0.workers.first }.first {
+        return latestWritingAnswer
+    }
+
+    var latestWritingAnswer: Worker? {
+        turns.reversed().lazy.compactMap { $0.workers.first }.first {
             $0.specialist == nil && $0.isWriting
         }
     }

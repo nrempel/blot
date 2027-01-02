@@ -504,6 +504,22 @@ final class FakeResponsesUITests: XCTestCase {
         capture("stopped-receipt", in: app)
     }
 
+    @MainActor func testStopBeforeAnswerExplainsWhyAndOffersReviewedRetry() throws {
+        let app = try launch("cancel-draft")
+        send("Stop before answer", in: app)
+        tap(app.buttons["working-stop"], in: app)
+        let stopped = status("Stop before answer, Stopped, By you", in: app)
+        XCTAssertTrue(stopped.waitForExistence(timeout: 8))
+        let retry = app.buttons["Review retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        tap(retry, in: app)
+        XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Retry this task"].exists)
+        app.navigationBars["Review retry"].buttons["Cancel"].tap()
+        XCTAssertTrue(stopped.waitForExistence(timeout: 8))
+        XCTAssertFalse(status(", Working,", in: app).exists)
+    }
+
     @MainActor func testKillReconcilesWorkingTaskAndPreservesDraft() async throws {
         try await fixture("cancel-draft", action: "__reset")
         let app = try launch("cancel-draft")

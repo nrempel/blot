@@ -77,6 +77,7 @@ struct Channels: View {
                     open: openAttention)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Channels")
         .searchable(
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find in Blot"

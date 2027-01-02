@@ -14,6 +14,35 @@ Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the relea
 
 The chronological engineering log follows. Use [device checks](device-checks.md) for the release walkthrough. Keep all account data and callback URLs out of reports.
 
+## 2027-01-02 · Integrated Simulator pass after PR #159
+
+**Not a clean pass.** Tested `63f268ddacc128a004cf99822871b412d89b30e5` on iPhone SE (3rd generation) and iPhone 17 Simulators, both iOS 26.5 (23F73). The selected UI tests used fictional tours and loopback provider fixtures. Both devices exercised default and AX5 text, light and dark appearances, and Increase Contrast and Reduce Motion in the Ink gallery. The Simulator build, portable suite and strict Swift formatting check passed.
+
+| Simulator | UI results |
+| --- | --- |
+| iPhone SE (3rd generation) | 38 passed, 9 failed, 0 skipped |
+| iPhone 17 | 45 passed, 2 failed, 0 skipped |
+
+Both passed the signed-out consent and cancellation, second message while replying, Calendar and Reminders consent/retry, standard and AX5 write review, uncertain write recovery, saved requests, API-key setup/removal, hosted computer fixture, Connections directory and accessibility audit tests. The ordinary answer menu had five commands plus More with five commands on iPhone 17. Accessibility Inspector verified the SE assignment label's subject, state and action order; this was not an app-wide traversal audit.
+
+- **SE AX5, Check access:** Cancel is below the native alert's initial viewport and appears after one swipe. The test passed with that swipe. Keep Cancel visible without scrolling, for example in a compact sheet with pinned dismissal.
+- **SE AX5, Needs you:** `testReturnReviewAtLargestTextSize` failed at `AttentionTests.swift:138` in the integrated pass and an isolated rerun. The search keyboard covers the matching row; submitting search dismisses it and exposes the row. Test that path and improve result reachability with the keyboard open.
+- **Stop:** A fixture stopped before the first answer text showed only “Stopped · just now.” The summary suppresses the stored reason for user-requested stops. Surface the reason and make reviewed retry easy to find when available. Separately, three SE Stop tests found the action unhittable after drafting a follow-up; the AX5 failure snapshot put the control well above the viewport.
+- **Other test failures:** Both devices timed out waiting for the Design row before scrolling in `testDomainBrief`. The SE also failed two personal tours on channel-row existence, the proactive settings check on the Connections row, and the dark write review on an XCTest snapshot timeout. The iPhone 17 draft test saw truncated input before switching channels or relaunching; the SE test passed. These failures do not establish missing channels, a lost saved draft, or a write failure.
+
+No physical-device behavior, live sign-in, billing, or background delivery was established. The moved Add menu, dictation and starter work was not changed. Full traversal order, menu budgets in other states, and all sheet-dismissal paths remain unverified.
+
+### Focused follow-up
+
+Tested changes based on `a2b4f704c1c2cb1ffee04faadb0e9202431ecda6` on both iOS 26.5 (23F73) Simulators using fictional tours and a loopback Responses server. At default and AX5 text and in dark mode, the active answer's Stop action stayed next to Send above the keyboard, stopped the intended answer and preserved the unsent draft. At AX5, **Check access?** showed **Cancel**, **Choose account** and **Check** without scrolling, and submitting the **Needs you** search dismissed the keyboard without clearing the results. Stopping before the first answer showed **Stopped · By you** and offered **Review retry** without resending.
+
+| Simulator | Five requested UI tests | Stopped-turn and second-message fixtures |
+| --- | --- | --- |
+| iPhone SE (3rd generation) | 4 passed; the default composer test passed the Stop and draft checks but failed its subsequent assertion that the new assignment was immediately hittable after Send | Passed |
+| iPhone 17 | All 5 passed | Passed |
+
+The additional no-active-task Stop test expected stale alert copy and failed on the unchanged integrated-pass build as well. The focused verification does not establish a clean full product pass or verify live accounts or physical-device behavior.
+
 ## 2027-01-02 · Sign-in at maximum text size
 
 **Simulator only.** On an iPhone SE (3rd generation), iOS 26.5, the new signed-out test reproduced the clipped label on `78c145d` in light and dark mode. At maximum Dynamic Type the button grew from 239.5 to 327 pt wide, and all three lines cleared the rounded corners. The standard-size capsule measured 196.5 × 44 pt.
