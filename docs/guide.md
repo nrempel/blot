@@ -6,7 +6,7 @@
 
 You can start typing in **General** before signing in. Tap the keyboard icon to put the keyboard away and keep your draft. **Continue with ChatGPT** opens a plan disclosure. You can cancel and keep writing. After you grant access and a model is ready, tap the arrow to send. Signing in alone never sends your draft.
 
-Open **Channels → New channel** and give it a name. You can also describe what Blot should look after and when to ask first. The ink seal you see beside the name stays with the channel. The role starts private. Turn on **Use in replies** to send it with messages in this channel. This grants no access to services and schedules no work.
+Open **Channels → New channel**. Answer **What should this channel look after?**, then give it a name. Leave the name blank to use the first words of your sentence. A newly written role is included in replies by default: OpenAI receives it with messages you send in that channel. Turn off **Use in replies** to keep it private. Writing a role grants no access and schedules no work.
 
 On an iPhone where Apple Intelligence is switched on and ready, **Suggest a name and shorter role** appears once you have described the role. It proposes a short name and a one-line version of the role using Apple’s model on the iPhone itself. Tap a suggestion to use it, or ignore it. Nothing happens until you tap, and the button is simply absent where the model is not available.
 
@@ -14,9 +14,9 @@ You can also start writing in **General**. If the thought grows into an ongoing 
 
 To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
 
-Open **… → Channel brief**. Enable **Use in replies** for the role and any decisions you want included with future requests. Leave private notes switched off. These choices apply only to this channel.
+Tap the channel title to open its page. **Role** shows what Blot should look after and whether it goes to OpenAI. **Looking after** shows follow-ups and routines. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items. Expand **Channel options** for alerts, recent messages, answer sharing and the channel connection.
 
-Search the brief by wording or entry type, including completed follow-ups. Tap the hand in the toolbar to open **Brief sharing**. Review what goes into ordinary replies and which follow-ups would be included again if reopened. Tap one entry to edit it, or choose **Turn off for all entries**. Your notes and alerts stay in place. Copies in drafts, past messages and specialist instructions remain separate.
+Tap a role or note to edit it in place. The entry’s menu contains **Use in replies** and **Forget**. Entries you previously kept private stay private. In **Looking after**, tap a follow-up to edit its schedule, or expand **Completed** to find past follow-ups. Copies in drafts, past messages and specialist instructions remain separate.
 
 **Correct an old decision.** Edit the entry and open **Exclude from recent context**. When recent messages are enabled, Blot shows eligible exchanges from the last six requests. It marks the original request when linked and looks for the old wording on this iPhone. Check for paraphrases yourself. Expand **Review messages** and switch on the exchanges to exclude. Saving, replacing a role or confirming **Forget** applies your selection together with the edit. Cancel leaves both unchanged.
 
@@ -36,13 +36,13 @@ Editing the profile affects future assignments. Existing threads keep their orig
 
 ### Reuse a brief
 
-Open **… → Channel brief → Reuse a brief**. Choose up to twelve responsibilities, decisions, procedures or notes. Name a new channel and tap **Create channel**. Review each copied entry and enable **Use in replies** for the ones you want Blot to use. A new channel starts with an empty conversation. Changing the copy leaves the original alone.
+Open the channel page and choose **+ → Reuse a brief**. Choose up to twelve responsibilities, decisions, procedures or notes. Name a new channel and tap **Create channel**. Review each copied entry and enable **Use in replies** for the ones you want Blot to use. A new channel starts with an empty conversation. Changing the copy leaves the original alone.
 
 You can also choose **Save selection to Files**. The plain-text JSON includes the type and full text of each selected entry. Check for sensitive details before saving it. On another phone, open **Reuse a brief → Open from Files** and review the entries before choosing any. Try the [Second look example](examples/second-look.json) with a decision you’re weighing.
 
 ### Keep several drafts in a channel
 
-Choose **+ → Set draft aside** while writing to Blot. The composer clears once your text is saved. Choose **+ → Saved drafts** or open **Saved drafts** under the channel title. Expand a draft to read, open or delete it. Opening one while you’re writing another swaps the two. Only the text in the composer is ready to send.
+Choose **+ → Set draft aside** while writing to Blot. The composer clears once your text is saved. Open a **Saved draft** in **Results** on the channel page, search **All results**, or choose **+ → Saved drafts** as a shortcut to that list. Opening one while you’re writing another swaps the two. Only the text in the composer is ready to send.
 
 When a reminder opens a finished request, you can save the current draft and use the earlier instructions. For a follow-up, choose **Save draft and prepare**. If the dates or contents change while a prepared draft is set aside, review those changes when you reopen it.
 
@@ -52,7 +52,7 @@ Set aside works with text addressed to Blot. A reply to a worker already has its
 
 Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
 
-- **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Saved drafts**. If an attachment or review is in progress, finish it or remove it before trying again.
+- **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Results**. If an attachment or review is in progress, finish it or remove it before trying again.
 - **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. If a voice conversation is open, it ends: listening and speech stop, and what was said stays in its channel. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
@@ -62,7 +62,7 @@ You can also search for a channel name in iPhone Search (Spotlight) and tap its 
 
 ### Run a routine from a Shortcuts automation
 
-A routine is a name and instructions saved in one channel. Open the channel title, choose **Routines**, then **New routine**. Saving a routine sends and schedules nothing.
+A routine is a name and instructions saved in one channel. Open the channel title and choose **Looking after → Routines → New routine**. Saving a routine sends and schedules nothing.
 
 To start it when something happens on your iPhone, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your routine selected.
 
@@ -209,7 +209,7 @@ To turn this off, open channel settings and switch off **Open public web pages**
 
 Open **Channels** and search for a word from a question, correction or finished answer. Tap a match under **Answers** to open its original thread. Your drafts stay in their own channels. The sidebar shows up to 30 recent matches. A longer phrase narrows the search.
 
-Only channels with **Allow result selection** turned on contribute answers. Muted and archived channels stay out. To search a private channel or an earlier version, open that channel and choose **Work and results** under its title.
+Only channels with **Share answers with other channels** turned on contribute answers. Muted and archived channels stay out. To search a private channel or an earlier version, open that channel and choose **Results → All results** under its title.
 
 ## Catch up in one channel
 
@@ -223,7 +223,7 @@ In the first conversation, type **Catch me up** or **What did I miss?** and tap 
 
 **Waiting for you** shows blocked and interrupted tasks, overdue follow-ups, partial checks and sources ready for review. Tap a row to go to the original channel. For example, if a check failed, open it to review the missed dates. You can see these shortcuts even if no channel shares answers. They stay on this phone and cannot be selected for the summary. Muted and archived channels stay out. For upcoming deadlines, use **Plan my day**.
 
-Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Allow result selection** is on for that channel. Muted and archived channels stay out.
+Open **Channels → Catch Up** to see finished answers that are still in **Since you left**. The list appears when another channel has an eligible result and **Share answers with other channels** is on for that channel. Muted and archived channels stay out.
 
 Tap **Open thread** for the original conversation. For a combined update, select up to four answers in the order you want them numbered. Expand each excerpt to check it. Tap **Draft in General** to prepare an editable request in your first channel. If you were writing there, use **Save draft and prepare** to set that text aside. Review before sending. Preparing a draft leaves the source updates and pending decisions in place.
 
@@ -235,7 +235,7 @@ Tap **Open thread** for the original conversation. For a combined update, select
 
 **Review a reply or retry.** When Blot asks to reuse saved material, expand **Messages in this request** to see the conversation that will go to OpenAI. Under **Include this time**, turn off recent exchanges, individual brief entries or the writing preference for this request. The message preview updates with your choices. The task’s own instructions and any previous answer shown there stay in the thread. On a retry, **Read partial answer** lets you inspect unfinished text locally before deciding. When a reply is still streaming, **Include newer text** updates just the answer you’re replying to.
 
-**Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Allow result selection** under its title. For a long answer you can choose **End** before attaching it. Review the numbered excerpts above the draft. Remove and reattach an answer to change which part you use. When replying to a comparison, turn on **Include previous response** if you want Blot to edit or shorten its answer. Separately choose which numbered answers to attach again. Answer 2 keeps its number even when Answer 1 is unavailable. Leave all switches off to reply without attaching any excerpts. For an interrupted original comparison, open **Review retry** and reselect each answer.
+**Earlier answers.** Choose **+ → Earlier answer** to compare up to four results. To include another channel, first enable **Share answers with other channels** under its title. For a long answer you can choose **End** before attaching it. Review the numbered excerpts above the draft. Remove and reattach an answer to change which part you use. When replying to a comparison, turn on **Include previous response** if you want Blot to edit or shorten its answer. Separately choose which numbered answers to attach again. Answer 2 keeps its number even when Answer 1 is unavailable. Leave all switches off to reply without attaching any excerpts. For an interrupted original comparison, open **Review retry** and reselect each answer.
 
 **Watch a public passage.** Open a result in **+ → OpenAI Docs**, find the text you care about and choose **Watch this text…** before selecting multiple excerpts. Confirm the page and choose **When I open this channel** or **When I open Blot**. Both check the same numbered excerpt after 24 hours. The second option also checks when you return to Blot in another channel. Changed excerpts appear in **Channels → Ready for review** unless muted. Tap an update to compare the saved and latest copies in the original channel. It checks only while the app is open. No ChatGPT plan or paired computer is needed.
 
@@ -245,9 +245,9 @@ Tap the channel title and choose **OpenAI Docs check** to see the saved text, la
 
 To compare sections, tap **Keep excerpt** on each one. Filtering or moving through the page keeps your choices. Tap **Review** to see exactly what will go into the draft, in page order. You can remove individual excerpts or go **Back to page** to add more. Choose **Attach** when ready. Blot accepts up to four excerpts from one page within 32 KB. Your question and the selected text stay on this iPhone until you send them.
 
-**Compare two documents.** Tap the channel title, open **Channel files**, open one saved text and choose **Compare with another file**. Pick a second copy from the same channel. The first file is A and the second is B. Check the first difference on your phone. For a Docs watch, A is the saved excerpt and B is the latest.
+**Compare two documents.** Tap the channel title, open **Results → All results**, open one saved text and choose **Compare with another file**. Pick a second copy from the same channel. The first file is A and the second is B. Check the first difference on your phone. For a Docs watch, A is the saved excerpt and B is the latest.
 
-By default, Blot prepares only the passages around the first difference. If the text matches, the preview says so. Turn on **Include both saved texts** to review the complete saved copies within the 32 KB attachment limit. A saved copy may cover only part of its original document. Select **Prepare draft** to keep your current question or start with a suggested one in an empty composer. Review the text before sending. Automatic recent conversation stays out of the request. Your enabled brief and writing preferences still apply.
+By default, Blot prepares only the passages around the first difference. If the text matches, the preview says so. Choose **Include → Both saved texts** to review the complete saved copies within the 32 KB attachment limit. A saved copy may cover only part of its original document. Select **Prepare draft** to keep your current question or start with a suggested one in an empty composer. Review the text before sending. Automatic recent conversation stays out of the request. Your enabled brief and writing preferences still apply.
 
 **Files.** Choose **+ → Attach from Files** to bring a document into the current draft.
 
@@ -266,7 +266,7 @@ Tap **Remove** to discard the attachment and keep the message.
 
 **Compare a specific passage.** In **Ask about changes**, choose **Around a phrase**. Search for a few words from the page. If the phrase appears multiple times, choose a match separately for **Saved** and **Incoming**. For example, you can skip a date in the header and compare the renewal terms below. Review the phrase, titles and excerpts before preparing your draft. A missing match describes only the captured text. If neither copy matches, try different words.
 
-**Reuse a file.** Tap the channel title and choose **Channel files**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
+**Reuse a file.** Tap the channel title and choose **Results → All results**. Search by file label, page title, source URL or original request. Review the saved copy, then tap **Attach to draft**. The original file stays closed. If the source has changed, import it from Files again. Removing a request removes its entry here. Copies you attached to another draft or message remain.
 
 **Public GitHub.** Paste a public link or choose **+ → Public GitHub**. If you paste several links, choose one repository. Review **From** and **Through** in your local time zone. Blot suggests dates for phrases at the end of a question such as “since Friday”, “yesterday”, “since yesterday” and “on 2027-01-15”. A weekday after “since” means the preceding occurrence, even on that same weekday. Today ends at the time of the read. If no dates are recognized, the default starts seven calendar days ago.
 
@@ -300,13 +300,13 @@ To narrow a long review, choose **Select by title** and enter a phrase. Blot sea
 
 For repeat checks, **Since last complete review** picks up where you stopped. **Review missed period** offers the earliest gap between completed reviews. **Reviewed before** marks a commit that also appeared in a complete review in this channel. A commit without a label may still be familiar. **Preview earlier half** narrows a partial result.
 
-**Work through a busy period.** Open a partial commit check saved in the channel. Choose **Preview earlier half** until the earlier list is complete. Read it and leave all titles selected. **Mark reviewed and continue** shows the remaining dates before you start another read. Blot saves the reviewed list in **Saved checks** and checks only the rest of the original period, with one second of overlap. Repeat if the new list is still partial. If the next read fails, **Check the same dates** retries just that part. The original question stays in Saved drafts. Attaching a later result includes only the titles selected from that result.
+**Work through a busy period.** Open a partial commit check saved in the channel. Choose **Preview earlier half** until the earlier list is complete. Read it and leave all titles selected. **Mark reviewed and continue** shows the remaining dates before you start another read. Blot saves the reviewed list in **Results** and checks only the rest of the original period, with one second of overlap. Repeat if the new list is still partial. If the next read fails, **Check the same dates** retries just that part. The original question stays in Saved drafts. Attaching a later result includes only the titles selected from that result.
 
 ### Check for changes when you return
 
-You can start without ChatGPT. Choose **Check in channel** or **Save question and check**. Open the finished check, read the commit list and leave every title selected. Choose **Mark as reviewed** and confirm. The repository stays in this channel. Open **Saved checks** under the channel title to revisit the links. Your question stays in Saved drafts if you saved it. A partial commit list can’t start a return check.
+You can start without ChatGPT. Choose **Check in channel** or **Save question and check**. Open the finished check, read the commit list and leave every title selected. Choose **Mark as reviewed** and confirm. The repository stays in this channel. Open **Results** under the channel title to revisit the links. Your question stays in Saved drafts if you saved it. A partial commit list can’t start a return check.
 
-**Review everything and ask about a few changes.** In a complete channel check, read the list and select the commits you want Blot to explain. When dates overlap, **Select only new commits** leaves out titles marked **Reviewed before**. If the same set matches your alert, use **Select only alert matches**. Below the list, choose **Mark all reviewed and attach selection**. Confirm the counts. The whole list stays in Saved checks and the next check can skip those dates. Only your selection is attached to the draft. It shows partial coverage. You can still edit the question before sending.
+**Review everything and ask about a few changes.** In a complete channel check, read the list and select the commits you want Blot to explain. When dates overlap, **Select only new commits** leaves out titles marked **Reviewed before**. If the same set matches your alert, use **Select only alert matches**. Below the list, choose **Mark all reviewed and attach selection**. Confirm the counts. The whole list stays in Results and the next check can skip those dates. Only your selection is attached to the draft. It shows partial coverage. You can still edit the question before sending.
 
 If you haven’t reviewed the whole list, use the usual attachment button at the bottom. Attaching a subset on its own leaves the dates open.
 
@@ -334,7 +334,7 @@ To hear about changes while you’re away, expand **Alert me to changes** under 
 
 By default, only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. Tap a change notification to open the saved review with matching new commits first and only those commits selected. Without a phrase, the selection includes all new commits. **Select all** adds the rest, including previously reviewed commits. Opening the same review directly from a channel starts with everything selected. **Select only alert matches** narrows it to the titles that triggered your phrase alert. Nothing is attached until you choose to attach it.
 
-By default, nonmatching changes wait for review and can hold up the next check. Turn on **Save nonmatching checks quietly** to keep watching. When a complete check finds new commits but no new title matches, Blot saves their titles and links under **Saved checks → Checked, no matching titles**. Only this automatic rule advances. You can still review the same dates manually. Changing the alert rule can bring those dates back into scope.
+By default, nonmatching changes wait for review and can hold up the next check. Turn on **Save nonmatching checks quietly** to keep watching. When a complete check finds new commits but no new title matches, Blot saves their titles and links under **Results → Checked, no matching titles**. Only this automatic rule advances. You can still review the same dates manually. Changing the alert rule can bring those dates back into scope.
 
 Partial checks and new titles that are empty, redacted or at the preview limit still wait for review. Title matching can miss changes described with different words. Blot never attaches a match or sends it to ChatGPT automatically.
 
@@ -346,7 +346,7 @@ To take a break, choose **Pause checks** under **Check when I return**, or type 
 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
 
-If there’s nothing new, look under **Saved checks**. **Checked, no changes** means the read finished. **Couldn’t check** means nothing was read and those dates stay open. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+If there’s nothing new, look under **Results**. **Checked, no changes** means the read finished. **Couldn’t check** means nothing was read and those dates stay open. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision
 
@@ -378,13 +378,13 @@ Turn on **Time only** to plan around an appointment without copying its title or
 
 Review the exact attachment, then copy it to the displayed channel. The workspace planner uses the first channel. If you were writing there, choose **Save draft and prepare** to set that text aside first. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
 
-For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into the completed section of that brief and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
+For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into **Completed** under **Looking after** and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
 
 - To keep a plain draft without sending it, choose **+ → Make follow-up**. A draft starting with “Remind me to…” also offers this above the composer. Review the wording and time. Saving moves the draft into the channel brief. Cancel keeps the draft.
 - Turn on **Alert me when due** for a single local notification on a new follow-up. Allow notifications if prompted. If permission is denied, your follow-up stays saved. You can set an alert later from the brief. This choice applies to the current date only.
 - Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
 - On a future follow-up, tap the calendar-plus button to **Review in Calendar**. Blot suggests a 30-minute event starting at the due time. Check the title, duration and destination calendar in Apple’s editor. Choose **Add** or cancel. The event and your Blot follow-up stay independent. If you see **Save unconfirmed**, check Calendar first. Confirm what you found in the brief. Blot never retries on its own.
-- In **Channel brief → From Calendar**, review titles, start times and available end times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
+- In the channel page, choose **+ → From Calendar** to review titles, start times and available end times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
 - Tap **Prepare** to draft a question about one follow-up. The brief groups open items under **Overdue**, **Next 24 hours** and **Later**.
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time, daily or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
@@ -393,7 +393,7 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 **Name a time.** Try “Run this daily at noon”, “Run this every Monday at 4:15 PM” or “Remind me to do this every Sunday at 18:30 in UTC”. You can also specify a region like “in America/New_York”. When the time zone differs from your phone’s, check both times before you confirm. Repeating reminders keep the time in the chosen zone when you travel. If the time is ambiguous, like “at 5”, the button stays on Send. Edit the message to specify AM or PM before tapping.
 
-**Choose an earlier version.** Open **Work and results**, choose a finished answer and select its version. Tap **Remind me about this version** to set a one-time, daily or weekly reminder. Changing its time under **Reminders** keeps that version. To switch versions, schedule from the other answer and confirm the replacement. If the version is unavailable, Blot opens the request without preparing a different draft.
+**Choose an earlier version.** Open **Results → All results**, choose a finished answer and select its version. Tap **Remind me about this version** to set a one-time, daily or weekly reminder. Changing its time under **Reminders** keeps that version. To switch versions, schedule from the other answer and confirm the replacement. If the version is unavailable, Blot opens the request without preparing a different draft.
 
 The alert repeats every week even if nothing changed. It takes a tap to review the instructions, choose fresh sources and ask again. This shortcut recognizes complete English weekday phrases in a plain draft after a single finished response from a temporary worker. For other requests use **Remind me to revisit** on the result.
 
@@ -405,7 +405,7 @@ The alert repeats every week even if nothing changed. It takes a tap to review t
 
 Repeating keeps the same **Use in replies** setting. Turn on **Alert on future dates** to request one alert for the next date each time you mark an occurrence complete. This starts off. It leaves any alert on the current date unchanged. Review scheduled alerts under **Reminders**. If you complete a follow-up late, skipped dates get no alerts. A denied notification request leaves the follow-up in your brief.
 
-**Ask about your week.** Ask “What’s on my week?” or “Which reminders are overdue?” in a channel. The first time, Blot stops and shows what it would read and send to OpenAI. Tap **Choose calendars** or **Choose lists**, switch on the ones this channel may read, then **Allow** and confirm the retry. Blot only reads. Change or turn this off in **Channel details → Calendar and Reminders**.
+**Ask about your week.** Ask “What’s on my week?” or “Which reminders are overdue?” in a channel. The first time, Blot stops and shows what it would read and send to OpenAI. Tap **Choose calendars** or **Choose lists**, switch on the ones this channel may read, then **Allow** and confirm the retry. Blot only reads. Change or turn this off in **Can use → Calendar and Reminders**.
 
 Calendar events are separate. Imported Calendar events can’t repeat in Blot. Changing a copy’s start time removes its end time and leaves Calendar unchanged.
 
@@ -425,7 +425,7 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 **This is off unless the person who built your copy [registered a GitHub App](providers.md#set-up-a-fork) for it.** Without one you won’t see any of this. Investigations only read. Asking Blot to look into something never lets it publish. It has been tested against stand-in responses only, never real GitHub.
 
-In a channel’s details, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and closes every card that could still be sent. You need to be signed in to ChatGPT, and the GitHub sign-in belongs to that workspace only. For a private repository the code screen tells you that GitHub’s sign-in covers every repository the app is installed on for you, though Blot publishes only to the one you chose.
+In a channel’s **Channel options** → **Connection**, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and closes every card that could still be sent. You need to be signed in to ChatGPT, and the GitHub sign-in belongs to that workspace only. For a private repository the code screen tells you that GitHub’s sign-in covers every repository the app is installed on for you, though Blot publishes only to the one you chose.
 
 The decision appears as a card in the conversation. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
 
@@ -443,7 +443,7 @@ If no answer arrives, or Blot closes while a request is in flight, the card says
 
 *In progress. Not yet verified on a device or with a real ChatGPT account.*
 
-**Start from an answer you like.** Under a finished answer, open **Keep in brief** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it under **Living documents**.
+**Start from an answer you like.** Under a finished answer, open **Keep in brief** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it in **Results**.
 
 **Update it.** Open the document and tap **Update now**. Blot sends one ordinary request on your ChatGPT plan, and it appears in the conversation like any other. Under **Updates**, choose whether Blot also checks when you open Blot every six hours, daily or weekly, or only when you ask. Updates run only while Blot is open. Blot never uses an API key for them and never updates a document while closed.
 
@@ -457,23 +457,25 @@ Links inside a document come from the answer and are untrusted. Only `http` and 
 
 ## Review or share a result
 
-**See what changed.** In **Work and results**, open a finished answer and choose **Compare answers**. Pick another version from the same thread or search finished answers in this channel. **Reference** is the answer you picked for comparison. **Selected** is the one you opened first. Blot groups changed lines together and skips unchanged passages. Expand either answer to read it in full. For answers over 256 lines or 64 KiB, Blot shows an excerpt around the first difference. The comparison runs locally, uses no ChatGPT requests and leaves your draft and export unchanged.
+Open the channel page for the latest three results, including answers, files, checks, saved drafts and living documents. Choose **All results** to see older items or search. An answer opens on its text with the version in the title. **Copy** and **Share** use the displayed text; the **…** menu has versions, export and other actions.
 
-**Ask again from a specific version.** Tap the channel title, open **Work and results** and choose a finished answer. Pick a version and tap **Reuse instructions**. Check the numbered result and edit the proposed draft. It includes your original instructions and corrections up to that version. Later corrections, other workers’ instructions, answers and attachments stay out of the draft. If there’s already a plain draft, you can save it in the same step. For a connected public repository, **Review fresh commits** opens the date picker. Review the channel context and any new sources before sending.
+**See what changed.** In **Results → All results**, open a finished answer and choose **… → Compare answers**. Pick another version from the same thread or search finished answers in this channel. **Reference** is the answer you picked for comparison. **Selected** is the one you opened first. Blot groups changed lines together and skips unchanged passages. Expand either answer to read it in full. For answers over 256 lines or 64 KiB, Blot shows an excerpt around the first difference. The comparison runs locally, uses no ChatGPT requests and leaves your draft and export unchanged.
 
-**Reuse an outline.** In **Work and results**, open a finished answer and pick the version whose layout you liked. When Blot recognizes two or more short section headings, choose **Keep this outline**. Read the proposed list, remove names or dates and save it as a procedure. It starts private. To use it as a reference, enable **Use in replies** and ask for your next report in the saved format. The original report stays in conversation history.
+**Ask again from a specific version.** Tap the channel title, open **Results → All results** and choose a finished answer. Pick a version and choose **… → Reuse instructions**. Check the numbered result and edit the proposed draft. It includes your original instructions and corrections up to that version. Later corrections, other workers’ instructions, answers and attachments stay out of the draft. If there’s already a plain draft, you can save it in the same step. For a connected public repository, **Review fresh commits** opens the date picker. Review the channel context and any new sources before sending.
 
-Open **Work and results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.
+**Reuse an outline.** In **Results → All results**, open a finished answer and pick the version whose layout you liked. When Blot recognizes two or more short section headings, choose **… → Keep this outline**. Read the proposed list, remove names or dates and save it as a procedure. It starts private. To use it as a reference, enable **Use in replies** and ask for your next report in the saved format. The original report stays in conversation history.
+
+Open **Results → All results** under the channel title. Browse the latest saved answer for each task or search for a phrase. If several versions contain it, each appears with a preview around the match. Open the version you want and choose **… → Make a follow-up** on a finished answer. The passage picker carries over your search when it finds a match. Clear the search to see all passages.
 
 For several next steps, tap **Select several** and choose two to eight passages. Search again without losing your choices. **Review follow-ups** shows them in answer order. Edit each line and date before saving. Use Back to change your selection. Blot keeps edits for passages you retain and recalculates untouched times when the selection changes.
 
 Blot suggests quarter-hour times using deadlines and events already in **Plan my day**. Check your full calendar separately. Dates written in the answer don’t schedule anything. Save adds all the follow-ups to the channel’s private brief together. It sends no messages, sets no alerts and leaves Calendar unchanged. Cancel discards the review.
 
-**Read a continued answer together.** Open its finished version in **Work and results**. Turn on **Include earlier parts** to see the complete saved text in order, with a break at each interruption. Check for repetition, gaps or private details before saving to Files or sharing. Switching versions resets this choice. The toggle affects only this preview and export. It leaves the answer used for new questions unchanged. Older conversations without recorded continuations keep separate versions.
+**Read a continued answer together.** Open its finished version in **Results → All results**. Turn on **Include earlier parts** to see the complete saved text in order, with a break at each interruption. Check for repetition, gaps or private details before saving to Files or sharing. Switching versions resets this choice. The toggle affects only this preview and export. It leaves the answer used for new questions unchanged. Older conversations without recorded continuations keep separate versions.
 
-You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
+You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Results → All results**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
-To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+To control future context, omit an individual request or turn off **Use recent messages** in **Channel options**. Edit a writing preference in **Remembers** and review connections under **Can use** or **Channel options → Connection**.
 
 ## Glance at work from iOS
 
@@ -485,7 +487,7 @@ The widget picks its last answer from channel history Blot has already loaded. O
 
 ## Use Blot on a second device
 
-History stays on your iPhone unless you turn on sync. Open the channel title and choose **iCloud sync**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
+History stays on your iPhone unless you turn on sync. Open the channel title and expand **Channel options**, then choose **iCloud sync** under **Your devices**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
 
 Channels, messages, drafts and channel briefs then follow you. Work that is still running, attachments, reminders and sign-in stay on the device they belong to. If you edit the same draft on two devices, the newer text stays in the composer and the other appears in saved drafts. Deleting a channel, message or brief entry removes it from your other devices too, and the confirmation says so.
 
