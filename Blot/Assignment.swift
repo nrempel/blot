@@ -488,19 +488,20 @@ struct InvestigationRetryButton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button(action, systemImage: "arrow.clockwise") {
-                do { try store.retryInvestigation(worker, at: route) } catch {
-                    store.issue = error.localizedDescription
-                }
-            }
-            .buttonStyle(.bordered)
             Text(
                 part == .modelSynthesis
                     ? "Sends the saved question and findings to ChatGPT again. Blot won’t contact GitHub."
                     : "Retries only the missing GitHub read. Nothing is sent to ChatGPT."
             )
             .font(.footnote).foregroundStyle(.secondary)
+            Button(action, systemImage: "arrow.clockwise") {
+                do { try store.retryInvestigation(worker, at: route) } catch {
+                    store.issue = error.localizedDescription
+                }
+            }
+            .buttonStyle(.bordered)
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
