@@ -2441,7 +2441,7 @@ final class Store: ObservableObject {
                         $0.planPaused = true
                     }
                     if problem?.renewalDeadline != nil || problem?.renewalFailed == true {
-                        if $0.currentReading != nil {
+                        if $0.currentReading?.followUpWithheld == true {
                             $0.note += " The tool result wasn’t sent with a follow-up."
                         } else if $0.requestWithheld == true {
                             $0.note += " Your request stayed on this iPhone."

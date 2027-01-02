@@ -602,7 +602,36 @@ extension Inference {
             assert(
                 wire.calls.count == 1 && worker.answer == "Saved opening" && saved.draft == "Keep my draft")
         }
-        print("Refresh failures name the renewal error and the withheld request or tool follow-up")
+        for acknowledged in [false, true] {
+            let retryWire = StreamWire()
+            retryWire.retryPolicy = StreamRetryPolicy(maxRetries: 1) { _ in
+                await MainActor.run { retryWire.renewalFailure = .renewalFailure(reason) }
+            }
+            try await StreamTest.$wire.withValue(retryWire) {
+                let prompt = acknowledged ? "Follow-up acknowledged" : "Follow-up delivery uncertain"
+                store.draft = prompt
+                store.submit()
+                try await Responses.waitFor { retryWire.calls[prompt] != nil }
+                retryWire.calls[prompt]!.yield(
+                    #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"retry-clock"}]}}"#
+                )
+                let followUp = "result-retry-clock"
+                try await Responses.waitFor { retryWire.calls[followUp] != nil }
+                if acknowledged {
+                    retryWire.calls[followUp]!.yield(#"data: {"type":"response.in_progress","response":{}}"#)
+                    try await Responses.waitFor {
+                        store.channel.workers.last?.currentReading?.followUpStarted != nil
+                    }
+                }
+                retryWire.calls[followUp]!.finish(throwing: URLError(.networkConnectionLost))
+                try await Responses.waitFor { store.channel.workers.last?.phase == .blocked }
+                let worker = Store(localFolder: folder).channel.workers.last!
+                let reading = worker.currentReading!
+                assert(reading.followUpWithheld == nil && (reading.followUpStarted != nil) == acknowledged)
+                assert(worker.note == reason + " No further request was sent.")
+            }
+        }
+        print("Refresh failures distinguish withheld tool results from previously attempted follow-ups")
     }
 
     private static func checkAccountPickerGrant() async throws {
