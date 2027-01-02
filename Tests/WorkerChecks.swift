@@ -18,6 +18,8 @@ private enum StreamTest {
     }
     var calls = [String: AsyncThrowingStream<String, Error>.Continuation]()
     var bodies = [String: Data]()
+    var denials = [String: String]()
+    var deniedBodies = [String: Data]()
 
     func open(_ request: URLRequest) throws -> (AsyncThrowingStream<String, Error>, URLResponse, () -> Void) {
         assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-stream")
@@ -33,6 +35,13 @@ private enum StreamTest {
                     $0["role"] as? String == "developer"
                         && ($0["content"] as? String)?.hasPrefix("Independently") == true
                 } ? "-review" : "")
+        }
+        if let denial = denials.removeValue(forKey: name) {
+            deniedBodies[name] = request.httpBody
+            let (stream, pipe) = AsyncThrowingStream<String, Error>.makeStream()
+            pipe.yield(denial)
+            pipe.finish()
+            return (stream, InferenceChecks.response(request, 400), {})
         }
         precondition(calls[name] == nil)
         let (stream, pipe) = AsyncThrowingStream<String, Error>.makeStream()
@@ -132,7 +141,7 @@ extension Inference {
                 open: { try wire.open($0) }, started: started, performTool: performTool,
                 readData: readData, deliver: deliver)
         }
-        try beforeOpen?()
+        try beforeOpen?(false)
         let key =
             input.last!["content"]!
             + (input.contains {
@@ -145,7 +154,7 @@ extension Inference {
                 input: input, preference: preference,
                 performTool: { call, date in
                     let result = try performTool(call, date)
-                    try beforeOpen?()
+                    try beforeOpen?(false)
                     return result
                 }, deliver: deliver,
                 continuation: continuation)
@@ -531,11 +540,18 @@ extension Inference {
         let store = Store(localFolder: folder)
         await store.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !store.loading }
-        assert(store.model == "a" && store.state.preferredModel == nil)
+        assert(store.model == "a" && store.channel.selectedModel == nil && !store.needsModelChoice)
+        let home = store.channel.id
         store.channel.draft = "Keep my question"
         store.chooseModel("b")
         store.chooseModel("missing")
-        assert(store.model == "b" && store.state.preferredModel == "b")
+        assert(store.model == "b" && store.channel.selectedModel == "b")
+        assert(store.createChannel(named: "Another channel"))
+        let other = store.channel.id
+        assert(store.model == "a" && store.channel.selectedModel == nil)
+        store.chooseModel("a")
+        store.open(home)
+        assert(store.model == "b")
         let reopened = Store(localFolder: folder)
         await reopened.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !reopened.loading }
@@ -543,7 +559,7 @@ extension Inference {
         await reopened.loadAccount { _ in [] }
         try await Responses.waitFor { !reopened.loading }
         assert(reopened.models.isEmpty && reopened.model.isEmpty && !reopened.canRequest)
-        assert(reopened.state.preferredModel == "b" && reopened.channel.draft == "Keep my question")
+        assert(reopened.channel.selectedModel == "b" && reopened.channel.draft == "Keep my question")
         reopened.submit()
         assert(reopened.channel.turns.isEmpty)
         await reopened.loadAccount { _ in [b, a] }
@@ -554,21 +570,123 @@ extension Inference {
         assert(reopened.needsModelChoice && !reopened.canRequest)
         reopened.submit()
         assert(reopened.channel.draft == "Keep my question" && reopened.channel.turns.isEmpty)
+        reopened.open(other)
+        assert(reopened.canRequest && reopened.channel.selectedModel == "a")
+        reopened.open(home)
+        assert(reopened.needsModelChoice)
+        assert(reopened.voicePause == .unavailable("Choose an available ChatGPT model first."))
         let separate = Store(localFolder: folder, account: Account(slot: AccountSlot(id: UUID())))
         await separate.account.confirm()
         await separate.loadAccount { _ in [a, b] }
         try await Responses.waitFor { !separate.loading }
-        assert(separate.model == "a" && separate.state.preferredModel == nil)
-        reopened.chooseModel("a")
+        assert(separate.model == "a" && separate.channel.selectedModel == nil)
+        reopened.chooseModel(nil)
         assert(reopened.canRequest && !reopened.needsModelChoice && reopened.channel.turns.isEmpty)
-        assert(Store(localFolder: folder).state.preferredModel == "a")
-        print("Model choice survives relaunch, stays account-local and blocks silent fallback")
+        assert(reopened.voicePause == nil)
+        let restored = Store(localFolder: folder)
+        assert(restored.channel.selectedModel == nil)
+        restored.open(other)
+        assert(restored.channel.selectedModel == "a")
+        restored.open(home)
+        await restored.loadAccount { _ in [a, b] }
+        try await Responses.waitFor { restored.canRequest }
+        restored.channel.draft = "Quick question"
+        restored.submit()
+        try await Responses.waitFor { Responses.calls["Quick question"] != nil }
+        Responses.finish("Quick question", "Answer")
+        try await Responses.waitFor { restored.channel.workers.first?.phase == .finished }
+        let saved = Store(localFolder: folder).channel.workers.first
+        assert(
+            saved?.requestModel == "First" && saved?.requestEffort == .low && saved?.autoModelFallback == true
+        )
+        var legacy = Workspace()
+        legacy.preferredModel = "b"
+        let legacyArchive = Archive(file: folder.appending(path: "workspace.json"))
+        try legacyArchive.save(legacy)
+        let migrated = Store(localFolder: folder)
+        assert(migrated.channel.selectedModel == "b" && migrated.state.preferredModel == nil)
+        print("Auto defaults, per-channel model choices, legacy migration and unavailable choices passed")
+    }
+
+    private static func checkUnsupportedEffortReceipt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let wire = StreamWire()
+        wire.denials["Quick question"] = InferenceChecks.reasoningDenial
+        try await StreamTest.$wire.withValue(wire) {
+            store.channel.draft = "Quick question"
+            store.submit()
+            try await Responses.waitFor { wire.calls["Quick question"] != nil }
+            let rejected =
+                try JSONSerialization.jsonObject(with: wire.deniedBodies["Quick question"]!) as! NSDictionary
+            let retried =
+                try JSONSerialization.jsonObject(with: wire.bodies["Quick question"]!) as! NSDictionary
+            let expected = rejected.mutableCopy() as! NSMutableDictionary
+            assert((expected["reasoning"] as? [String: String])?["effort"] == "low")
+            expected.removeObject(forKey: "reasoning")
+            assert(expected == retried)
+            let stream = wire.calls["Quick question"]!
+            stream.yield(
+                #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Done"}]}]}}"#
+            )
+            try await Responses.waitFor { store.channel.workers.first?.phase == .finished }
+        }
+        let saved = Store(localFolder: folder).channel.workers.first!
+        assert(saved.answer == "Done" && saved.requestEffort == nil && saved.effortUnsupported == true)
+        assert(
+            ModelReceipt.text(
+                model: saved.requestModel, effort: saved.requestEffort,
+                effortUnsupported: saved.effortUnsupported,
+                fallback: saved.autoModelFallback, answered: true)
+                == "Answered with Current · effort not supported (Auto used the discovered default)")
+        print("Pre-stream reasoning rejection preserves the request and saves its unsupported effort receipt")
+    }
+
+    private static func checkContextWithdrawalBeforeEffortRetry() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let channel = store.channel.id
+        let role = BriefItem(kind: .remit, text: "Track the archive", shared: true)
+        assert(store.reviseBrief(in: channel, replacing: nil, with: role))
+        let wire = StreamWire()
+        wire.denials["Plan"] = InferenceChecks.reasoningDenial
+        try await StreamTest.$wire.withValue(wire) {
+            wire.duringAccess = {
+                guard wire.deniedBodies["Plan"] != nil else { return }
+                wire.duringAccess = nil
+                var local = role
+                local.shared = false
+                assert(store.reviseBrief(in: channel, replacing: role, with: local))
+            }
+            store.channel.draft = "Plan"
+            store.submit()
+            try await Responses.waitFor { store.channel.runningCount == 0 }
+            wire.duringAccess = nil
+        }
+        let body = String(decoding: wire.deniedBodies["Plan"]!, as: UTF8.self)
+        assert(body.contains(role.text) && body.contains("\"reasoning\"") && wire.calls.isEmpty)
+        let restored = Store(localFolder: folder)
+        let held = restored.channel.workers[0]
+        assert(restored.channel.sharedBrief.isEmpty && held.phase == .blocked && held.canRetry)
+        assert(held.responseStarted == nil && held.requestWithheld == nil)
+        assert(
+            held.note.contains("didn’t send another request")
+                && held.deliveryNotice.contains("may have reached OpenAI"))
+        print("Context withdrawal blocks the reasoning retry without claiming the first request stayed local")
     }
 
     static func run() async throws {
         try await checkAccountPickerGrant()
         try await checkModelRecovery()
         try await checkModelChoice()
+        try await checkUnsupportedEffortReceipt()
+        try await checkContextWithdrawalBeforeEffortRetry()
         try await checkPlanDelay()
         try await checkRenewalWait()
         try await checkNetworkPause()
@@ -2613,6 +2731,7 @@ extension WorkerChecks {
             assert(store.channel.workers[0].responseStarted == receipt)
             let sibling = store.channel.workers[1]
             assert(sibling.responseStarted != nil && sibling.requestModel == "Current")
+            assert(sibling.requestEffort == .high && sibling.autoModelFallback == nil)
             store.model = "New choice"
             store.channel.draft = "Only include renewals"
             store.submit()
@@ -2639,6 +2758,7 @@ extension WorkerChecks {
             assert(revised.deliveryNotice.hasPrefix("OpenAI started"))
             assert(revised.requestModel == "New choice")
             assert(revised.stamp(beforeRevisionAt: 0)?.requestModel == "Current")
+            assert(revised.stamp(beforeRevisionAt: 0)?.requestEffort == .high)
             assert(revised.stamp(beforeRevisionAt: 0)?.responseStarted == receipt)
             assert(turn.workers[1].requestModel == "Current")
             var changing = restored.channel
@@ -2647,6 +2767,7 @@ extension WorkerChecks {
             let prior = replaced.attempts!.last!
             assert(prior.responseStarted == revised.responseStarted && prior.requestModel == "New choice")
             assert(prior.answer.isEmpty && replaced.requestModel == nil)
+            assert(prior.requestEffort == .high && replaced.requestEffort == nil)
             assert(
                 !changing.context(for: replaced).contains { $0["content"]?.contains("New choice") == true })
             assert(turn.workers[1].phase == .finished && turn.workers[1].answer == "Beginning to end.")
