@@ -101,6 +101,7 @@ enum Responses {
         let input: [[String: String]]
         let preference: String
         let performTool: @MainActor (DeviceCall, Date) throws -> Calculation?
+        let openPage: (@MainActor (String, Date) async throws -> PageOutcome)?
         let deliver: @MainActor (String) -> Void
         let continuation: CheckedContinuation<Void, Error>
 
@@ -167,7 +168,7 @@ extension Inference {
                     let result = try performTool(call, date)
                     try beforeOpen?(false)
                     return result
-                }, deliver: deliver,
+                }, openPage: openPage, deliver: deliver,
                 continuation: continuation)
         }
         try Task.checkCancellation()
@@ -3132,7 +3133,7 @@ extension WorkerChecks {
         channel.turns[0].workers[0].appendStreamText("Opening finding")
         assert(channel.composerStopAnswer?.id == main.id)
         channel.draft = "Keep this draft"
-        assert(channel.composerStopAnswer == nil && channel.answerToInterrupt == nil)
+        assert(channel.composerStopAnswer == nil && channel.recentExchanges(includeWriting: true).isEmpty)
         assert(channel.composerSendLabel == "Send")
         assert(Channel(name: "Travel").composerStopAnswer == nil)
 

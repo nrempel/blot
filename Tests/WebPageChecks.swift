@@ -62,9 +62,42 @@ struct WebPageChecks {
         extraction()
         try await callCap()
         try await disabledByDefault()
+        try await followUpWhileWriting()
         receipts()
         try await citations()
         print("Web page SSRF, redirect, rebinding, size, type, untrusted text, call cap and consent passed")
+    }
+
+    @MainActor private static func followUpWhileWriting() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        store.channel.webPages = true
+        let net = Net()
+        let address = "https://example.com/report"
+        let suggested = "https://example.com/other"
+        net.serve(address, "<p>Report</p>")
+        store.pages = net.reader
+        let first = "The report is at " + address
+        let second = "Open that link"
+        store.channel.draft = first
+        store.submit()
+        try await Responses.waitFor { Responses.calls[first] != nil }
+        Responses.calls[first]?.deliver("See also " + suggested)
+        try await Responses.waitFor { store.channel.composerStopAnswer != nil }
+        store.channel.draft = second
+        store.submit()
+        try await Responses.waitFor { Responses.calls[second] != nil }
+        let open = Responses.calls[second]!.openPage!
+        let rejected = try await open(suggested, .now)
+        assert(rejected.receipt.failure == PageReader.Failure.unmentioned.reason)
+        let accepted = try await open(address, .now)
+        assert(accepted.receipt.failure == nil && net.fetched == [address])
+        Responses.finish(second, "Read the report")
+        Responses.finish(first, " for more")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
     }
 
     private static func addresses() {

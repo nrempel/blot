@@ -3091,6 +3091,8 @@ Still unverified: everything listed under the earlier passes, plus notification 
 
 ## Conversation product pass — Simulator-only
 
+**Second Send and answer actions · Simulator-only.** On iPhone SE (3rd generation, iOS 26.5), the original reply now finishes even when the next answer arrives first. The controlled server required both questions and the available reply text. Both completed answers survived relaunch. Checked the two-line draft with the keyboard up, explicit Stop with draft recovery, targeted steering, two parallel workers and usage-limit recovery without replay. All five More commands fit above the keyboard and the arrow beside the menu opens the thread. On iPhone 17, checked the conversation and menus in light, dark and the largest accessibility text, where menus scroll. Checked excluding an unfinished exchange in Memory. Physical iPhone and live plan streaming remain unverified.
+
 On the iPhone 17 Simulator, checked the single Channels button, General and new-channel starters, answer menu and More, Working and Stopped rows, lost-access choices and Settings after switching channels. Reviewed fictional tour and local test-server screens in light mode, dark mode and at the largest accessibility text size. Long menus and transcripts can require scrolling at that size.
 
 The fake server required both messages and the partial answer to produce the follow-up. Relaunch showed one copy of each message. Stopping without sending kept the draft; the usage notice appeared under How this was made, not as a second failure. Settings opened Connections after returning through Channels from Studio and General.

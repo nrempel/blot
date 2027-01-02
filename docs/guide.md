@@ -119,17 +119,17 @@ OpenAI’s ChatGPT-plan catalog does not document reasoning support per model. I
 
 | When you want to… | Try this |
 | --- | --- |
-| Ask something else | Write in the channel while Blot answers and tap **Send**. Blot stops the answer it was writing, keeps what it wrote so far, and answers with both messages in mind. Use **Reply** to send to a specific worker instead. |
+| Ask something else | Write in the channel while Blot answers and tap **Send**. Both answers can finish. Use **Reply** to change direction on a specific task. |
 | Change one task | Expand the assignment and tap **Reply**. Check **Reply to** above the composer; workers with the same name show their assignment number and any source. **Clear reply** returns to your Blot draft and keeps the worker’s unsent text for later. Sending starts a new request for that worker with earlier instructions and available partial text. |
 | Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
 | See what’s running | Expand **Working** in the sidebar. Tap a task for its thread and evidence, or a public GitHub read to open its channel and check progress or stop it. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
 
-**The … menu under an answer.** **Reply**, **Copy**, **Read aloud**, **Remind me** and **Remember this** come first. **More** lets you open the answer on its own page, keep it updated, make a follow-up, edit a copy, move the conversation to a new channel or delete it.
+**The … menu under an answer.** **Reply**, **Copy**, **Read aloud**, **Remind me** and **Remember this** come first. **More** lets you keep the answer updated, make a follow-up, edit a copy, move the conversation to a new channel or delete it. Tap the arrow beside **…** to open the answer on its own page.
 
 **Starters.** An empty General offers **Plan a trip**, **Sort out this week** and **Read a letter or bill for me**. A new channel shows its role, then **What’s due this week?**, **Remind me about…** and **Help me plan…**. A starter only fills the composer; nothing is sent until you tap Send.
 
-**Send a second message.** While Blot is writing and your draft is empty, the send arrow becomes **Stop answer**. Once you type, it is **Send** again. Sending stops the ordinary answer, keeps the partial text and starts a new answer using both messages if recent messages are enabled. Independent tasks keep running.
+**Send a second message.** While Blot is writing and your draft is empty, the send arrow becomes **Stop answer**. Once you type, it is **Send** again. The first answer keeps going. With recent messages enabled, the second question includes the first question if Blot has already sent it, plus up to the first 6,000 characters of the reply available when you tapped **Send**. Either answer can finish first.
 
 **Stop without sending.** Tap **Stop** on the **Working** row to keep both the partial answer and your unsent draft. Expand **Stopped → How this was made** for the usage note. Scroll up to read without following new text, then tap **Jump to latest** to follow again.
 
