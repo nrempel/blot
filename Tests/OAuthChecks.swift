@@ -989,6 +989,9 @@ enum OAuthChecks {
         check(bundled.offer(for: "Open www.sentry.io.", bound: []) == sentry)
         check(bundled.offer(for: "Open https://sentry.io.example.com/a", bound: []) == nil)
         check(bundled.offer(for: "Open notsentry.io", bound: []) == nil)
+        check(bundled.offer(for: "Keep the forecast linear. Project the rest", bound: []) == nil)
+        check(bundled.offer(for: "Is it linear, project lead?", bound: []) == nil)
+        check(bundled.offer(for: "Summarise the (Linear issue) please", bound: [])?.id == "linear")
         check(bundled.offer(for: "Compare the Linear issue with sentry errors", bound: []) == nil)
         check(
             bundled.offer(for: "", bound: []) == nil
