@@ -129,7 +129,7 @@ OpenAI’s ChatGPT-plan catalog does not document reasoning support per model. I
 
 **Starters.** An empty General offers **Plan a trip**, **Sort out this week** and **Read a letter or bill for me**. A new channel shows its role, then **What’s due this week?**, **Remind me about…** and **Help me plan…**. A starter only fills the composer; nothing is sent until you tap Send.
 
-**Send a second message.** While Blot is writing and your draft is empty, the send arrow becomes **Stop answer**. Once you type, it is **Send** again. The first answer keeps going. With recent messages enabled, the second question includes the first question and up to the first 6,000 characters of the reply available when you tapped **Send**. Either answer can finish first.
+**Send a second message.** While Blot is writing and your draft is empty, the send arrow becomes **Stop answer**. Once you type, it is **Send** again. The first answer keeps going. With recent messages enabled, the second question includes the first question if Blot has already sent it, plus up to the first 6,000 characters of the reply available when you tapped **Send**. Either answer can finish first.
 
 **Stop without sending.** Tap **Stop** on the **Working** row to keep both the partial answer and your unsent draft. Expand **Stopped → How this was made** for the usage note. Scroll up to read without following new text, then tap **Jump to latest** to follow again.
 

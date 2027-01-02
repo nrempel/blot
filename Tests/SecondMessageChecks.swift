@@ -5,12 +5,36 @@ import Foundation
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         try await checkComposerSend(in: folder.appendingPathComponent("Send"))
+        try await checkCancelledBeforeSending(in: folder.appendingPathComponent("Withheld"))
         try await checkOverlappingAnswers(in: folder.appendingPathComponent("Writing"), partial: "Friday")
         try await checkOverlappingAnswers(in: folder.appendingPathComponent("Waiting"), partial: "")
         checkDraftContinuity(in: folder.appendingPathComponent("Drafts"))
         try checkLabels()
         checkExplicitRouting(in: folder.appendingPathComponent("Routing"))
         print("Composer target, draft continuity, independent sends and explicit routing passed")
+    }
+
+    private static func checkCancelledBeforeSending(in folder: URL) async throws {
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let first = "Keep this question local"
+        let second = "What time is it?"
+        // Stay on the main actor until Stop so neither request has started its transport.
+        store.channel.draft = first
+        store.submit()
+        let held = store.channel.workers[0]
+        assert(held.requestWithheld == true && store.channel.recentExchanges(includeWriting: true).isEmpty)
+        store.channel.draft = second
+        store.sendFromComposer()
+        store.stop(held)
+        try await Responses.waitFor { Responses.calls[second] != nil }
+        let stopped = store.channel.workers[0]
+        assert(stopped.phase == .stopped && stopped.requestWithheld == true && Responses.calls[first] == nil)
+        let users = Responses.calls[second]!.input.filter { $0["role"] == "user" }
+        assert(users.compactMap { $0["content"] } == [second])
+        Responses.finish(second, "Noon")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
     }
 
     private static func checkOverlappingAnswers(in folder: URL, partial: String) async throws {
@@ -23,9 +47,13 @@ import Foundation
         store.submit()
         try await Responses.waitFor { Responses.calls[first] != nil }
         let original = store.channel.workers[0]
+        assert(original.requestWithheld != true && original.requestModel != nil)
+        assert(store.channel.recentExchanges(includeWriting: true).map(\.id) == [original.id])
         if !partial.isEmpty {
             Responses.calls[first]?.deliver(partial)
             try await Responses.waitFor { store.channel.composerStopAnswer != nil }
+        } else {
+            store.state.channels[0].turns[0].workers[0].recordResponseStart(.now)
         }
         store.channel.draft = second
         assert(store.channel.composerStopAnswer == nil)
@@ -45,6 +73,10 @@ import Foundation
         let history = snapshot.automaticHistory(for: next, includeWriting: true)
         assert(history.map(\.answer) == [partial])
         var privateState = store.state
+        privateState.channels[0].turns[0].workers[0].requestWithheld = true
+        assert(privateState.channels[0].automaticHistory(for: next, includeWriting: true).isEmpty)
+        assert((try? privateState.checkContext(for: next, from: snapshot, history: history)) == nil)
+        privateState = store.state
         privateState.channels[0].recentMessages = false
         assert(privateState.channels[0].automaticHistory(for: next, includeWriting: true).isEmpty)
         assert((try? privateState.checkContext(for: next, from: snapshot, history: history)) == nil)

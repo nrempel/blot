@@ -1554,7 +1554,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var previous: [String] = []
     var voiceInterruptedContext: Bool?
     var isConversationContext: Bool {
-        specialist == nil
+        specialist == nil && requestWithheld != true
             && ((phase == .finished && !answer.isEmpty)
                 || (phase == .stopped && voiceInterruptedContext == true))
     }
@@ -2235,6 +2235,7 @@ extension Workspace {
             .flatMap(\.workers)
         let stillIncluded = sent.allSatisfy { prior in
             guard current.usesRecentMessages, let live = allowed.first(where: { $0.id == prior.id }),
+                prior.requestWithheld != true, live.requestWithheld != true,
                 live.generation == prior.generation, live.contextRequest == prior.contextRequest
             else { return false }
             // The first answer may grow, finish or be stopped while this request is in flight.

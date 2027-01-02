@@ -52,17 +52,17 @@ extension Channel {
     }
 
     /// Only plain chat can contribute unfinished text to the next message.
-    /// This includes the interval before the first word arrives.
+    /// Include a sent question before the first word arrives, never a withheld one.
     func writingAnswer(in turn: Turn) -> Worker? {
         guard turn.workers.count == 1, let worker = turn.workers.first,
-            worker.phase == .running, worker.role == nil, worker.specialist == nil,
+            worker.phase == .running, worker.requestWithheld != true,
+            worker.role == nil, worker.specialist == nil,
             worker.repo == nil, worker.passage == nil, worker.references.isEmpty,
             worker.instructions.count == 1, worker.handoffTask == nil, !worker.isolatesContext,
             worker.currentReading == nil, worker.investigation == nil, worker.evidence.isEmpty,
             worker.connectorReads?.isEmpty != false, worker.attempts?.isEmpty != false,
             !livingDocuments.contains(where: { $0.refresh?.worker == worker.id }),
             worker.isWriting || worker.responseStarted != nil || worker.requestModel != nil
-                || worker.requestWithheld == true
         else { return nil }
         return worker
     }
