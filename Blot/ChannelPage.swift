@@ -255,12 +255,9 @@ struct ChannelPage: View {
         }
     }
 
-    private var servers: Bool { !store.tour && !store.sourceTour }
-
     @ViewBuilder private var canUse: some View {
         if channel.repo != nil || github.account(for: channel.id) != nil
             || channel.deviceData != nil || channel.webPages != nil || !channel.files.isEmpty
-            || servers
         {
             Section("Can use") {
                 if let repo = channel.repo {
@@ -283,13 +280,6 @@ struct ChannelPage: View {
                     }.accessibilityIdentifier("web-pages-toggle")
                     Text(
                         "Read-only. No cookies, sign-in or forms. Page text goes to OpenAI as evidence."
-                    ).font(.footnote).foregroundStyle(.secondary)
-                }
-                if servers {
-                    NavigationLink("Remote servers") { ConnectionList(channel: channel.id) }
-                        .accessibilityIdentifier("your-servers")
-                    Text(
-                        "Sign in to a reviewed server from this iPhone and choose the channels that may read from it. Read-only, and off until you add one."
                     ).font(.footnote).foregroundStyle(.secondary)
                 }
                 if !channel.files.isEmpty {

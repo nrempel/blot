@@ -186,7 +186,7 @@ Unverified: any real authenticated server, a real OAuth grant, token refresh, re
 
 Connect opens the same consent card as a custom server and runs the same planner, then `ServerListing.narrow` cuts the request to the entry’s scopes plus sign-in plumbing such as `offline_access`. There is no switch to accept write access for a reviewed entry. If the server stops offering the reviewed scopes, Blot refuses rather than asking for more, and a token reply wider than the request is discarded as before. The same narrowing applies when someone types a reviewed address under Advanced, and on sign-in again.
 
-A finished sign-in is bound to the channel it was started from. `Channel.connections` holds only the account identifier and endpoint. Other channels don’t see the account until **Use in this channel** is turned on for them, and no other account stands in for a missing one. Disconnect removes the binding from every channel.
+A finished sign-in is bound to no channel. `Channel.connections` holds only the account identifier and endpoint. A channel doesn’t see the account until the person picks it under **Channels** on the account’s page, and no other account stands in for a missing one. Disconnect removes the binding from every channel.
 
 Blot does not yet offer these servers inline. `ServerDirectory.offer` can match a draft that names exactly one reviewed server with a local phrase check, but no screen shows it until conversations can read from a connected server.
 
@@ -194,7 +194,7 @@ Unverified: a real sign-in, token exchange, refresh, revocation and tool listing
 
 ## Remote MCP servers with sign-in
 
-The channel page’s **Can use → Remote servers** lists signed-in accounts, a short reviewed list with Connect, and **Advanced**, where a person adds a remote MCP server by HTTPS address. Sign-in happens on the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
+**Settings → Connections → Your servers** lists signed-in accounts, a short reviewed list with Connect, and **Advanced**, where a person adds a remote MCP server by HTTPS address. Sign-in happens on the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
 
 | Step | What Blot does |
 | --- | --- |

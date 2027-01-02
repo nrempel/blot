@@ -75,11 +75,9 @@ extension OAuthConnections {
 }
 
 /// Accounts on remote servers, the short reviewed list and, behind
-/// Advanced, a server by address. Reached from channel details and from
-/// the prompt above the composer. Never part of first launch.
+/// Advanced, a server by address. Reached from Settings. Never part of
+/// first launch.
 struct ConnectionList: View {
-    /// The channel that a new sign-in is bound to.
-    let channel: UUID
     @EnvironmentObject private var store: Store
     @State private var grants = [OAuthAccount]()
     @State private var problem: String?
@@ -91,8 +89,6 @@ struct ConnectionList: View {
         var id: String { listing?.id ?? "" }
     }
 
-    private var bound: Channel? { store.state.channels.first { $0.id == channel } }
-
     var body: some View {
         List {
             if let problem { Text(problem).foregroundStyle(.secondary) }
@@ -100,7 +96,7 @@ struct ConnectionList: View {
                 Section("Signed in") {
                     ForEach(grants, id: \.id) { grant in
                         NavigationLink {
-                            ConnectionDetail(id: grant.id, channel: channel, changed: reload)
+                            ConnectionDetail(id: grant.id, changed: reload)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(
@@ -110,7 +106,8 @@ struct ConnectionList: View {
                                 Text(
                                     grant.label + " · "
                                         + (grant.connected ? "Connected · Read-only" : "Sign in again")
-                                        + (bound?.reads(from: grant.id) == true ? " · This channel" : "")
+                                        + (store.state.channels.contains { $0.reads(from: grant.id) }
+                                            ? " · In use" : "")
                                 )
                                 .font(.subheadline).foregroundStyle(.secondary)
                             }
@@ -151,9 +148,7 @@ struct ConnectionList: View {
         .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
         .sheet(item: $setup, onDismiss: refresh) { setup in
-            ConnectionSetup(reconnecting: nil, listing: setup.listing) { account in
-                store.bindConnection(account.id, at: account.endpoint, to: channel)
-            }
+            ConnectionSetup(reconnecting: nil, listing: setup.listing)
         }
     }
 
@@ -171,8 +166,7 @@ struct ConnectionList: View {
 
 /// A server the person names by address. Nobody reviewed it.
 struct CustomServers: View {
-    /// Opens the address form on the Connections screen, which binds the
-    /// finished sign-in to its channel.
+    /// Opens the address form on the Connections screen.
     let add: () -> Void
 
     var body: some View {
@@ -195,8 +189,6 @@ struct ConnectionSetup: View {
     let reconnecting: OAuthAccount?
     /// The reviewed entry being connected, when the person chose one.
     var listing: ServerListing?
-    /// Called once with the account a finished sign-in saved.
-    var connected: (OAuthAccount) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var browser
     @State private var address = ""
@@ -405,10 +397,9 @@ struct ConnectionSetup: View {
                 } catch {
                     throw OAuthFailure.denied
                 }
-                let saved = try await OAuthConnections.device.finish(
+                _ = try await OAuthConnections.device.finish(
                     attempt, callback: callback.absoluteString, label: account, reconnecting: reconnecting?.id
                 )
-                connected(saved)
                 dismiss()
             } catch is CancellationError {
             } catch { problem = error.localizedDescription }
@@ -420,7 +411,6 @@ struct ConnectionSetup: View {
 /// One account on one server: its read-only tools, reconnect and disconnect.
 struct ConnectionDetail: View {
     let id: UUID
-    let channel: UUID
     let changed: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: Store
@@ -458,25 +448,29 @@ struct ConnectionDetail: View {
                     )
                 }
                 Section {
-                    let used = store.state.channels.first { $0.id == channel }?.reads(from: id) == true
-                    Button {
-                        if used {
-                            store.unbindConnection(id, from: channel)
-                        } else {
-                            store.bindConnection(id, at: grant.endpoint, to: channel)
+                    ForEach(store.state.channels.filter { $0.archived != true }) { channel in
+                        let used = channel.reads(from: id)
+                        Button {
+                            if used {
+                                store.unbindConnection(id, from: channel.id)
+                            } else {
+                                store.bindConnection(id, at: grant.endpoint, to: channel.id)
+                            }
+                        } label: {
+                            HStack {
+                                Text(channel.name).foregroundStyle(.primary)
+                                Spacer()
+                                if used { Image(systemName: "checkmark").accessibilityHidden(true) }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
                         }
-                    } label: {
-                        HStack {
-                            Text("Use in this channel").foregroundStyle(.primary)
-                            Spacer()
-                            if used { Image(systemName: "checkmark").accessibilityHidden(true) }
-                        }.frame(minHeight: 44).contentShape(Rectangle())
+                        .accessibilityAddTraits(used ? .isSelected : [])
+                        .accessibilityIdentifier("connection-bound")
                     }
-                    .accessibilityAddTraits(used ? .isSelected : [])
-                    .accessibilityIdentifier("connection-bound")
+                } header: {
+                    Text("Channels")
                 } footer: {
                     Text(
-                        "Only channels you turn this on for may read from this account. Blot doesn’t read from servers in conversations yet."
+                        "Only channels you choose here may read from this account. Blot doesn’t read from servers in conversations yet."
                     )
                 }
                 if grant.connected { toolSections(grant) }
