@@ -390,6 +390,8 @@ private func demand(_ condition: Bool, _ message: String) {
     let found = second.task(id)!
     demand(creates == 1 && found.session == "asess_1", "session recovered by metadata")
     demand(found.state == .needsYou && found.actions.first?.origin == "https://example.com", "origin request")
+    // The alert is sent from its own task, after the state is saved.
+    await wait { notices.all.last == ComputerNotice(task: id, state: .needsYou) }
     demand(notices.all.last == ComputerNotice(task: id, state: .needsYou), "needs-you notice")
     demand(!notices.all.last!.message.contains("example.com"), "notice carries no site")
 
@@ -435,6 +437,8 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(
         ready.steps.first?.title == "Opened example.com" && ready.steps.first?.shot != nil, "step evidence")
     demand(ready.files.first?.name == "hours.csv", "artifact listed")
+    // The alert is sent from its own task, after the state is saved.
+    await wait { notices.all.last == ComputerNotice(task: id, state: .ready) }
     demand(notices.all.last == ComputerNotice(task: id, state: .ready), "ready notice")
     await second.download(id, file: "art_1")
     demand(second.task(id)?.files.first?.saved != nil && files.names.count == 2, "file and screenshot saved")
