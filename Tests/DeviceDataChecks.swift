@@ -348,6 +348,7 @@ enum DeviceDataChecks {
             "Check my calendar and list my reminders for today.",
             "Show reminders for tomorrow, and check my calendar.",
             "How many events and reminders are there today?",
+            "How many events and reminders do I have?",
         ] {
             let checks = DeviceCoverage(Worker(title: "Both", instructions: [question]))
             assert(checks?.requested == [.calendar, .reminders])
@@ -355,6 +356,8 @@ enum DeviceDataChecks {
         for other in [
             "Check my calendar.", "Which reminders are overdue?", "Explain Calendar and Reminders.",
             "How do I check my Calendar and Reminders?",
+            "How many events and reminders can my iPhone hold?",
+            "How many events and reminders can I add today?",
             "Check my calendar and delete my reminders for today.",
             "Check my calendar and don't list my reminders.",
             "Check Google Calendar and Reminders.", "Don't read Calendar and Reminders today.",
