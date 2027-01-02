@@ -410,6 +410,7 @@ private struct ComputerRequest: View {
 }
 
 struct ComputerSetupSheet: View {
+    @EnvironmentObject private var store: Store
     @ObservedObject var computers: ComputerCenter
     let setup: ComputerSetup
     @Environment(\.dismiss) private var dismiss
@@ -519,13 +520,12 @@ struct ComputerSetupSheet: View {
                             let pending = request
                             if reading.isEmpty {
                                 computers.start(pending)
-                                dismiss()
                             } else {
-                                // The sheet closes itself once the task is saved.
                                 let chosen = reading
                                 Task { await computers.start(pending, reading: chosen) }
                             }
                         }.disabled(request.prompt.isEmpty).accessibilityIdentifier("computer-start")
+                        if let issue = store.issue { Text(issue).font(.footnote) }
                     }
                     if !sources.isEmpty {
                         Section {

@@ -350,6 +350,19 @@ private func demand(_ condition: Bool, _ message: String) {
     computers.start(empty)
     demand(computers.setup != nil && agents.sent.count == countBefore, "no empty task can start")
 
+    var edited = computers.setup!
+    edited.prompt = "Find the holiday hours"
+    store.state.channels[0].draft = "Another draft"
+    store.locked = true
+    computers.start(edited)
+    demand(
+        computers.setup?.id == edited.id && store.channel.draft == "Another draft"
+            && store.channel.computerTasks?.isEmpty == true && agents.sent.count == countBefore,
+        "failed save leaves the editor open and the composer intact without sending")
+    store.locked = false
+    store.issue = nil
+    store.state.channels[0].draft = ""
+
     // Unknown outcome: saved as sent, never sent twice, found by metadata.
     var creates = 0
     var listed = [[String: Any]]()

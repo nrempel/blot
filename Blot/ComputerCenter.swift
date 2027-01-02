@@ -398,18 +398,18 @@ struct ComputerSetup: Identifiable, Equatable {
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
         let draft = store.state.channels[index].draft
         if draft == pending.prompt { store.state.channels[index].draft = "" }
-        setup = nil
-        // A channel that keeps alerts in Blot never asks for permission here.
-        if store.channelAlerts(for: pending.channel) != .inBlotOnly {
-            let permit = services.permit
-            Task { await permit() }
-        }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }
             store.state.channels[index].draft = draft
             store.issue = "Couldn’t save the task, so nothing was sent to OpenAI."
             return
+        }
+        // Dismiss only after saving: the editor may contain changes not in the composer.
+        setup = nil
+        if store.channelAlerts(for: pending.channel) != .inBlotOnly {
+            let permit = services.permit
+            Task { await permit() }
         }
         let id = task.id
         let create = Task { _ = await runner.create(id, input: input) }
