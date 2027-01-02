@@ -87,7 +87,6 @@ struct AccountPicker: View {
                 await reloadProfiles()
                 loading = false
             }
-            .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
             .confirmationDialog(
                 "Sign out of this saved account?",
                 isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),

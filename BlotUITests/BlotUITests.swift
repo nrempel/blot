@@ -545,6 +545,13 @@ final class BlotUITests: XCTestCase {
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let authentication = system.alerts.containing(
+                NSPredicate(format: "label CONTAINS[c] %@", "to sign in")
+            ).firstMatch
+            if authentication.waitForExistence(timeout: 10) {
+                tapAuthenticationButton("Continue", in: authentication, through: app)
+            }
             let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
             // The sheet and its controls may appear in different accessibility
             // trees. A page can also be replaced during the authorization redirect.
@@ -612,31 +619,8 @@ final class BlotUITests: XCTestCase {
                     }
                 }
             }
-            // Safari uses .close. A Done button may belong to input controls.
-            // Require a unique native bar item outside the page and keyboard.
-            func closeControl() -> XCUIElement? {
-                let roots = safari.state == .runningForeground ? [safari, app] : [app]
-                let close = NSPredicate(format: "label == %@ OR identifier == %@", "Close", "Close")
-                for root in roots {
-                    guard !root.webViews.buttons.matching(close).firstMatch.exists,
-                        !root.alerts.buttons.matching(close).firstMatch.exists,
-                        !root.keyboards.buttons.matching(close).firstMatch.exists
-                    else { return nil }
-                }
-                for root in roots {
-                    for bars in [root.navigationBars, root.toolbars] {
-                        let matches = bars.buttons.matching(close)
-                        if matches.count == 1 && matches.firstMatch.isHittable {
-                            return matches.firstMatch
-                        }
-                    }
-                }
-                return nil
-            }
-            guard let close = closeControl() else {
-                XCTFail("No accessible native Safari Close button")
-                return
-            }
+            // The Safari service exposes the page but not the system sheet's top-left ×.
+            let close = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.11))
             print("BlotCheck browser-controls")
             close.tap()
             // A remote Safari service can retain a web view after dismissal.
