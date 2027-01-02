@@ -68,36 +68,41 @@ struct DeviceCoverage {
         else { return false }
         let lead = text[..<pair.lowerBound]
         var tail = text[pair.upperBound...]
+        let period =
+            #/
+            \s+(?:today|tonight|tomorrow|yesterday|(?:right\s+)?now|later
+              | (?:(?:next|last|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)
+              | (?:the\s+)?(?:this|next|last|past)\s+(?:\d+\s+)?(?:morning|afternoon|evening|weekend|hour|day|week|month|year)s?
+              | (?:january|february|march|april|may|june|july|august|september|october|november|december)
+              | \d{4}-\d\d-\d\d
+            )(?:['’]s)?\b
+            /#
         if let apps = tail.prefixMatch(of: #/\s+apps?\b/#) {
             tail = tail[apps.range.upperBound...]
-            // Without “my” or a date, an app question may be asking for recommendations.
+            // Reading records needs a time or data qualifier; “my apps” can mean the apps themselves.
+            let scope = tail.replacing(
+                #/^\s+(?:for|on|from|during|over|between|through|by|until)\b/#, with: "")
             guard lead.firstMatch(of: #/\bare there\b/#) == nil,
-                lead.firstMatch(of: #/\bmy\s+$/#) != nil
+                scope.prefixMatch(of: period) != nil
                     || tail.prefixMatch(
                         of:
-                            #/
-                        \s+(?:for\s+)?
-                        (?: today|tonight|tomorrow|yesterday
-                          | (?:this|next|last)\s+(?:morning|afternoon|evening|weekend|week|month|year)
-                          | (?:(?:next|last|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)
-                        )(?:['’]s)?\b
-                        /#) != nil
+                            #/\s+for\s+(?:(?:my|any|all|upcoming|due|overdue|open|scheduled)\s+)*(?:events|tasks|reminders|appointments|meetings)\b/#
+                    ) != nil
             else { return false }
+        } else {
+            // The pair must be the object, not a modifier of a noun like “alternatives”.
+            let boundary =
+                #/
+                \s*(?: $ | [?.!,:;] |
+                    (?: for|from|in|on|at|by|between|before|after|until|through|over|during|starting|since|within
+                      | do|are|have|due|scheduled|and|both|together|first|please
+                    )\b
+                )
+                /#
+            guard tail.prefixMatch(of: period) != nil || tail.prefixMatch(of: boundary) != nil else {
+                return false
+            }
         }
-        // The pair must be the object, not a modifier of a noun like “alternatives”.
-        guard
-            tail.prefixMatch(
-                of:
-                    #/
-            \s*(?: $ | [?.!,:;] |
-                (?: for|from|in|on|at|by|between|before|after|until|through|over|during|starting|since|within
-                  | today|tonight|yesterday|tomorrow|this|next|last|now|later|first|please
-                  | monday|tuesday|wednesday|thursday|friday|saturday|sunday
-                  | do|are|have|due|scheduled|and|both|together
-                )\b
-            )
-            /#) != nil
-        else { return false }
         // Match the whole request, not an embedded infinitive like “what do I need to read…”.
         let request = lead.replacing(
             #/^\s*(?:(?:please|(?:can|could|would|will) you|today|tomorrow|tell me|for me|just|quickly|briefly|kindly),?\s+)*/#,

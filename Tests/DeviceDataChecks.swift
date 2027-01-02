@@ -359,6 +359,8 @@ enum DeviceDataChecks {
             "Check my Calendar and Reminders apps for next Monday.",
             "Check Calendar and Reminders apps for next Monday.",
             "Check my Calendar and Reminders apps for January 15.",
+            "What’s on my Calendar and Reminders right now?",
+            "Check Calendar and Reminders apps for events and tasks.",
         ] {
             let checks = DeviceCoverage(Worker(title: "Both", instructions: [question]))
             assert(checks?.requested == [.calendar, .reminders])
@@ -376,6 +378,7 @@ enum DeviceDataChecks {
             "Show me Calendar and Reminders apps for this iPhone.",
             "Could you briefly list Calendar and Reminders alternatives?",
             "List Calendar and Reminders replacements.",
+            "List my Calendar and Reminders apps by name.",
             "Show me Calendar and Reminders permissions.",
             "What permissions do I need to read my Calendar and Reminders?",
             "Is it possible to check my calendar and reminders today?",
