@@ -56,10 +56,17 @@ struct TranscriptTurns: View, Equatable {
             .padding(.horizontal, 20)
     }
 
+    @ViewBuilder private func stack<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        // Resizing a multiline draft can evict a lone card from a lazy stack.
+        if turns.count == 1 {
+            VStack(alignment: .leading, spacing: 26, content: rows)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 26, content: rows)
+        }
+    }
+
     var body: some View {
-        // Keep the current page mounted. A lazy stack can evict the only
-        // working card while the keyboard and multiline draft resize.
-        VStack(alignment: .leading, spacing: 26) {
+        stack {
             if hiddenBefore > 0 { loadMore("Show earlier messages", action: expandEarlier) }
             ForEach(turns) { turn in
                 if unreadStart == turn.id {

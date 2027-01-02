@@ -280,6 +280,8 @@ final class FakeResponsesUITests: XCTestCase {
     @MainActor func testCancelPreservesDraftOnRelaunch() async throws {
         try await fixture("cancel-draft", action: "__reset")
         let app = try launch("cancel-draft")
+        send("Prepare the table", in: app)
+        XCTAssertTrue(labelled("Ready to start.", in: app.staticTexts).waitForExistence(timeout: 8))
         send("Start a slow response", in: app)
         XCTAssertTrue(labelled("Slow worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
         type("Keep this unsent draft", in: draft(app))
@@ -299,7 +301,7 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertEqual(restored.value as? String, "Keep this unsent draft")
         XCTAssertFalse(labelled("This worker was not stopped.", in: app.staticTexts).exists)
         capture("cancel-draft", in: app)
-        tap(app.buttons["assignment"], in: app)
+        tap(status("Start a slow response, Stopped,", in: app), in: app)
         let details = app.buttons["How this was made"]
         if details.exists, details.frame.maxY >= restored.frame.minY { app.swipeUp() }
         tap(details, in: app)
