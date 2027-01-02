@@ -62,6 +62,16 @@ class Handler(BaseHTTPRequestHandler):
             chunks = [self.choice({}, "stop"), "[DONE]"]
         elif content == "interrupted":
             chunks = [self.choice({"content": "Partial"})]
+        elif content == "connector":
+            if any(tool["function"]["name"] == "fixture_read" for tool in body.get("tools", [])):
+                name = "fixture_read"
+            else:
+                name = "unoffered"
+            chunks = [
+                self.choice({"tool_calls": [{"index": 0, "id": "connector_one", "type": "function",
+                            "function": {"name": name, "arguments": "{}"}}]}, "tool_calls"),
+                "[DONE]",
+            ]
         elif content in ("tool", "unoffered"):
             if body["parallel_tool_calls"] is not False or not any(
                 tool["function"]["name"] == "open_page" for tool in body["tools"]

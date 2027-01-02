@@ -9,7 +9,7 @@ enum GrokChatConfiguration {
     static let billing = URL(string: "https://console.x.ai/team/default/billing")!
     static let route = ProviderRoute(
         providerID: "grok", providerName: "Grok", accountType: .apiKey,
-        payerLabel: "your Grok API account", capabilities: [.chat, .functionTools])
+        payerLabel: "your Grok API account", capabilities: [.chat, .functionTools, .mcp])
 }
 
 enum GrokAPIError: LocalizedError, Equatable {

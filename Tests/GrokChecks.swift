@@ -93,7 +93,7 @@ enum GrokChecks {
         assert(savedChat == chatKey && savedBuild == buildKey)
         let provider = try router.chatProvider()!
         assert(
-            provider.route == chatKind.route && provider.route.capabilities.contains([.chat, .functionTools]))
+            provider.route == chatKind.route && provider.route.capabilities == [.chat, .functionTools, .mcp])
         try storage.delete(.chat)
         let clearedChat = try storage.load(.chat)
         let preservedBuild = try storage.load(.cloudAgent)
@@ -131,6 +131,32 @@ enum GrokChecks {
         try await provider.stream(
             toolRequest, tools: pageTool, started: { starts += 1 }, deliver: { answer += $0 })
         assert(starts == 1 && pages == ["https://example.com"] && answer == "Fixture answer")
+        let connectorRequest = ProviderChatRequest(
+            model: model, input: [["role": "user", "content": "connector"]])
+        var bound = true
+        var reads = 0
+        let connector = ConnectorToolbox(
+            definitions: [
+                [
+                    "type": "function", "name": "fixture_read",
+                    "parameters": ["type": "object", "properties": [:]],
+                ]
+            ], names: ["fixture_read"], instruction: "Read fictional evidence.",
+            read: { name, arguments, _ in
+                assert(name == "fixture_read" && arguments.isEmpty)
+                reads += 1
+                return ("Fictional tool output", true)
+            }, bound: { bound })
+        answer = ""
+        try await provider.stream(
+            connectorRequest, tools: .init(connectors: connector), started: {}, deliver: { answer += $0 })
+        assert(reads == 1 && answer == "Fixture answer")
+        bound = false
+        try await rejects(.invalidResponse) {
+            try await provider.stream(
+                connectorRequest, tools: .init(connectors: connector), started: {}, deliver: { _ in })
+        }
+        assert(reads == 1)
         try await rejects(.invalidRequest) {
             try await provider.stream(
                 ProviderChatRequest(model: model, input: []), tools: .init(), started: {}, deliver: { _ in })

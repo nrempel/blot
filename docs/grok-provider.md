@@ -1,6 +1,6 @@
 # Grok provider adapter
 
-The adapter conforms to Blot's shared chat and hosted provider protocols but is not yet wired into model selection, Settings, or the hosted run card. No real Grok key was used. Authentication, entitlement, streaming, billing, background execution and device Keychain behavior are **unverified live**. Local test-server responses are fictional.
+The adapter conforms to Blot's shared chat and hosted provider protocols but is not yet wired into model selection, Settings, or the hosted run card. Chat advertises Blot's on-device MCP client (`.mcp`), not provider web search. The shared hosted route does not advertise `.hostedMCP`: the lower-level Cloud Agents client accepts inline server definitions, but Blot does not yet have a Grok Build authorization flow for those connections. No real Grok key was used. Authentication, entitlement, streaming, billing, background execution and device Keychain behavior are **unverified live**. Local test-server responses are fictional.
 
 | Capability | Credential | Payer |
 | --- | --- | --- |
